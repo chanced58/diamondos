@@ -14,6 +14,8 @@
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
+import { requireInternal } from '../_shared/require-internal.ts';
+import { reportEdgeError } from '../_shared/report-error.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
@@ -33,6 +35,8 @@ function isExpoPushToken(token: string): boolean {
 Deno.serve(async (req: Request) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
+  const unauthorized = requireInternal(req);
+  if (unauthorized) return unauthorized;
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -56,6 +60,7 @@ Deno.serve(async (req: Request) => {
 
   if (error) {
     console.error('Error fetching push tokens:', error);
+    await reportEdgeError(supabase, 'edge.push', error, { step: 'fetch_tokens', recipients: userIds.length });
     return new Response(JSON.stringify({ error: error.message }), {
       status: 500,
       headers: corsHeaders,
@@ -105,7 +110,15 @@ Deno.serve(async (req: Request) => {
     });
 
     if (!response.ok) {
-      console.error('Expo push error:', await response.text());
+      // Expo can echo push tokens in error bodies: keep only the status and error codes.
+      const codes = await expoErrorCodes(response);
+      const summary = `Expo push failed (${response.status})${codes.length ? `: ${codes.join(', ')}` : ''}`;
+      console.error(summary);
+      await reportEdgeError(supabase, 'edge.push', summary, {
+        step: 'expo_send',
+        status: response.status,
+        chunkSize: chunk.length,
+      });
     } else {
       sent += chunk.length;
     }
@@ -123,3 +136,16 @@ Deno.serve(async (req: Request) => {
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
 });
+
+async function expoErrorCodes(response: Response): Promise<string[]> {
+  try {
+    const body = await response.json();
+    const errors = Array.isArray(body?.errors) ? body.errors : [];
+    return errors
+      .map((e: { code?: unknown }) => e?.code)
+      .filter((c: unknown): c is string => typeof c === 'string')
+      .map((c: string) => c.slice(0, 64));
+  } catch {
+    return [];
+  }
+}

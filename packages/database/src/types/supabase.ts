@@ -70,6 +70,48 @@ export type Database = {
           },
         ]
       }
+      app_error_log: {
+        Row: {
+          app_version: string | null
+          area: string
+          details: Json
+          device_id: string | null
+          game_id: string | null
+          id: string
+          message: string
+          occurred_at: string
+          source: string
+          team_id: string | null
+          user_id: string | null
+        }
+        Insert: {
+          app_version?: string | null
+          area: string
+          details?: Json
+          device_id?: string | null
+          game_id?: string | null
+          id?: string
+          message: string
+          occurred_at?: string
+          source: string
+          team_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          app_version?: string | null
+          area?: string
+          details?: Json
+          device_id?: string | null
+          game_id?: string | null
+          id?: string
+          message?: string
+          occurred_at?: string
+          source?: string
+          team_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       catcher_innings: {
         Row: {
           created_at: string
@@ -1306,6 +1348,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      job_runs: {
+        Row: {
+          completed_at: string | null
+          error: string | null
+          id: number
+          job: string
+          request_id: number | null
+          requested_at: string
+          status_code: number | null
+        }
+        Insert: {
+          completed_at?: string | null
+          error?: string | null
+          id?: never
+          job: string
+          request_id?: number | null
+          requested_at?: string
+          status_code?: number | null
+        }
+        Update: {
+          completed_at?: string | null
+          error?: string | null
+          id?: never
+          job?: string
+          request_id?: number | null
+          requested_at?: string
+          status_code?: number | null
+        }
+        Relationships: []
       }
       leads: {
         Row: {
@@ -5424,6 +5496,19 @@ export type Database = {
         Returns: {
           event_id: string
           sequence_number: number
+        }[]
+      }
+      admin_job_health: {
+        Args: never
+        Returns: {
+          calls_24h: number
+          enabled: boolean
+          failures_24h: number
+          job: string
+          last_ok: boolean
+          last_run_at: string
+          last_status: number
+          last_success_at: string
         }[]
       }
       create_tournament: {
