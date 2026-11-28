@@ -50,7 +50,10 @@ Required:
 
 Recommended:
 
-- [ ] `RESEND_API_KEY` — no emails (invitations, notifications).
+- [ ] `RESEND_API_KEY` — no sales notification for landing-page leads (the lead is still saved).
+      Invitations and magic links are sent by Supabase Auth, not Resend: set custom SMTP under
+      Authentication → Emails → SMTP Settings, since the built-in sender allows only a few emails
+      an hour.
 - [ ] `ANTHROPIC_API_KEY` — AI practice plans, summaries and scouting cards fail.
 - [ ] `GOOGLE_MAPS_SERVER_API_KEY` — the mobile venue search answers 503; venues save without
       coordinates.
