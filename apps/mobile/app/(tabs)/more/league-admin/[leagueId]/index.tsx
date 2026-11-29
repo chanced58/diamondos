@@ -68,7 +68,7 @@ export default function LeagueAdminScreen() {
             <ListRow
               title="League details, staff invites and adding teams"
               subtitle="The rest of league admin opens on the web"
-              onPress={() => void openOnWeb('/league/admin')}
+              onPress={() => void openOnWeb(`/league/admin?leagueId=${encodeURIComponent(leagueId)}`)}
             />
           </ListGroup>
         </>

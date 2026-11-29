@@ -86,7 +86,7 @@ export default function LeagueStaffScreen() {
         <>
           <SectionHeader title="On the web" />
           <ListGroup>
-            <ListRow title="Invite staff" subtitle="Inviting admins and managers opens on the web" onPress={() => void openOnWeb('/league/admin')} />
+            <ListRow title="Invite staff" subtitle="Inviting admins and managers opens on the web" onPress={() => void openOnWeb(`/league/admin?leagueId=${encodeURIComponent(leagueId)}`)} />
           </ListGroup>
         </>
       )}
