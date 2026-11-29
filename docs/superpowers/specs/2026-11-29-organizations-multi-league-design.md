@@ -35,6 +35,12 @@ rollover tool that moves players up.
   with the team a player played for and a move never changes past standings.
 - **A family's app access follows the player**: the player's account and
   linked parents carry to the new spot, and their seats on the old team end.
+- **Whether coaches may add players is each league admin's decision** (an
+  adult league may allow it, a Little League may not).
+- **A refused merge alerts the league and organization admins.**
+- **Organization pages are built now**, including a public organization
+  page, and the organization chooses whether its leagues are **public or
+  limited to members**.
 
 Everything else below is a proposal (marked *my call* where it matters).
 
@@ -55,8 +61,8 @@ Everything else below is a proposal (marked *my call* where it matters).
 
 ## Non-goals (first version)
 
-- A public organization page, organization-wide messaging, shared fields or
-  scheduling across leagues.
+- Organization-wide messaging, shared fields or scheduling across leagues.
+- Custom domains for the organization page.
 - Parent self-registration or payments from families.
 - A team that plays in two leagues. The database allows it; the app still
   picks one league per team (`getLeagueForTeam`). Unchanged here.
@@ -248,6 +254,55 @@ This is needed the moment one person administers five leagues.
   (`[{ organizationId, name, slug }]`); mobile shows an "Organization (opens
   on the web)" link and nothing else.
 
+### 2a. Public organization page and league visibility
+
+**Visibility.** `leagues.visibility` today is `public` or `signed_in`. It
+gains a third value, `members`. `organizations` gains
+`league_visibility` (`public` | `members`, default `public`): the
+organization's choice, applied to every league in it and to leagues added
+later (a trigger keeps `leagues.visibility` in step, and the league's own
+visibility control is read-only while it is in an organization). Org admins
+change it on the organization Overview.
+
+*My call — check this:* a **member** is anyone who belongs to the
+organization: its admins, and the staff, coaches, players and parents of any
+team in any of its leagues. So a parent with a child in 9-10 can also see
+the 11-12 standings. The stricter reading — only that one league's own
+members — is a one-line change to the check if you want it.
+
+`members` is enforced wherever `signed_in` is today: `/l/[slug]`, the team
+stat page `/l/[slug]/team/[teamId]`, and the mobile league home routes
+(`loadLeagueHome`, `loadLeagueTeam`). A signed-out visitor is sent to sign
+in; a signed-in non-member gets 404. Per-player `public_opt_out` still
+applies on top.
+
+**Public page** at `/o/[slug]` (always Light, like the other public pages):
+
+```
+[logo]  Boise Little League                                  Spring 2027
+
+Leagues
+  T-Ball        ages 4-6     8 teams     Standings →
+  Minors 9-10   ages 9-10   10 teams     Standings →
+  Majors 11-12  ages 11-12   8 teams     Standings →
+
+This week
+  Sat 9:00   Majors   Tigers vs Cubs       Field 2
+  Sat 11:00  Minors   Red Sox vs Braves    Field 1
+Recent results
+  Majors   Tigers 6, Mets 4
+```
+
+- League cards link to each league's existing home page. Games come from
+  `league_games` across the organization's leagues.
+- With `members` visibility, a visitor who isn't a member sees the
+  organization's name and logo and a sign-in prompt — no leagues, teams,
+  games or names.
+- Assembled by a `loadOrganizationHome` service beside `loadLeagueHome`,
+  from existing league data; no new snapshot tables.
+- Each league home gets a link back to its organization. Mobile links to
+  the page on the web from League.
+
 ### 3. One registry of people
 
 New table `organization_players` — the person: `id`, `organization_id`,
@@ -303,13 +358,24 @@ looks for the person first.
 
 Matching reuses `packages/shared/src/integrations/historical/player-matching.ts`.
 
-**Everyone on a roster is in the registry** (*my call*). Coaches keep adding
-players to their own team as today. In an organization league the roster
-service (`createRosterPlayer`, behind the web action and `/api/m/v1`, so old
-phone builds are covered) also creates the person and the `league_players`
-row; it never asks the coach to confirm a match — a likely match goes to the
-duplicates list for the org admin. If the organization would rather coaches
-not add players at all, that is a later switch.
+**Whether coaches add players is the league admin's choice.** New column
+`leagues.coaches_can_add_players` (boolean), changed only by league admins
+in league settings (web and the mobile league admin). Existing leagues and
+standalone leagues default to true, so nothing changes for them; a league
+created inside an organization starts true for `adult` and false otherwise.
+
+- Off: `createRosterPlayer` answers `forbidden` ("Players are added by the
+  league") for a team coach; league and org admins still add through it. The
+  web and mobile roster screens hide Add player (the roster response gains
+  an optional `canAddPlayers`; an older phone build shows the refusal
+  message instead). Reactivating a player the coach deactivated is still
+  allowed; adding a **guest** at the field is never affected.
+- On: coaches add as today, and in an organization league the service also
+  creates the person and the `league_players` row. It never asks the coach
+  to confirm a match — a likely match goes to the duplicates list for the
+  org admin.
+
+Either way everyone on a roster is in the registry.
 
 **Name and date of birth belong to the person** (*my call*). On a linked
 row, league admins' edits go through `fn_update_organization_player`; a team
@@ -364,6 +430,25 @@ by email. After that, within one person:
   carry different accounts, and `fn_unlink_player` clears nothing but the
   link, so a wrong match can never hand an account another child's data
   without a deliberate second step by a platform admin.
+
+**A refused merge raises an alert.** A merge is refused when the two people
+have different accounts or both hold a spot in the same league — whether an
+org admin asked for it or the join-time backfill's automatic match hit it.
+Each refusal is saved (new table `organization_player_merge_alerts`: the two
+people, the reason, who or what tried, open / resolved, service role only)
+and:
+
+- sends a push (`sendPush`) to the organization's admins and to the league
+  admins of every league either person has a spot in, naming the two players
+  and the reason;
+- shows as a "Needs attention" entry at the top of the registry's Possible
+  duplicates list for org admins, and as a banner on League Players for
+  those league admins (names and reason only; a league admin sees no details
+  of a person outside their league).
+
+An org admin resolves it by marking them different people, unlinking the
+wrongly matched row, or — after fixing the cause, such as two accounts for
+one child — merging again. Resolving clears the banner for everyone.
 
 ### 4. Age divisions and eligibility
 
@@ -453,12 +538,15 @@ Each phase ships on its own and leaves the app working.
    seats, create/attach league, the web league switcher and explicit-league
    pages, league navigation from the league's plan, `/me`
    `organizationRoles`, regenerated database types.
-2. **Player registry**: `organization_players`, links, registration through
-   the person, join-time backfill, duplicates and merge, ended spots, the
-   registry pages, the release hardening.
-3. **Age divisions and eligibility.**
-4. **Season rollover.**
-5. **Organization billing.** Independent of 2-4; can move earlier if a deal
+2. **Organization pages and visibility**: the `members` visibility value,
+   the organization's setting, the public `/o/[slug]` page.
+3. **Player registry**: `organization_players`, links, registration through
+   the person, the coaches-can-add setting, join-time backfill, duplicates,
+   merge and merge alerts, ended spots, the registry pages, family access
+   following the player, the release hardening.
+4. **Age divisions and eligibility.**
+5. **Season rollover.**
+6. **Organization billing.** Independent of 2-5; can move earlier if a deal
    needs it.
 
 ## Testing
