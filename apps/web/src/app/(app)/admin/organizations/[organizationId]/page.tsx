@@ -1,0 +1,85 @@
+import type { JSX } from 'react';
+import { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@/lib/supabase/server';
+import { getLeaguesForOrganization } from '@baseball/database';
+import { AttachLeagueForm, DetachLeagueForm } from './league-controls';
+
+export const metadata: Metadata = { title: 'Organization — Platform Admin' };
+
+export default async function PlatformAdminOrganizationPage({
+  params,
+}: {
+  params: { organizationId: string };
+}): Promise<JSX.Element> {
+  const auth = createServerClient();
+  const { data: { user } } = await auth.auth.getUser();
+  if (!user) redirect('/login');
+
+  const db = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );
+
+  const { data: profile } = await db
+    .from('user_profiles')
+    .select('is_platform_admin')
+    .eq('id', user.id)
+    .single();
+
+  if (!profile?.is_platform_admin) redirect('/admin');
+
+  const { data: organization } = await db
+    .from('organizations')
+    .select('id, name, state_code')
+    .eq('id', params.organizationId)
+    .maybeSingle();
+  if (!organization) notFound();
+
+  const [leagues, unattachedRead] = await Promise.all([
+    getLeaguesForOrganization(db, organization.id),
+    db.from('leagues').select('id, name').is('organization_id', null).order('name'),
+  ]);
+  const unattached = (unattachedRead.data ?? []) as Array<{ id: string; name: string }>;
+
+  return (
+    <div className="p-8 max-w-4xl">
+      <div className="flex items-center gap-3 mb-1">
+        <Link href="/admin/organizations" className="text-sm text-brand-700 hover:underline">
+          &larr; Organizations
+        </Link>
+      </div>
+      <h1 className="text-2xl font-bold text-gray-900 mt-3 mb-1">{organization.name}</h1>
+      {organization.state_code && <p className="text-gray-500 mb-8">{organization.state_code}</p>}
+
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mt-8 mb-3">Leagues</h2>
+      {leagues.length === 0 ? (
+        <p className="text-gray-400 text-sm">No leagues in this organization yet.</p>
+      ) : (
+        <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
+          {leagues.map((league) => (
+            <div key={league.id} className="flex items-start justify-between gap-4 px-4 py-3">
+              <Link href={`/admin/leagues/${league.id}`} className="font-medium text-gray-900 hover:underline">
+                {league.name}
+              </Link>
+              <DetachLeagueForm
+                organizationId={organization.id}
+                leagueId={league.id}
+                leagueName={league.name}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mt-10 mb-3">
+        Add existing league
+      </h2>
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
+        <AttachLeagueForm organizationId={organization.id} leagues={unattached} />
+      </div>
+    </div>
+  );
+}
