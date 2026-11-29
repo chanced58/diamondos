@@ -54,6 +54,7 @@ export default async function LeaguePlayersPage({
         {players.length} players · {freeAgentCount} free agents · {rosterTeams.length} teams
       </p>
       <LeaguePlayersTable
+        key={leagueId}
         leagueId={leagueId}
         players={players}
         teams={rosterTeams}

@@ -58,6 +58,7 @@ export default async function LeagueImportPage({
 
   return (
     <ImportWizardClient
+      key={leagueId}
       leagueId={leagueId}
       teams={platformTeams}
       opponentTeams={(opponentTeams ?? []) as { id: string; name: string; is_historical: boolean }[]}

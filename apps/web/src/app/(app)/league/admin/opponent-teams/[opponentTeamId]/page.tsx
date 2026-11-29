@@ -72,6 +72,7 @@ export default async function OpponentTeamPage({
       </div>
 
       <OpponentTeamRosterClient
+        key={league.id}
         team={{
           id: team.id,
           name: team.name,

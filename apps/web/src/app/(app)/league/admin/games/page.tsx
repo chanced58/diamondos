@@ -66,6 +66,7 @@ export default async function LeagueGamesPage({
         </p>
       </div>
       <LeagueGamesClient
+        key={league.id}
         leagueId={league.id}
         season={season}
         isLeagueAdmin={league.isLeagueAdmin}

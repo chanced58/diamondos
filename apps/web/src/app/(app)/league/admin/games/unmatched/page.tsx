@@ -38,7 +38,7 @@ export default async function UnmatchedPlayersPage({
       {placeholders.length === 0 ? (
         <p className="text-sm text-gray-500">Every player in your league games has been matched.</p>
       ) : (
-        <UnmatchedPlayersPanel placeholders={placeholders} rosters={rosters} showGame />
+        <UnmatchedPlayersPanel key={league.id} placeholders={placeholders} rosters={rosters} showGame />
       )}
     </div>
   );

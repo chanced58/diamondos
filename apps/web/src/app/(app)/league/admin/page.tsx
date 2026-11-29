@@ -84,6 +84,7 @@ export default async function LeagueAdminPage({
       <p className="text-gray-500 mb-6">{league.name}</p>
 
       <LeagueAdminClient
+        key={league.id}
         leagueId={league.id}
         leagueName={league.name}
         leagueDescription={league.description}
@@ -131,6 +132,7 @@ export default async function LeagueAdminPage({
           </p>
         ) : null}
         <HomePageSettingsForm
+          key={league.id}
           leagueId={league.id}
           canEdit={resolved.isLeagueAdmin}
           initialVisibility={(scoringRow?.visibility ?? 'public') as 'public' | 'signed_in'}
