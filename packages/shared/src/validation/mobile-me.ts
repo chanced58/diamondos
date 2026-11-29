@@ -41,6 +41,12 @@ export const meLeagueRoleSchema = z.object({
   role: z.enum(['league_admin', 'league_manager']),
 });
 
+export const meOrganizationRoleSchema = z.object({
+  organizationId: z.string(),
+  organizationName: z.string(),
+  organizationSlug: z.string(),
+});
+
 export const meResponseSchema = z.object({
   apiVersion: z.number().int(),
   user: z.object({
@@ -51,6 +57,8 @@ export const meResponseSchema = z.object({
   }),
   memberships: z.array(meTeamMembershipSchema),
   leagueRoles: z.array(meLeagueRoleSchema),
+  /** Optional so older web deploys still parse. */
+  organizationRoles: z.array(meOrganizationRoleSchema).optional(),
   /** Optional so older web deploys and older apps still parse. */
   minSupportedAppVersion: z.string().optional(),
   appUpdateUrl: z.string().optional(),
@@ -58,4 +66,5 @@ export const meResponseSchema = z.object({
 
 export type MeTeamMembership = z.infer<typeof meTeamMembershipSchema>;
 export type MeLeagueRole = z.infer<typeof meLeagueRoleSchema>;
+export type MeOrganizationRole = z.infer<typeof meOrganizationRoleSchema>;
 export type MeResponse = z.infer<typeof meResponseSchema>;
