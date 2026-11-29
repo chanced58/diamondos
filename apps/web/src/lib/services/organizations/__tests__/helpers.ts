@@ -9,20 +9,26 @@ export const ACTOR = 'actor-1';
 export const orgSeat: FakeResult = { data: { organizations: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball' } } };
 export const platformAdmin: FakeResult = { data: { is_platform_admin: true } };
 
-/** fakeDb plus `auth.admin.inviteUserByEmail` and readers for what was written. */
+/**
+ * fakeDb plus `auth.admin.inviteUserByEmail`, `rpc` (find_auth_user_id_by_email:
+ * no account unless `authLookup` says otherwise) and readers for what was written.
+ */
 export function orgDb(
   results: Record<string, FakeResult | FakeResult[] | FakeResultFor> = {},
   invite: { userId?: string; error?: unknown } = {},
+  authLookup: FakeResult = { data: null },
 ) {
   const fake = fakeDb(results);
   const inviteUserByEmail = jest.fn().mockResolvedValue(
     invite.error ? { data: { user: null }, error: invite.error } : { data: { user: { id: invite.userId ?? 'invited-1' } }, error: null },
   );
-  Object.assign(fake.db, { auth: { admin: { inviteUserByEmail } } });
+  const rpc = jest.fn().mockResolvedValue({ data: authLookup.data ?? null, error: authLookup.error ?? null });
+  Object.assign(fake.db, { auth: { admin: { inviteUserByEmail } }, rpc });
   const of = (table: string, op: FakeCall['op']) => fake.calls.filter((c) => c.table === table && c.op === op);
   return {
     ...fake,
     inviteUserByEmail,
+    rpc,
     insertedInto: (table: string) => of(table, 'insert').map((c) => c.payload),
     updatedIn: (table: string) => of(table, 'update').map((c) => ({ payload: c.payload, filters: c.filters })),
     deletedFrom: (table: string) => of(table, 'delete').map((c) => c.filters.id),

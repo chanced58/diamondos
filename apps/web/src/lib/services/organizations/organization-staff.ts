@@ -34,7 +34,9 @@ export interface SeatingContext {
 }
 
 /**
- * The account for `email`: an existing `user_profiles` row, else a new one
+ * The account for `email`: an existing `user_profiles` row, else an auth
+ * account with that email (`find_auth_user_id_by_email`: the profile email is
+ * written once and can go stale after an email change), else a new one
  * invited by email (with its profile written), as the platform league-create
  * action does. `invited` says which. Failures are logged with `context`'s ids.
  */
@@ -51,6 +53,13 @@ export async function resolveOrInviteUser(
     return serviceError('failed', 'Something went wrong. Please try again.');
   }
   if (existing) return serviceOk({ userId: (existing as { id: string }).id, invited: false });
+
+  const { data: authUserId, error: authLookupError } = await db.rpc('find_auth_user_id_by_email', { p_email: email });
+  if (authLookupError) {
+    console.error(`${logPrefix} step=auth-lookup:`, authLookupError);
+    return serviceError('failed', 'Something went wrong. Please try again.');
+  }
+  if (typeof authUserId === 'string' && authUserId) return serviceOk({ userId: authUserId, invited: false });
 
   const appOrigin = resolveAppOrigin();
   if (!appOrigin) return serviceError('unavailable', 'Invitations are unavailable: the site address is not configured.');

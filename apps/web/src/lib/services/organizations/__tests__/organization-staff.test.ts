@@ -44,6 +44,46 @@ describe('addOrganizationAdmin', () => {
     expect(insertedInto('organization_staff')).toEqual([{ organization_id: ORG_ID, user_id: 'new-1', is_active: true }]);
   });
 
+  it('seats an existing auth account whose profile email is stale, without inviting', async () => {
+    const { db, insertedInto, inviteUserByEmail, rpc } = orgDb(
+      {
+        'organization_staff.select': staff({ data: null }),
+        'user_profiles.select': byEmail(null),
+        'organization_staff.insert': { data: { id: STAFF_ID } },
+      },
+      {},
+      { data: 'u3' },
+    );
+
+    expect(await addOrganizationAdmin(db, ACTOR, { ...input, email: ' Ann@Example.com ' })).toEqual({
+      ok: true,
+      data: { staffId: STAFF_ID, invited: false },
+    });
+    expect(rpc).toHaveBeenCalledWith('find_auth_user_id_by_email', { p_email: 'ann@example.com' });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(insertedInto('organization_staff')).toEqual([{ organization_id: ORG_ID, user_id: 'u3', is_active: true }]);
+  });
+
+  it('answers failed when the auth account lookup fails, and logs no email', async () => {
+    const { db, insertedInto, inviteUserByEmail } = orgDb(
+      {
+        'organization_staff.select': staff({ data: null }),
+        'user_profiles.select': byEmail(null),
+      },
+      {},
+      { data: null, error: { message: 'rpc down' } },
+    );
+
+    const result = await addOrganizationAdmin(db, ACTOR, input);
+
+    expect(result).toEqual(expect.objectContaining({ ok: false, code: 'failed' }));
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(insertedInto('organization_staff')).toEqual([]);
+    const logged = (console.error as jest.Mock).mock.calls.flat().map(String).join(' ');
+    expect(logged).toContain('step=auth-lookup');
+    expect(logged).not.toContain('ann@example.com');
+  });
+
   it('reactivates an inactive seat instead of inserting a second', async () => {
     const { db, insertedInto, updatedIn } = orgDb({
       'organization_staff.select': staff({ data: { id: STAFF_ID, is_active: false } }),
