@@ -1,8 +1,9 @@
 'use client';
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { setActiveLeagueAction } from '@/lib/league-admin/active-league-actions';
+import { leagueSwitchDestination } from '@/lib/league-admin/league-switch-destination';
 
 export interface LeagueOption {
   id: string;
@@ -29,6 +30,7 @@ export function LeagueSwitcher({
   currentLeagueId?: string;
 }): JSX.Element | null {
   const router = useRouter();
+  const pathname = usePathname();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (options.length < 2) return null;
@@ -46,7 +48,12 @@ export function LeagueSwitcher({
         setError('Could not switch to that league.');
         return;
       }
-      router.refresh();
+      // A page that names its league in the URL would keep the old one on refresh.
+      // The query is read at switch time (not useSearchParams) so the sidebar
+      // never needs a Suspense boundary.
+      const destination = leagueSwitchDestination(pathname, new URLSearchParams(window.location.search), leagueId);
+      if (destination) router.push(destination);
+      else router.refresh();
     } catch (thrown) {
       console.error(`[league-switcher] switch failed league=${leagueId}:`, thrown);
       setError('Could not switch leagues. Please try again.');
