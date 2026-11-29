@@ -505,7 +505,7 @@ export function LeagueAdminClient({
                     <td className="py-3">
                       {t.isOpponentTeam ? (
                         <Link
-                          href={`/league/admin/opponent-teams/${t.teamId}`}
+                          href={`/league/admin/opponent-teams/${t.teamId}?leagueId=${encodeURIComponent(leagueId)}`}
                           className="font-medium text-brand-700 hover:underline"
                         >
                           {t.teamName}

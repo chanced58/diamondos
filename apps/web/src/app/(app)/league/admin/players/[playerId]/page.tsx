@@ -3,14 +3,16 @@ import { redirect, notFound } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getLeagueAccess } from '@/lib/league-access';
-import { getLeagueForStaff, getPlayerTransfers } from '@baseball/database';
+import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
+import { getPlayerTransfers } from '@baseball/database';
 import { TransferHistoryTimeline } from './TransferHistoryTimeline';
 
 export default async function PlayerDetailPage({
   params,
+  searchParams,
 }: {
   params: { playerId: string };
+  searchParams: { leagueId?: string };
 }): Promise<JSX.Element | null> {
   const auth = createServerClient();
   const { data: { user } } = await auth.auth.getUser();
@@ -21,11 +23,8 @@ export default async function PlayerDetailPage({
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 
-  const staffLeague = await getLeagueForStaff(db, user.id);
+  const staffLeague = await resolveAdminLeague(auth, db, user.id, searchParams.leagueId);
   if (!staffLeague) redirect('/dashboard');
-
-  const access = await getLeagueAccess(staffLeague.id, user.id);
-  if (!access.isLeagueStaff) redirect('/dashboard');
 
   const { data: lp } = await db
     .from('league_players')
@@ -65,7 +64,7 @@ export default async function PlayerDetailPage({
 
   return (
     <div className="p-8 max-w-3xl space-y-6">
-      <Link href="/league/admin/players" className="text-sm text-brand-700 hover:underline">
+      <Link href={`/league/admin/players?leagueId=${encodeURIComponent(staffLeague.id)}`} className="text-sm text-brand-700 hover:underline">
         ← Back to League Players
       </Link>
       <header>

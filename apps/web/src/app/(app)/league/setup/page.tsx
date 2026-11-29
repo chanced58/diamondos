@@ -2,12 +2,16 @@ import type { JSX } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getLeagueForStaff } from '@baseball/database';
+import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { LeagueSetupWizard } from './league-setup-wizard';
 
 export const metadata = { title: 'League Setup' };
 
-export default async function LeagueSetupPage(): Promise<JSX.Element> {
+export default async function LeagueSetupPage({
+  searchParams,
+}: {
+  searchParams: { leagueId?: string };
+}): Promise<JSX.Element> {
   const supabase = createServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
@@ -17,9 +21,10 @@ export default async function LeagueSetupPage(): Promise<JSX.Element> {
 
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey);
 
-  const league = await getLeagueForStaff(db, user.id);
-  if (!league) redirect('/dashboard');
-  if (league.setup_completed_at) redirect('/league/admin');
+  const resolved = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId);
+  if (!resolved) redirect('/dashboard');
+  const league = resolved.seat;
+  if (league.setup_completed_at) redirect(`/league/admin?leagueId=${encodeURIComponent(league.id)}`);
 
   return (
     <div className="min-h-screen flex items-start justify-center bg-gray-50 py-12 px-4">

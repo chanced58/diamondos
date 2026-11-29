@@ -3,20 +3,21 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getActiveTeam } from '@/lib/active-team';
-import { getActiveLeague } from '@/lib/active-league';
-import { getLeagueAccess } from '@/lib/league-access';
+import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import {
   getLeagueTeamsAll,
   getLeagueDivisions,
-  getLeagueForStaff,
   getLeaguePlayers,
 } from '@baseball/database';
 import { LeaguePlayersTable } from './LeaguePlayersTable';
 
 export const metadata: Metadata = { title: 'League Players' };
 
-export default async function LeaguePlayersPage(): Promise<JSX.Element | null> {
+export default async function LeaguePlayersPage({
+  searchParams,
+}: {
+  searchParams: { leagueId?: string };
+}): Promise<JSX.Element | null> {
   const auth = createServerClient();
   const { data: { user } } = await auth.auth.getUser();
   if (!user) redirect('/login');
@@ -26,17 +27,9 @@ export default async function LeaguePlayersPage(): Promise<JSX.Element | null> {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 
-  const activeTeam = await getActiveTeam(auth, user.id);
-  let leagueId: string | null =
-    activeTeam ? (await getActiveLeague(activeTeam.id))?.id ?? null : null;
-  if (!leagueId) {
-    const staffLeague = await getLeagueForStaff(db, user.id);
-    leagueId = staffLeague?.id ?? null;
-  }
-  if (!leagueId) redirect('/dashboard');
-
-  const access = await getLeagueAccess(leagueId, user.id);
-  if (!access.isLeagueStaff) redirect('/dashboard');
+  const league = await resolveAdminLeague(auth, db, user.id, searchParams.leagueId);
+  if (!league) redirect('/dashboard');
+  const leagueId = league.id;
 
   const [players, teams, divisions] = await Promise.all([
     getLeaguePlayers(db, leagueId),
@@ -65,7 +58,7 @@ export default async function LeaguePlayersPage(): Promise<JSX.Element | null> {
         players={players}
         teams={rosterTeams}
         divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}
-        canEdit={access.isLeagueAdmin}
+        canEdit={league.isLeagueAdmin}
       />
     </div>
   );

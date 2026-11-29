@@ -4,17 +4,17 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getActiveTeam } from '@/lib/active-team';
-import { getActiveLeague } from '@/lib/active-league';
-import { getLeagueAccess } from '@/lib/league-access';
+import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { OpponentTeamRosterClient } from './OpponentTeamRosterClient';
 
 export const metadata: Metadata = { title: 'Manage Opponent Team' };
 
 export default async function OpponentTeamPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ opponentTeamId: string }>;
+  searchParams: { leagueId?: string };
 }): Promise<JSX.Element | null> {
   const { opponentTeamId } = await params;
 
@@ -22,19 +22,14 @@ export default async function OpponentTeamPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
-  const activeTeam = await getActiveTeam(supabase, user.id);
-  if (!activeTeam) redirect('/dashboard');
-
-  const league = await getActiveLeague(activeTeam.id);
-  if (!league) redirect('/league');
-
-  const access = await getLeagueAccess(league.id, user.id);
-  if (!access.isLeagueAdmin) redirect('/league');
-
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
+
+  const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId);
+  if (!league || !league.isLeagueAdmin) redirect('/league');
+  const leagueAdminHref = `/league/admin?leagueId=${encodeURIComponent(league.id)}`;
 
   // Fetch opponent team — must belong to this league
   const { data: team } = await db
@@ -43,7 +38,7 @@ export default async function OpponentTeamPage({
     .eq('id', opponentTeamId)
     .single();
 
-  if (!team || team.league_id !== league.id) redirect('/league/admin');
+  if (!team || team.league_id !== league.id) redirect(leagueAdminHref);
 
   // Fetch active players
   const { data: rawPlayers } = await db
@@ -66,7 +61,7 @@ export default async function OpponentTeamPage({
   return (
     <div className="p-8 max-w-2xl">
       <div className="mb-6">
-        <Link href="/league/admin" className="text-sm text-brand-700 hover:underline">
+        <Link href={leagueAdminHref} className="text-sm text-brand-700 hover:underline">
           &larr; Back to league admin
         </Link>
         <h1 className="text-2xl font-bold text-gray-900 mt-2">{team.name}</h1>

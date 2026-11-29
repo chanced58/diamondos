@@ -3,13 +3,15 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getTeamsForUser, getLeagueForStaff } from '@baseball/database';
+import { getTeamsForUser, getLeagueSeatsForUser } from '@baseball/database';
 import type { TeamSummary } from '@baseball/database';
 import type { ReactNode } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 import { getActiveLeague } from '@/lib/active-league';
 import { getLeagueAccess } from '@/lib/league-access';
+import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
+import { pickLeagueSeat, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 
@@ -80,21 +82,23 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     await ensureChannelMembership(db, user.id, [activeTeam.id]);
   }
 
-  // League admin detection: check if the user is league staff (with or without a team).
-  // Used for setup redirect and for providing league context to the sidebar.
-  let staffLeague: Awaited<ReturnType<typeof getLeagueForStaff>> = null;
+  // League staff detection: the user's league seats (with or without a team).
+  // Used for the setup redirect and for providing league context to the sidebar.
+  let staffSeats: Awaited<ReturnType<typeof getLeagueSeatsForUser>> = [];
   if (!isPlatformAdmin && db) {
     try {
-      staffLeague = await getLeagueForStaff(db, user.id);
-    } catch {
+      staffSeats = await getLeagueSeatsForUser(db, user.id);
+    } catch (err) {
       // Non-fatal — fall through to normal flow
+      console.error(`[app-layout] league seats lookup failed user=${user.id}:`, err);
     }
   }
 
-  // Redirect to setup wizard if league admin hasn't completed setup.
+  // Redirect to setup wizard if a sole league hasn't completed setup.
   // Note: redirect() must be OUTSIDE try/catch — it throws a NEXT_REDIRECT error.
-  if (!activeTeam && staffLeague && !staffLeague.setup_completed_at) {
-    redirect('/league/setup');
+  const setupRedirect = shouldRedirectToSetup({ hasActiveTeam: !!activeTeam, seats: staffSeats });
+  if (setupRedirect) {
+    redirect(setupRedirect);
   }
 
   // Use the active-team-id cookie (set by middleware when visiting /teams/[id]/*)
@@ -120,12 +124,16 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   }
 
   // Resolve league context and subscription tier for the active team.
-  // For standalone league admins (no team), use the staffLeague directly.
+  // For standalone league staff (no team league), use one of their seats.
   let league = activeTeam ? await getActiveLeague(activeTeam.id) : null;
   const subscriptionTier = activeTeam ? await getTeamTier(activeTeam.id) : null;
 
-  // Fallback: if user has no team but IS league staff with completed setup,
-  // use their staff league for sidebar context.
+  // Fallback: if the active team has no league but the user IS league staff,
+  // use the league they work on (remembered choice, else first seat) when it
+  // has completed setup.
+  const staffLeague = league
+    ? null
+    : pickLeagueSeat(staffSeats, { rememberedLeagueId: readActiveLeagueId() });
   if (!league && staffLeague && staffLeague.setup_completed_at) {
     league = {
       id: staffLeague.id,

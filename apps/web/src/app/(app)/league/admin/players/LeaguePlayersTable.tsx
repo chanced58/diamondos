@@ -142,7 +142,7 @@ export function LeaguePlayersTable({
               return (
                 <tr key={p.player.id} className={isFree ? 'bg-amber-50/40' : ''}>
                   <td className="px-4 py-3">
-                    <Link href={`/league/admin/players/${p.player.id}`} className="font-medium text-gray-900 hover:underline">
+                    <Link href={`/league/admin/players/${p.player.id}?leagueId=${encodeURIComponent(leagueId)}`} className="font-medium text-gray-900 hover:underline">
                       {p.player.first_name} {p.player.last_name}
                     </Link>
                     {p.player.primary_position && (

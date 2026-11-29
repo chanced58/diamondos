@@ -143,7 +143,7 @@ export function LeagueSetupWizard({ leagueId, initialName, initialStateCode }: P
         return;
       }
 
-      router.push('/league/admin');
+      router.push(`/league/admin?leagueId=${encodeURIComponent(leagueId)}`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
