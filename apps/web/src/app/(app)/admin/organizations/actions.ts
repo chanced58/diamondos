@@ -16,7 +16,10 @@ function serviceDb() {
 
 async function currentUserId(): Promise<{ userId: string } | { error: string }> {
   const { data: { user }, error } = await createServerClient().auth.getUser();
-  if (error) return { error: `Auth error: ${error.message}` };
+  if (error) {
+    console.error('[admin-organizations] auth lookup failed:', error);
+    return { error: 'Could not verify your session. Please log in again.' };
+  }
   if (!user) return { error: 'Not authenticated — please log in again.' };
   return { userId: user.id };
 }

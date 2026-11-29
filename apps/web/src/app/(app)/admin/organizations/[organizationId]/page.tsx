@@ -31,17 +31,24 @@ export default async function PlatformAdminOrganizationPage({
 
   if (!profile?.is_platform_admin) redirect('/admin');
 
-  const { data: organization } = await db
+  const { data: organization, error: organizationError } = await db
     .from('organizations')
     .select('id, name, state_code')
     .eq('id', params.organizationId)
     .maybeSingle();
+  if (organizationError) {
+    console.error(`[admin-organizations] organization read failed organization=${params.organizationId}:`, organizationError);
+    throw new Error('Could not load the organization.');
+  }
   if (!organization) notFound();
 
   const [leagues, unattachedRead] = await Promise.all([
     getLeaguesForOrganization(db, organization.id),
     db.from('leagues').select('id, name').is('organization_id', null).order('name'),
   ]);
+  if (unattachedRead.error) {
+    console.error(`[admin-organizations] unattached leagues read failed organization=${organization.id}:`, unattachedRead.error);
+  }
   const unattached = (unattachedRead.data ?? []) as Array<{ id: string; name: string }>;
 
   return (
@@ -78,7 +85,11 @@ export default async function PlatformAdminOrganizationPage({
         Add existing league
       </h2>
       <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <AttachLeagueForm organizationId={organization.id} leagues={unattached} />
+        {unattachedRead.error ? (
+          <p className="text-sm text-red-600">Couldn&apos;t load leagues. Refresh to try again.</p>
+        ) : (
+          <AttachLeagueForm organizationId={organization.id} leagues={unattached} />
+        )}
       </div>
     </div>
   );
