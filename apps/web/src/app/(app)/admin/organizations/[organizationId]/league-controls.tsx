@@ -41,6 +41,7 @@ export function AttachLeagueForm({
       <div className="flex items-center gap-3">
         <select
           name="leagueId"
+          aria-label="League to add"
           required
           defaultValue=""
           className="flex-1 border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500"

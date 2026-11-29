@@ -23,11 +23,15 @@ export default async function PlatformAdminOrganizationPage({
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 
-  const { data: profile } = await db
+  const { data: profile, error: profileError } = await db
     .from('user_profiles')
     .select('is_platform_admin')
     .eq('id', user.id)
-    .single();
+    .maybeSingle();
+  if (profileError) {
+    console.error(`[admin-organizations] platform admin check failed (organization page) user=${user.id}:`, profileError);
+    throw new Error('Could not check platform admin access.');
+  }
 
   if (!profile?.is_platform_admin) redirect('/admin');
 

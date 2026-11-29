@@ -26,15 +26,15 @@ export function CreateOrganizationForm(): JSX.Element {
   return (
     <form action={formAction} className="space-y-5">
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
+        <label htmlFor="org-name" className="block text-sm font-medium text-gray-700 mb-1">
           Organization name <span className="text-red-500">*</span>
         </label>
-        <input type="text" name="name" placeholder="Texas Youth Baseball" required className={INPUT} />
+        <input id="org-name" type="text" name="name" placeholder="Texas Youth Baseball" required className={INPUT} />
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">State</label>
-        <input type="text" name="stateCode" placeholder="TX" maxLength={2} className={`${INPUT} w-24`} />
+        <label htmlFor="org-state-code" className="block text-sm font-medium text-gray-700 mb-1">State</label>
+        <input id="org-state-code" type="text" name="stateCode" placeholder="TX" maxLength={2} className={`${INPUT} w-24`} />
       </div>
 
       <div className="border-t border-gray-200 pt-5 mt-5">
@@ -44,19 +44,19 @@ export function CreateOrganizationForm(): JSX.Element {
         </p>
         <div className="space-y-3">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="org-admin-email" className="block text-sm font-medium text-gray-700 mb-1">
               Admin email <span className="text-red-500">*</span>
             </label>
-            <input type="email" name="adminEmail" placeholder="admin@organization.org" required className={INPUT} />
+            <input id="org-admin-email" type="email" name="adminEmail" placeholder="admin@organization.org" required className={INPUT} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">First name</label>
-              <input type="text" name="adminFirstName" placeholder="Jane" className={INPUT} />
+              <label htmlFor="org-admin-first-name" className="block text-sm font-medium text-gray-700 mb-1">First name</label>
+              <input id="org-admin-first-name" type="text" name="adminFirstName" placeholder="Jane" className={INPUT} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Last name</label>
-              <input type="text" name="adminLastName" placeholder="Doe" className={INPUT} />
+              <label htmlFor="org-admin-last-name" className="block text-sm font-medium text-gray-700 mb-1">Last name</label>
+              <input id="org-admin-last-name" type="text" name="adminLastName" placeholder="Doe" className={INPUT} />
             </div>
           </div>
         </div>
