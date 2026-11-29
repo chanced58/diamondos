@@ -223,6 +223,11 @@ export type LeagueSeat = LeagueSummary & {
   current_season: string | null;
 };
 
+/** Machine-independent ascending text order. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
  * Order seats by organization name (standalone leagues last), then league
  * name, then league id, so "first seat" is stable.
@@ -234,10 +239,10 @@ export function sortLeagueSeats<T extends { id: string; name: string; organizati
     if (a.organization_name !== b.organization_name) {
       if (a.organization_name === null) return 1;
       if (b.organization_name === null) return -1;
-      const byOrg = a.organization_name.localeCompare(b.organization_name);
+      const byOrg = compareText(a.organization_name, b.organization_name);
       if (byOrg !== 0) return byOrg;
     }
-    return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    return compareText(a.name, b.name) || compareText(a.id, b.id);
   });
 }
 
