@@ -98,6 +98,36 @@ describe('loadMe', () => {
     expect(meResponseSchema.parse(me)).toEqual(me);
   });
 
+  it('returns the organizations the user administers', async () => {
+    const { db } = fakeDb({
+      team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
+      organization_staff: [{
+        data: [{ organizations: { id: 'org-1', name: 'Boise Little League', slug: 'boise-little-league' } }],
+      }],
+    });
+
+    const me = await loadMe(db, USER);
+
+    expect(me.organizationRoles).toEqual([
+      { organizationId: 'org-1', organizationName: 'Boise Little League', organizationSlug: 'boise-little-league' },
+    ]);
+    expect(meResponseSchema.parse(me)).toEqual(me);
+  });
+
+  it('returns an empty list when the organization read fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { db } = fakeDb({
+      team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
+      organization_staff: [{ data: null, error: { message: 'boom' } }],
+    });
+
+    const me = await loadMe(db, USER);
+
+    expect(me.organizationRoles).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('should self-heal a user with no memberships and return the healed team', async () => {
     mockHeal.mockResolvedValue({ id: 'team-a' });
     const { db } = fakeDb({

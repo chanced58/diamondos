@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import type { Feature, MeLeagueRole } from '@baseball/shared';
+import type { Feature, MeLeagueRole, MeOrganizationRole } from '@baseball/shared';
 import { getSupabaseClient } from '../lib/supabase';
 import { isApiError } from '../lib/api-client';
 import {
@@ -49,6 +49,8 @@ interface RoleContextValue {
   features: Feature[];
   /** The user's active league staff roles, from `/me`. */
   leagueRoles: MeLeagueRole[];
+  /** Organizations the user administers, from `/me` (managed on the web). */
+  organizationRoles: MeOrganizationRole[];
   isLeagueAdmin: boolean;
   /** Oldest app version the server still supports, from `/me` (null when unknown). */
   minSupportedAppVersion: string | null;
@@ -75,6 +77,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [memberships, setMemberships] = useState<TeamMembership[]>([]);
   const [leagueRoles, setLeagueRoles] = useState<MeLeagueRole[]>([]);
+  const [organizationRoles, setOrganizationRoles] = useState<MeOrganizationRole[]>([]);
   const [appVersionInfo, setAppVersionInfo] = useState<AppVersionInfo>(NO_APP_VERSION_INFO);
   const [activeTeamId, setActiveTeamIdState] = useState<string | null>(null);
   // Bumped when the sync engine sees the user join or leave a team, so the
@@ -99,6 +102,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       sourceRef.current = null;
       setMemberships([]);
       setLeagueRoles([]);
+      setOrganizationRoles([]);
       setAppVersionInfo(NO_APP_VERSION_INFO);
       setActiveTeamIdState(null);
       setLoading(false);
@@ -129,7 +133,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       // hydrate or the cache below) — a failed fetch then keeps them.
       let published = isRefresh;
       let publishedFromMe = isRefresh && sourceRef.current === 'me';
-      const publish = (mapped: TeamMembership[], roles: MeLeagueRole[], versionInfo: AppVersionInfo) => {
+      const publish = (mapped: TeamMembership[], roles: MeLeagueRole[], orgRoles: MeOrganizationRole[], versionInfo: AppVersionInfo) => {
         const keepCurrent = published;
         hydratedUserIdRef.current = user.id;
         sourceRef.current = 'me';
@@ -137,6 +141,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         publishedFromMe = true;
         setMemberships(mapped);
         setLeagueRoles(roles);
+        setOrganizationRoles(orgRoles);
         setAppVersionInfo(versionInfo);
         // A reload keeps the team the user is looking at, if they still have it.
         setActiveTeamIdState((current) =>
@@ -150,13 +155,13 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       if (!isRefresh) {
         const cached = await readCachedMe(user.id);
         if (cancelled) return;
-        if (cached) publish(mapMeMemberships(cached.memberships), cached.leagueRoles, appVersionInfoFrom(cached));
+        if (cached) publish(mapMeMemberships(cached.memberships), cached.leagueRoles, cached.organizationRoles ?? [], appVersionInfoFrom(cached));
       }
 
       try {
         const me = await fetchMe();
         if (cancelled) return;
-        publish(mapMeMemberships(me.memberships), me.leagueRoles, appVersionInfoFrom(me));
+        publish(mapMeMemberships(me.memberships), me.leagueRoles, me.organizationRoles ?? [], appVersionInfoFrom(me));
         void writeCachedMe(me);
         return;
       } catch (err) {
@@ -218,6 +223,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         ? mapTeamMemberships(rows, playerIdByTeam, new Set(current.filter((m) => m.isTournamentTeam).map((m) => m.teamId)))
         : mapped);
       setLeagueRoles([]);
+      setOrganizationRoles([]);
       setAppVersionInfo(NO_APP_VERSION_INFO);
       setActiveTeamIdState((current) => pickActive(isRefresh ? current : null));
       setLoading(false);
@@ -291,11 +297,12 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       isCoachSomewhere,
       features,
       leagueRoles,
+      organizationRoles,
       isLeagueAdmin,
       minSupportedAppVersion: appVersionInfo.minSupportedAppVersion,
       appUpdateUrl: appVersionInfo.appUpdateUrl,
     }),
-    [loading, memberships, activeTeam, setActiveTeamId, isCoachSomewhere, features, leagueRoles, isLeagueAdmin, appVersionInfo],
+    [loading, memberships, activeTeam, setActiveTeamId, isCoachSomewhere, features, leagueRoles, organizationRoles, isLeagueAdmin, appVersionInfo],
   );
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;

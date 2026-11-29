@@ -17,7 +17,7 @@ const LEAGUE_ROLE_LABELS = { league_admin: 'League admin', league_manager: 'Leag
  */
 export default function MoreScreen() {
   const { user, signOut } = useAuth();
-  const { leagueRoles, memberships } = useRole();
+  const { leagueRoles, organizationRoles, memberships } = useRole();
   const isCoach = useCan('team.coach');
   // As on the web, training is for anyone with a coaching role on any team.
   const offersTraining = memberships.some((m) => TRAINING_ROLES.includes(m.role));
@@ -97,6 +97,21 @@ export default function MoreScreen() {
                 title={role.leagueName}
                 subtitle={LEAGUE_ROLE_LABELS[role.role]}
                 onPress={() => router.push({ pathname: '/(tabs)/more/league-admin/[leagueId]', params: { leagueId: role.leagueId } })}
+              />
+            ))}
+          </ListGroup>
+        </>
+      )}
+
+      {hasWeb && organizationRoles.length > 0 && (
+        <>
+          <SectionHeader title="Organization admin" />
+          <ListGroup>
+            {organizationRoles.map((org) => (
+              <ListRow
+                key={org.organizationId}
+                title={`${org.organizationName} · opens on the web`}
+                onPress={() => void openOnWeb(`/organization/${encodeURIComponent(org.organizationSlug)}`)}
               />
             ))}
           </ListGroup>
