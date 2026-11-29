@@ -12,7 +12,7 @@ import { getActiveLeague } from '@/lib/active-league';
 import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
 import { PATHNAME_HEADER } from '@/lib/request-path';
-import { pickLeagueSeat, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
+import { pickSidebarLeague, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
 import { resolveLeagueTier } from '@/lib/league-tier';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
@@ -130,28 +130,17 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     }
   }
 
-  // Resolve league context and subscription tier for the active team.
-  // For standalone league staff (no team league), use one of their seats.
-  let league = activeTeam ? await getActiveLeague(activeTeam.id) : null;
+  // The sidebar's league — one choice that the links, plan, access and the
+  // switcher all follow: the remembered seat (the switcher's cookie), else the
+  // active team's league, else the first seat. A seat not set up yet stays
+  // picked; League Admin sends it to the wizard.
+  const teamLeague = activeTeam ? await getActiveLeague(activeTeam.id) : null;
   const subscriptionTier = activeTeam ? await getTeamTier(activeTeam.id) : null;
-
-  // Fallback: if the active team has no league but the user IS league staff,
-  // use the league they work on (remembered choice, else first seat) when it
-  // has completed setup.
-  const staffLeague = league
-    ? null
-    : pickLeagueSeat(staffSeats, { rememberedLeagueId: readActiveLeagueId() });
-  if (!league && staffLeague && staffLeague.setup_completed_at) {
-    league = {
-      id: staffLeague.id,
-      name: staffLeague.name,
-      description: staffLeague.description,
-      logo_url: staffLeague.logo_url,
-      state_code: staffLeague.state_code,
-      setup_completed_at: staffLeague.setup_completed_at,
-      slug: staffLeague.slug,
-    };
-  }
+  const league = pickSidebarLeague({
+    seats: staffSeats,
+    rememberedLeagueId: readActiveLeagueId(),
+    teamLeague,
+  });
 
   // The shown league's plan, the leagues the user can switch between, and
   // their organizations. Each read is non-fatal.

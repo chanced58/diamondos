@@ -101,7 +101,8 @@ export function Sidebar({
       label: 'Roster',
       icon: <Icon.team />,
     },
-    ...(leagueId && canLeague
+    // /league is the team's league page; it sends a user with no team away.
+    ...(leagueId && canLeague && teamId
       ? [{ href: '/league', label: leagueName ?? 'League', icon: <Icon.admin /> }]
       : []),
     ...(leagueId && canLeague && leagueSlug
@@ -212,7 +213,9 @@ export function Sidebar({
         </Link>
       )}
 
-      {!isAdminPanel && canLeague && (
+      {/* Reachable for anyone with 2+ seats, whatever the picked league's plan,
+          so switching to a free or not-yet-set-up league never strands them. */}
+      {!isAdminPanel && leagueOptions.length > 1 && (
         <div style={{ marginTop: 14 }}>
           <LeagueSwitcher options={leagueOptions} currentLeagueId={leagueId} />
         </div>

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLeagueSeatsForUser } from '@baseball/database';
+import type { LeagueSummary } from '@baseball/database';
 import { getActiveLeague } from '@/lib/active-league';
 import { getActiveTeam } from '@/lib/active-team';
 import { getLeagueAccess } from '@/lib/league-access';
@@ -47,6 +48,25 @@ export function pickAdminSeat(seats: LeagueSeat[], hints: LeagueSeatHints): Leag
   if (!picked || picked.role === 'league_admin') return picked;
   if (hints.requestedLeagueId && picked.id === hints.requestedLeagueId) return picked;
   return seats.find((seat) => seat.role === 'league_admin') ?? picked;
+}
+
+/**
+ * Pure: the league the app sidebar shows (and the switcher marks current).
+ * The remembered seat (`active-league-id` cookie, only when the user still
+ * holds it), then the active team's league, then the first seat. A seat that
+ * is not set up yet is kept, so switching to it never hides the switcher;
+ * League Admin sends it to the setup wizard. Null with no seat and no team
+ * league.
+ */
+export function pickSidebarLeague(input: {
+  seats: LeagueSeat[];
+  rememberedLeagueId: string | null | undefined;
+  teamLeague: LeagueSummary | null;
+}): LeagueSummary | null {
+  const remembered = input.rememberedLeagueId
+    ? input.seats.find((seat) => seat.id === input.rememberedLeagueId)
+    : undefined;
+  return remembered ?? input.teamLeague ?? input.seats[0] ?? null;
 }
 
 const SETUP_PATH = '/league/setup';

@@ -79,6 +79,20 @@ export async function createOrganizationLeagueAction(
 
   const { leagueId } = outcome.result.data;
   revalidatePath(pagePath(orgSlug));
-  await setActiveLeagueAction(leagueId);
+  // The wizard URL carries the league id, so the cookie only remembers it: a
+  // refusal or failure is logged and the redirect still goes ahead.
+  try {
+    const remembered = await setActiveLeagueAction(leagueId);
+    if (!remembered.ok) {
+      console.error(
+        `[organizations] remember new league refused organization=${input.organizationId} league=${leagueId}`,
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[organizations] remember new league failed organization=${input.organizationId} league=${leagueId}:`,
+      err,
+    );
+  }
   redirect(`/league/setup?leagueId=${encodeURIComponent(leagueId)}`);
 }

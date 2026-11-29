@@ -75,10 +75,13 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
   function handleOpenLeague(leagueId: string): void {
     begin();
     startTransition(async () => {
+      // The query parameter below still selects the league; the cookie only
+      // remembers it, so a refusal or failure is logged and the page opens anyway.
       try {
-        await setActiveLeagueAction(leagueId);
-      } catch {
-        // The query parameter below still selects the league; the cookie only remembers it.
+        const result = await setActiveLeagueAction(leagueId);
+        if (!result.ok) console.error(`[organizations] remember league refused league=${leagueId}`);
+      } catch (thrown) {
+        console.error(`[organizations] remember league failed league=${leagueId}:`, thrown);
       }
       router.push(`/league/admin?leagueId=${encodeURIComponent(leagueId)}`);
     });

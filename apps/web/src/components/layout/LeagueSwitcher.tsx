@@ -1,6 +1,6 @@
 'use client';
 import type { JSX } from 'react';
-import { useTransition } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { setActiveLeagueAction } from '@/lib/league-admin/active-league-actions';
 
@@ -29,16 +29,30 @@ export function LeagueSwitcher({
   currentLeagueId?: string;
 }): JSX.Element | null {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (options.length < 2) return null;
 
   const isListed = options.some((option) => option.id === currentLeagueId);
 
-  function handleChange(leagueId: string): void {
+  async function handleChange(leagueId: string): Promise<void> {
     if (!leagueId) return;
-    startTransition(() => {
-      void setActiveLeagueAction(leagueId).then(() => router.refresh());
-    });
+    setPending(true);
+    setError(null);
+    try {
+      const result = await setActiveLeagueAction(leagueId);
+      if (!result.ok) {
+        console.error(`[league-switcher] switch refused league=${leagueId}`);
+        setError('Could not switch to that league.');
+        return;
+      }
+      router.refresh();
+    } catch (thrown) {
+      console.error(`[league-switcher] switch failed league=${leagueId}:`, thrown);
+      setError('Could not switch leagues. Please try again.');
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -50,7 +64,7 @@ export function LeagueSwitcher({
         id="league-switcher"
         value={isListed ? currentLeagueId : ''}
         disabled={pending}
-        onChange={(event) => handleChange(event.target.value)}
+        onChange={(event) => void handleChange(event.target.value)}
         className="w-full rounded-md border border-gray-300 bg-white text-gray-900 text-sm px-2 py-1"
       >
         {!isListed && (
@@ -68,6 +82,11 @@ export function LeagueSwitcher({
           </optgroup>
         ))}
       </select>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
