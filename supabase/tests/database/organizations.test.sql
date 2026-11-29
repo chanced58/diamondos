@@ -1,7 +1,7 @@
 BEGIN;
-SELECT plan(12);
+SELECT plan(14);
 
--- Users: 1 organization admin, 2 coach, 3 stranger.
+-- Users: 1 organization admin, 2 coach (league admin of leagues 2 and 3), 3 stranger.
 -- Email-provider signups pass enforce_invite_only_signup.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 SELECT ('71000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000',
@@ -18,10 +18,16 @@ INSERT INTO public.organization_staff (organization_id, user_id) VALUES
   ('72000000-0000-4000-8000-000000000001', '71000000-0000-4000-8000-000000000001'),
   ('72000000-0000-4000-8000-000000000002', '71000000-0000-4000-8000-000000000001');
 
--- League 1 counts team-created games (schedules_games false); league 2 schedules its own.
+-- League 1 counts team-created games (schedules_games false); leagues 2 and 3 schedule their own.
 INSERT INTO public.leagues (id, name, slug, created_by, schedules_games) VALUES
   ('73000000-0000-4000-8000-000000000001', 'Org Team Game League', 'org-team-game-league-test', '71000000-0000-4000-8000-000000000001', false),
-  ('73000000-0000-4000-8000-000000000002', 'Org Scheduled League', 'org-scheduled-league-test', '71000000-0000-4000-8000-000000000001', true);
+  ('73000000-0000-4000-8000-000000000002', 'Org Scheduled League', 'org-scheduled-league-test', '71000000-0000-4000-8000-000000000001', true),
+  ('73000000-0000-4000-8000-000000000003', 'Org Outside League', 'org-outside-league-test', '71000000-0000-4000-8000-000000000002', true);
+
+-- The coach is league admin of leagues 2 and 3.
+INSERT INTO public.league_staff (league_id, user_id, role) VALUES
+  ('73000000-0000-4000-8000-000000000002', '71000000-0000-4000-8000-000000000002', 'league_admin'),
+  ('73000000-0000-4000-8000-000000000003', '71000000-0000-4000-8000-000000000002', 'league_admin');
 
 -- A league-owned opponent team.
 INSERT INTO public.opponent_teams (id, league_id, name, created_by)
@@ -75,6 +81,20 @@ SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000001
 SELECT is((SELECT count(*)::int FROM public.organizations), 1, 'org admin sees their organization');
 SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000003', true);
 SELECT is((SELECT count(*)::int FROM public.organizations), 0, 'an unrelated user sees none');
+
+-- Only DiamondOS moves a league into or out of an organization: the coach is
+-- league admin of league 2 (in the organization) and league 3 (not in one).
+SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000002', true);
+SELECT throws_ok(
+  $$UPDATE public.leagues SET organization_id = '72000000-0000-4000-8000-000000000001'
+    WHERE id = '73000000-0000-4000-8000-000000000003'$$,
+  'P0001', 'Only DiamondOS can move a league into or out of an organization.',
+  'a league admin cannot move their league into an organization');
+SELECT throws_ok(
+  $$UPDATE public.leagues SET organization_id = NULL
+    WHERE id = '73000000-0000-4000-8000-000000000002'$$,
+  'P0001', 'Only DiamondOS can move a league into or out of an organization.',
+  'a league admin cannot take their league out of an organization');
 RESET ROLE;
 
 SELECT * FROM finish();

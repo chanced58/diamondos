@@ -228,6 +228,39 @@ create trigger league_members_guard_organization_rules
   before insert or update on public.league_members
   for each row execute function public.guard_organization_league_members();
 
+-- Only DiamondOS moves a league into or out of an organization. League staff
+-- may update their league row under RLS, so without this they could attach it
+-- to any organization or detach it. Service-role calls (no auth.uid()) and
+-- platform admins pass, as in leagues_guard_scoring_settings_update.
+create or replace function public.guard_league_organization_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.organization_id is null then
+      return new;
+    end if;
+  elsif new.organization_id is not distinct from old.organization_id then
+    return new;
+  end if;
+
+  if auth.uid() is null or public.is_platform_admin() then
+    return new;
+  end if;
+
+  raise exception 'Only DiamondOS can move a league into or out of an organization.'
+    using errcode = 'P0001', hint = 'organization_change_not_allowed';
+end;
+$$;
+
+create trigger leagues_guard_organization_change
+  before insert or update of organization_id on public.leagues
+  for each row execute function public.guard_league_organization_change();
+
+revoke execute on function public.guard_league_organization_change() from public, anon, authenticated;
 revoke execute on function public.set_organization_slug() from public, anon, authenticated;
 revoke execute on function public.guard_last_organization_admin() from public, anon, authenticated;
 revoke execute on function public.guard_organization_league_rules() from public, anon, authenticated;
