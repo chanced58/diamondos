@@ -100,6 +100,7 @@ export default async function PlatformAdminLeagueDetailPage({
             id: s.id,
             userId: s.user_id,
             role: s.role,
+            orgGranted: s.org_granted === true,
             name: profile
               ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.email || 'Unknown'
               : 'Unknown',

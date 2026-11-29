@@ -69,6 +69,9 @@ export async function setLeagueSchedulesGames(
   if (!access.ok) return access;
 
   const { error } = await db.from('leagues').update({ schedules_games: schedulesGames }).eq('id', leagueId);
+  if ((error as { hint?: string } | null)?.hint === 'organization_league_requires_scheduled_games') {
+    return serviceError('conflict', 'A league in an organization always schedules its own games.');
+  }
   if (error) return failed('setLeagueSchedulesGames', leagueId, actorUserId, error);
   return serviceOk({ schedulesGames });
 }

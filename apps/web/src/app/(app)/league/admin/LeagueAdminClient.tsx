@@ -39,6 +39,7 @@ type StaffEntry = {
   id: string;
   userId: string;
   role: string;
+  orgGranted: boolean;
   name: string;
 };
 
@@ -505,7 +506,7 @@ export function LeagueAdminClient({
                     <td className="py-3">
                       {t.isOpponentTeam ? (
                         <Link
-                          href={`/league/admin/opponent-teams/${t.teamId}`}
+                          href={`/league/admin/opponent-teams/${t.teamId}?leagueId=${encodeURIComponent(leagueId)}`}
                           className="font-medium text-brand-700 hover:underline"
                         >
                           {t.teamName}
@@ -770,14 +771,21 @@ export function LeagueAdminClient({
                       <span className="ml-2 text-xs font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
                         {s.role === 'league_admin' ? 'Admin' : 'Manager'}
                       </span>
+                      {s.orgGranted && (
+                        <span className="ml-2 text-xs font-medium text-brand-700 bg-brand-50 px-2 py-0.5 rounded-full">
+                          Organization admin
+                        </span>
+                      )}
                     </div>
-                    <button
-                      onClick={() => handleRemoveStaff(s.id)}
-                      disabled={saving}
-                      className="text-xs text-red-600 hover:text-red-800"
-                    >
-                      Remove
-                    </button>
+                    {!s.orgGranted && (
+                      <button
+                        onClick={() => handleRemoveStaff(s.id)}
+                        disabled={saving}
+                        className="text-xs text-red-600 hover:text-red-800"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

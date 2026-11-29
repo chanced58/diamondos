@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveAdminLeague } from '@/lib/league-games/resolve-admin-league';
+import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { UnmatchedPlayersPanel } from '@/components/league-games/UnmatchedPlayersPanel';
 import { loadRosterOptions } from '@/lib/league-games/placeholder-rosters';
 import { listUnmatchedPlaceholders } from '@/lib/services/league-games/placeholders';
@@ -38,7 +38,7 @@ export default async function UnmatchedPlayersPage({
       {placeholders.length === 0 ? (
         <p className="text-sm text-gray-500">Every player in your league games has been matched.</p>
       ) : (
-        <UnmatchedPlayersPanel placeholders={placeholders} rosters={rosters} showGame />
+        <UnmatchedPlayersPanel key={league.id} placeholders={placeholders} rosters={rosters} showGame />
       )}
     </div>
   );

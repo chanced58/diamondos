@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import type { Feature, MeLeagueRole } from '@baseball/shared';
+import type { Feature, MeLeagueRole, MeOrganizationRole } from '@baseball/shared';
 import { getSupabaseClient } from '../lib/supabase';
 import { isApiError } from '../lib/api-client';
 import {
@@ -49,6 +49,8 @@ interface RoleContextValue {
   features: Feature[];
   /** The user's active league staff roles, from `/me`. */
   leagueRoles: MeLeagueRole[];
+  /** Organizations the user administers, from `/me` (managed on the web). */
+  organizationRoles: MeOrganizationRole[];
   isLeagueAdmin: boolean;
   /** Oldest app version the server still supports, from `/me` (null when unknown). */
   minSupportedAppVersion: string | null;
@@ -75,6 +77,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [memberships, setMemberships] = useState<TeamMembership[]>([]);
   const [leagueRoles, setLeagueRoles] = useState<MeLeagueRole[]>([]);
+  const [organizationRoles, setOrganizationRoles] = useState<MeOrganizationRole[]>([]);
   const [appVersionInfo, setAppVersionInfo] = useState<AppVersionInfo>(NO_APP_VERSION_INFO);
   const [activeTeamId, setActiveTeamIdState] = useState<string | null>(null);
   // Bumped when the sync engine sees the user join or leave a team, so the
@@ -86,6 +89,9 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   // Where the published teams came from: `/me` data (fresh or cached) is
   // kept over a failed refresh; the direct fallback read re-runs instead.
   const sourceRef = useRef<'me' | 'direct' | null>(null);
+  // The last organization roles `/me` reported for this user. A `/me` that
+  // couldn't read them leaves the field out, and these are kept instead.
+  const organizationRolesRef = useRef<MeOrganizationRole[]>([]);
 
   useEffect(
     () => subscribeToTeamMembershipChanges(() => setMembershipVersion((version) => version + 1)),
@@ -97,8 +103,10 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
 
     function clear() {
       sourceRef.current = null;
+      organizationRolesRef.current = [];
       setMemberships([]);
       setLeagueRoles([]);
+      setOrganizationRoles([]);
       setAppVersionInfo(NO_APP_VERSION_INFO);
       setActiveTeamIdState(null);
       setLoading(false);
@@ -129,14 +137,17 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       // hydrate or the cache below) — a failed fetch then keeps them.
       let published = isRefresh;
       let publishedFromMe = isRefresh && sourceRef.current === 'me';
-      const publish = (mapped: TeamMembership[], roles: MeLeagueRole[], versionInfo: AppVersionInfo) => {
+      // `orgRoles` undefined: the server couldn't read them, so keep the last known.
+      const publish = (mapped: TeamMembership[], roles: MeLeagueRole[], orgRoles: MeOrganizationRole[] | undefined, versionInfo: AppVersionInfo) => {
         const keepCurrent = published;
+        if (orgRoles) organizationRolesRef.current = orgRoles;
         hydratedUserIdRef.current = user.id;
         sourceRef.current = 'me';
         published = true;
         publishedFromMe = true;
         setMemberships(mapped);
         setLeagueRoles(roles);
+        setOrganizationRoles(organizationRolesRef.current);
         setAppVersionInfo(versionInfo);
         // A reload keeps the team the user is looking at, if they still have it.
         setActiveTeamIdState((current) =>
@@ -148,16 +159,18 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (!isRefresh) {
+        organizationRolesRef.current = [];
         const cached = await readCachedMe(user.id);
         if (cancelled) return;
-        if (cached) publish(mapMeMemberships(cached.memberships), cached.leagueRoles, appVersionInfoFrom(cached));
+        if (cached) publish(mapMeMemberships(cached.memberships), cached.leagueRoles, cached.organizationRoles ?? [], appVersionInfoFrom(cached));
       }
 
       try {
         const me = await fetchMe();
         if (cancelled) return;
-        publish(mapMeMemberships(me.memberships), me.leagueRoles, appVersionInfoFrom(me));
-        void writeCachedMe(me);
+        publish(mapMeMemberships(me.memberships), me.leagueRoles, me.organizationRoles, appVersionInfoFrom(me));
+        // Cache the organization roles actually published, so a cold start keeps them too.
+        void writeCachedMe({ ...me, organizationRoles: organizationRolesRef.current });
         return;
       } catch (err) {
         if (cancelled) return;
@@ -218,6 +231,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         ? mapTeamMemberships(rows, playerIdByTeam, new Set(current.filter((m) => m.isTournamentTeam).map((m) => m.teamId)))
         : mapped);
       setLeagueRoles([]);
+      setOrganizationRoles([]);
       setAppVersionInfo(NO_APP_VERSION_INFO);
       setActiveTeamIdState((current) => pickActive(isRefresh ? current : null));
       setLoading(false);
@@ -291,11 +305,12 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       isCoachSomewhere,
       features,
       leagueRoles,
+      organizationRoles,
       isLeagueAdmin,
       minSupportedAppVersion: appVersionInfo.minSupportedAppVersion,
       appUpdateUrl: appVersionInfo.appUpdateUrl,
     }),
-    [loading, memberships, activeTeam, setActiveTeamId, isCoachSomewhere, features, leagueRoles, isLeagueAdmin, appVersionInfo],
+    [loading, memberships, activeTeam, setActiveTeamId, isCoachSomewhere, features, leagueRoles, organizationRoles, isLeagueAdmin, appVersionInfo],
   );
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;

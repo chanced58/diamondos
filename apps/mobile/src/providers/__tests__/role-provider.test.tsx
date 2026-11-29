@@ -129,6 +129,7 @@ function mePayload(overrides: Partial<MeResponse> = {}): MeResponse {
       },
     ],
     leagueRoles: [{ leagueId: 'l1', leagueName: 'Metro', leagueSlug: 'metro', role: 'league_admin' }],
+    organizationRoles: [],
     ...overrides,
   };
 }
@@ -184,5 +185,30 @@ describe('RoleProvider (/me)', () => {
 
     await act(async () => resolveFetch(mePayload()));
     expect(result.current.activeTeam?.teamId).toBe('cup-team');
+  });
+
+  it('keeps the cached organization roles when the fresh /me could not read them', async () => {
+    const orgRoles = [{ organizationId: 'org-1', organizationName: 'Boise LL', organizationSlug: 'boise-ll' }];
+    mockReadCachedMe.mockResolvedValue(mePayload({ organizationRoles: orgRoles }));
+    const fresh = mePayload();
+    delete fresh.organizationRoles;
+    mockFetchMe.mockResolvedValue(fresh);
+
+    const { result } = renderHook(() => useRole(), { wrapper });
+    await waitFor(() => expect(mockWriteCachedMe).toHaveBeenCalled());
+
+    expect(result.current.organizationRoles).toEqual(orgRoles);
+    expect(mockWriteCachedMe).toHaveBeenCalledWith({ ...fresh, organizationRoles: orgRoles });
+  });
+
+  it('replaces the cached organization roles when the fresh /me reports none', async () => {
+    const orgRoles = [{ organizationId: 'org-1', organizationName: 'Boise LL', organizationSlug: 'boise-ll' }];
+    mockReadCachedMe.mockResolvedValue(mePayload({ organizationRoles: orgRoles }));
+    mockFetchMe.mockResolvedValue(mePayload({ organizationRoles: [] }));
+
+    const { result } = renderHook(() => useRole(), { wrapper });
+    await waitFor(() => expect(mockWriteCachedMe).toHaveBeenCalled());
+
+    expect(result.current.organizationRoles).toEqual([]);
   });
 });

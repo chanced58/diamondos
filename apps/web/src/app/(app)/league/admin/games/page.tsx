@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { getLeagueTeams } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveAdminLeague } from '@/lib/league-games/resolve-admin-league';
+import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { listLeagueGames } from '@/lib/services/league-games/league-games';
 import { listUnmatchedPlaceholders } from '@/lib/services/league-games/placeholders';
 import { LeagueGamesClient } from './LeagueGamesClient';
@@ -38,7 +38,7 @@ export default async function LeagueGamesPage({
         <h1 className="text-xl font-semibold text-gray-900">League games</h1>
         <p className="text-sm text-gray-500">
           {league.name} does not schedule its own games. Turn on league scheduling in{' '}
-          <Link href="/league/admin" className="text-brand-700 hover:underline">League Admin</Link> to use this page.
+          <Link href={`/league/admin?leagueId=${encodeURIComponent(league.id)}`} className="text-brand-700 hover:underline">League Admin</Link> to use this page.
         </p>
       </div>
     );
@@ -66,6 +66,7 @@ export default async function LeagueGamesPage({
         </p>
       </div>
       <LeagueGamesClient
+        key={league.id}
         leagueId={league.id}
         season={season}
         isLeagueAdmin={league.isLeagueAdmin}

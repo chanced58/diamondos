@@ -20,7 +20,11 @@ const mockRole = jest.fn();
 jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => mockRole() }));
 const mockTriggerSync = jest.fn();
 jest.mock('../../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ triggerSync: mockTriggerSync }) }));
-jest.mock('../../../../../src/lib/web-links', () => ({ webUrl: () => 'https://example.com/', openOnWeb: jest.fn() }));
+const mockOpenOnWeb = jest.fn();
+jest.mock('../../../../../src/lib/web-links', () => ({
+  webUrl: () => 'https://example.com/',
+  openOnWeb: (...args: unknown[]) => mockOpenOnWeb(...args),
+}));
 jest.mock('../../../../../src/features/forms/DateTimeFields', () => ({ DateTimeFields: () => null }));
 jest.mock('../../../../../src/features/stats/season-stats-api', () => ({ localToday: () => '2027-03-10' }));
 const mockUsePlayers = jest.fn();
@@ -102,6 +106,12 @@ describe('LeagueAdminScreen', () => {
     mockRole.mockReturnValue({ leagueRoles: [{ leagueId: LEAGUE, leagueName: 'Valley League', leagueSlug: null, role: 'league_manager' }] });
     renderWithQuery(<LeagueAdminScreen />);
     expect(screen.queryByText('Staff')).toBeNull();
+  });
+
+  it('should open the rest of league admin on the web for this league', () => {
+    renderWithQuery(<LeagueAdminScreen />);
+    fireEvent.press(screen.getByText('League details, staff invites and adding teams'));
+    expect(mockOpenOnWeb).toHaveBeenCalledWith(`/league/admin?leagueId=${encodeURIComponent(LEAGUE)}`);
   });
 });
 

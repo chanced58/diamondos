@@ -246,6 +246,8 @@ export const leagueStaffMemberSchema = z.object({
   email: z.string().nullable(),
   /** The viewer's own seat, which they can't remove. */
   isYou: z.boolean(),
+  /** Seat granted by the league's organization; removed from the organization, not here. */
+  orgGranted: z.boolean().optional(),
 });
 export type LeagueStaffMember = z.infer<typeof leagueStaffMemberSchema>;
 

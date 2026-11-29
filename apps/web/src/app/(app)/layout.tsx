@@ -1,15 +1,19 @@
 import type { JSX } from 'react';
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getTeamsForUser, getLeagueForStaff } from '@baseball/database';
+import { getTeamsForUser, getLeagueSeatsForUser, getOrganizationsForUser } from '@baseball/database';
 import type { TeamSummary } from '@baseball/database';
 import type { ReactNode } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 import { getActiveLeague } from '@/lib/active-league';
 import { getLeagueAccess } from '@/lib/league-access';
+import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
+import { PATHNAME_HEADER } from '@/lib/request-path';
+import { pickSidebarLeague, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
+import { resolveLeagueTier } from '@/lib/league-tier';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 
@@ -80,21 +84,28 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     await ensureChannelMembership(db, user.id, [activeTeam.id]);
   }
 
-  // League admin detection: check if the user is league staff (with or without a team).
-  // Used for setup redirect and for providing league context to the sidebar.
-  let staffLeague: Awaited<ReturnType<typeof getLeagueForStaff>> = null;
+  // League staff detection: the user's league seats (with or without a team).
+  // Used for the setup redirect and for providing league context to the sidebar.
+  let staffSeats: Awaited<ReturnType<typeof getLeagueSeatsForUser>> = [];
   if (!isPlatformAdmin && db) {
     try {
-      staffLeague = await getLeagueForStaff(db, user.id);
-    } catch {
+      staffSeats = await getLeagueSeatsForUser(db, user.id);
+    } catch (err) {
       // Non-fatal — fall through to normal flow
+      console.error(`[app-layout] league seats lookup failed user=${user.id}:`, err);
     }
   }
 
-  // Redirect to setup wizard if league admin hasn't completed setup.
+  // Redirect to setup wizard if a sole league hasn't completed setup — not
+  // from the wizard itself (the middleware forwards the path), or it loops.
   // Note: redirect() must be OUTSIDE try/catch — it throws a NEXT_REDIRECT error.
-  if (!activeTeam && staffLeague && !staffLeague.setup_completed_at) {
-    redirect('/league/setup');
+  const setupRedirect = shouldRedirectToSetup({
+    hasActiveTeam: !!activeTeam,
+    seats: staffSeats,
+    currentPath: headers().get(PATHNAME_HEADER),
+  });
+  if (setupRedirect) {
+    redirect(setupRedirect);
   }
 
   // Use the active-team-id cookie (set by middleware when visiting /teams/[id]/*)
@@ -119,23 +130,37 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     }
   }
 
-  // Resolve league context and subscription tier for the active team.
-  // For standalone league admins (no team), use the staffLeague directly.
-  let league = activeTeam ? await getActiveLeague(activeTeam.id) : null;
+  // The sidebar's league — one choice that the links, plan, access and the
+  // switcher all follow: the remembered seat (the switcher's cookie), else the
+  // active team's league, else the first seat. A seat not set up yet stays
+  // picked; League Admin sends it to the wizard.
+  const teamLeague = activeTeam ? await getActiveLeague(activeTeam.id) : null;
   const subscriptionTier = activeTeam ? await getTeamTier(activeTeam.id) : null;
+  const league = pickSidebarLeague({
+    seats: staffSeats,
+    rememberedLeagueId: readActiveLeagueId(),
+    teamLeague,
+  });
 
-  // Fallback: if user has no team but IS league staff with completed setup,
-  // use their staff league for sidebar context.
-  if (!league && staffLeague && staffLeague.setup_completed_at) {
-    league = {
-      id: staffLeague.id,
-      name: staffLeague.name,
-      description: staffLeague.description,
-      logo_url: staffLeague.logo_url,
-      state_code: staffLeague.state_code,
-      setup_completed_at: staffLeague.setup_completed_at,
-      slug: staffLeague.slug,
-    };
+  // The shown league's plan, the leagues the user can switch between, and
+  // their organizations. Each read is non-fatal.
+  let leagueTier: Awaited<ReturnType<typeof resolveLeagueTier>> | undefined;
+  if (league && db) leagueTier = await resolveLeagueTier(db, league.id);
+  const leagueOptions = staffSeats.map((seat) => ({
+    id: seat.id,
+    name: seat.name,
+    organizationName: seat.organization_name,
+  }));
+  let organizations: Array<{ name: string; slug: string }> = [];
+  if (!isPlatformAdmin && db) {
+    try {
+      organizations = (await getOrganizationsForUser(db, user.id)).map((org) => ({
+        name: org.name,
+        slug: org.slug,
+      }));
+    } catch (err) {
+      console.error(`[app-layout] organizations lookup failed user=${user.id}:`, err);
+    }
   }
 
   // Check if user is a league admin (for sidebar nav)
@@ -192,6 +217,9 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         leagueName={league?.name}
         leagueSlug={league?.slug ?? undefined}
         subscriptionTier={subscriptionTier ?? undefined}
+        leagueTier={leagueTier}
+        leagueOptions={leagueOptions}
+        organizations={organizations}
         hasPlayerProfile={hasPlayerProfile}
         isLeagueAdmin={leagueAccess?.isLeagueAdmin ?? false}
         leagueSchedulesGames={leagueSchedulesGames}

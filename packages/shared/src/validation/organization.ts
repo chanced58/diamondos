@@ -1,0 +1,94 @@
+import { z } from 'zod';
+
+const uuid = z.string().uuid();
+const name = z.string().trim().min(2, 'Name must be at least 2 characters').max(80);
+const email = z.string().trim().toLowerCase().email();
+const personName = z.string().trim().max(100).optional();
+
+/** http(s) only, so a stored logo can never be a `javascript:` or `data:` URL. */
+const httpUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .url()
+  .refine((value) => /^https?:\/\//i.test(value), 'Logo must be an http(s) URL');
+
+export const organizationIdInputSchema = z.object({ organizationId: uuid });
+export type OrganizationIdInput = z.infer<typeof organizationIdInputSchema>;
+
+const stateCode = z
+  .string()
+  .trim()
+  .length(2, 'State must be 2 letters')
+  .regex(/^[A-Za-z]{2}$/, 'State must be 2 letters');
+
+/** Two letters, or '' / null to clear it (both read as null). */
+const clearableStateCode = z
+  .union([z.literal(''), stateCode, z.null()])
+  .transform((value) => (value ? value : null));
+
+export const createOrganizationInputSchema = z.object({
+  name,
+  stateCode: stateCode.optional(),
+  adminEmail: email,
+  adminFirstName: personName,
+  adminLastName: personName,
+});
+export type CreateOrganizationInput = z.infer<typeof createOrganizationInputSchema>;
+
+export const updateOrganizationInputSchema = z.object({
+  organizationId: uuid,
+  name,
+  stateCode: clearableStateCode.optional(),
+  logoUrl: httpUrl.nullable().optional(),
+});
+export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInputSchema>;
+
+export const createOrganizationLeagueInputSchema = z.object({ organizationId: uuid, name });
+export type CreateOrganizationLeagueInput = z.infer<typeof createOrganizationLeagueInputSchema>;
+
+export const addOrganizationAdminInputSchema = z.object({
+  organizationId: uuid,
+  email,
+  firstName: personName,
+  lastName: personName,
+});
+export type AddOrganizationAdminInput = z.infer<typeof addOrganizationAdminInputSchema>;
+
+export const removeOrganizationAdminInputSchema = z.object({
+  organizationId: uuid,
+  staffId: uuid,
+});
+export type RemoveOrganizationAdminInput = z.infer<typeof removeOrganizationAdminInputSchema>;
+
+export const attachLeagueInputSchema = z.object({ organizationId: uuid, leagueId: uuid });
+export type AttachLeagueInput = z.infer<typeof attachLeagueInputSchema>;
+
+export const detachLeagueInputSchema = z.object({ leagueId: uuid });
+export type DetachLeagueInput = z.infer<typeof detachLeagueInputSchema>;
+
+export type OrganizationOverview = {
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+    logoUrl: string | null;
+    stateCode: string | null;
+  };
+  leagues: Array<{
+    id: string;
+    name: string;
+    slug: string | null;
+    leagueType: string | null;
+    currentSeason: string | null;
+    setupCompleted: boolean;
+    teamCount: number;
+  }>;
+  admins: Array<{
+    staffId: string;
+    userId: string;
+    name: string;
+    email: string | null;
+    isSelf: boolean;
+  }>;
+};

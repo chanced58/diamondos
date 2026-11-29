@@ -69,23 +69,24 @@ export default function LeagueStaffScreen() {
               right={
                 <View className="flex-row gap-1">
                   {member.isYou && <Badge label="You" variant="safe" />}
+                  {member.orgGranted && <Badge label="Organization admin" />}
                   <Badge label={LEAGUE_STAFF_ROLE_LABELS[member.role]} />
                 </View>
               }
-              accessibilityLabel={member.isYou ? `${member.name}, you` : `Remove ${member.name}`}
+              accessibilityLabel={member.isYou ? `${member.name}, you` : member.orgGranted ? `${member.name}, organization admin` : `Remove ${member.name}`}
               disabled={remove.isPending && remove.variables === member.staffId}
-              onPress={member.isYou || remove.isPending ? undefined : () => confirmRemove(member)}
+              onPress={member.isYou || member.orgGranted || remove.isPending ? undefined : () => confirmRemove(member)}
             />
           ))}
         </ListGroup>
       )}
-      <Text className="text-xs text-gray-500 mt-2">Tap someone to take them off the staff. You can’t remove yourself.</Text>
+      <Text className="text-xs text-gray-500 mt-2">Tap someone to take them off the staff. You can’t remove yourself or organization admins.</Text>
 
       {webUrl('/') !== null && (
         <>
           <SectionHeader title="On the web" />
           <ListGroup>
-            <ListRow title="Invite staff" subtitle="Inviting admins and managers opens on the web" onPress={() => void openOnWeb('/league/admin')} />
+            <ListRow title="Invite staff" subtitle="Inviting admins and managers opens on the web" onPress={() => void openOnWeb(`/league/admin?leagueId=${encodeURIComponent(leagueId)}`)} />
           </ListGroup>
         </>
       )}

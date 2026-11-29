@@ -34,9 +34,9 @@ describe('loadLeagueStaff', () => {
       data: {
         league: { id: LEAGUE, name: 'Valley League' },
         staff: [
-          { staffId: 's1', userId: ACTOR, role: 'league_admin', name: 'Cy Young', email: null, isYou: true },
-          { staffId: 's2', userId: 'u2', role: 'league_manager', name: 'Ann Bell', email: 'ann@example.com', isYou: false },
-          { staffId: 's3', userId: 'u3', role: 'league_manager', name: 'zed@example.com', email: 'zed@example.com', isYou: false },
+          { staffId: 's1', userId: ACTOR, role: 'league_admin', name: 'Cy Young', email: null, isYou: true, orgGranted: false },
+          { staffId: 's2', userId: 'u2', role: 'league_manager', name: 'Ann Bell', email: 'ann@example.com', isYou: false, orgGranted: false },
+          { staffId: 's3', userId: 'u3', role: 'league_manager', name: 'zed@example.com', email: 'zed@example.com', isYou: false, orgGranted: false },
         ],
       },
     });
@@ -51,6 +51,18 @@ describe('loadLeagueStaff', () => {
     });
     const outsider = fakeDb({ 'league_staff.select': seatOf(null) });
     expect(await loadLeagueStaff(outsider.db, ACTOR, { leagueId: LEAGUE })).toMatchObject({ code: 'not_found' });
+  });
+
+  it('marks organization-granted members', async () => {
+    const { db } = fakeDb({
+      'league_staff.select': [
+        seatOf('league_admin'),
+        { data: [{ id: 's1', user_id: 'u2', role: 'league_admin', org_granted: true, user_profiles: { first_name: 'Ann', last_name: 'Bell', email: null } }] },
+      ],
+    });
+    const result = await loadLeagueStaff(db, ACTOR, { leagueId: LEAGUE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.staff[0].orgGranted).toBe(true);
   });
 
   it('should report a failed read', async () => {
@@ -87,6 +99,29 @@ describe('removeLeagueStaff', () => {
     expect(await removeLeagueStaff(db, ACTOR, { leagueId: LEAGUE, staffId: SEAT })).toMatchObject({
       code: 'conflict',
       error: 'A league must keep at least one league admin.',
+    });
+  });
+
+  it('refuses removing an organization-granted seat', async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': [seatOf('league_admin'), { data: { id: SEAT, user_id: 'u2', org_granted: true } }],
+    });
+    expect(await removeLeagueStaff(db, ACTOR, { leagueId: LEAGUE, staffId: SEAT })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This person is an organization admin. Remove them from the organization instead.',
+    });
+    expect(calls.filter((c) => c.table === 'league_staff' && c.op === 'delete').map((c) => c.filters.id)).toEqual([]);
+  });
+
+  it('should explain when the database guards an organization-granted seat', async () => {
+    const { db } = fakeDb({
+      'league_staff.select': [seatOf('league_admin'), { data: { id: SEAT, user_id: 'u2', org_granted: false } }],
+      'league_staff.delete': { error: { code: 'P0001', hint: 'org_granted_seat', message: 'This seat comes from the organization and is managed there.' } },
+    });
+    expect(await removeLeagueStaff(db, ACTOR, { leagueId: LEAGUE, staffId: SEAT })).toMatchObject({
+      code: 'conflict',
+      error: 'This person is an organization admin. Remove them from the organization instead.',
     });
   });
 

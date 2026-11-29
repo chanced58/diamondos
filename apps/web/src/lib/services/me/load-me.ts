@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getOrganizationsForUser } from '@baseball/database';
 import {
   Feature,
   MIN_SUPPORTED_MOBILE_VERSION,
@@ -6,6 +7,7 @@ import {
   MOBILE_APP_UPDATE_URL,
   hasFeature,
   type MeLeagueRole,
+  type MeOrganizationRole,
   type MeResponse,
   type MeTeamMembership,
   type SubscriptionTier,
@@ -56,11 +58,12 @@ export async function loadMe(
   const teamIds = membershipRows.map((row) => row.team_id);
   await ensureChannelMembership(db, user.id, teamIds);
 
-  const [playerIdByTeam, tournamentOnlyTeamIds, tiers, leagueRoles, profile] = await Promise.all([
+  const [playerIdByTeam, tournamentOnlyTeamIds, tiers, leagueRoles, organizationRoles, profile] = await Promise.all([
     readPlayerIds(db, user.id),
     readTournamentOnlyTeamIds(db, teamIds),
     Promise.all(teamIds.map((teamId) => resolveTeamTier(db, teamId))),
     readLeagueRoles(db, user.id),
+    readOrganizationRoles(db, user.id),
     readProfile(db, user.id),
   ]);
 
@@ -89,6 +92,8 @@ export async function loadMe(
     },
     memberships,
     leagueRoles,
+    // Left out when the read failed, so the app keeps the roles it last had.
+    ...(organizationRoles ? { organizationRoles } : {}),
     minSupportedAppVersion: MIN_SUPPORTED_MOBILE_VERSION,
     appUpdateUrl: MOBILE_APP_UPDATE_URL,
   };
@@ -155,6 +160,21 @@ async function readLeagueRoles(db: SupabaseClient, userId: string): Promise<MeLe
       role: row.role,
     };
   });
+}
+
+/** The user's organization seats, or undefined when they couldn't be read. */
+async function readOrganizationRoles(db: SupabaseClient, userId: string): Promise<MeOrganizationRole[] | undefined> {
+  try {
+    const organizations = await getOrganizationsForUser(db, userId);
+    return organizations.map((org) => ({
+      organizationId: org.id,
+      organizationName: org.name,
+      organizationSlug: org.slug,
+    }));
+  } catch (err) {
+    console.warn(`[me] organization_staff read failed user=${userId}:`, err instanceof Error ? err.message : err);
+    return undefined;
+  }
 }
 
 async function readProfile(db: SupabaseClient, userId: string) {

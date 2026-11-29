@@ -5,6 +5,7 @@ export * from './game-events';
 export * from './messages';
 export * from './game-rsvps';
 export * from './leagues';
+export * from './organizations';
 export * from './subscriptions';
 export * from './player-profiles';
 export * from './practice-drills';

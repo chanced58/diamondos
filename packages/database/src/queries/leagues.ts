@@ -191,7 +191,7 @@ export async function getLeagueStaff(
 ) {
   const { data, error } = await client
     .from('league_staff')
-    .select('id, league_id, user_id, role, is_active, user_profiles(id, first_name, last_name, email)')
+    .select('id, league_id, user_id, role, is_active, org_granted, user_profiles(id, first_name, last_name, email)')
     .eq('league_id', leagueId)
     .eq('is_active', true);
   if (error) throw error;
@@ -214,25 +214,75 @@ export async function getLeagueDivisions(
   return data ?? [];
 }
 
+export type LeagueSeat = LeagueSummary & {
+  role: 'league_admin' | 'league_manager';
+  organization_id: string | null;
+  organization_name: string | null;
+  league_type: string | null;
+  level: string | null;
+  current_season: string | null;
+};
+
+/** Machine-independent ascending text order. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
- * Get the first league where the user is active league staff.
+ * Order seats by organization name (standalone leagues last), then league
+ * name, then league id, so "first seat" is stable.
+ */
+export function sortLeagueSeats<T extends { id: string; name: string; organization_name: string | null }>(
+  seats: T[],
+): T[] {
+  return [...seats].sort((a, b) => {
+    if (a.organization_name !== b.organization_name) {
+      if (a.organization_name === null) return 1;
+      if (b.organization_name === null) return -1;
+      const byOrg = compareText(a.organization_name, b.organization_name);
+      if (byOrg !== 0) return byOrg;
+    }
+    return compareText(a.name, b.name) || compareText(a.id, b.id);
+  });
+}
+
+/**
+ * Every league where the user holds an active staff seat, with the league's
+ * organization (if any). Sorted in TypeScript because PostgREST can't order
+ * by a nested-join column reliably.
+ */
+export async function getLeagueSeatsForUser(
+  client: AnyClient,
+  userId: string,
+): Promise<LeagueSeat[]> {
+  const { data, error } = await client
+    .from('league_staff')
+    .select(
+      'role, leagues(id, name, description, logo_url, state_code, setup_completed_at, slug, league_type, level, current_season, organization_id, organizations(name))',
+    )
+    .eq('user_id', userId)
+    .eq('is_active', true);
+  if (error) throw error;
+  const seats: LeagueSeat[] = [];
+  for (const row of (data ?? []) as any[]) {
+    const league = Array.isArray(row.leagues) ? row.leagues[0] : row.leagues;
+    if (!league) continue;
+    const org = Array.isArray(league.organizations) ? league.organizations[0] : league.organizations;
+    const { organizations: _organizations, ...fields } = league;
+    seats.push({ ...fields, role: row.role, organization_name: org?.name ?? null });
+  }
+  return sortLeagueSeats(seats);
+}
+
+/**
+ * Get the user's first league seat (stable order, see getLeagueSeatsForUser).
  * Used to detect league admins who need to complete setup.
  */
 export async function getLeagueForStaff(
   client: AnyClient,
   userId: string,
-): Promise<(LeagueSummary & { league_type: string | null; level: string | null; current_season: string | null }) | null> {
-  const { data, error } = await client
-    .from('league_staff')
-    .select('leagues(id, name, description, logo_url, state_code, setup_completed_at, slug, league_type, level, current_season)')
-    .eq('user_id', userId)
-    .eq('is_active', true)
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data?.leagues) return null;
-  const league = Array.isArray(data.leagues) ? data.leagues[0] : data.leagues;
-  return league ?? null;
+): Promise<LeagueSeat | null> {
+  return (await getLeagueSeatsForUser(client, userId))[0] ?? null;
 }
 
 /**

@@ -82,7 +82,7 @@ describe('LeagueStaffScreen', () => {
   it('should keep a league manager out and send invites to the web', () => {
     const { unmount } = renderWithQuery(<StaffScreen />);
     fireEvent.press(screen.getByText('Invite staff'));
-    expect(mockOpenOnWeb).toHaveBeenCalledWith('/league/admin');
+    expect(mockOpenOnWeb).toHaveBeenCalledWith(`/league/admin?leagueId=${encodeURIComponent(LEAGUE)}`);
     unmount();
 
     mockUseStaff.mockReturnValue({ data: undefined, error: new ApiError('forbidden', 'Only league admins can manage the league’s staff.') });

@@ -2088,26 +2088,32 @@ export type Database = {
       }
       league_staff: {
         Row: {
+          direct_role: Database["public"]["Enums"]["league_role"] | null
           id: string
           is_active: boolean
           joined_at: string
           league_id: string
+          org_granted: boolean
           role: Database["public"]["Enums"]["league_role"]
           user_id: string
         }
         Insert: {
+          direct_role?: Database["public"]["Enums"]["league_role"] | null
           id?: string
           is_active?: boolean
           joined_at?: string
           league_id: string
+          org_granted?: boolean
           role: Database["public"]["Enums"]["league_role"]
           user_id: string
         }
         Update: {
+          direct_role?: Database["public"]["Enums"]["league_role"] | null
           id?: string
           is_active?: boolean
           joined_at?: string
           league_id?: string
+          org_granted?: boolean
           role?: Database["public"]["Enums"]["league_role"]
           user_id?: string
         }
@@ -2263,6 +2269,7 @@ export type Database = {
           level: string | null
           logo_url: string | null
           name: string
+          organization_id: string | null
           scoring_settings: Json
           setup_completed_at: string | null
           slug: string
@@ -2283,6 +2290,7 @@ export type Database = {
           level?: string | null
           logo_url?: string | null
           name: string
+          organization_id?: string | null
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug: string
@@ -2303,6 +2311,7 @@ export type Database = {
           level?: string | null
           logo_url?: string | null
           name?: string
+          organization_id?: string | null
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug?: string
@@ -2311,7 +2320,15 @@ export type Database = {
           visibility?: string
           schedules_games?: boolean
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "leagues_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       messages: {
         Row: {
@@ -2721,6 +2738,71 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      organization_staff: {
+        Row: {
+          id: string
+          is_active: boolean
+          joined_at: string
+          organization_id: string
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          is_active?: boolean
+          joined_at?: string
+          organization_id: string
+          user_id: string
+        }
+        Update: {
+          id?: string
+          is_active?: boolean
+          joined_at?: string
+          organization_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_staff_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organizations: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          logo_url: string | null
+          name: string
+          slug: string
+          state_code: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          id?: string
+          logo_url?: string | null
+          name: string
+          slug: string
+          state_code?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          logo_url?: string | null
+          name?: string
+          slug?: string
+          state_code?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       parent_player_links: {
         Row: {
@@ -5790,6 +5872,10 @@ export type Database = {
         Args: { p_league_id: string; p_user_id: string }
         Returns: boolean
       }
+      is_organization_admin: {
+        Args: { p_organization_id: string; p_user_id: string }
+        Returns: boolean
+      }
       is_platform_admin: { Args: never; Returns: boolean }
       is_player_pro: { Args: { uid: string }; Returns: boolean }
       is_player_owner: {
@@ -5860,6 +5946,10 @@ export type Database = {
       sync_league_roster_record: {
         Args: { p_league_id: string; p_team_id: string }
         Returns: string
+      }
+      sync_organization_league_staff: {
+        Args: { p_league_id: string }
+        Returns: undefined
       }
     }
     Enums: {
