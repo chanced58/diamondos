@@ -117,13 +117,11 @@ export function Sidebar({
           { href: '/league/admin/import', label: 'Import Data', icon: <Icon.plus /> },
         ]
       : []),
-    ...(canLeague
-      ? organizations.map((org) => ({
+    ...organizations.map((org) => ({
           href: `/organization/${org.slug}`,
           label: organizations.length > 1 ? `Organization: ${org.name}` : 'Organization',
           icon: <Icon.admin />,
-        }))
-      : []),
+        })),
     ...(hasPlayerProfile
       ? [{ href: '/players/me', label: 'My Profile', icon: <Icon.team /> }]
       : []),
