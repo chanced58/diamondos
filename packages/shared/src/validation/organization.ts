@@ -16,14 +16,20 @@ const httpUrl = z
 export const organizationIdInputSchema = z.object({ organizationId: uuid });
 export type OrganizationIdInput = z.infer<typeof organizationIdInputSchema>;
 
+const stateCode = z
+  .string()
+  .trim()
+  .length(2, 'State must be 2 letters')
+  .regex(/^[A-Za-z]{2}$/, 'State must be 2 letters');
+
+/** Two letters, or '' / null to clear it (both read as null). */
+const clearableStateCode = z
+  .union([z.literal(''), stateCode, z.null()])
+  .transform((value) => (value ? value : null));
+
 export const createOrganizationInputSchema = z.object({
   name,
-  stateCode: z
-    .string()
-    .trim()
-    .length(2, 'State must be 2 letters')
-    .regex(/^[A-Za-z]{2}$/, 'State must be 2 letters')
-    .optional(),
+  stateCode: stateCode.optional(),
   adminEmail: email,
   adminFirstName: personName,
   adminLastName: personName,
@@ -33,7 +39,7 @@ export type CreateOrganizationInput = z.infer<typeof createOrganizationInputSche
 export const updateOrganizationInputSchema = z.object({
   organizationId: uuid,
   name,
-  stateCode: z.string().trim().max(2).nullable().optional(),
+  stateCode: clearableStateCode.optional(),
   logoUrl: httpUrl.nullable().optional(),
 });
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInputSchema>;

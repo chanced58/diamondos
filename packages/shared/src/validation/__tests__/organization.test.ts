@@ -36,6 +36,19 @@ describe('organization schemas', () => {
       true,
     );
   });
+  it('rejects a one-letter state code', () =>
+    expect(updateOrganizationInputSchema.safeParse({ organizationId: UUID, name: 'Org', stateCode: 'I' }).success).toBe(
+      false,
+    ));
+  it('rejects digits', () =>
+    expect(updateOrganizationInputSchema.safeParse({ organizationId: UUID, name: 'Org', stateCode: '12' }).success).toBe(
+      false,
+    ));
+  it('treats an empty state code as cleared', () => {
+    expect(updateOrganizationInputSchema.parse({ organizationId: UUID, name: 'Org', stateCode: '' }).stateCode).toBeNull();
+    expect(updateOrganizationInputSchema.parse({ organizationId: UUID, name: 'Org', stateCode: null }).stateCode).toBeNull();
+    expect(updateOrganizationInputSchema.parse({ organizationId: UUID, name: 'Org', stateCode: 'id' }).stateCode).toBe('id');
+  });
   it('parses a /me payload without organizationRoles (older web)', () =>
     expect(meResponseSchema.parse(ME_WITHOUT_ORG_ROLES).organizationRoles).toBeUndefined());
   it('parses a /me payload with organizationRoles', () =>

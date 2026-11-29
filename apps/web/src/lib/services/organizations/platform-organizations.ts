@@ -16,8 +16,10 @@ const SCHEDULED_GAMES_HINT = 'organization_league_requires_scheduled_games';
 const LAST_LEAGUE_ADMIN_HINT = 'last_league_admin';
 const ALREADY_IN_ORGANIZATION = 'This league is already in an organization.';
 
+/** Logs `[organizations] <action> failed <ids> actor=<id>`; `subject` names the ids (`organization=new` before one exists). */
 function failed<T>(action: string, subject: string, actorUserId: string, error: unknown): ServiceResult<T> {
-  console.error(`[platform-organizations] ${action} failed ${subject} actor=${actorUserId}:`, error);
+  const ids = subject ? ` ${subject}` : '';
+  console.error(`[organizations] ${action} failed${ids} actor=${actorUserId}:`, error);
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
@@ -27,7 +29,7 @@ function hintOf(error: unknown): string | undefined {
 
 async function deleteOrganization(db: SupabaseClient, organizationId: string): Promise<void> {
   const { error } = await db.from('organizations').delete().eq('id', organizationId);
-  if (error) console.error(`[platform-organizations] cleanup of organization=${organizationId} failed:`, error);
+  if (error) console.error(`[organizations] cleanup failed organization=${organizationId}:`, error);
 }
 
 export async function createOrganization(
@@ -48,10 +50,14 @@ export async function createOrganization(
     .insert({ name, state_code: stateCode ? stateCode.toUpperCase() : null, created_by: actorUserId })
     .select('id, slug')
     .single();
-  if (insertError || !organization) return failed('createOrganization', `name=${name}`, actorUserId, insertError);
+  if (insertError || !organization) return failed('createOrganization', 'organization=new', actorUserId, insertError);
   const { id: organizationId, slug } = organization as { id: string; slug: string };
 
-  const person = await resolveOrInviteUser(db, { email: adminEmail, firstName: adminFirstName, lastName: adminLastName });
+  const person = await resolveOrInviteUser(
+    db,
+    { email: adminEmail, firstName: adminFirstName, lastName: adminLastName },
+    { action: 'createOrganization', organizationId, actorUserId },
+  );
   if (!person.ok) {
     await deleteOrganization(db, organizationId);
     return person;
@@ -80,7 +86,7 @@ export async function listOrganizations(
     db.from('organization_staff').select('organization_id').eq('is_active', true),
   ]);
   const readError = organizationsRead.error ?? leaguesRead.error ?? staffRead.error;
-  if (readError) return failed('listOrganizations', 'all', actorUserId, readError);
+  if (readError) return failed('listOrganizations', '', actorUserId, readError);
 
   const count = (rows: unknown) => {
     const counts = new Map<string, number>();
@@ -120,7 +126,7 @@ export async function attachLeague(
   const access = await authorizePlatformAdmin(db, actorUserId);
   if (!access.ok) return access;
 
-  const subject = `league=${leagueId} organization=${organizationId}`;
+  const subject = `organization=${organizationId} league=${leagueId}`;
   const { data: organization, error: organizationError } = await db.from('organizations').select('id').eq('id', organizationId).maybeSingle();
   if (organizationError) return failed('attachLeague', subject, actorUserId, organizationError);
   if (!organization) return serviceError('not_found', 'Organization not found.');

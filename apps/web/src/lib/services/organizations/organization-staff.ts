@@ -16,7 +16,7 @@ const LAST_ADMIN_HINT = 'last_organization_admin';
 const ALREADY_ADMIN = 'They are already an organization admin.';
 
 function failed<T>(action: string, organizationId: string, actorUserId: string, error: unknown): ServiceResult<T> {
-  console.error(`[organization-staff] ${action} failed organization=${organizationId} actor=${actorUserId}:`, error);
+  console.error(`[organizations] ${action} failed organization=${organizationId} actor=${actorUserId}:`, error);
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
@@ -26,19 +26,28 @@ export interface PersonToSeat {
   lastName?: string;
 }
 
+/** Who is seating the person, for logs (never the person's email). */
+export interface SeatingContext {
+  action: string;
+  organizationId: string;
+  actorUserId: string;
+}
+
 /**
  * The account for `email`: an existing `user_profiles` row, else a new one
  * invited by email (with its profile written), as the platform league-create
- * action does. `invited` says which.
+ * action does. `invited` says which. Failures are logged with `context`'s ids.
  */
 export async function resolveOrInviteUser(
   db: SupabaseClient,
   person: PersonToSeat,
+  context: SeatingContext,
 ): Promise<ServiceResult<{ userId: string; invited: boolean }>> {
+  const logPrefix = `[organizations] ${context.action} failed organization=${context.organizationId} actor=${context.actorUserId}`;
   const email = person.email.trim().toLowerCase();
   const { data: existing, error: profileReadError } = await db.from('user_profiles').select('id').eq('email', email).maybeSingle();
   if (profileReadError) {
-    console.error(`[organization-staff] profile lookup failed email=${email}:`, profileReadError);
+    console.error(`${logPrefix} step=profile-lookup:`, profileReadError);
     return serviceError('failed', 'Something went wrong. Please try again.');
   }
   if (existing) return serviceOk({ userId: (existing as { id: string }).id, invited: false });
@@ -54,7 +63,7 @@ export async function resolveOrInviteUser(
   });
   const invitedUserId = inviteData?.user?.id;
   if (inviteError || !invitedUserId) {
-    console.error(`[organization-staff] invite failed email=${email}:`, inviteError);
+    console.error(`${logPrefix} step=invite:`, inviteError);
     return serviceError('failed', 'The invite email could not be sent. Please try again.');
   }
 
@@ -62,7 +71,7 @@ export async function resolveOrInviteUser(
     .from('user_profiles')
     .upsert({ id: invitedUserId, email, first_name: firstName, last_name: lastName });
   if (upsertError) {
-    console.error(`[organization-staff] profile write failed user=${invitedUserId}:`, upsertError);
+    console.error(`${logPrefix} step=profile-write user=${invitedUserId}:`, upsertError);
     return serviceError('failed', 'Something went wrong. Please try again.');
   }
   return serviceOk({ userId: invitedUserId, invited: true });
@@ -80,7 +89,11 @@ export async function addOrganizationAdmin(
   const access = await authorizeOrganizationAdmin(db, actorUserId, organizationId);
   if (!access.ok) return access;
 
-  const person = await resolveOrInviteUser(db, { email, firstName, lastName });
+  const person = await resolveOrInviteUser(
+    db,
+    { email, firstName, lastName },
+    { action: 'addOrganizationAdmin', organizationId, actorUserId },
+  );
   if (!person.ok) return person;
   const { userId, invited } = person.data;
 
