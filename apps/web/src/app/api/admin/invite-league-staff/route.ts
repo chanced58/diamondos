@@ -78,11 +78,17 @@ export async function POST(req: NextRequest) {
     // Check if already a staff member of this league
     const { data: existingStaff } = await supabase
       .from('league_staff')
-      .select('id')
+      .select('id, org_granted')
       .eq('league_id', leagueId)
       .eq('user_id', staffUserId)
       .maybeSingle();
 
+    if (existingStaff?.org_granted) {
+      return NextResponse.json(
+        { error: 'This person is already an admin of this league through its organization.' },
+        { status: 409 },
+      );
+    }
     if (existingStaff) {
       return NextResponse.json({ error: 'User is already a staff member of this league' }, { status: 409 });
     }

@@ -8,9 +8,10 @@ interface FakeOptions {
   role?: 'league_admin' | 'league_manager';
   leagueLevel?: string | null;
   memberError?: { message: string; code?: string } | null;
+  leagueUpdateError?: { message: string; code?: string; hint?: string } | null;
 }
 
-function fakeDb({ role = 'league_admin', leagueLevel = 'college', memberError = null }: FakeOptions = {}) {
+function fakeDb({ role = 'league_admin', leagueLevel = 'college', memberError = null, leagueUpdateError = null }: FakeOptions = {}) {
   const inserts: Array<[string, unknown]> = [];
   const updates: Array<[string, unknown]> = [];
   const deletes: Array<[string, string, unknown]> = [];
@@ -34,7 +35,12 @@ function fakeDb({ role = 'league_admin', leagueLevel = 'college', memberError = 
         },
         single: () => Promise.resolve({ data: { id: 'team-1' }, error: null }),
         then: (resolve: (value: unknown) => unknown) => {
-          const error = table === 'league_members' && mode === 'insert' ? memberError : null;
+          const error =
+            table === 'league_members' && mode === 'insert'
+              ? memberError
+              : table === 'leagues' && mode === 'update'
+                ? leagueUpdateError
+                : null;
           return Promise.resolve({ data: null, error }).then(resolve);
         },
       };
@@ -111,5 +117,19 @@ describe('setLeagueSchedulesGames', () => {
 
     expect(result).toMatchObject({ ok: false, code: 'forbidden' });
     expect(updates).toEqual([]);
+  });
+
+  it('maps the organization rule to conflict when turning scheduled games off', async () => {
+    const { db } = fakeDb({
+      leagueUpdateError: {
+        code: 'P0001',
+        hint: 'organization_league_requires_scheduled_games',
+        message: 'A league in an organization schedules its own games with real teams.',
+      },
+    });
+
+    const result = await setLeagueSchedulesGames(db, 'admin-1', { leagueId: LEAGUE_ID, schedulesGames: false });
+
+    expect(result).toEqual({ ok: false, code: 'conflict', error: 'A league in an organization always schedules its own games.' });
   });
 });

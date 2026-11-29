@@ -24,6 +24,8 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
 
 const STAFF_ADMIN_ONLY = 'Only league admins can manage the league’s staff.';
 const LAST_ADMIN_HINT = 'last_league_admin';
+const ORG_GRANTED_HINT = 'org_granted_seat';
+const ORG_GRANTED_SEAT = 'This person is an organization admin. Remove them from the organization instead.';
 
 function failed<T>(action: string, leagueId: string, actorUserId: string, error: unknown): ServiceResult<T> {
   console.error(`[league-staff] ${action} failed league=${leagueId} actor=${actorUserId}:`, error);
@@ -66,6 +68,7 @@ export async function loadLeagueStaff(
           name: staffName(profile ?? null),
           email: profile?.email ?? null,
           isYou: row.user_id === actorUserId,
+          orgGranted: (row as { org_granted?: boolean }).org_granted === true,
         },
       ];
     });
@@ -91,12 +94,15 @@ export async function removeLeagueStaff(
 
   const { data: seat, error: seatError } = await db
     .from('league_staff')
-    .select('id, user_id')
+    .select('id, user_id, org_granted')
     .eq('id', staffId)
     .eq('league_id', leagueId)
     .maybeSingle();
   if (seatError) return failed('removeLeagueStaff', leagueId, actorUserId, seatError);
   if (!seat) return serviceError('not_found', 'Staff member not found.');
+  // An organization admin's seat comes and goes with the organization (see
+  // guard_org_granted_league_staff); it's removed there, not here.
+  if ((seat as { org_granted?: boolean }).org_granted === true) return serviceError('conflict', ORG_GRANTED_SEAT);
   if ((seat as { user_id: string }).user_id === actorUserId) {
     return serviceError('conflict', 'You can’t remove yourself from the league’s staff.');
   }
@@ -104,9 +110,12 @@ export async function removeLeagueStaff(
   const { data, error } = await db.from('league_staff').delete().eq('id', staffId).eq('league_id', leagueId).select('id');
   if (error) {
     // guard_last_league_admin: another admin removed the actor's seat in the meantime.
-    if ((error as { hint?: string }).hint === LAST_ADMIN_HINT) {
+    const hint = (error as { hint?: string }).hint;
+    if (hint === LAST_ADMIN_HINT) {
       return serviceError('conflict', 'A league must keep at least one league admin.');
     }
+    // The seat became organization-granted between the read and the delete.
+    if (hint === ORG_GRANTED_HINT) return serviceError('conflict', ORG_GRANTED_SEAT);
     return failed('removeLeagueStaff', leagueId, actorUserId, error);
   }
   if (!data || (data as unknown[]).length === 0) return serviceError('not_found', 'Staff member not found.');

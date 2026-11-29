@@ -191,7 +191,7 @@ export async function getLeagueStaff(
 ) {
   const { data, error } = await client
     .from('league_staff')
-    .select('id, league_id, user_id, role, is_active, user_profiles(id, first_name, last_name, email)')
+    .select('id, league_id, user_id, role, is_active, org_granted, user_profiles(id, first_name, last_name, email)')
     .eq('league_id', leagueId)
     .eq('is_active', true);
   if (error) throw error;
