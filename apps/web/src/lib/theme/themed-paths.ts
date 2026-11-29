@@ -16,6 +16,7 @@ export const THEMED_PATH_PREFIXES: readonly string[] = [
   '/league',
   '/live',
   '/messages',
+  '/organization',
   '/players/me',
   '/practices',
   '/schedule',
