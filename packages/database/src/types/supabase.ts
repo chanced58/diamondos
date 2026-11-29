@@ -2088,26 +2088,32 @@ export type Database = {
       }
       league_staff: {
         Row: {
+          direct_role: Database["public"]["Enums"]["league_role"] | null
           id: string
           is_active: boolean
           joined_at: string
           league_id: string
+          org_granted: boolean
           role: Database["public"]["Enums"]["league_role"]
           user_id: string
         }
         Insert: {
+          direct_role?: Database["public"]["Enums"]["league_role"] | null
           id?: string
           is_active?: boolean
           joined_at?: string
           league_id: string
+          org_granted?: boolean
           role: Database["public"]["Enums"]["league_role"]
           user_id: string
         }
         Update: {
+          direct_role?: Database["public"]["Enums"]["league_role"] | null
           id?: string
           is_active?: boolean
           joined_at?: string
           league_id?: string
+          org_granted?: boolean
           role?: Database["public"]["Enums"]["league_role"]
           user_id?: string
         }
@@ -5940,6 +5946,10 @@ export type Database = {
       sync_league_roster_record: {
         Args: { p_league_id: string; p_team_id: string }
         Returns: string
+      }
+      sync_organization_league_staff: {
+        Args: { p_league_id: string }
+        Returns: undefined
       }
     }
     Enums: {
