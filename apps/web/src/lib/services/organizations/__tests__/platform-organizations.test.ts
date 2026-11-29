@@ -194,7 +194,21 @@ describe('detachLeague', () => {
     });
 
     expect(await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID })).toEqual({ ok: true, data: { leagueId: LEAGUE_ID } });
-    expect(updatedIn('leagues')).toEqual([{ payload: { organization_id: null }, filters: { id: LEAGUE_ID } }]);
+    expect(updatedIn('leagues')).toEqual([{ payload: { organization_id: null }, filters: { id: LEAGUE_ID, organization_id: ORG_ID } }]);
+  });
+
+  it('answers conflict when the league moved to another organization since it was read', async () => {
+    const { db } = orgDb({
+      'user_profiles.select': profiles(),
+      'leagues.select': { data: { id: LEAGUE_ID, organization_id: ORG_ID } },
+      'leagues.update': { data: [] },
+    });
+
+    expect(await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This league changed. Refresh and try again.',
+    });
   });
 
   it('answers conflict when detaching would leave the league without an admin', async () => {

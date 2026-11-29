@@ -172,13 +172,22 @@ export async function detachLeague(
   if (!league) return serviceError('not_found', 'League not found.');
   if (!league.organization_id) return serviceOk({ leagueId });
 
-  const { error } = await db.from('leagues').update({ organization_id: null }).eq('id', leagueId);
+  // Clear only the attachment read above, so a concurrent move to another organization survives.
+  const { data, error } = await db
+    .from('leagues')
+    .update({ organization_id: null })
+    .eq('id', leagueId)
+    .eq('organization_id', league.organization_id)
+    .select('id');
   if (error) {
     // The seat sync would remove the league's last admin: its only admins came from the organization.
     if (hintOf(error) === LAST_LEAGUE_ADMIN_HINT) {
       return serviceError('conflict', 'Give the league its own league admin before removing it from the organization.');
     }
     return failed('detachLeague', subject, actorUserId, error);
+  }
+  if (!data || (data as unknown[]).length === 0) {
+    return serviceError('conflict', 'This league changed. Refresh and try again.');
   }
   return serviceOk({ leagueId });
 }
