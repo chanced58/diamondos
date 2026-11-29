@@ -28,8 +28,11 @@ export default async function LeagueImportPage({
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 
-  // Import is admin-only: a league manager of the resolved league goes back.
-  const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId);
+  // Import is admin-only: without a ?leagueId= it prefers a league the user
+  // admins; a league manager of the resolved league goes back.
+  const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId, {
+    preferAdmin: true,
+  });
   if (!league || !league.isLeagueAdmin) redirect('/dashboard');
   const leagueId = league.id;
 

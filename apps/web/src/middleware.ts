@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isThemedPath } from '@/lib/theme/themed-paths';
+import { PATHNAME_HEADER } from '@/lib/request-path';
 
 /**
  * Supabase Auth session refresh middleware.
@@ -8,6 +9,10 @@ import { isThemedPath } from '@/lib/theme/themed-paths';
  * always receive a valid session.
  */
 export async function middleware(request: NextRequest) {
+  // Forward the path to the server render (every NextResponse.next({ request })
+  // below carries the request's headers). Overwrites any client-sent value.
+  request.headers.set(PATHNAME_HEADER, request.nextUrl.pathname);
+
   // The local scorekeeper preview uses sample data and never needs a session.
   if (process.env.NODE_ENV === 'development' && request.nextUrl.pathname === '/demo/scorekeeper') {
     return NextResponse.next({ request });

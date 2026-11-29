@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getTeamsForUser, getLeagueSeatsForUser } from '@baseball/database';
@@ -11,6 +11,7 @@ import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/member
 import { getActiveLeague } from '@/lib/active-league';
 import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
+import { PATHNAME_HEADER } from '@/lib/request-path';
 import { pickLeagueSeat, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
@@ -94,9 +95,14 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     }
   }
 
-  // Redirect to setup wizard if a sole league hasn't completed setup.
+  // Redirect to setup wizard if a sole league hasn't completed setup — not
+  // from the wizard itself (the middleware forwards the path), or it loops.
   // Note: redirect() must be OUTSIDE try/catch — it throws a NEXT_REDIRECT error.
-  const setupRedirect = shouldRedirectToSetup({ hasActiveTeam: !!activeTeam, seats: staffSeats });
+  const setupRedirect = shouldRedirectToSetup({
+    hasActiveTeam: !!activeTeam,
+    seats: staffSeats,
+    currentPath: headers().get(PATHNAME_HEADER),
+  });
   if (setupRedirect) {
     redirect(setupRedirect);
   }

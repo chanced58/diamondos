@@ -1,5 +1,5 @@
 import type { LeagueSeat } from '@baseball/database';
-import { pickLeagueSeat, shouldRedirectToSetup } from '../resolve-admin-league';
+import { pickAdminSeat, pickLeagueSeat, shouldRedirectToSetup } from '../resolve-admin-league';
 
 function seat(id: string, overrides: Partial<LeagueSeat> = {}): LeagueSeat {
   return {
@@ -71,7 +71,48 @@ describe('shouldRedirectToSetup', () => {
     expect(shouldRedirectToSetup({ hasActiveTeam: false, seats: [SET] })).toBeNull();
   });
 
+  it('does not redirect when already on the setup page', () => {
+    expect(
+      shouldRedirectToSetup({ hasActiveTeam: false, seats: [UNSET], currentPath: '/league/setup' }),
+    ).toBeNull();
+  });
+
+  it('ignores the path on other routes', () => {
+    expect(
+      shouldRedirectToSetup({ hasActiveTeam: false, seats: [UNSET], currentPath: '/league/admin' }),
+    ).toBe(`/league/setup?leagueId=${UNSET.id}`);
+    expect(
+      shouldRedirectToSetup({ hasActiveTeam: false, seats: [UNSET], currentPath: '/league/setupx' }),
+    ).toBe(`/league/setup?leagueId=${UNSET.id}`);
+  });
+
   it('does not redirect someone with no seats', () => {
     expect(shouldRedirectToSetup({ hasActiveTeam: false, seats: [] })).toBeNull();
+  });
+});
+
+describe('pickAdminSeat', () => {
+  const MANAGER = seat('league-manager', { role: 'league_manager' });
+  const ADMIN_1 = seat('league-admin-1');
+  const ADMIN_2 = seat('league-admin-2');
+
+  it('falls back to the first admin seat when the default pick is a manager seat', () => {
+    expect(pickAdminSeat([MANAGER, ADMIN_1, ADMIN_2], {})).toBe(ADMIN_1);
+  });
+
+  it('falls back to the first admin seat when the remembered league is a manager seat', () => {
+    expect(pickAdminSeat([ADMIN_1, MANAGER], { rememberedLeagueId: MANAGER.id })).toBe(ADMIN_1);
+  });
+
+  it('keeps an explicit ?leagueId= even when it is a manager seat', () => {
+    expect(pickAdminSeat([MANAGER, ADMIN_1], { requestedLeagueId: MANAGER.id })).toBe(MANAGER);
+  });
+
+  it('keeps the default pick when it is an admin seat', () => {
+    expect(pickAdminSeat([ADMIN_2, ADMIN_1], { activeTeamLeagueId: ADMIN_1.id })).toBe(ADMIN_1);
+  });
+
+  it('returns the manager seat when the user admins no league', () => {
+    expect(pickAdminSeat([MANAGER], {})).toBe(MANAGER);
   });
 });
