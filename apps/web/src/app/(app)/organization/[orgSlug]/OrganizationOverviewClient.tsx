@@ -66,7 +66,8 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
         });
         if (result.error) setError(result.error);
         else setNotice('Organization saved.');
-      } catch {
+      } catch (thrown) {
+        logActionFailure('update', organizationId, thrown);
         setError('Something went wrong. Please try again.');
       }
     });
@@ -97,7 +98,9 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
         if (result?.error) setError(result.error);
       } catch (thrown) {
         // A redirect from the action is navigation, not a failure.
-        if (!isRedirect(thrown)) setError('Something went wrong. Please try again.');
+        if (isRedirect(thrown)) return;
+        logActionFailure('add league', organizationId, thrown);
+        setError('Something went wrong. Please try again.');
       }
     });
   }
@@ -121,7 +124,8 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
         setAdminEmail('');
         setAdminFirstName('');
         setAdminLastName('');
-      } catch {
+      } catch (thrown) {
+        logActionFailure('add admin', organizationId, thrown);
         setError('Something went wrong. Please try again.');
       }
     });
@@ -134,7 +138,8 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
       try {
         const result = await removeOrganizationAdminAction(orgSlug, { organizationId, staffId });
         if (result.error) setError(result.error);
-      } catch {
+      } catch (thrown) {
+        logActionFailure('remove admin', organizationId, thrown);
         setError('Something went wrong. Please try again.');
       }
     });
@@ -292,6 +297,11 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
       </section>
     </div>
   );
+}
+
+/** Logs a rejected action call; the user sees only the generic message. */
+function logActionFailure(operation: string, organizationId: string, thrown: unknown): void {
+  console.error(`[organizations] ${operation} failed organization=${organizationId}:`, thrown);
 }
 
 /** Next's `redirect()` surfaces to a client caller as a thrown NEXT_REDIRECT error. */
