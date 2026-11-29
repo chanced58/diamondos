@@ -9,6 +9,8 @@ import { SubscriptionTier, hasFeature, Feature } from '@baseball/shared';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Icon } from '@/components/ui/icons';
 import { useSidebar } from '@/components/providers/SidebarProvider';
+import { LeagueSwitcher, type LeagueOption } from '@/components/layout/LeagueSwitcher';
+import { canShowLeagueNav } from '@/lib/league-tier';
 import { CertifiedBadge } from '@/components/training/CertifiedBadge';
 
 interface SidebarProps {
@@ -23,6 +25,10 @@ interface SidebarProps {
   leagueName?: string;
   leagueSlug?: string;
   subscriptionTier?: SubscriptionTier;
+  /** The shown league's own plan (see resolveLeagueTier). */
+  leagueTier?: SubscriptionTier;
+  leagueOptions?: LeagueOption[];
+  organizations?: Array<{ name: string; slug: string }>;
   hasPlayerProfile?: boolean;
   isLeagueAdmin?: boolean;
   /** The league schedules its own games (`leagues.schedules_games`). */
@@ -53,7 +59,10 @@ export function Sidebar({
   leagueId,
   leagueName,
   leagueSlug,
-  subscriptionTier = SubscriptionTier.FREE,
+  subscriptionTier,
+  leagueTier,
+  leagueOptions = [],
+  organizations = [],
   hasPlayerProfile,
   isLeagueAdmin,
   leagueSchedulesGames = false,
@@ -69,8 +78,8 @@ export function Sidebar({
 
   const isAdminPanel = isPlatformAdmin && pathname.startsWith('/admin');
 
-  const canPractices = hasFeature(subscriptionTier, Feature.PRACTICE_PLANNING);
-  const canLeague = hasFeature(subscriptionTier, Feature.LEAGUE_MANAGEMENT);
+  const canPractices = hasFeature(subscriptionTier ?? SubscriptionTier.FREE, Feature.PRACTICE_PLANNING);
+  const canLeague = canShowLeagueNav(subscriptionTier, leagueTier);
 
   const teamNavItems: NavItem[] = [
     { href: '/dashboard', label: 'Dashboard', icon: <Icon.dash /> },
@@ -107,6 +116,13 @@ export function Sidebar({
             : []),
           { href: '/league/admin/import', label: 'Import Data', icon: <Icon.plus /> },
         ]
+      : []),
+    ...(canLeague
+      ? organizations.map((org) => ({
+          href: `/organization/${org.slug}`,
+          label: organizations.length > 1 ? `Organization: ${org.name}` : 'Organization',
+          icon: <Icon.admin />,
+        }))
       : []),
     ...(hasPlayerProfile
       ? [{ href: '/players/me', label: 'My Profile', icon: <Icon.team /> }]
@@ -196,6 +212,12 @@ export function Sidebar({
           <div className="matchup">{teamName ? `${teamName} · Upcoming` : 'No game scheduled'}</div>
           <div className="inning">See schedule for details</div>
         </Link>
+      )}
+
+      {!isAdminPanel && canLeague && (
+        <div style={{ marginTop: 14 }}>
+          <LeagueSwitcher options={leagueOptions} currentLeagueId={leagueId} />
+        </div>
       )}
 
       <nav className="sb-nav" style={{ marginTop: 14 }}>

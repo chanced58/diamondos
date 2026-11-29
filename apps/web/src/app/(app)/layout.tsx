@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getTeamsForUser, getLeagueSeatsForUser } from '@baseball/database';
+import { getTeamsForUser, getLeagueSeatsForUser, getOrganizationsForUser } from '@baseball/database';
 import type { TeamSummary } from '@baseball/database';
 import type { ReactNode } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
@@ -13,6 +13,7 @@ import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
 import { PATHNAME_HEADER } from '@/lib/request-path';
 import { pickLeagueSeat, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
+import { resolveLeagueTier } from '@/lib/league-tier';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 
@@ -152,6 +153,27 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     };
   }
 
+  // The shown league's plan, the leagues the user can switch between, and
+  // their organizations. Each read is non-fatal.
+  let leagueTier: Awaited<ReturnType<typeof resolveLeagueTier>> | undefined;
+  if (league && db) leagueTier = await resolveLeagueTier(db, league.id);
+  const leagueOptions = staffSeats.map((seat) => ({
+    id: seat.id,
+    name: seat.name,
+    organizationName: seat.organization_name,
+  }));
+  let organizations: Array<{ name: string; slug: string }> = [];
+  if (!isPlatformAdmin && db) {
+    try {
+      organizations = (await getOrganizationsForUser(db, user.id)).map((org) => ({
+        name: org.name,
+        slug: org.slug,
+      }));
+    } catch (err) {
+      console.error(`[app-layout] organizations lookup failed user=${user.id}:`, err);
+    }
+  }
+
   // Check if user is a league admin (for sidebar nav)
   const leagueAccess = league ? await getLeagueAccess(league.id, user.id) : null;
 
@@ -206,6 +228,9 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         leagueName={league?.name}
         leagueSlug={league?.slug ?? undefined}
         subscriptionTier={subscriptionTier ?? undefined}
+        leagueTier={leagueTier}
+        leagueOptions={leagueOptions}
+        organizations={organizations}
         hasPlayerProfile={hasPlayerProfile}
         isLeagueAdmin={leagueAccess?.isLeagueAdmin ?? false}
         leagueSchedulesGames={leagueSchedulesGames}

@@ -44,7 +44,7 @@ export async function resolveTeamTier(db: SupabaseClient, teamId: string): Promi
 }
 
 /** Safely convert a DB tier string to the SubscriptionTier enum. */
-function toTier(value: string): SubscriptionTier {
+export function toTier(value: string): SubscriptionTier {
   if (value === 'starter') return SubscriptionTier.STARTER;
   if (value === 'pro') return SubscriptionTier.PRO;
   // enterprise and anything unknown fall back to pro (enterprise ≥ pro)
