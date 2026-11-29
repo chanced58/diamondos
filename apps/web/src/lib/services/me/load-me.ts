@@ -92,7 +92,8 @@ export async function loadMe(
     },
     memberships,
     leagueRoles,
-    organizationRoles,
+    // Left out when the read failed, so the app keeps the roles it last had.
+    ...(organizationRoles ? { organizationRoles } : {}),
     minSupportedAppVersion: MIN_SUPPORTED_MOBILE_VERSION,
     appUpdateUrl: MOBILE_APP_UPDATE_URL,
   };
@@ -161,7 +162,8 @@ async function readLeagueRoles(db: SupabaseClient, userId: string): Promise<MeLe
   });
 }
 
-async function readOrganizationRoles(db: SupabaseClient, userId: string): Promise<MeOrganizationRole[]> {
+/** The user's organization seats, or undefined when they couldn't be read. */
+async function readOrganizationRoles(db: SupabaseClient, userId: string): Promise<MeOrganizationRole[] | undefined> {
   try {
     const organizations = await getOrganizationsForUser(db, userId);
     return organizations.map((org) => ({
@@ -171,7 +173,7 @@ async function readOrganizationRoles(db: SupabaseClient, userId: string): Promis
     }));
   } catch (err) {
     console.warn(`[me] organization_staff read failed user=${userId}:`, err instanceof Error ? err.message : err);
-    return [];
+    return undefined;
   }
 }
 

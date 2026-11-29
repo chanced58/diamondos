@@ -114,7 +114,7 @@ describe('loadMe', () => {
     expect(meResponseSchema.parse(me)).toEqual(me);
   });
 
-  it('returns an empty list when the organization read fails', async () => {
+  it('leaves the organization roles out when the organization read fails', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { db } = fakeDb({
       team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
@@ -123,7 +123,8 @@ describe('loadMe', () => {
 
     const me = await loadMe(db, USER);
 
-    expect(me.organizationRoles).toEqual([]);
+    expect(me).not.toHaveProperty('organizationRoles');
+    expect(meResponseSchema.parse(me)).toEqual(me);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
