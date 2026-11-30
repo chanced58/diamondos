@@ -302,6 +302,9 @@ interface MovedGame {
   newTimeZone: string;
 }
 
+/** PostgREST's default row cap; the field's games are read in pages of this size. */
+const PAGE_SIZE = 1000;
+
 const GAME_COLUMNS =
   'id, status, scheduled_at, ends_at, duration_minutes, time_zone, home_team_id, away_team_id, home_game_id, away_game_id';
 
@@ -332,27 +335,41 @@ function overlapsInTime(aStart: number, aEnd: number, bStart: number, bEnd: numb
   return aStart < bEnd && bStart < aEnd;
 }
 
-/** Every non-cancelled league game on the field, whichever league of the owner it belongs to. */
+/**
+ * Every non-cancelled league game on the field, whichever league of the owner it
+ * belongs to, read a page at a time so a busy shared field is never cut short.
+ */
 async function loadFieldGames(db: SupabaseClient, fieldId: string): Promise<FieldGameRow[]> {
-  const { data, error } = await db
-    .from('league_games')
-    .select(GAME_COLUMNS)
-    .eq('field_id', fieldId)
-    .neq('status', 'cancelled');
-  if (error) throw error;
-  return (data ?? []) as FieldGameRow[];
+  const rows: FieldGameRow[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await db
+      .from('league_games')
+      .select(GAME_COLUMNS)
+      .eq('field_id', fieldId)
+      .neq('status', 'cancelled')
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (data ?? []) as FieldGameRow[];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) return rows;
+  }
 }
 
 /**
  * The scheduled games neither team has started: the ones an edit may rewrite. A
- * league game counts as not started only while both team `games` rows are still
- * 'scheduled' (a started, finished, postponed or cancelled row has left it).
+ * league game counts as not started only while both team `games` rows exist and
+ * are still 'scheduled' (a started, finished, postponed, cancelled or deleted
+ * row has left it).
  */
 async function rewritableGames(
   db: SupabaseClient,
   fieldGames: FieldGameRow[],
 ): Promise<FieldGameRow[]> {
-  const scheduled = fieldGames.filter((game) => game.status === 'scheduled');
+  const scheduled = fieldGames.filter(
+    (game) =>
+      game.status === 'scheduled' && game.home_game_id !== null && game.away_game_id !== null,
+  );
   const gameIds = scheduled.flatMap(teamGameIds);
   const rows = await inChunks(gameIds, IN_CHUNK_SIZE, async (chunk) => {
     const { data, error } = await db.from('games').select('id, status').in('id', chunk);
@@ -441,11 +458,17 @@ function inWriteOrder(moved: MovedGame[]): MovedGame[] {
   });
 }
 
-/** Best-effort undo after a failed write: the field row, then the games already rewritten. */
+/**
+ * Best-effort undo after a failed write: the field columns the edit wrote, then
+ * the games already rewritten, last-written first, so a game moving back never
+ * lands on the slot an earlier one still holds. Separate requests, not one
+ * transaction: a failed step is logged and the rest still run.
+ */
 async function restoreField(
   db: SupabaseClient,
   fieldId: string,
   previous: FieldRow,
+  fieldChanges: Record<string, unknown>,
   before: VenueFields,
   written: MovedGame[],
   context: string,
@@ -454,18 +477,11 @@ async function restoreField(
     if (error) console.error(`[playing-fields] restore ${step} failed ${context}:`, error);
   };
   try {
-    const columns = {
-      name: previous.name,
-      park_name: previous.park_name,
-      address: previous.address,
-      latitude: previous.latitude,
-      longitude: previous.longitude,
-      place_id: previous.place_id,
-      time_zone: previous.time_zone,
-      notes: previous.notes,
-    };
+    const columns = Object.fromEntries(
+      Object.keys(fieldChanges).map((column) => [column, previous[column as keyof FieldRow]]),
+    );
     log('field', (await db.from('playing_fields').update(columns).eq('id', fieldId)).error);
-    for (const { game } of written) {
+    for (const { game } of [...written].reverse()) {
       const leagueChanges = {
         venue_name: before.venue_name,
         scheduled_at: game.scheduled_at,
@@ -490,6 +506,38 @@ async function restoreField(
   }
 }
 
+/** The field columns an update request names, with the values it gives them. */
+function suppliedFieldColumns(
+  input: {
+    name?: string;
+    parkName?: string | null;
+    address?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    placeId?: string | null;
+    notes?: string | null;
+  },
+  next: Record<
+    'name' | 'park_name' | 'address' | 'latitude' | 'longitude' | 'place_id' | 'notes',
+    unknown
+  >,
+): Record<string, unknown> {
+  const supplied: [keyof typeof input, keyof typeof next][] = [
+    ['name', 'name'],
+    ['parkName', 'park_name'],
+    ['address', 'address'],
+    ['latitude', 'latitude'],
+    ['longitude', 'longitude'],
+    ['placeId', 'place_id'],
+    ['notes', 'notes'],
+  ];
+  return Object.fromEntries(
+    supplied
+      .filter(([inputKey]) => input[inputKey] !== undefined)
+      .map(([, column]) => [column, next[column]]),
+  );
+}
+
 export async function updatePlayingField(
   db: SupabaseClient,
   actorUserId: string,
@@ -509,6 +557,7 @@ export async function updatePlayingField(
 
   let previous: FieldRow | null = null;
   let before: VenueFields | null = null;
+  let fieldChanges: Record<string, unknown> = {};
   let fieldWritten = false;
   const written: MovedGame[] = [];
   try {
@@ -561,9 +610,17 @@ export async function updatePlayingField(
       }
     }
 
+    // Only the columns the request supplied, and the zone when it moved or the request gave
+    // coordinates: an unchanged column written from this snapshot could undo another admin's
+    // edit made since it was read.
+    fieldChanges = suppliedFieldColumns(input, next);
+    if (zoneChanged || input.latitude !== undefined || input.longitude !== undefined) {
+      fieldChanges.time_zone = nextTimeZone;
+    }
+    if (Object.keys(fieldChanges).length === 0) return serviceOk({ fieldId });
     const { error: fieldError } = await db
       .from('playing_fields')
-      .update({ ...next, time_zone: nextTimeZone })
+      .update(fieldChanges)
       .eq('id', fieldId);
     if (errorCode(fieldError) === '23505')
       return serviceError('conflict', 'A field with that name already exists.');
@@ -594,7 +651,7 @@ export async function updatePlayingField(
     return serviceOk({ fieldId });
   } catch (error) {
     if (fieldWritten && previous && before)
-      await restoreField(db, fieldId, previous, before, written, context);
+      await restoreField(db, fieldId, previous, fieldChanges, before, written, context);
     if (errorCode(error) === '23P01') return serviceError('conflict', OVERLAP_MESSAGE);
     return failed('updatePlayingField', context, actorUserId, error);
   }

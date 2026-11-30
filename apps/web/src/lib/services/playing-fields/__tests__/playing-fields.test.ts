@@ -465,6 +465,101 @@ describe('updatePlayingField', () => {
     expect(updated.some((c) => c.filters.id === 'lg-149')).toBe(false);
   });
 
+  it('should write only the columns the request supplies', async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      'league_games.select': { data: [] },
+    });
+    await updatePlayingField(db, 'u1', { leagueId: LEAGUE, fieldId: FIELD, notes: 'Gate B' });
+    const fieldUpdate = calls.find((c) => c.table === 'playing_fields' && c.op === 'update');
+    expect(fieldUpdate?.payload).toEqual({ notes: 'Gate B' });
+  });
+
+  it('should leave a scheduled league game that has lost a team game', async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      'league_games.select': {
+        data: [
+          scheduledGame(LG1, H1, A1, '2027-04-10T16:00:00Z'),
+          scheduledGame(LG2, H2, null as unknown as string, '2027-04-17T16:00:00Z'),
+        ],
+      },
+      'games.select': (call) => ({
+        data: (call.filters.id as string[]).map((id) => ({ id, status: 'scheduled' })),
+      }),
+    });
+    await updatePlayingField(db, 'u1', { leagueId: LEAGUE, fieldId: FIELD, name: 'Field 3' });
+    const leagueGameUpdates = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(leagueGameUpdates.map((c) => c.filters)).toEqual([{ id: LG1 }]);
+  });
+
+  it("should read every one of the field's games, past the row cap", async () => {
+    const games = Array.from({ length: 1001 }, (_, index) =>
+      scheduledGame(
+        `lg-${String(index).padStart(4, '0')}`,
+        `h-${index}`,
+        `a-${index}`,
+        new Date(Date.parse('2027-04-10T16:00:00Z') + index * 86_400_000).toISOString(),
+      ),
+    );
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      'league_games.select': (call) => ({
+        data: call.range ? games.slice(call.range[0], call.range[1] + 1) : games.slice(0, 1000),
+      }),
+      'games.select': (call) => ({
+        data: (call.filters.id as string[]).map((id) => ({ id, status: 'scheduled' })),
+      }),
+    });
+    await updatePlayingField(db, 'u1', { leagueId: LEAGUE, fieldId: FIELD, name: 'Field 3' });
+    const updated = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(updated).toHaveLength(1001);
+    expect(updated.some((c) => c.filters.id === 'lg-1000')).toBe(true);
+  });
+
+  it('should undo moved games last-written first, so no undo lands in a slot still taken', async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      // 09:00 and 11:00 Boise; New York moves them to 13:00Z and 15:00Z.
+      'league_games.select': {
+        data: [
+          scheduledGame(LG1, H1, A1, '2027-04-10T15:00:00Z'),
+          scheduledGame(LG2, H2, A2, '2027-04-10T17:00:00Z'),
+        ],
+      },
+      'games.select': { data: [] },
+      'games.update': [{}, { error: { code: 'XX000', message: 'boom' } }, {}],
+    });
+    const result = await updatePlayingField(db, 'u1', {
+      leagueId: LEAGUE,
+      fieldId: FIELD,
+      latitude: 40.7,
+      longitude: -74.0,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+    const leagueGameUpdates = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(
+      leagueGameUpdates.map((c) => [c.filters.id, (c.payload as { scheduled_at: string }).scheduled_at]),
+    ).toEqual([
+      [LG1, '2027-04-10T13:00:00.000Z'],
+      [LG2, '2027-04-10T15:00:00.000Z'],
+      [LG2, '2027-04-10T17:00:00Z'],
+      [LG1, '2027-04-10T15:00:00Z'],
+    ]);
+  });
+
   it("should keep the field's zone when a retyped address has no coordinates", async () => {
     const { db, calls } = fakeDb({
       'league_staff.select': staff('league_admin'),

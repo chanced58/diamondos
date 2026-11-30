@@ -376,7 +376,9 @@ export async function loadScheduledLeagueInputs(
   // Events and lineups only matter for a finished book: an unfinished one never counts.
   const finishedRows = teamRows.filter((row) => isFinishedBook(row));
   const finishedRowIds = finishedRows.map((row) => row.id);
-  const rawEvents = await fetchAllEventsForGames(db, finishedRowIds, SNAPSHOT_EVENT_TYPES);
+  const rawEvents = await inChunks(finishedRowIds, IN_CHUNK_SIZE, (ids) =>
+    fetchAllEventsForGames(db, ids, SNAPSHOT_EVENT_TYPES),
+  );
   const rawEventsByRow = groupBy(rawEvents, (event) => String(event.game_id));
   const lineupByRow = lineupContextsFromRows(finishedRows, allLineupRows);
 

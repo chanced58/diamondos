@@ -366,6 +366,35 @@ async function teamsDoubleBooked(
   );
 }
 
+/**
+ * Puts the columns `changes` wrote back to `row`'s values after the team games
+ * could not follow, so the same edit retried redoes all three rows. Best
+ * effort and not atomic (separate requests): a failed restore is logged, and
+ * a slot taken meanwhile can refuse it.
+ */
+async function restoreLeagueGame(
+  db: SupabaseClient,
+  row: LeagueGameRow,
+  changes: Record<string, unknown>,
+  context: string,
+  actorUserId: string,
+): Promise<void> {
+  const previous = Object.fromEntries(
+    Object.keys(changes).map((column) => [column, row[column as keyof LeagueGameRow]]),
+  );
+  const logFailure = (error: unknown) =>
+    console.error(
+      `[league-games] updateLeagueGame restore failed ${context} actor=${actorUserId}:`,
+      error,
+    );
+  try {
+    const { error } = await db.from('league_games').update(previous).eq('id', row.id);
+    if (error) logFailure(error);
+  } catch (error) {
+    logFailure(error);
+  }
+}
+
 export async function updateLeagueGame(
   db: SupabaseClient,
   actorUserId: string,
@@ -467,7 +496,10 @@ export async function updateLeagueGame(
     const gameIds = teamGameIds(row);
     if (gameIds.length > 0 && Object.keys(gameChanges).length > 0) {
       const { error: gamesError } = await db.from('games').update(gameChanges).in('id', gameIds);
-      if (gamesError) return failed('updateLeagueGame games', context, actorUserId, gamesError);
+      if (gamesError) {
+        await restoreLeagueGame(db, row, leagueChanges, context, actorUserId);
+        return failed('updateLeagueGame games', context, actorUserId, gamesError);
+      }
     }
     return serviceOk({ leagueGameId: row.id });
   } catch (error) {

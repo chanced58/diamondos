@@ -537,4 +537,21 @@ describe('recomputeLeagueSnapshot', () => {
     expect(team).toEqual({ ...season, scope: 'team' });
     expect(standing(calls, HAWKS)).toMatchObject({ wins: 1, runs_for: 3 });
   });
+
+  it('should read the events of a long season 200 games at a time', async () => {
+    const games = Array.from({ length: 101 }, (_, index) => ({
+      id: `lg-${index}`,
+      home: HAWKS,
+      away: OWLS,
+      scheduledAt: new Date(Date.parse('2027-04-01T23:00:00Z') + index * 86_400_000).toISOString(),
+      homeStatus: 'completed',
+      awayStatus: 'completed',
+    }));
+    const { db, calls } = scheduledLeague({ games });
+
+    await recomputeScheduledLeagueSnapshot(db, LEAGUE, SEASON, 7);
+
+    const eventReads = calls.filter((call) => call.table === 'game_events');
+    expect(eventReads.map((call) => (call.filters.game_id as string[]).length)).toEqual([200, 2]);
+  });
 });

@@ -402,6 +402,22 @@ describe('updateLeagueGame', () => {
     expect(gamesUpdate?.filters).toEqual({ id: [HOME_GAME, AWAY_GAME] });
   });
 
+  it('should put the league game back when the team games cannot follow, so a retry redoes it', async () => {
+    const before = { field_id: FIELD, venue_name: FIELD_NAME, time_zone: 'America/Chicago' };
+    const { db, calls } = updateFixture(existing('scheduled', before), {
+      'games.update': { error: { code: 'XX000', message: 'boom' } },
+    });
+    expect(
+      await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: null, venueName: null }),
+    ).toMatchObject({ ok: false, code: 'failed' });
+    const leagueUpdates = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(leagueUpdates.map((c) => c.payload)).toEqual([
+      { field_id: null, venue_name: null },
+      { field_id: FIELD, venue_name: FIELD_NAME },
+    ]);
+    expect(leagueUpdates[1].filters).toEqual({ id: LEAGUE_GAME });
+  });
+
   it('should keep a typed venue when only an empty field is cleared', async () => {
     const { db, calls } = updateFixture(existing('scheduled', { venue_name: 'Memorial Park' }));
     expect(await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: null })).toEqual(
