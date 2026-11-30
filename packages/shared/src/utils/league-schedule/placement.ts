@@ -156,12 +156,15 @@ function bestSlotFor(
 
 /**
  * After a game goes into `placedIndex`, drops the cached choices that may no
- * longer be the cheapest. Within a round no team plays twice, so the others'
- * team costs are unchanged; with one fewer matchup left, a slot's wasted count
- * can only rise, except later the same day, where the taken slot no longer
- * counts and the two cancel out. So every cost stays the same or rises, and a
- * cached choice whose own cost is unchanged is still the cheapest. A slot that
- * overlaps others, or a change in the league's fewest doubleheaders, clears all.
+ * longer be the cheapest, so placement matches a fresh search at every step
+ * (checked against one in placement.test.ts). Within a round no team plays
+ * twice, so the others' team costs are unchanged. At least one matchup fewer is
+ * left (more when some became unplaceable), so a slot's wasted count can only
+ * rise; later the same day the taken slot also stops counting as skipped, which
+ * offsets one of that. Every cost stays the same or rises, so a cached choice
+ * whose own wasted count, and so its cost, is unchanged is still the cheapest.
+ * A slot that overlaps others, or a change in the league's fewest
+ * doubleheaders, clears all.
  */
 function dropStaleChoices(
   cache: Map<Matchup, SlotChoice>,
@@ -183,10 +186,7 @@ function dropStaleChoices(
     const sameRunAfter =
       choice.slotIndex > placedIndex &&
       context.slots[choice.slotIndex].dayRunStart === placedSlot.dayRunStart;
-    if (sameRunAfter) {
-      choice.freeEarlierToday -= 1;
-      continue;
-    }
+    if (sameRunAfter) choice.freeEarlierToday -= 1;
     if (Math.max(0, choice.freeEarlierToday - othersInRound) !== choice.wasted)
       cache.delete(matchup);
   }
@@ -223,6 +223,8 @@ export function placeMatchups(
   fields: ScheduleField[],
   maxGamesPerWeek: number | null,
   pass: PlacementPass,
+  /** Tests turn `reuseChoices` off to check the cache against a fresh search at every step. */
+  { reuseChoices = true }: { reuseChoices?: boolean } = {},
 ): PlacementResult {
   const teams = initialTeamStates(teamIds, booked, fields);
   const context: Context = {
@@ -250,7 +252,7 @@ export function placeMatchups(
       const stillPlaceable: Matchup[] = [];
       for (const matchup of remaining) {
         const best =
-          cache.get(matchup) ??
+          (reuseChoices ? cache.get(matchup) : undefined) ??
           bestSlotFor(context, matchup, cursor, targetDay, remaining.length - 1);
         if (!best) {
           unplaced.push(matchup);

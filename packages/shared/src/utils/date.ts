@@ -6,23 +6,32 @@
  * game-local wall-clock time. Omitting it keeps the host's local zone.
  */
 
-/** Zone names already checked: building an Intl.DateTimeFormat is slow, and the answer is fixed. */
-const timeZoneValidity = new Map<string, boolean>();
+/**
+ * Building an Intl.DateTimeFormat is slow, so valid zone names and one formatter
+ * per zone are kept. Zone names can come from request input and match
+ * case-insensitively, so only valid names are kept and each cache is emptied
+ * once it reaches this many entries.
+ */
+const ZONE_CACHE_LIMIT = 500;
+const validZones = new Set<string>();
+
+/** Entry counts of this module's zone caches, for tests. */
+export function timeZoneCacheSizes(): { validZones: number; formatters: number } {
+  return { validZones: validZones.size, formatters: wallClockFormatters.size };
+}
 
 /** True when `tz` is an IANA zone name the runtime's Intl data recognises. */
 export function isValidTimeZone(tz: unknown): tz is string {
   if (typeof tz !== 'string' || tz === '') return false;
-  const known = timeZoneValidity.get(tz);
-  if (known !== undefined) return known;
-  let valid: boolean;
+  if (validZones.has(tz)) return true;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    valid = true;
   } catch {
-    valid = false;
+    return false;
   }
-  timeZoneValidity.set(tz, valid);
-  return valid;
+  if (validZones.size >= ZONE_CACHE_LIMIT) validZones.clear();
+  validZones.add(tz);
+  return true;
 }
 
 function zoneOption(timeZone: string | null | undefined): { timeZone?: string } {
@@ -56,8 +65,8 @@ export function formatInTimeZone(
 
 type WallClock = { year: number; month: number; day: number; hour: number; minute: number };
 
-// Building an Intl.DateTimeFormat is far slower than using one; the schedule
-// generator converts thousands of instants, so keep one per zone.
+// One formatter per zone (see ZONE_CACHE_LIMIT): the schedule generator converts
+// thousands of instants.
 const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
@@ -72,6 +81,7 @@ function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
       hour: '2-digit',
       minute: '2-digit',
     });
+    if (wallClockFormatters.size >= ZONE_CACHE_LIMIT) wallClockFormatters.clear();
     wallClockFormatters.set(timeZone, formatter);
   }
   return formatter;
