@@ -33,6 +33,8 @@ const LINK = 'text-xs font-medium text-brand-700 hover:underline';
 const NO_VENUE = '';
 const OTHER_VENUE = '__other__';
 const DEFAULT_DURATION_MINUTES = 120;
+const SOMETHING_WRONG = 'Something went wrong. Please try again.';
+const TYPE_A_VENUE = 'Type a venue name, or choose No venue.';
 
 const STATUS_LABEL: Record<string, string> = {
   scheduled: 'Scheduled',
@@ -63,13 +65,15 @@ interface VenueChoice {
   typedVenue: string;
 }
 
+/** "Other" with nothing typed: not saved, as only "No venue" means no venue. */
+function otherVenueBlank(choice: VenueChoice): boolean {
+  return choice.selection === OTHER_VENUE && choice.typedVenue.trim() === '';
+}
+
 /** The venue keys to send: a field, a typed venue, or neither. */
 function venueInput(choice: VenueChoice): { fieldId?: string; venueName?: string } {
   if (choice.selection === NO_VENUE) return {};
-  if (choice.selection === OTHER_VENUE) {
-    const typed = choice.typedVenue.trim();
-    return typed ? { venueName: typed } : {};
-  }
+  if (choice.selection === OTHER_VENUE) return { venueName: choice.typedVenue.trim() };
   return { fieldId: choice.selection };
 }
 
@@ -154,28 +158,39 @@ function AddGameForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const venueBlank = otherVenueBlank(venue);
+
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (venueBlank) return;
     setPending(true);
     setError(null);
-    const message = await createLeagueGameAction({
-      leagueId,
-      homeTeamId,
-      awayTeamId,
-      date,
-      time,
-      season,
-      durationMinutes: Number(durationMinutes),
-      ...venueInput(venue),
-      // A field carries its own time zone; every other venue uses the browser's.
-      ...(venue.selection === NO_VENUE || venue.selection === OTHER_VENUE ? { timeZone: browserTimeZone() } : {}),
-    });
-    setPending(false);
-    if (message) {
-      setError(message);
-      return;
+    try {
+      const message = await createLeagueGameAction({
+        leagueId,
+        homeTeamId,
+        awayTeamId,
+        date,
+        time,
+        season,
+        durationMinutes: Number(durationMinutes),
+        ...venueInput(venue),
+        // A field carries its own time zone; every other venue uses the browser's.
+        ...(venue.selection === NO_VENUE || venue.selection === OTHER_VENUE
+          ? { timeZone: browserTimeZone() }
+          : {}),
+      });
+      if (message) {
+        setError(message);
+        return;
+      }
+      onDone();
+    } catch (thrown) {
+      console.error(`[league-games] add game failed league=${leagueId}`, thrown);
+      setError(SOMETHING_WRONG);
+    } finally {
+      setPending(false);
     }
-    onDone();
   }
 
   return (
@@ -219,6 +234,7 @@ function AddGameForm({
         <div className="text-xs text-gray-600 space-y-1 block">
           <span className="block">Venue (optional)</span>
           <VenuePicker fields={fields} choice={venue} onChange={setVenue} />
+          {venueBlank ? <span className="block text-red-600">{TYPE_A_VENUE}</span> : null}
           {fields.length === 0 ? (
             <span className="block text-gray-500">
               No fields saved yet.{' '}
@@ -229,7 +245,9 @@ function AddGameForm({
       </div>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       <div className="flex gap-2">
-        <button type="submit" disabled={pending} className={PRIMARY}>{pending ? 'Adding…' : 'Add game'}</button>
+        <button type="submit" disabled={pending || venueBlank} className={PRIMARY}>
+          {pending ? 'Adding…' : 'Add game'}
+        </button>
         <button type="button" onClick={onDone} className={BUTTON}>Close</button>
       </div>
     </form>
@@ -259,35 +277,43 @@ function EditGameRow({ game, fields, onDone }: { game: LeagueGameListItem; field
   const venueChanged =
     venue.selection !== startingVenue.selection || venue.typedVenue.trim() !== startingVenue.typedVenue.trim();
   const durationChanged = Number(durationMinutes) !== game.durationMinutes;
+  const venueBlank = otherVenueBlank(venue);
 
-  /** Only a changed venue control is sent, so an untouched edit leaves the venue alone. */
+  /**
+   * Only a changed venue control is sent, so an untouched edit leaves the venue alone.
+   * Only "No venue" clears it; "Other" left blank is not saved.
+   */
   function venueUpdate(): { fieldId?: string | null; venueName?: string | null } {
     if (!venueChanged) return {};
     if (venue.selection === NO_VENUE) return { fieldId: null, venueName: null };
-    if (venue.selection === OTHER_VENUE) {
-      const typed = venue.typedVenue.trim();
-      return typed ? { venueName: typed } : { fieldId: null, venueName: null };
-    }
+    if (venue.selection === OTHER_VENUE) return { venueName: venue.typedVenue.trim() };
     return { fieldId: venue.selection };
   }
 
   async function save(): Promise<void> {
+    if (venueBlank) return;
     setPending(true);
     setError(null);
-    const message = await updateLeagueGameAction({
-      leagueGameId: game.id,
-      date,
-      time,
-      timeZone: zone,
-      ...venueUpdate(),
-      ...(durationChanged ? { durationMinutes: Number(durationMinutes) } : {}),
-    });
-    setPending(false);
-    if (message) {
-      setError(message);
-      return;
+    try {
+      const message = await updateLeagueGameAction({
+        leagueGameId: game.id,
+        date,
+        time,
+        timeZone: zone,
+        ...venueUpdate(),
+        ...(durationChanged ? { durationMinutes: Number(durationMinutes) } : {}),
+      });
+      if (message) {
+        setError(message);
+        return;
+      }
+      onDone();
+    } catch (thrown) {
+      console.error(`[league-games] edit failed league_game=${game.id}`, thrown);
+      setError(SOMETHING_WRONG);
+    } finally {
+      setPending(false);
     }
-    onDone();
   }
 
   return (
@@ -305,8 +331,11 @@ function EditGameRow({ game, fields, onDone }: { game: LeagueGameListItem; field
         onChange={(e) => setDurationMinutes(e.target.value)}
         className={`${INPUT} w-20`}
       />
-      <button type="button" disabled={pending} onClick={save} className={BUTTON}>{pending ? 'Saving…' : 'Save'}</button>
+      <button type="button" disabled={pending || venueBlank} onClick={save} className={BUTTON}>
+        {pending ? 'Saving…' : 'Save'}
+      </button>
       <button type="button" onClick={onDone} className={BUTTON}>Close</button>
+      {venueBlank ? <span className="text-xs text-red-600">{TYPE_A_VENUE}</span> : null}
       {error ? <span role="alert" className="text-xs text-red-600">{error}</span> : null}
     </div>
   );
@@ -324,13 +353,19 @@ function GameRow({ game, fields, isLeagueAdmin }: { game: LeagueGameListItem; fi
     if (!confirm(`Cancel ${label}? Both teams will see it as cancelled.`)) return;
     setCancelling(true);
     setError(null);
-    const message = await cancelLeagueGameAction(game.id);
-    setCancelling(false);
-    if (message) {
-      setError(message);
-      return;
+    try {
+      const message = await cancelLeagueGameAction(game.id);
+      if (message) {
+        setError(message);
+        return;
+      }
+      router.refresh();
+    } catch (thrown) {
+      console.error(`[league-games] cancel failed league_game=${game.id}`, thrown);
+      setError(SOMETHING_WRONG);
+    } finally {
+      setCancelling(false);
     }
-    router.refresh();
   }
 
   return (

@@ -10,6 +10,7 @@ import { listLeagueGames, listLeagueGameSeasons } from '@/lib/services/league-ga
 import { listPlayingFields } from '@/lib/services/playing-fields/playing-fields';
 import { listUnmatchedPlaceholders } from '@/lib/services/league-games/placeholders';
 import { LeagueGamesClient } from './LeagueGamesClient';
+import { chooseGamesSeason } from './season-choice';
 
 export const metadata: Metadata = { title: 'League Games' };
 
@@ -50,15 +51,21 @@ export default async function LeagueGamesPage({
     getLeagueTeams(db, league.id),
     listPlayingFields(db, user.id, { leagueId: league.id }),
   ]);
-  if (!seasonsResult.ok) redirect('/dashboard');
+  if (!seasonsResult.ok) {
+    if (seasonsResult.code === 'failed') return <LoadError leagueName={league.name} />;
+    redirect('/dashboard');
+  }
 
   const { seasons, currentSeason } = seasonsResult.data;
   const requestedSeason = searchParams.season?.trim() || null;
-  const season = requestedSeason ?? currentSeason;
+  const season = chooseGamesSeason(requestedSeason, currentSeason, seasons);
   const seasonOptions = season && !seasons.includes(season) ? [season, ...seasons] : seasons;
 
   const games = season ? await listLeagueGames(db, user.id, { leagueId: league.id, season }) : null;
-  if (games && !games.ok) redirect('/dashboard');
+  if (games && !games.ok) {
+    if (games.code === 'failed') return <LoadError leagueName={league.name} />;
+    redirect('/dashboard');
+  }
 
   const teams = members
     .filter((member) => member.team_id !== null && member.teams?.name)
@@ -85,6 +92,19 @@ export default async function LeagueGamesPage({
         games={games?.ok ? games.data.games : []}
         unmatchedCount={unmatched.ok ? unmatched.data.placeholders.length : 0}
       />
+    </div>
+  );
+}
+
+/** A failed read (not a refusal): say so on the page instead of leaving it. */
+function LoadError({ leagueName }: { leagueName: string }): JSX.Element {
+  return (
+    <div className="max-w-3xl mx-auto space-y-2">
+      <h1 className="text-xl font-semibold text-gray-900">League games</h1>
+      <p className="text-sm text-gray-500">{leagueName}</p>
+      <p role="alert" className="text-sm text-red-600">
+        The league&apos;s games could not be loaded. Reload the page to try again.
+      </p>
     </div>
   );
 }

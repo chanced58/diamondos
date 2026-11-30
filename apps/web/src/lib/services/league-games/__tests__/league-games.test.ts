@@ -247,11 +247,17 @@ describe('createLeagueGame', () => {
     });
   });
 
-  it('should refuse a team that is not an active member', async () => {
+  it('should refuse a team that is not an active member, naming it', async () => {
     const { db, calls, rpc } = createFixture({
       'league_members.select': { data: [{ team_id: HOME }] },
+      'teams.select': { data: [{ id: AWAY, name: 'Bears' }] },
     });
-    expect(await createLeagueGame(db, 'u1', input)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await createLeagueGame(db, 'u1', input)).toEqual({
+      ok: false,
+      code: 'invalid',
+      error: 'Bears is no longer an active team in the league.',
+    });
+    expect(calls.find((c) => c.table === 'teams')?.filters).toEqual({ id: [AWAY] });
     expect(calls.some((c) => c.op === 'insert')).toBe(false);
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -396,6 +402,44 @@ describe('updateLeagueGame', () => {
     expect(gamesUpdate?.filters).toEqual({ id: [HOME_GAME, AWAY_GAME] });
   });
 
+  it('should keep a typed venue when only an empty field is cleared', async () => {
+    const { db, calls } = updateFixture(existing('scheduled', { venue_name: 'Memorial Park' }));
+    expect(await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: null })).toEqual(
+      { ok: true, data: { leagueGameId: LEAGUE_GAME } },
+    );
+    expect(calls.some((c) => c.op === 'update')).toBe(false);
+  });
+
+  it('should clear a typed venue when asked with venueName null', async () => {
+    const { db, calls } = updateFixture(existing('scheduled', { venue_name: 'Memorial Park' }));
+    expect(
+      await updateLeagueGame(db, 'u1', {
+        leagueGameId: LEAGUE_GAME,
+        fieldId: null,
+        venueName: null,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(calls.find((c) => c.table === 'league_games' && c.op === 'update')?.payload).toEqual({
+      venue_name: null,
+    });
+    expect(calls.find((c) => c.table === 'games' && c.op === 'update')?.payload).toEqual({
+      venue_name: null,
+    });
+  });
+
+  it('should clear the field and its venue when only the field is cleared', async () => {
+    const { db, calls } = updateFixture(
+      existing('scheduled', { field_id: FIELD, venue_name: FIELD_NAME }),
+    );
+    expect(
+      await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: null }),
+    ).toMatchObject({ ok: true });
+    expect(calls.find((c) => c.table === 'league_games' && c.op === 'update')?.payload).toEqual({
+      field_id: null,
+      venue_name: null,
+    });
+  });
+
   it("should move a game onto a field in the field's zone, keeping its local clock time", async () => {
     const { db, calls } = updateFixture(existing('scheduled', { venue_name: 'Memorial Park' }));
     expect(
@@ -452,6 +496,9 @@ describe('updateLeagueGame', () => {
     expect(overlapQuery.filters).toMatchObject({
       or: `home_team_id.in.(${HOME},${AWAY}),away_team_id.in.(${HOME},${AWAY})`,
       'status!=': 'cancelled',
+      // Only games overlapping the new 20:00-22:00 Boise (03:00-05:00Z) slot.
+      'scheduled_at<': '2026-11-11T05:00:00.000Z',
+      'ends_at>': '2026-11-11T03:00:00.000Z',
     });
   });
 
@@ -679,6 +726,60 @@ describe('listLeagueGames needs settling', () => {
       ['g2', true],
       ['g3', false],
     ]);
+  });
+});
+
+describe('listLeagueGames for a large season', () => {
+  it('should read reconciliations and manual results 200 ids at a time and merge them', async () => {
+    const listed = Array.from({ length: 250 }, (_, index) => ({
+      id: `g${index}`,
+      season: 'Spring 2027',
+      scheduled_at: '2027-04-03T14:00:00.000Z',
+      time_zone: 'America/Chicago',
+      venue_name: null,
+      field_id: null,
+      duration_minutes: 120,
+      status: 'scheduled',
+      home_team_id: HOME,
+      away_team_id: AWAY,
+      home_game_id: `h${index}`,
+      away_game_id: `a${index}`,
+      home_runs: null,
+      away_runs: null,
+    }));
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_manager'),
+      'league_games.select': { data: listed },
+      'teams.select': { data: [] },
+      'game_reconciliations.select': (call) => ({
+        data: (call.filters.home_game_id as string[]).includes('h240')
+          ? [
+              {
+                home_game_id: 'h240',
+                conflicts: [FINAL_CONFLICT],
+                resolved_overrides: [],
+                resolved_at: null,
+              },
+            ]
+          : [],
+      }),
+      'league_game_manual_results.select': (call) => ({
+        data: (call.filters.league_game_id as string[]).includes('g210')
+          ? [{ league_game_id: 'g210' }]
+          : [],
+      }),
+    });
+    const result = await listLeagueGames(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    for (const table of ['game_reconciliations', 'league_game_manual_results']) {
+      const sizes = calls
+        .filter((c) => c.table === table)
+        .map((c) => (Object.values(c.filters)[0] as string[]).length);
+      expect(sizes).toEqual([200, 50]);
+    }
+    expect(result.data.games.filter((g) => g.needsSettling).map((g) => g.id)).toEqual(['g240']);
+    expect(result.data.games.filter((g) => g.hasManualResult).map((g) => g.id)).toEqual(['g210']);
   });
 });
 

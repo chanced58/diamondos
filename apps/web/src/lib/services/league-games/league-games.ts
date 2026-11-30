@@ -13,6 +13,7 @@ import {
 } from '@baseball/shared';
 import { countUnsettledConflicts } from '@/lib/dual-scorekeeper/unsettled';
 import { refreshLeagueGame } from '@/lib/league-games/refresh';
+import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { loadUsableField, type PlayingField } from '../playing-fields/playing-fields';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -106,6 +107,19 @@ export interface LeagueGameToCreate {
   timeZone: string;
 }
 
+/** "Hawks is no longer an active team in the league." (or "Hawks and Bears are …"). */
+async function departedTeamsMessage(db: SupabaseClient, teamIds: string[]): Promise<string> {
+  const { data, error } = await db.from('teams').select('id, name').in('id', teamIds);
+  if (error) throw error;
+  const nameOf = new Map(
+    (data ?? []).map((team: { id: string; name: string }) => [team.id, team.name]),
+  );
+  const names = teamIds.map((teamId) => nameOf.get(teamId) ?? 'A team');
+  if (names.length === 1) return `${names[0]} is no longer an active team in the league.`;
+  const listed = `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${listed} are no longer active teams in the league.`;
+}
+
 /**
  * The `create_league_games` elements for these games of one league season.
  * Checks once per team that it is an active member with a league roster
@@ -129,8 +143,9 @@ export async function buildLeagueGameRows(
     .in('team_id', teamIds);
   if (membersError) throw membersError;
   const memberTeamIds = new Set((members ?? []).map((row: { team_id: string }) => row.team_id));
-  if (teamIds.some((teamId) => !memberTeamIds.has(teamId))) {
-    return serviceError('invalid', 'Both teams must be active teams in the league.');
+  const departed = teamIds.filter((teamId) => !memberTeamIds.has(teamId));
+  if (departed.length > 0) {
+    return serviceError('invalid', await departedTeamsMessage(db, departed));
   }
 
   const { data: records, error: recordsError } = await db
@@ -339,7 +354,9 @@ async function teamsDoubleBooked(
     .from('league_games')
     .select('id, scheduled_at, ends_at')
     .or(`home_team_id.in.(${teams}),away_team_id.in.(${teams})`)
-    .neq('status', 'cancelled');
+    .neq('status', 'cancelled')
+    .lt('scheduled_at', new Date(end).toISOString())
+    .gt('ends_at', new Date(start).toISOString());
   if (error) throw error;
   return ((data ?? []) as TeamGameTime[]).some(
     (other) =>
@@ -412,19 +429,19 @@ export async function updateLeagueGame(
     }
     if (input.durationMinutes !== undefined) leagueChanges.duration_minutes = input.durationMinutes;
 
-    if (venueChanged) {
+    if (newField || (row.field_id !== null && venueChanged)) {
+      // Onto a field, or off one: the field's venue columns, or the typed name and nothing else.
       const venue = venueColumns(newField, input.venueName ?? null);
-      if (newField || row.field_id !== null || input.fieldId === null) {
-        Object.assign(leagueChanges, {
-          field_id: newField?.id ?? null,
-          venue_name: venue.venue_name,
-        });
-        Object.assign(gameChanges, venue);
-      } else {
-        // A typed venue on a game that never had a field: its address columns are already empty.
-        leagueChanges.venue_name = venue.venue_name;
-        gameChanges.venue_name = venue.venue_name;
-      }
+      Object.assign(leagueChanges, {
+        field_id: newField?.id ?? null,
+        venue_name: venue.venue_name,
+      });
+      Object.assign(gameChanges, venue);
+    } else if (input.venueName !== undefined) {
+      // A game that never had a field: only an explicit venue (or null) changes its name, and
+      // its address columns are already empty. `fieldId: null` alone keeps the typed venue.
+      leagueChanges.venue_name = input.venueName;
+      gameChanges.venue_name = input.venueName;
     }
     if (Object.keys(leagueChanges).length === 0) return serviceOk({ leagueGameId: row.id });
 
@@ -548,35 +565,40 @@ export async function listLeagueGames(
       .map((row) => row.home_game_id)
       .filter((id): id is string => id !== null);
 
+    // A published season has hundreds of games, so the id lists go 200 at a time.
     const [teams, reconciliations, manualResults] = await Promise.all([
       db.from('teams').select('id, name').in('id', teamIds),
-      db
-        .from('game_reconciliations')
-        .select('home_game_id, conflicts, resolved_overrides, resolved_at')
-        .in('home_game_id', homeGameIds),
-      db
-        .from('league_game_manual_results')
-        .select('league_game_id')
-        .in('league_game_id', leagueGameIds),
+      inChunks(homeGameIds, IN_CHUNK_SIZE, async (chunk) => {
+        const { data: chunkRows, error: chunkError } = await db
+          .from('game_reconciliations')
+          .select('home_game_id, conflicts, resolved_overrides, resolved_at')
+          .in('home_game_id', chunk);
+        if (chunkError) throw chunkError;
+        return (chunkRows ?? []) as ReconciliationRow[];
+      }),
+      inChunks(leagueGameIds, IN_CHUNK_SIZE, async (chunk) => {
+        const { data: chunkRows, error: chunkError } = await db
+          .from('league_game_manual_results')
+          .select('league_game_id')
+          .in('league_game_id', chunk);
+        if (chunkError) throw chunkError;
+        return (chunkRows ?? []) as { league_game_id: string }[];
+      }),
     ]);
-    for (const result of [teams, reconciliations, manualResults]) {
-      if (result.error) throw result.error;
-    }
+    if (teams.error) throw teams.error;
 
     const names = new Map<string, string>(
       (teams.data ?? []).map((t: { id: string; name: string }) => [t.id, t.name]),
     );
     // The same definition of "still to settle" as the game page and dashboard banners.
     const needsSettling = new Set<string>(
-      ((reconciliations.data ?? []) as ReconciliationRow[])
+      reconciliations
         .filter(
           (r) => countUnsettledConflicts(r.conflicts, r.resolved_overrides, r.resolved_at) > 0,
         )
         .map((r) => r.home_game_id),
     );
-    const manual = new Set<string>(
-      (manualResults.data ?? []).map((r: { league_game_id: string }) => r.league_game_id),
-    );
+    const manual = new Set<string>(manualResults.map((r) => r.league_game_id));
 
     // The runs of the result that counts, which refreshLeagueGame keeps on the league game.
     const games = rows.map((row): LeagueGameListItem => {
