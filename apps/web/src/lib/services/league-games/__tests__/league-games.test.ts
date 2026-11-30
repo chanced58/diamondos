@@ -238,6 +238,27 @@ describe('createLeagueGame', () => {
     });
   });
 
+  it("should refuse when the field's zone changed after it was read", async () => {
+    const { db } = createFixture(
+      {},
+      { error: { code: 'P0001', hint: 'field_changed', message: 'x' } },
+    );
+    expect(await createLeagueGame(db, 'u1', { ...input, fieldId: FIELD })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This field changed. Reload and try again.',
+    });
+  });
+
+  it.each(['40001', '40P01'])('should answer a retryable conflict for %s', async (code) => {
+    const { db } = createFixture({}, { error: { code, message: 'lost' } });
+    expect(await createLeagueGame(db, 'u1', input)).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'Someone else changed this at the same time. Try again.',
+    });
+  });
+
   it('should create the team season when it is missing', async () => {
     const { db, calls, rpc } = createFixture({
       'seasons.select': { data: null },
@@ -588,6 +609,33 @@ describe('updateLeagueGame', () => {
       code: 'not_found',
       error: 'Game not found.',
     });
+  });
+
+  it('should not call the database for an edit that changes nothing', async () => {
+    const { db, rpc } = updateFixture(existing('scheduled'));
+    expect(await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME })).toEqual({
+      ok: true,
+      data: { leagueGameId: LEAGUE_GAME },
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("should refuse an edit when the field's zone changed after it was read", async () => {
+    const { db } = updateFixture(existing('scheduled'), {}, refusal('field_changed'));
+    expect(await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: FIELD })).toEqual(
+      { ok: false, code: 'conflict', error: 'This field changed. Reload and try again.' },
+    );
+  });
+
+  it.each(['40001', '40P01'])('should answer a retryable conflict for %s', async (code) => {
+    const { db } = updateFixture(existing('scheduled'), {}, { error: { code, message: 'lost' } });
+    const logged = jest.spyOn(console, 'error');
+    expect(await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, time: '18:00' })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'Someone else changed this at the same time. Try again.',
+    });
+    expect(logged).not.toHaveBeenCalled();
   });
 
   it('should fail with the league game logged on an unexpected database error', async () => {

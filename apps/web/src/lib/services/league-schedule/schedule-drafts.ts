@@ -29,6 +29,7 @@ import {
   type PlayingField,
 } from '../playing-fields/playing-fields';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { concurrentWriteRefusal } from '../write-conflict';
 import {
   bookingRange,
   loadBooked,
@@ -68,6 +69,7 @@ const DRAFT_CHANGED = 'This draft changed. Reload and review it again.';
 const DRAFT_CLOSED = 'This schedule draft is no longer open. Reload and try again.';
 const DRAFT_STARTED = 'A schedule draft was just started. Reload and try again.';
 const FIELD_TURNED_OFF = 'A field in this draft is no longer active. Reload and review it again.';
+const FIELD_CHANGED = 'A field in this draft changed. Reload and review it again.';
 const GAME_NOT_FOUND = 'Game not found.';
 /** The publish call's answer was lost: the games may or may not have been created. */
 export const PUBLISH_OUTCOME_UNKNOWN =
@@ -346,6 +348,8 @@ async function replaceDraft(
   });
   // Another run opened the league's draft and it closed before this one could take it.
   if (hintOf(error) === 'draft_changed') return serviceError('conflict', DRAFT_STARTED);
+  const concurrent = concurrentWriteRefusal<string>(error);
+  if (concurrent) return concurrent;
   if (error) throw error;
   const draftId = (data as { draft_id?: string } | null)?.draft_id;
   if (!draftId) throw new Error('replace_league_schedule_draft returned no draft.');
@@ -443,7 +447,7 @@ function refusedDraftGameWrite<T>(
   const hint = hintOf(error);
   if (hint === 'draft_not_open') return draftNotOpen;
   if (hint === 'draft_game_not_found') return serviceError('not_found', GAME_NOT_FOUND);
-  return null;
+  return concurrentWriteRefusal(error);
 }
 
 export async function saveDraftGame(
@@ -589,6 +593,8 @@ export async function discardScheduleDraft(
       p_expected_revision: revision ?? null,
     });
     if (hintOf(error) === 'draft_changed') return serviceError('conflict', DRAFT_CHANGED);
+    const concurrent = concurrentWriteRefusal<null>(error);
+    if (concurrent) return concurrent;
     if (error) throw error;
     if ((data as { discarded?: boolean } | null)?.discarded !== true) {
       return serviceError('not_found', NO_DRAFT);
@@ -627,7 +633,8 @@ function refusedPublish<T>(error: unknown): ServiceResult<T> | null {
   if (hint === 'draft_not_open') return serviceError('conflict', DRAFT_CLOSED);
   if (hint === 'draft_changed') return serviceError('conflict', DRAFT_CHANGED);
   if (hint === 'field_not_active') return serviceError('conflict', FIELD_TURNED_OFF);
-  return null;
+  if (hint === 'field_changed') return serviceError('conflict', FIELD_CHANGED);
+  return concurrentWriteRefusal(error);
 }
 
 /** Draft games on a field that is gone or turned off, as a refusal; null when every field is usable. */

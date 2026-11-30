@@ -409,3 +409,23 @@ describe('updatePlayingField', () => {
     expect(String(logged.mock.calls[0][0])).toContain(`field=${FIELD}`);
   });
 });
+
+describe('a field write that lost to a concurrent one', () => {
+  it.each(['40001', '40P01'])('should answer a retryable conflict for %s', async (code) => {
+    const CONCURRENT = 'Someone else changed this at the same time. Try again.';
+    const deactivated = fieldFixture({ error: { code, message: 'lost' } });
+    expect(
+      await deactivatePlayingField(deactivated.db, 'u1', { leagueId: LEAGUE, fieldId: FIELD }),
+    ).toEqual({ ok: false, code: 'conflict', error: CONCURRENT });
+
+    const updated = fieldFixture({ error: { code, message: 'lost' } });
+    expect(
+      await updatePlayingField(updated.db, 'u1', {
+        leagueId: LEAGUE,
+        fieldId: FIELD,
+        latitude: 40.7,
+        longitude: -74.0,
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: CONCURRENT });
+  });
+});

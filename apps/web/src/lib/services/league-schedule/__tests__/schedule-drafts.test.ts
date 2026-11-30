@@ -1003,6 +1003,78 @@ describe('publishScheduleDraft', () => {
   });
 });
 
+describe('a draft write that lost to a concurrent one', () => {
+  const CONCURRENT = 'Someone else changed this at the same time. Try again.';
+  const concurrent = (code: string): RpcResult => ({ error: { code, message: 'lost' } });
+  const draftGames = [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')];
+
+  it.each(['40001', '40P01'])('should answer a retryable conflict for %s', async (code) => {
+    const answers = [
+      async () => {
+        const { db } = scheduleFixture({
+          draft: {},
+          rpc: { replace_league_schedule_draft: concurrent(code) },
+        });
+        return generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings });
+      },
+      async () => {
+        const { db } = scheduleFixture({
+          draft: {},
+          rpc: { save_league_schedule_draft_game: concurrent(code) },
+        });
+        return saveDraftGame(db, 'u1', {
+          leagueId: LEAGUE,
+          homeTeamId: TEAM_A,
+          awayTeamId: TEAM_B,
+          fieldId: FIELD,
+          date: '2027-04-10',
+          time: '09:00',
+          durationMinutes: 120,
+        });
+      },
+      async () => {
+        const { db } = scheduleFixture({
+          draft: {},
+          rpc: { remove_league_schedule_draft_game: concurrent(code) },
+        });
+        return removeDraftGame(db, 'u1', { leagueId: LEAGUE, draftGameId: rowId(42) });
+      },
+      async () => {
+        const { db } = scheduleFixture({
+          draft: {},
+          rpc: { discard_league_schedule_draft: concurrent(code) },
+        });
+        return discardScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+      },
+      async () => {
+        const { db } = scheduleFixture({
+          draft: {},
+          games: draftGames,
+          rpc: { create_league_games: concurrent(code) },
+        });
+        return publishScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+      },
+    ];
+    for (const answer of answers) {
+      expect(await answer()).toEqual({ ok: false, code: 'conflict', error: CONCURRENT });
+    }
+    expect(mockReportError).not.toHaveBeenCalled();
+  });
+
+  it("should refuse to publish when a field's zone changed after it was read", async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { create_league_games: refusal('field_changed') },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'A field in this draft changed. Reload and review it again.',
+    });
+  });
+});
+
 describe('generator warnings on load', () => {
   it('should show why no game fits when the only window is shorter than a game', async () => {
     const shortWindow: ScheduleSettings = {

@@ -10,6 +10,7 @@ import {
 } from '@baseball/shared';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { concurrentWriteRefusal } from '../write-conflict';
 
 /**
  * A league's saved playing fields. A field belongs to the league's organization
@@ -265,6 +266,8 @@ export async function deactivatePlayingField(
     // under the field's lock, so none is booked between the count and the deactivation.
     const { data, error } = await db.rpc('deactivate_playing_field', { p_field_id: fieldId });
     if (errorHint(error) === 'field_not_found') return serviceError('not_found', FIELD_NOT_FOUND);
+    const concurrent = concurrentWriteRefusal<{ fieldId: string }>(error);
+    if (concurrent) return concurrent;
     if (error) throw error;
     const outcome = data as { deactivated?: boolean; scheduled_games?: number } | null;
     if (outcome?.deactivated !== true) {
@@ -375,6 +378,8 @@ export async function updatePlayingField(
       return serviceError('conflict', OVERLAP_MESSAGE);
     }
     if (hint === 'field_not_found') return serviceError('not_found', FIELD_NOT_FOUND);
+    const concurrent = concurrentWriteRefusal<{ fieldId: string }>(error);
+    if (concurrent) return concurrent;
     if (error) throw error;
     return serviceOk({ fieldId });
   } catch (error) {

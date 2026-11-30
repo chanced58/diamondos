@@ -17,6 +17,7 @@ import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { loadUsableField, type PlayingField } from '../playing-fields/playing-fields';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { concurrentWriteRefusal } from '../write-conflict';
 import { ensureTeamSeason } from './ensure-team-season';
 
 /**
@@ -36,6 +37,7 @@ const ADMIN_ONLY = 'Only league admins can change league games.';
 const TEAM_DOUBLE_BOOKED = 'One of these teams already has a game at that time.';
 const FIELD_NOT_FOUND = 'Field not found.';
 const FIELD_NOT_ACTIVE = 'That field is no longer active.';
+const FIELD_CHANGED = 'This field changed. Reload and try again.';
 const GAME_NOT_FOUND = 'Game not found.';
 /** `league_games.duration_minutes` default. */
 const DEFAULT_DURATION_MINUTES = 120;
@@ -76,7 +78,8 @@ function fieldBooked<T>(fieldName: string | null): ServiceResult<T> {
 /**
  * The answer for a write the database refused for a known reason: the field
  * booked (23P01, the exclusion constraint), a team booked, a field the league
- * cannot use, or a field turned off. Null for any other error.
+ * cannot use, a field turned off or whose zone changed since it was read, or a
+ * concurrent write that won (40001, 40P01). Null for any other error.
  */
 function refusedWrite<T>(error: unknown, fieldName: string | null): ServiceResult<T> | null {
   const { code, hint } = (error ?? {}) as { code?: string; hint?: string };
@@ -84,7 +87,8 @@ function refusedWrite<T>(error: unknown, fieldName: string | null): ServiceResul
   if (hint === 'team_double_booked') return serviceError('conflict', TEAM_DOUBLE_BOOKED);
   if (hint === 'field_not_usable_by_league') return serviceError('not_found', FIELD_NOT_FOUND);
   if (hint === 'field_not_active') return serviceError('conflict', FIELD_NOT_ACTIVE);
-  return null;
+  if (hint === 'field_changed') return serviceError('conflict', FIELD_CHANGED);
+  return concurrentWriteRefusal(error);
 }
 
 /** The venue columns a team `games` row carries: the field's, or a typed name and nothing else. */
@@ -446,6 +450,7 @@ export async function updateLeagueGame(
       leagueChanges.venue_name = input.venueName;
       gameChanges.venue_name = input.venueName;
     }
+    // Nothing changes: no call, since the function checks the teams even for an empty edit.
     if (Object.keys(leagueChanges).length === 0) return serviceOk({ leagueGameId: row.id });
 
     // One transaction: the league game, both team rows, and the team and field checks.
