@@ -14,6 +14,7 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
 
 const SCHEDULED_GAMES_HINT = 'organization_league_requires_scheduled_games';
 const LAST_LEAGUE_ADMIN_HINT = 'last_league_admin';
+const GAMES_ON_ORGANIZATION_FIELDS_HINT = 'league_has_games_on_organization_fields';
 const ALREADY_IN_ORGANIZATION = 'This league is already in an organization.';
 
 /** Logs `[organizations] <action> failed <ids> actor=<id>`; `subject` names the ids (`organization=new` before one exists). */
@@ -183,6 +184,10 @@ export async function detachLeague(
     // The seat sync would remove the league's last admin: its only admins came from the organization.
     if (hintOf(error) === LAST_LEAGUE_ADMIN_HINT) {
       return serviceError('conflict', 'Give the league its own league admin before removing it from the organization.');
+    }
+    // The league still has future scheduled games on fields the organization owns.
+    if (hintOf(error) === GAMES_ON_ORGANIZATION_FIELDS_HINT) {
+      return serviceError('conflict', "This league has scheduled games on the organization's fields. Move or cancel them first.");
     }
     return failed('detachLeague', subject, actorUserId, error);
   }

@@ -223,6 +223,22 @@ describe('detachLeague', () => {
     expect(result).toEqual({ ok: false, code: 'conflict', error: 'Give the league its own league admin before removing it from the organization.' });
   });
 
+  it('answers conflict when the league has scheduled games on the organization fields', async () => {
+    const { db } = orgDb({
+      'user_profiles.select': profiles(),
+      'leagues.select': { data: { id: LEAGUE_ID, organization_id: ORG_ID } },
+      'leagues.update': { error: { code: 'P0001', hint: 'league_has_games_on_organization_fields', message: 'games on fields' } },
+    });
+
+    const result = await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: "This league has scheduled games on the organization's fields. Move or cancel them first.",
+    });
+  });
+
   it('refuses a non-platform-admin', async () => {
     const { db } = orgDb({ 'user_profiles.select': profiles({ isPlatformAdmin: false }) });
     expect(await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID })).toMatchObject({ ok: false, code: 'forbidden' });
