@@ -124,11 +124,16 @@ comment on function public.replace_league_schedule_draft(uuid, text, jsonb, json
 
 -- A4) save_league_schedule_draft_game -----------------------------------------
 -- p_game: { home_team_id, away_team_id, field_id, starts_at, duration_minutes };
--- p_draft_game_id null inserts. Returns { draft_game_id, revision }.
+-- all but field_id are required (HINT invalid_draft_input, 22023); an absent
+-- field_id is null (no field). p_draft_game_id null inserts. A non-null
+-- p_draft_id must be the open draft's id (HINT draft_changed otherwise: the
+-- game was checked against a draft that has since been replaced).
+-- Returns { draft_game_id, revision }.
 create or replace function public.save_league_schedule_draft_game(
   p_league_id uuid,
   p_draft_game_id uuid,
-  p_game jsonb
+  p_game jsonb,
+  p_draft_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -140,8 +145,10 @@ declare
   v_draft_game_id uuid;
   v_revision      integer;
 begin
-  if p_game is null or jsonb_typeof(p_game) <> 'object' then
-    raise exception 'p_game must be a JSON object.'
+  if p_game is null or jsonb_typeof(p_game) <> 'object'
+     or p_game->>'home_team_id' is null or p_game->>'away_team_id' is null
+     or p_game->>'starts_at' is null or p_game->>'duration_minutes' is null then
+    raise exception 'p_game must be a JSON object with both teams, a start and a length.'
       using errcode = '22023', hint = 'invalid_draft_input';
   end if;
 
@@ -154,6 +161,11 @@ begin
   if not found then
     raise exception 'This league has no open schedule draft.'
       using errcode = 'P0001', hint = 'draft_not_open';
+  end if;
+
+  if p_draft_id is not null and v_draft_id <> p_draft_id then
+    raise exception 'This draft changed. Reload and review it again.'
+      using errcode = 'P0001', hint = 'draft_changed';
   end if;
 
   if p_draft_game_id is null then
@@ -195,14 +207,16 @@ begin
 end;
 $$;
 
-comment on function public.save_league_schedule_draft_game(uuid, uuid, jsonb) is
+comment on function public.save_league_schedule_draft_game(uuid, uuid, jsonb, uuid) is
   'Inserts (p_draft_game_id null) or updates one game of the league''s open schedule draft and bumps its revision. Service role only.';
 
 -- A5) remove_league_schedule_draft_game ---------------------------------------
+-- A non-null p_draft_id must be the open draft's id (HINT draft_changed).
 -- Returns { revision }.
 create or replace function public.remove_league_schedule_draft_game(
   p_league_id uuid,
-  p_draft_game_id uuid
+  p_draft_game_id uuid,
+  p_draft_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -224,6 +238,11 @@ begin
       using errcode = 'P0001', hint = 'draft_not_open';
   end if;
 
+  if p_draft_id is not null and v_draft_id <> p_draft_id then
+    raise exception 'This draft changed. Reload and review it again.'
+      using errcode = 'P0001', hint = 'draft_changed';
+  end if;
+
   delete from public.league_schedule_draft_games dg
   where dg.id = p_draft_game_id
     and dg.draft_id = v_draft_id;
@@ -242,7 +261,7 @@ begin
 end;
 $$;
 
-comment on function public.remove_league_schedule_draft_game(uuid, uuid) is
+comment on function public.remove_league_schedule_draft_game(uuid, uuid, uuid) is
   'Deletes one game of the league''s open schedule draft and bumps its revision. Service role only.';
 
 -- A6) discard_league_schedule_draft -------------------------------------------
@@ -293,10 +312,14 @@ comment on function public.discard_league_schedule_draft(uuid, uuid, integer) is
 -- A7) create_league_games with p_expected_revision ----------------------------
 -- The five-argument function is dropped first so a five-argument call resolves
 -- to this one through the default (two overloads would make it ambiguous).
--- Changes from 20261130000002: the team rows are locked before the draft row
--- (the lock order above); with p_draft_id, HINT draft_changed when
--- p_expected_revision is given and differs from the draft's revision, or when
--- p_games has a different number of elements than the draft has games.
+-- Changes from 20261130000002: the team rows, then the league row (FOR SHARE),
+-- are locked before the draft row (the lock order above); with p_draft_id,
+-- HINT draft_changed when p_expected_revision is given and differs from the
+-- draft's revision, or when p_games has a different number of elements than
+-- the draft has games; p_expected_revision without p_draft_id is 22023 HINT
+-- invalid_league_game_input. guard_league_game_field now also refuses an
+-- element on an inactive field (HINT field_not_active) or whose time_zone is
+-- not the field's (HINT field_changed).
 drop function public.create_league_games(uuid, text, uuid, jsonb, uuid);
 
 create function public.create_league_games(
@@ -337,6 +360,11 @@ begin
       using errcode = '22023', hint = 'invalid_league_game_input';
   end if;
 
+  if p_expected_revision is not null and p_draft_id is null then
+    raise exception 'p_expected_revision needs p_draft_id.'
+      using errcode = '22023', hint = 'invalid_league_game_input';
+  end if;
+
   -- Concurrent calls touching the same teams run one after the other, so the
   -- double-booking check below sees the other call's games. Locked in id
   -- order to avoid deadlocks; NO KEY UPDATE does not block games inserts.
@@ -349,6 +377,9 @@ begin
   )
   order by t.id
   for no key update;
+
+  -- guard_league_game_field takes it per insert; taking it now keeps the order.
+  perform 1 from public.leagues l where l.id = p_league_id for share;
 
   if p_draft_id is not null then
     select d.status, d.league_id, d.season, d.revision
@@ -498,12 +529,14 @@ alter table public.league_games
     ) where (field_id is not null and status <> 'cancelled')
     deferrable initially immediate;
 
--- C1) A game is booked onto an active field ----------------------------------
+-- C1) A game is booked onto an active field, in the field's zone --------------
 -- Still takes the league row FOR SHARE (see 20261130000001). When the row is
 -- inserted with a field, or its field changes to another one, the field row is
 -- read FOR SHARE (it conflicts with the FOR UPDATE of deactivate_playing_field
--- and update_playing_field) and must be active. A change of time or length on
--- a game already on a field does not need the field to be active.
+-- and update_playing_field), must be active (HINT field_not_active) and must
+-- have the zone the game is written with (HINT field_changed: the caller read
+-- the field before a zone change committed). A change of time or length on a
+-- game already on a field checks neither.
 create or replace function public.guard_league_game_field()
 returns trigger
 language plpgsql
@@ -513,6 +546,7 @@ as $$
 declare
   v_booking   boolean := false;
   v_is_active boolean;
+  v_time_zone text;
 begin
   if new.field_id is null then
     return new;
@@ -532,7 +566,7 @@ begin
   end if;
 
   if v_booking then
-    select f.is_active into v_is_active
+    select f.is_active, f.time_zone into v_is_active, v_time_zone
     from public.playing_fields f
     where f.id = new.field_id
     for share;
@@ -540,6 +574,13 @@ begin
     if v_is_active is not true then
       raise exception 'This field is no longer in use.'
         using errcode = 'P0001', hint = 'field_not_active';
+    end if;
+
+    -- The caller read the field before this lock; a zone change committed
+    -- since (update_playing_field) would book the game at the wrong local time.
+    if new.time_zone is distinct from v_time_zone then
+      raise exception 'This field changed. Reload and try again.'
+        using errcode = 'P0001', hint = 'field_changed';
     end if;
   end if;
 
@@ -564,7 +605,8 @@ create trigger league_games_guard_field
 --   HINT team_double_booked: either team has another non-cancelled league game
 --     overlapping the game's new time
 --   SQLSTATE 23P01 (field booked), HINT field_not_usable_by_league /
---     field_not_active (guard_league_game_field)
+--     field_not_active / field_changed (guard_league_game_field: a game moved
+--     onto a field must carry the field's time_zone)
 create or replace function public.update_league_game(
   p_league_game_id uuid,
   p_changes jsonb,
@@ -1022,8 +1064,8 @@ revoke execute on function public.guard_league_game_field() from public, anon, a
 revoke execute on function public.sync_league_playing_fields() from public, anon, authenticated;
 
 revoke execute on function public.replace_league_schedule_draft(uuid, text, jsonb, jsonb, uuid) from public, anon, authenticated;
-revoke execute on function public.save_league_schedule_draft_game(uuid, uuid, jsonb) from public, anon, authenticated;
-revoke execute on function public.remove_league_schedule_draft_game(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.save_league_schedule_draft_game(uuid, uuid, jsonb, uuid) from public, anon, authenticated;
+revoke execute on function public.remove_league_schedule_draft_game(uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.discard_league_schedule_draft(uuid, uuid, integer) from public, anon, authenticated;
 revoke execute on function public.create_league_games(uuid, text, uuid, jsonb, uuid, integer) from public, anon, authenticated;
 revoke execute on function public.update_league_game(uuid, jsonb, jsonb) from public, anon, authenticated;
@@ -1031,8 +1073,8 @@ revoke execute on function public.deactivate_playing_field(uuid) from public, an
 revoke execute on function public.update_playing_field(uuid, jsonb) from public, anon, authenticated;
 
 grant execute on function public.replace_league_schedule_draft(uuid, text, jsonb, jsonb, uuid) to service_role;
-grant execute on function public.save_league_schedule_draft_game(uuid, uuid, jsonb) to service_role;
-grant execute on function public.remove_league_schedule_draft_game(uuid, uuid) to service_role;
+grant execute on function public.save_league_schedule_draft_game(uuid, uuid, jsonb, uuid) to service_role;
+grant execute on function public.remove_league_schedule_draft_game(uuid, uuid, uuid) to service_role;
 grant execute on function public.discard_league_schedule_draft(uuid, uuid, integer) to service_role;
 grant execute on function public.create_league_games(uuid, text, uuid, jsonb, uuid, integer) to service_role;
 grant execute on function public.update_league_game(uuid, jsonb, jsonb) to service_role;

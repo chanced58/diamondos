@@ -81,41 +81,41 @@ SELECT lives_ok(
 
 -- Bookings on F1 (2030-06-01, 120 minutes by default).
 SELECT lives_ok(
-  $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+  $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a6000000-0000-4000-8000-000000000001', 'a3000000-0000-4000-8000-000000000001', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-            '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000001')$$,
+            '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$,
   'an organization league books its organization''s field');
 SELECT is(
   (SELECT ends_at FROM public.league_games WHERE id = 'a6000000-0000-4000-8000-000000000001'),
   '2030-06-01 11:00:00+00'::timestamptz,
   'ends_at is scheduled_at + 120 minutes on insert');
 SELECT throws_ok(
-  $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+  $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a3000000-0000-4000-8000-000000000001', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-            '2030-06-01 10:00:00+00', 'a5000000-0000-4000-8000-000000000001')$$,
+            '2030-06-01 10:00:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$,
   '23P01', NULL, 'a 10:00 game on a field booked 09:00-11:00 is refused');
 SELECT throws_ok(
-  $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+  $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a3000000-0000-4000-8000-000000000002', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-            '2030-06-01 10:00:00+00', 'a5000000-0000-4000-8000-000000000001')$$,
+            '2030-06-01 10:00:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$,
   '23P01', NULL, 'another league of the organization cannot book the field at an overlapping time');
 SELECT lives_ok(
-  $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+  $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a3000000-0000-4000-8000-000000000002', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-            '2030-06-01 11:00:00+00', 'a5000000-0000-4000-8000-000000000001')$$,
+            '2030-06-01 11:00:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$,
   'a game starting when the previous one ends fits');
 
 UPDATE public.league_games SET status = 'cancelled' WHERE id = 'a6000000-0000-4000-8000-000000000001';
 
 SELECT lives_ok(
-  $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+  $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a6000000-0000-4000-8000-000000000002', 'a3000000-0000-4000-8000-000000000001', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-            '2030-06-01 08:30:00+00', 'a5000000-0000-4000-8000-000000000001')$$,
+            '2030-06-01 08:30:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$,
   'a cancelled game does not block its field');
 SELECT lives_ok(
   $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at)
@@ -138,25 +138,25 @@ SELECT throws_ok(
 -- Owner rule.
 SELECT is(
   pg_temp.error_hint(
-    $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+    $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
       VALUES ('a3000000-0000-4000-8000-000000000003', '2030',
               'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-              '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000002')$$),
+              '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000002', 'America/Chicago')$$),
   'field_not_usable_by_league',
   'a standalone league''s game cannot use another league''s field');
 SELECT is(
   pg_temp.error_hint(
-    $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+    $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
       VALUES ('a3000000-0000-4000-8000-000000000003', '2030',
               'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-              '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000001')$$),
+              '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$),
   'field_not_usable_by_league',
   'a standalone league''s game cannot use an organization''s field');
 SELECT lives_ok(
-  $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+  $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a6000000-0000-4000-8000-000000000003', 'a3000000-0000-4000-8000-000000000003', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-            '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000003')$$,
+            '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000003', 'America/Chicago')$$,
   'a standalone league books its own field');
 
 -- Attach LC to O: its fields become O's, the clashing one renamed.
@@ -186,10 +186,10 @@ SELECT is(
 
 -- With only a completed game and a past scheduled game on fields it succeeds.
 UPDATE public.league_games SET status = 'completed' WHERE id = 'a6000000-0000-4000-8000-000000000003';
-INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
 VALUES ('a3000000-0000-4000-8000-000000000003', '2020',
         'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-        '2020-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000004');
+        '2020-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000004', 'America/Chicago');
 
 SELECT lives_ok(
   $$UPDATE public.leagues SET organization_id = NULL WHERE id = 'a3000000-0000-4000-8000-000000000003'$$,

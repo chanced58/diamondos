@@ -39,10 +39,10 @@ FROM generate_series(1, 4) AS n;
 INSERT INTO public.playing_fields (id, league_id, name, time_zone)
 VALUES ('b6000000-0000-4000-8000-000000000001', 'b2000000-0000-4000-8000-000000000001', 'Field 1', 'America/Chicago');
 
-INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
 VALUES ('b2000000-0000-4000-8000-000000000001', 'booking',
         'b3000000-0000-4000-8000-000000000005', 'b3000000-0000-4000-8000-000000000006',
-        '2030-07-01 12:00:00+00', 'b6000000-0000-4000-8000-000000000001');
+        '2030-07-01 12:00:00+00', 'b6000000-0000-4000-8000-000000000001', 'America/Chicago');
 
 -- One p_games element: team p_home hosts team p_away for 120 minutes.
 CREATE FUNCTION pg_temp.game(p_home int, p_away int, p_at text, p_field uuid DEFAULT NULL)

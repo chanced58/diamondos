@@ -5795,6 +5795,14 @@ export type Database = {
         }
         Returns: Json
       }
+      create_tournament: {
+        Args: { p_input: Json }
+        Returns: {
+          season_id: string
+          team_id: string
+          tournament_id: string
+        }[]
+      }
       deactivate_playing_field: { Args: { p_field_id: string }; Returns: Json }
       discard_league_schedule_draft: {
         Args: {
@@ -5803,44 +5811,6 @@ export type Database = {
           p_league_id: string
         }
         Returns: Json
-      }
-      remove_league_schedule_draft_game: {
-        Args: { p_draft_game_id: string; p_league_id: string }
-        Returns: Json
-      }
-      replace_league_schedule_draft: {
-        Args: {
-          p_actor: string
-          p_games: Json
-          p_league_id: string
-          p_season: string
-          p_settings: Json
-        }
-        Returns: Json
-      }
-      save_league_schedule_draft_game: {
-        Args: { p_draft_game_id: string; p_game: Json; p_league_id: string }
-        Returns: Json
-      }
-      update_league_game: {
-        Args: {
-          p_changes: Json
-          p_game_changes: Json
-          p_league_game_id: string
-        }
-        Returns: undefined
-      }
-      update_playing_field: {
-        Args: { p_changes: Json; p_field_id: string }
-        Returns: Json
-      }
-      create_tournament: {
-        Args: { p_input: Json }
-        Returns: {
-          season_id: string
-          team_id: string
-          tournament_id: string
-        }[]
       }
       find_auth_user_id_by_email: { Args: { p_email: string }; Returns: string }
       fn_commit_historical_player_stats: {
@@ -6168,9 +6138,32 @@ export type Database = {
         Args: { p_game_id: string }
         Returns: undefined
       }
+      remove_league_schedule_draft_game: {
+        Args: { p_draft_game_id: string; p_draft_id?: string; p_league_id: string }
+        Returns: Json
+      }
+      replace_league_schedule_draft: {
+        Args: {
+          p_actor: string
+          p_games: Json
+          p_league_id: string
+          p_season: string
+          p_settings: Json
+        }
+        Returns: Json
+      }
       resolve_compliance_rule_for_player: {
         Args: { p_game_date?: string; p_player_id: string }
         Returns: string
+      }
+      save_league_schedule_draft_game: {
+        Args: {
+          p_draft_game_id: string
+          p_draft_id?: string
+          p_game: Json
+          p_league_id: string
+        }
+        Returns: Json
       }
       server_time: { Args: never; Returns: string }
       set_reconciliation_override: {
@@ -6195,6 +6188,18 @@ export type Database = {
       sync_organization_league_staff: {
         Args: { p_league_id: string }
         Returns: undefined
+      }
+      update_league_game: {
+        Args: {
+          p_changes: Json
+          p_game_changes: Json
+          p_league_game_id: string
+        }
+        Returns: undefined
+      }
+      update_playing_field: {
+        Args: { p_changes: Json; p_field_id: string }
+        Returns: Json
       }
     }
     Enums: {

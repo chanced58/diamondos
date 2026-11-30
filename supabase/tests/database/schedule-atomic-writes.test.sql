@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(62);
+SELECT plan(80);
 
 -- Users: 1 league admin of L (the actor), 2 creator of the organization.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -43,6 +43,8 @@ INSERT INTO public.playing_fields (id, league_id, name, time_zone, is_active)
 SELECT ('c6000000-0000-4000-8000-00000000000' || n)::uuid, 'c2000000-0000-4000-8000-000000000001',
        'Field ' || n, 'America/Chicago', n <> 3
 FROM generate_series(1, 9) AS n;
+INSERT INTO public.playing_fields (id, league_id, name, time_zone)
+VALUES ('c6000000-0000-4000-8000-000000000010', 'c2000000-0000-4000-8000-000000000001', 'Field 10', 'America/Chicago');
 
 -- Organization O with fields "Field 1" and "Field 1 (Attach League)"; LX owns
 -- "Field 1", "Field 1 (Attach League) 2" and "Field 3".
@@ -192,14 +194,20 @@ SELECT ok(
 CREATE TEMP TABLE s2 AS
 SELECT public.save_league_schedule_draft_game(
   'c2000000-0000-4000-8000-000000000001', (SELECT (result->>'draft_game_id')::uuid FROM s1),
-  pg_temp.draft_game(1, 3, '2031-03-06 14:00:00+00')) AS result;
+  pg_temp.draft_game(1, 3, '2031-03-06 14:00:00+00'), (SELECT id FROM draft)) AS result;
 
 SELECT ok(
   (SELECT s2.result = jsonb_build_object('draft_game_id', s1.result->>'draft_game_id', 'revision', 4)
    FROM s1, s2)
   AND (SELECT starts_at FROM public.league_schedule_draft_games
        WHERE id = (SELECT (result->>'draft_game_id')::uuid FROM s1)) = '2031-03-06 14:00:00+00'::timestamptz,
-  'saving an existing draft game rewrites it and bumps the revision');
+  'saving an existing draft game with the open draft''s id rewrites it and bumps the revision');
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.save_league_schedule_draft_game(
+        'c2000000-0000-4000-8000-000000000001', NULL,
+        pg_temp.draft_game(2, 4, '2031-03-07 14:00:00+00'), 'c0000000-0000-4000-8000-000000000098')$$),
+  'draft_changed', 'saving a game checked against another draft is refused');
 SELECT is(
   pg_temp.error_hint(
     $$SELECT public.save_league_schedule_draft_game(
@@ -212,6 +220,12 @@ SELECT is(
         'c2000000-0000-4000-8000-000000000002', NULL,
         pg_temp.draft_game(1, 3, '2031-03-06 14:00:00+00'))$$),
   'draft_not_open', 'saving a game in a league with no open draft is refused');
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.save_league_schedule_draft_game(
+        'c2000000-0000-4000-8000-000000000001', NULL,
+        pg_temp.draft_game(1, 3, '2031-03-06 14:00:00+00') - 'duration_minutes')$$),
+  'invalid_draft_input', 'saving a game without its length is refused as invalid input');
 SELECT ok(
   (SELECT revision = 4 FROM public.league_schedule_drafts WHERE id = (SELECT id FROM draft))
   AND (SELECT count(*) FROM public.league_schedule_draft_games WHERE draft_id = (SELECT id FROM draft)) = 4
@@ -220,9 +234,17 @@ SELECT ok(
   'the refused saves change nothing');
 
 SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.remove_league_schedule_draft_game(
+        'c2000000-0000-4000-8000-000000000001', (SELECT (result->>'draft_game_id')::uuid FROM s1),
+        'c0000000-0000-4000-8000-000000000098')$$),
+  'draft_changed', 'removing a game checked against another draft is refused');
+SELECT is(
   public.remove_league_schedule_draft_game(
-    'c2000000-0000-4000-8000-000000000001', (SELECT (result->>'draft_game_id')::uuid FROM s1)),
-  '{"revision": 5}'::jsonb, 'removing a draft game bumps the revision');
+    'c2000000-0000-4000-8000-000000000001', (SELECT (result->>'draft_game_id')::uuid FROM s1),
+    (SELECT id FROM draft)),
+  '{"revision": 5}'::jsonb,
+  'removing a draft game with the open draft''s id bumps the revision once (the refused remove wrote nothing)');
 SELECT is(
   (SELECT count(*)::int FROM public.league_schedule_draft_games WHERE draft_id = (SELECT id FROM draft)),
   3, 'the removed draft game is gone');
@@ -258,6 +280,12 @@ SELECT is(
                           pg_temp.game(3, 4, '2031-05-01 14:00:00+00')),
         (SELECT id FROM draft), 5)$$),
   'draft_changed', 'publishing a game list whose length differs from the draft''s is refused');
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.create_league_games(
+        'c2000000-0000-4000-8000-000000000001', '2031', 'c1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(pg_temp.game(1, 2, '2031-05-01 14:00:00+00')), NULL, 5)$$),
+  'invalid_league_game_input', 'an expected revision without a draft is refused');
 SELECT ok(
   (SELECT count(*) FROM public.league_games WHERE league_id = 'c2000000-0000-4000-8000-000000000001') = 0
   AND (SELECT status FROM public.league_schedule_drafts WHERE id = (SELECT id FROM draft)) = 'draft',
@@ -304,6 +332,31 @@ SELECT is(
   (SELECT status FROM public.league_schedule_drafts WHERE id = (SELECT (result->>'draft_id')::uuid FROM r3)),
   'discarded', 'the discarded draft is closed');
 
+-- A draft whose field is switched off before it is published.
+CREATE TEMP TABLE r4 AS
+SELECT public.replace_league_schedule_draft(
+  'c2000000-0000-4000-8000-000000000001', '2033', '{}'::jsonb,
+  jsonb_build_array(pg_temp.draft_game(1, 2, '2033-05-01 14:00:00+00')
+                    || jsonb_build_object('field_id', 'c6000000-0000-4000-8000-000000000010')),
+  'c1000000-0000-4000-8000-000000000001') AS result;
+UPDATE public.playing_fields SET is_active = false WHERE id = 'c6000000-0000-4000-8000-000000000010';
+
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.create_league_games(
+        'c2000000-0000-4000-8000-000000000001', '2033', 'c1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(pg_temp.game(1, 2, '2033-05-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000010')),
+        (SELECT (result->>'draft_id')::uuid FROM r4), 1)$$),
+  'field_not_active', 'publishing a draft whose field was switched off is refused');
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.league_games WHERE season = '2033')
+  AND (SELECT status FROM public.league_schedule_drafts WHERE id = (SELECT (result->>'draft_id')::uuid FROM r4)) = 'draft',
+  'the refused publish creates nothing and leaves the draft open');
+SELECT is(
+  public.discard_league_schedule_draft(
+    'c2000000-0000-4000-8000-000000000001', (SELECT (result->>'draft_id')::uuid FROM r4), NULL),
+  '{"discarded": true}'::jsonb, 'discarding without a revision discards the reviewed draft');
+
 -- ── B. update_league_game ────────────────────────────────────────────────────
 
 DO $$
@@ -316,8 +369,8 @@ BEGIN
   PERFORM pg_temp.make('R1', pg_temp.game(1, 2, '2031-07-10 14:00:00+00', 'c6000000-0000-4000-8000-000000000004'));
   PERFORM pg_temp.make('R2', pg_temp.game(3, 4, '2031-07-10 17:00:00+00', 'c6000000-0000-4000-8000-000000000004'));
   PERFORM pg_temp.make('Z1', pg_temp.game(5, 6, '2031-07-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000005'));
-  PERFORM pg_temp.make('A', pg_temp.game(1, 2, '2031-07-02 14:00:00+00', 'c6000000-0000-4000-8000-000000000006', 'Etc/GMT+2'));
-  PERFORM pg_temp.make('B', pg_temp.game(3, 4, '2031-07-02 16:00:00+00', 'c6000000-0000-4000-8000-000000000006', 'Etc/GMT+6'));
+  PERFORM pg_temp.make('A', pg_temp.game(1, 2, '2031-07-02 14:00:00+00', 'c6000000-0000-4000-8000-000000000006'));
+  PERFORM pg_temp.make('B', pg_temp.game(3, 4, '2031-07-02 16:00:00+00', 'c6000000-0000-4000-8000-000000000006'));
   PERFORM pg_temp.make('R', pg_temp.game(1, 2, '2031-08-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000007'));
   PERFORM pg_temp.make('RP', pg_temp.game(3, 4, '2031-09-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000008'));
   PERFORM pg_temp.make('T', pg_temp.game(3, 5, '2031-09-01 12:00:00+00'));
@@ -325,10 +378,14 @@ END;
 $$;
 
 -- S: a league game on F7 without team rows (never rewritten), 13:00-14:00 UTC.
-INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, duration_minutes, field_id)
+INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, duration_minutes, field_id, time_zone)
 VALUES ('c2000000-0000-4000-8000-000000000001', '2031',
         'c3000000-0000-4000-8000-000000000005', 'c3000000-0000-4000-8000-000000000006',
-        '2031-08-01 13:00:00+00', 60, 'c6000000-0000-4000-8000-000000000007');
+        '2031-08-01 13:00:00+00', 60, 'c6000000-0000-4000-8000-000000000007', 'America/Chicago');
+-- A and B were entered in other zones (time_zone is not a guard column, so
+-- this does not re-check the booking): 12:00 at UTC-2 and 10:00 at UTC-6.
+UPDATE public.league_games SET time_zone = 'Etc/GMT+2' WHERE id = pg_temp.lg('A');
+UPDATE public.league_games SET time_zone = 'Etc/GMT+6' WHERE id = pg_temp.lg('B');
 UPDATE public.league_games SET status = 'cancelled' WHERE id = pg_temp.lg('G3');
 UPDATE public.league_games SET status = 'completed' WHERE id = pg_temp.lg('R2');
 UPDATE public.playing_fields SET is_active = false WHERE id = 'c6000000-0000-4000-8000-000000000009';
@@ -395,10 +452,10 @@ SELECT is(
   'field_not_active', 'moving a game onto an inactive field is refused');
 SELECT is(
   pg_temp.error_hint(
-    $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id)
+    $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
       VALUES ('c2000000-0000-4000-8000-000000000001', '2031',
               'c3000000-0000-4000-8000-000000000001', 'c3000000-0000-4000-8000-000000000002',
-              '2031-10-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000003')$$),
+              '2031-10-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000003', 'America/Chicago')$$),
   'field_not_active', 'booking a game on an inactive field is refused');
 SELECT ok(
   (SELECT field_id IS NULL FROM public.league_games WHERE id = pg_temp.lg('G2'))
@@ -412,6 +469,50 @@ SELECT lives_ok(
 SELECT is(
   (SELECT scheduled_at FROM public.league_games WHERE id = pg_temp.lg('G5')),
   '2031-06-05 16:00:00+00'::timestamptz, 'the game on the inactive field moves');
+
+-- Bookings prepared before the field's zone changed (F1 is America/Chicago).
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.create_league_games(
+        'c2000000-0000-4000-8000-000000000001', '2031', 'c1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(pg_temp.game(1, 2, '2031-10-05 14:00:00+00',
+                                       'c6000000-0000-4000-8000-000000000001', 'America/Denver')))$$),
+  'field_changed', 'creating a game in a zone other than its field''s is refused');
+SELECT is(
+  (SELECT count(*)::int FROM public.league_games WHERE scheduled_at = '2031-10-05 14:00:00+00'::timestamptz),
+  0, 'the refused create writes nothing');
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.update_league_game(
+        pg_temp.lg('G4'),
+        '{"field_id":"c6000000-0000-4000-8000-000000000001","time_zone":"America/Denver","scheduled_at":"2031-10-06 14:00:00+00"}'::jsonb,
+        '{"time_zone":"America/Denver","scheduled_at":"2031-10-06 14:00:00+00"}'::jsonb)$$),
+  'field_changed', 'moving a game onto a field in another zone is refused');
+SELECT ok(
+  (SELECT field_id IS NULL AND time_zone = 'America/Chicago' AND scheduled_at = '2031-06-03 14:00:00+00'::timestamptz
+   FROM public.league_games WHERE id = pg_temp.lg('G4'))
+  AND (SELECT count(*) FROM public.games
+       WHERE league_game_id = pg_temp.lg('G4') AND time_zone = 'America/Chicago'
+         AND scheduled_at = '2031-06-03 14:00:00+00'::timestamptz) = 2,
+  'the refused move changes none of the three rows');
+
+-- G2 (no field, 2031-06-01) onto F1 over G1 (2031-06-02 15:00-16:30).
+SELECT throws_ok(
+  $$SELECT public.update_league_game(
+      pg_temp.lg('G2'),
+      '{"field_id":"c6000000-0000-4000-8000-000000000001","time_zone":"America/Chicago","scheduled_at":"2031-06-02 15:00:00+00"}'::jsonb,
+      '{"scheduled_at":"2031-06-02 15:00:00+00"}'::jsonb)$$,
+  '23P01', NULL, 'moving a game onto a booked field slot is refused');
+SELECT ok(
+  (SELECT field_id IS NULL AND scheduled_at = '2031-06-01 14:00:00+00'::timestamptz
+   FROM public.league_games WHERE id = pg_temp.lg('G2'))
+  AND (SELECT count(*) FROM public.games
+       WHERE league_game_id = pg_temp.lg('G2') AND scheduled_at = '2031-06-01 14:00:00+00'::timestamptz) = 2,
+  'the refused field move changes nothing');
+SELECT is(
+  pg_temp.error_hint(
+    $$SELECT public.update_league_game(pg_temp.lg('R2'), '{"venue_name":"Elsewhere"}'::jsonb, '{}'::jsonb)$$),
+  'league_game_not_editable', 'editing a completed league game is refused');
 
 -- ── C. Fields ────────────────────────────────────────────────────────────────
 
@@ -502,6 +603,16 @@ SELECT ok(
   AND (SELECT scheduled_at = '2031-09-01 14:00:00+00'::timestamptz FROM public.league_games WHERE id = pg_temp.lg('RP')),
   'the refused zone change leaves the field and its game unchanged');
 
+SELECT is(
+  pg_temp.error_hint($$SELECT public.update_playing_field('c0000000-0000-4000-8000-000000000099', '{}'::jsonb)$$),
+  'field_not_found', 'editing a field that does not exist is refused');
+SELECT throws_ok(
+  $$SELECT public.update_playing_field('c6000000-0000-4000-8000-000000000005', '{"name":"field 6"}'::jsonb)$$,
+  '23505', NULL, 'renaming a field to another active field''s name is refused');
+SELECT is(
+  public.update_playing_field('c6000000-0000-4000-8000-000000000001', '{"notes":"Gate code 1234"}'::jsonb),
+  '{"games_rewritten": 0}'::jsonb, 'an edit that changes neither venue nor zone rewrites no game');
+
 -- LX joins O: "Field 1" clashes; "Field 1 (Attach League)" is O's and
 -- "... 2" is LX's own, so it becomes "... 3"; the others keep their names.
 SELECT lives_ok(
@@ -516,12 +627,26 @@ SELECT is(
   ARRAY['Field 1 (Attach League) 3', 'Field 1 (Attach League) 2', 'Field 3'],
   'a clashing field takes the first unused name; the others keep theirs');
 
+UPDATE public.leagues SET organization_id = 'c9000000-0000-4000-8000-000000000001'
+WHERE id = 'c2000000-0000-4000-8000-000000000002';
+INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone) VALUES
+  ('c2000000-0000-4000-8000-000000000003', '2031',
+   'c3000000-0000-4000-8000-000000000001', 'c3000000-0000-4000-8000-000000000002',
+   '2031-11-01 14:00:00+00', 'c6000000-0000-4000-8000-000000000011', 'America/Chicago'),
+  ('c2000000-0000-4000-8000-000000000002', '2031',
+   'c3000000-0000-4000-8000-000000000003', 'c3000000-0000-4000-8000-000000000004',
+   '2031-11-02 14:00:00+00', 'c6000000-0000-4000-8000-000000000011', 'America/Chicago');
+SELECT is(
+  public.deactivate_playing_field('c6000000-0000-4000-8000-000000000011'),
+  '{"deactivated": false, "scheduled_games": 2}'::jsonb,
+  'a shared organization field counts the scheduled games of every league on it');
+
 -- ── Privileges ───────────────────────────────────────────────────────────────
 
 SELECT ok(
   NOT has_function_privilege('authenticated', 'public.replace_league_schedule_draft(uuid, text, jsonb, jsonb, uuid)', 'execute')
-  AND NOT has_function_privilege('authenticated', 'public.save_league_schedule_draft_game(uuid, uuid, jsonb)', 'execute')
-  AND NOT has_function_privilege('authenticated', 'public.remove_league_schedule_draft_game(uuid, uuid)', 'execute')
+  AND NOT has_function_privilege('authenticated', 'public.save_league_schedule_draft_game(uuid, uuid, jsonb, uuid)', 'execute')
+  AND NOT has_function_privilege('authenticated', 'public.remove_league_schedule_draft_game(uuid, uuid, uuid)', 'execute')
   AND NOT has_function_privilege('authenticated', 'public.discard_league_schedule_draft(uuid, uuid, integer)', 'execute')
   AND NOT has_function_privilege('authenticated', 'public.create_league_games(uuid, text, uuid, jsonb, uuid, integer)', 'execute')
   AND NOT has_function_privilege('authenticated', 'public.update_league_game(uuid, jsonb, jsonb)', 'execute')
