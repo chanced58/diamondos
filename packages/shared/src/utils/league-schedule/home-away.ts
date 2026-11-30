@@ -16,7 +16,9 @@ function pairKey(teamA: string, teamB: string): string {
  * fall in time: a later meeting flips the latest earlier one, booked or not, and
  * meetings before the pair's first booked one alternate back from it. A repair
  * pass then flips whole pairs (keeping each pair's alternation) until every
- * team's home and away are within one where possible.
+ * team's home and away are within one where possible; pairs with a booked
+ * meeting cannot flip whole, so for them single placed meetings flip where that
+ * brings a team back within one. Even home and away come before alternation.
  */
 export function assignHomeTeams(
   games: UnsidedGame[],
@@ -91,7 +93,42 @@ export function assignHomeTeams(
     ([key, indexes]) => !bookedByPair.has(key) && indexes.length % 2 === 1,
   );
   repairBalance(sides, flippable, balance, teamIds);
+  const anchored = [...gamesByPair]
+    .filter(([key]) => bookedByPair.has(key))
+    .flatMap(([, indexes]) => indexes)
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  balanceAnchoredMeetings(sides, anchored, balance);
   return sides;
+}
+
+/** How far a team is past one game either side of even. */
+function excess(value: number): number {
+  return Math.max(0, Math.abs(value) - 1);
+}
+
+/**
+ * Flips single placed meetings of pairs with a booked meeting (booked sides
+ * stay) while a flip brings its two teams closer to within one; each flip
+ * lowers the total excess, so it ends.
+ */
+function balanceAnchoredMeetings(
+  sides: Sides[],
+  indexes: number[],
+  balance: Map<string, number>,
+): void {
+  let flipped = true;
+  while (flipped) {
+    flipped = false;
+    for (const index of indexes) {
+      const { homeTeamId, awayTeamId } = sides[index];
+      const home = balance.get(homeTeamId) ?? 0;
+      const away = balance.get(awayTeamId) ?? 0;
+      if (excess(home - 2) + excess(away + 2) < excess(home) + excess(away)) {
+        flipPair(sides, [index], balance);
+        flipped = true;
+      }
+    }
+  }
 }
 
 type Meeting = { home: string; startsAt: string };
