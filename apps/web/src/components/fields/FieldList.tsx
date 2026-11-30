@@ -1,7 +1,7 @@
 'use client';
 
 import type { JSX } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { PlayingField } from '@/lib/services/playing-fields/playing-fields';
 import { FieldForm, type FieldFormValues } from './FieldForm';
 
@@ -19,8 +19,11 @@ const LINK = 'text-xs font-medium text-brand-700 hover:underline disabled:opacit
 
 export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }: FieldListProps): JSX.Element {
   const [showInactive, setShowInactive] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Every opened form gets a new session number, so a save that finishes after its form was
+  // replaced (or the same field's editor reopened) can't close the form now showing.
+  const nextSession = useRef(0);
+  const [adding, setAdding] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ id: string; session: number } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,13 +63,16 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
             Show inactive
           </label>
         ) : <span />}
-        {canEdit && !adding ? (
-          <button type="button" onClick={() => setAdding(true)} className={PRIMARY}>Add field</button>
+        {canEdit && adding === null ? (
+          <button type="button" onClick={() => setAdding(++nextSession.current)} className={PRIMARY}>Add field</button>
         ) : null}
       </div>
 
-      {adding ? (
-        <FieldForm onSubmit={clearingErrorOnSuccess(onCreate)} onDone={() => setAdding(false)} />
+      {adding !== null ? (
+        <FieldForm
+          onSubmit={clearingErrorOnSuccess(onCreate)}
+          onDone={() => setAdding((current) => (current === adding ? null : current))}
+        />
       ) : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
 
@@ -86,16 +92,18 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
             </thead>
             <tbody className="divide-y divide-gray-100">
               {visible.map((field) =>
-                editingId === field.id ? (
+                editing?.id === field.id ? (
                   <tr key={field.id}>
                     <td colSpan={5} className="p-3">
                       <FieldForm
                         field={field}
                         onSubmit={clearingErrorOnSuccess((values) => onUpdate(field.id, values))}
-                        // Closes only its own editor: a save that finishes after another
-                        // field's editor opened leaves that one open.
+                        // Closes only its own session: a save that finishes after another
+                        // editor (or this field's, reopened) opened leaves that one open.
                         onDone={() =>
-                          setEditingId((current) => (current === field.id ? null : current))
+                          setEditing((current) =>
+                            current?.session === editing.session ? null : current,
+                          )
                         }
                       />
                     </td>
@@ -113,7 +121,7 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
                       <td className="px-3 py-2 whitespace-nowrap space-x-3">
                         {field.isActive ? (
                           <>
-                            <button type="button" onClick={() => setEditingId(field.id)} className={LINK}>Edit</button>
+                            <button type="button" onClick={() => setEditing({ id: field.id, session: ++nextSession.current })} className={LINK}>Edit</button>
                             <button type="button" disabled={busyId === field.id} onClick={() => void deactivate(field)} className={LINK}>
                               {busyId === field.id ? 'Deactivating…' : 'Deactivate'}
                             </button>

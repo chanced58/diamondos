@@ -150,6 +150,38 @@ describe('FieldForm editing', () => {
     expect(screen.getByRole('button', { name: 'Save field' })).toBeTruthy();
   });
 
+  it("should not let a late save close the same field's editor reopened since", async () => {
+    let finish: (message: string | null) => void = () => undefined;
+    const onUpdate = jest.fn().mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <FieldList
+        fields={FIELDS}
+        canEdit
+        onCreate={jest.fn()}
+        onUpdate={onUpdate}
+        onDeactivate={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save field' }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('f1', expect.anything()));
+
+    // Open field 2's editor, then field 1's again, while the first save is pending.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByDisplayValue('Field 2')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const nameInput = screen.getByDisplayValue('Field 1');
+    fireEvent.change(nameInput, { target: { value: 'Field 1 renamed' } });
+
+    await act(async () => finish(null));
+    expect(screen.getByDisplayValue('Field 1 renamed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save field' })).toBeTruthy();
+  });
+
   it('should ask the address search to forget a picked place once the address is retyped', () => {
     render(
       <FieldList
