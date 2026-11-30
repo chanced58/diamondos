@@ -45,8 +45,8 @@ async function run<T>(
   );
   const result = await action(db, user.id);
   if (!result.ok) {
-    // A failed draft action may still have moved the draft's revision (or, for a lost publish,
-    // created games), so the page is reloaded either way.
+    // A failed draft action may mean the draft changed under the admin, or (a lost answer) that
+    // the write or a publish's games went in after all, so the page is reloaded either way.
     for (const path of paths) revalidatePath(path);
     if (!outcomeUnknownOn.includes(result.code)) {
       return { ok: false, error: result.error, code: result.code };
