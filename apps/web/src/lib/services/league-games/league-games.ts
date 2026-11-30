@@ -25,14 +25,18 @@ import { ensureTeamSeason } from './ensure-team-season';
  * team (each pointing at the other team's league roster record), so both
  * teams score and see it. A game may be on one of the league's playing
  * fields, whose zone, name and address it takes; otherwise its venue is typed.
- * Every league game is created by the `create_league_games` database function,
- * in one transaction. League admins create, edit and cancel; any league staff
- * list. Shared by the web actions and the mobile `/api/m/v1` routes.
+ * Every league game is created by the `create_league_games` database function
+ * and edited by `update_league_game`, each in one transaction that checks the
+ * teams and the field under their locks. League admins create, edit and cancel;
+ * any league staff list. Shared by the web actions and the mobile `/api/m/v1`
+ * routes.
  */
 
 const ADMIN_ONLY = 'Only league admins can change league games.';
 const TEAM_DOUBLE_BOOKED = 'One of these teams already has a game at that time.';
 const FIELD_NOT_FOUND = 'Field not found.';
+const FIELD_NOT_ACTIVE = 'That field is no longer active.';
+const GAME_NOT_FOUND = 'Game not found.';
 /** `league_games.duration_minutes` default. */
 const DEFAULT_DURATION_MINUTES = 120;
 /** Rows asked for per request; the server may cap lower, so paging goes by rows received. */
@@ -71,14 +75,15 @@ function fieldBooked<T>(fieldName: string | null): ServiceResult<T> {
 
 /**
  * The answer for a write the database refused for a known reason: the field
- * booked (23P01, the exclusion constraint), a team booked, or a field the
- * league cannot use. Null for any other error.
+ * booked (23P01, the exclusion constraint), a team booked, a field the league
+ * cannot use, or a field turned off. Null for any other error.
  */
 function refusedWrite<T>(error: unknown, fieldName: string | null): ServiceResult<T> | null {
   const { code, hint } = (error ?? {}) as { code?: string; hint?: string };
   if (code === '23P01') return fieldBooked(fieldName);
   if (hint === 'team_double_booked') return serviceError('conflict', TEAM_DOUBLE_BOOKED);
   if (hint === 'field_not_usable_by_league') return serviceError('not_found', FIELD_NOT_FOUND);
+  if (hint === 'field_not_active') return serviceError('conflict', FIELD_NOT_ACTIVE);
   return null;
 }
 
@@ -323,7 +328,7 @@ async function loadAdminLeagueGame(
     .eq('id', leagueGameId)
     .maybeSingle();
   if (error) return failed('loadLeagueGame', `league_game=${leagueGameId}`, actorUserId, error);
-  if (!data) return serviceError('not_found', 'Game not found.');
+  if (!data) return serviceError('not_found', GAME_NOT_FOUND);
   const row = data as LeagueGameRow;
   const access = await authorizeLeagueStaff(db, actorUserId, row.league_id, {
     requireAdmin: true,
@@ -337,63 +342,32 @@ function teamGameIds(row: LeagueGameRow): string[] {
   return [row.home_game_id, row.away_game_id].filter((id): id is string => id !== null);
 }
 
-interface TeamGameTime {
-  id: string;
-  scheduled_at: string;
-  ends_at: string;
-}
-
-/** True when either team has another non-cancelled league game overlapping `[start, end)`. */
-async function teamsDoubleBooked(
-  db: SupabaseClient,
-  row: LeagueGameRow,
-  start: number,
-  end: number,
-): Promise<boolean> {
-  const teams = `${row.home_team_id},${row.away_team_id}`;
-  const { data, error } = await db
-    .from('league_games')
-    .select('id, scheduled_at, ends_at')
-    .or(`home_team_id.in.(${teams}),away_team_id.in.(${teams})`)
-    .neq('status', 'cancelled')
-    .lt('scheduled_at', new Date(end).toISOString())
-    .gt('ends_at', new Date(start).toISOString());
-  if (error) throw error;
-  return ((data ?? []) as TeamGameTime[]).some(
-    (other) =>
-      other.id !== row.id &&
-      Date.parse(other.scheduled_at) < end &&
-      start < Date.parse(other.ends_at),
-  );
+/** Why a league game in this status cannot be edited; null while it is scheduled. */
+function notEditable<T>(status: string): ServiceResult<T> | null {
+  if (status === 'completed') return serviceError('conflict', 'A completed game cannot be edited.');
+  if (status === 'cancelled') return serviceError('conflict', 'A cancelled game cannot be edited.');
+  return null;
 }
 
 /**
- * Puts the columns `changes` wrote back to `row`'s values after the team games
- * could not follow, so the same edit retried redoes all three rows. Best
- * effort and not atomic (separate requests): a failed restore is logged, and
- * a slot taken meanwhile can refuse it.
+ * The answer when `update_league_game` found the game no longer scheduled: its
+ * status read again, so the message says whether it finished or was cancelled.
  */
-async function restoreLeagueGame(
+async function noLongerEditable<T>(
   db: SupabaseClient,
-  row: LeagueGameRow,
-  changes: Record<string, unknown>,
-  context: string,
-  actorUserId: string,
-): Promise<void> {
-  const previous = Object.fromEntries(
-    Object.keys(changes).map((column) => [column, row[column as keyof LeagueGameRow]]),
+  leagueGameId: string,
+): Promise<ServiceResult<T>> {
+  const { data, error } = await db
+    .from('league_games')
+    .select('status')
+    .eq('id', leagueGameId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return serviceError('not_found', GAME_NOT_FOUND);
+  return (
+    notEditable<T>((data as { status: string }).status) ??
+    serviceError('conflict', 'A completed game cannot be edited.')
   );
-  const logFailure = (error: unknown) =>
-    console.error(
-      `[league-games] updateLeagueGame restore failed ${context} actor=${actorUserId}:`,
-      error,
-    );
-  try {
-    const { error } = await db.from('league_games').update(previous).eq('id', row.id);
-    if (error) logFailure(error);
-  } catch (error) {
-    logFailure(error);
-  }
 }
 
 export async function updateLeagueGame(
@@ -411,10 +385,8 @@ export async function updateLeagueGame(
   const loaded = await loadAdminLeagueGame(db, actorUserId, input.leagueGameId);
   if (!loaded.ok) return loaded;
   const row = loaded.data;
-  if (row.status === 'completed')
-    return serviceError('conflict', 'A completed game cannot be edited.');
-  if (row.status === 'cancelled')
-    return serviceError('conflict', 'A cancelled game cannot be edited.');
+  const refusedStatus = notEditable<{ leagueGameId: string }>(row.status);
+  if (refusedStatus) return refusedStatus;
   const context = `league_game=${row.id}`;
 
   try {
@@ -439,6 +411,7 @@ export async function updateLeagueGame(
       zone !== currentZone ||
       (input.timeZone !== undefined && !staysOnField);
 
+    // Only the columns that change; a key with null clears its column.
     const leagueChanges: Record<string, unknown> = {};
     const gameChanges: Record<string, unknown> = {};
     let scheduledAt = row.scheduled_at;
@@ -475,38 +448,20 @@ export async function updateLeagueGame(
     }
     if (Object.keys(leagueChanges).length === 0) return serviceOk({ leagueGameId: row.id });
 
-    const movesInTime = timeChanged || input.durationMinutes !== undefined;
-    const start = Date.parse(scheduledAt);
-    const end = start + (input.durationMinutes ?? row.duration_minutes) * 60_000;
-    if (movesInTime && (await teamsDoubleBooked(db, row, start, end))) {
-      return serviceError('conflict', TEAM_DOUBLE_BOOKED);
-    }
-
-    const { error: leagueGameError } = await db
-      .from('league_games')
-      .update(leagueChanges)
-      .eq('id', row.id);
-    if (leagueGameError) {
+    // One transaction: the league game, both team rows, and the team and field checks.
+    const { error } = await db.rpc('update_league_game', {
+      p_league_game_id: row.id,
+      p_changes: leagueChanges,
+      p_game_changes: gameChanges,
+    });
+    if (error) {
       const fieldName = newField?.displayName ?? (staysOnField ? row.venue_name : null);
-      const refused = refusedWrite<{ leagueGameId: string }>(leagueGameError, fieldName);
+      const refused = refusedWrite<{ leagueGameId: string }>(error, fieldName);
       if (refused) return refused;
-      throw leagueGameError;
-    }
-    // Checked again once the write is in: nothing locks the teams between the check and the
-    // write, so two edits racing each other each see the other here and back out (at worst
-    // both are refused). Not a lock; a database-side check would close it fully.
-    if (movesInTime && (await teamsDoubleBooked(db, row, start, end))) {
-      await restoreLeagueGame(db, row, leagueChanges, context, actorUserId);
-      return serviceError('conflict', TEAM_DOUBLE_BOOKED);
-    }
-
-    const gameIds = teamGameIds(row);
-    if (gameIds.length > 0 && Object.keys(gameChanges).length > 0) {
-      const { error: gamesError } = await db.from('games').update(gameChanges).in('id', gameIds);
-      if (gamesError) {
-        await restoreLeagueGame(db, row, leagueChanges, context, actorUserId);
-        return failed('updateLeagueGame games', context, actorUserId, gamesError);
-      }
+      const hint = (error as { hint?: string }).hint;
+      if (hint === 'league_game_not_found') return serviceError('not_found', GAME_NOT_FOUND);
+      if (hint === 'league_game_not_editable') return await noLongerEditable(db, row.id);
+      throw error;
     }
     return serviceOk({ leagueGameId: row.id });
   } catch (error) {
