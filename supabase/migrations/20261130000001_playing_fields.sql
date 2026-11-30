@@ -254,13 +254,22 @@ create policy playing_fields_select_league_staff on public.playing_fields
 
 -- 7) Unused scheduling tables from 20260801000004 ---------------------------
 -- Refuse to drop them if they hold rows: those would need a decision first.
+-- A table that does not exist is skipped (dynamic SQL, so a missing table
+-- does not abort the migration with 42P01).
 do $$
+declare
+  v_table    text;
+  v_has_rows boolean;
 begin
-  if exists (select 1 from public.league_schedule_slots)
-     or exists (select 1 from public.league_schedule_templates)
-     or exists (select 1 from public.league_fields) then
-    raise exception 'league_fields / league_schedule_templates / league_schedule_slots hold rows; not dropping them.';
-  end if;
+  foreach v_table in array array['league_schedule_slots', 'league_schedule_templates', 'league_fields']
+  loop
+    if pg_catalog.to_regclass('public.' || v_table) is not null then
+      execute format('select exists (select 1 from public.%I)', v_table) into v_has_rows;
+      if v_has_rows then
+        raise exception 'public.% holds rows; not dropping league_fields / league_schedule_templates / league_schedule_slots.', v_table;
+      end if;
+    end if;
+  end loop;
 end;
 $$;
 

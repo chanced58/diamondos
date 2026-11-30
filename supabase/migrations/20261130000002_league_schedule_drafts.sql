@@ -108,7 +108,10 @@ create policy league_schedule_draft_games_select_league_staff on public.league_s
 --   SQLSTATE 23P01: the field is booked at that time (league_games_field_no_overlap)
 --   HINT field_not_usable_by_league: the field is not one the league can use
 --   HINT invalid_league_game_input, DETAIL = the index: a required key is missing
---   HINT draft_not_open: p_draft_id is not an open draft of the league
+--     (teams, start, length, both seasons, both roster records)
+--   HINT invalid_league_game_input, no DETAIL: p_draft_id is a draft of another
+--     league or of a season other than p_season
+--   HINT draft_not_open: p_draft_id is not an open draft
 --
 -- Callers authorize the actor (league admin) and validate the teams; the
 -- function is executable by the service role only. ends_at is set by the
@@ -126,8 +129,10 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_draft_status   text;
-  v_element        jsonb;
+  v_draft_status    text;
+  v_draft_league_id uuid;
+  v_draft_season    text;
+  v_element       jsonb;
   v_index          integer;
   v_home_team_id   uuid;
   v_away_team_id   uuid;
@@ -147,10 +152,16 @@ begin
   end if;
 
   if p_draft_id is not null then
-    select d.status into v_draft_status
+    select d.status, d.league_id, d.season
+    into v_draft_status, v_draft_league_id, v_draft_season
     from public.league_schedule_drafts d
-    where d.id = p_draft_id and d.league_id = p_league_id
+    where d.id = p_draft_id
     for update;
+
+    if found and (v_draft_league_id <> p_league_id or v_draft_season <> p_season) then
+      raise exception 'This schedule draft is for a different league or season.'
+        using errcode = '22023', hint = 'invalid_league_game_input';
+    end if;
 
     if v_draft_status is distinct from 'draft' then
       raise exception 'This schedule draft is not open.'
@@ -187,8 +198,10 @@ begin
 
     if v_home_team_id is null or v_away_team_id is null or v_starts_at is null
        or v_duration is null
-       or v_element->>'home_season_id' is null or v_element->>'away_season_id' is null then
-      raise exception 'League game % is missing a team, start time, length or season.', v_index
+       or v_element->>'home_season_id' is null or v_element->>'away_season_id' is null
+       or v_element->>'home_opponent_team_id' is null
+       or v_element->>'away_opponent_team_id' is null then
+      raise exception 'League game % is missing a team, start time, length, season or roster record.', v_index
         using errcode = '22023', hint = 'invalid_league_game_input', detail = v_index::text;
     end if;
 

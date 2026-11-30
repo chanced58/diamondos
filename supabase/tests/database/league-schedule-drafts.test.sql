@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(27);
+SELECT plan(33);
 
 -- Users: 1 league admin of L, 2 no league seat.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -238,6 +238,30 @@ SELECT is(
 SELECT is(
   (SELECT count(*)::int FROM public.league_games WHERE league_id = 'b2000000-0000-4000-8000-000000000001'),
   4, 'the double-booked batches leave no league games');
+SELECT is(
+  (SELECT count(*)::int FROM public.games g
+   JOIN public.league_games lg ON lg.id = g.league_game_id
+   WHERE lg.league_id = 'b2000000-0000-4000-8000-000000000001'),
+  6, 'the double-booked batches leave no games rows');
+
+-- A game without either team's roster record is refused.
+SELECT is(
+  pg_temp.error_hint_detail(
+    $$SELECT public.create_league_games(
+        'b2000000-0000-4000-8000-000000000001', '2030', 'b1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(pg_temp.game(1, 2, '2030-10-01 09:00:00+00') - 'home_opponent_team_id'))$$),
+  'invalid_league_game_input|0',
+  'a game without the home row''s roster record is refused');
+SELECT is(
+  pg_temp.error_hint_detail(
+    $$SELECT public.create_league_games(
+        'b2000000-0000-4000-8000-000000000001', '2030', 'b1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(
+          pg_temp.game(1, 2, '2030-10-01 09:00:00+00'),
+          pg_temp.game(3, 4, '2030-10-01 09:00:00+00') - 'away_opponent_team_id'
+        ))$$),
+  'invalid_league_game_input|1',
+  'a game without the away row''s roster record is refused');
 
 -- A cancelled game frees its teams.
 UPDATE public.league_games SET status = 'cancelled'
@@ -258,6 +282,39 @@ SELECT is(
   'draft_not_open|',
   'publishing a draft that is not open is refused');
 
+-- A draft of another season, or of another league, cannot be published into
+-- this league's season; the draft stays open.
+INSERT INTO public.league_schedule_drafts (id, league_id, season, settings, created_by)
+VALUES ('b7000000-0000-4000-8000-000000000002', 'b2000000-0000-4000-8000-000000000001', '2031',
+        '{}'::jsonb, 'b1000000-0000-4000-8000-000000000001');
+INSERT INTO public.leagues (id, name, slug, created_by, schedules_games)
+VALUES ('b2000000-0000-4000-8000-000000000002', 'SD Other League', 'sd-other-league-test',
+        'b1000000-0000-4000-8000-000000000002', true);
+INSERT INTO public.league_schedule_drafts (id, league_id, season, settings, created_by)
+VALUES ('b7000000-0000-4000-8000-000000000003', 'b2000000-0000-4000-8000-000000000002', '2030',
+        '{}'::jsonb, 'b1000000-0000-4000-8000-000000000002');
+SELECT is(
+  pg_temp.error_hint_detail(
+    $$SELECT public.create_league_games(
+        'b2000000-0000-4000-8000-000000000001', '2030', 'b1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(pg_temp.game(1, 2, '2030-09-01 09:00:00+00')),
+        'b7000000-0000-4000-8000-000000000002')$$),
+  'invalid_league_game_input|',
+  'publishing a draft into a season other than its own is refused');
+SELECT is(
+  pg_temp.error_hint_detail(
+    $$SELECT public.create_league_games(
+        'b2000000-0000-4000-8000-000000000001', '2030', 'b1000000-0000-4000-8000-000000000001',
+        jsonb_build_array(pg_temp.game(1, 2, '2030-09-01 09:00:00+00')),
+        'b7000000-0000-4000-8000-000000000003')$$),
+  'invalid_league_game_input|',
+  'publishing another league''s draft is refused');
+SELECT is(
+  (SELECT array_agg(status ORDER BY id) FROM public.league_schedule_drafts
+   WHERE id IN ('b7000000-0000-4000-8000-000000000002', 'b7000000-0000-4000-8000-000000000003')),
+  ARRAY['draft', 'draft'],
+  'the refused drafts stay open');
+
 -- Privileges and RLS.
 SELECT ok(
   NOT has_function_privilege('authenticated', 'public.create_league_games(uuid, text, uuid, jsonb, uuid)', 'execute')
@@ -273,7 +330,7 @@ SELECT throws_ok(
 SELECT is(
   (SELECT count(*)::int FROM public.league_schedule_drafts)
     + (SELECT count(*)::int FROM public.league_schedule_draft_games),
-  3, 'league staff read their league''s drafts and draft games');
+  4, 'league staff read their league''s drafts (three) and draft games (one)');
 SELECT throws_ok(
   $$INSERT INTO public.league_schedule_drafts (league_id, season, settings)
     VALUES ('b2000000-0000-4000-8000-000000000001', '2031', '{}'::jsonb)$$,
