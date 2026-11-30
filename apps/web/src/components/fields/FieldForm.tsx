@@ -123,7 +123,7 @@ export function FieldForm({ field, onSubmit, onDone }: FieldFormProps): JSX.Elem
         <button type="submit" disabled={pending} className={PRIMARY}>
           {pending ? 'Saving…' : field ? 'Save field' : 'Add field'}
         </button>
-        <button type="button" onClick={onDone} className={BUTTON}>Cancel</button>
+        <button type="button" onClick={onDone} disabled={pending} className={BUTTON}>Cancel</button>
       </div>
     </form>
   );

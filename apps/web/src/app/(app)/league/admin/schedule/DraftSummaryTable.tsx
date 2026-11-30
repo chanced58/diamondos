@@ -24,6 +24,7 @@ export function DraftSummaryTable({
   return (
     <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
       <table className="min-w-full text-sm">
+        <caption className="sr-only">Team schedule summary</caption>
         <thead className="bg-gray-50 text-xs text-gray-600">
           <tr>
             <th className="px-3 py-1.5 text-left font-medium">Team</th>

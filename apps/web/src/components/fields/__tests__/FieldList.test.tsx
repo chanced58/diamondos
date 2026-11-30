@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PlayingField } from '@/lib/services/playing-fields/playing-fields';
 import { FieldList } from '../FieldList';
 
@@ -105,5 +105,35 @@ describe('FieldForm editing', () => {
     const [, values] = onUpdate.mock.calls[0];
     expect(values).toMatchObject({ address: '9 Elm St', latitude: null, longitude: null });
     expect(values).not.toHaveProperty('browserTimeZone');
+  });
+
+  it("should not let an earlier field's save close the editor opened since", async () => {
+    let finish: (message: string | null) => void = () => undefined;
+    const onUpdate = jest.fn().mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <FieldList
+        fields={FIELDS}
+        canEdit
+        onCreate={jest.fn()}
+        onUpdate={onUpdate}
+        onDeactivate={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save field' }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('f1', expect.anything()));
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByDisplayValue('Field 2')).toBeTruthy();
+    await act(async () => finish(null));
+    expect(screen.getByDisplayValue('Field 2')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save field' })).toBeTruthy();
   });
 });

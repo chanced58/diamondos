@@ -137,3 +137,35 @@ describe('League games page', () => {
     expect(screen.getByText('season=Spring 2027 options=Spring 2027,Fall 2026')).toBeTruthy();
   });
 });
+
+describe('a failed league settings read', () => {
+  beforeEach(() => {
+    mockDb.current = fakeDb({
+      'leagues.select': { data: null, error: { code: 'XX000', message: 'boom' } },
+    }).db;
+  });
+
+  it.each([
+    ['Schedule', LeagueSchedulePage],
+    ['Fields', LeagueFieldsPage],
+    ['League games', LeagueGamesPage],
+  ])('should show a load error on the %s page, not scheduling turned off', async (_name, Page) => {
+    render((await Page({ searchParams: {} }))!);
+    expect(screen.getByRole('alert').textContent).toContain('could not be loaded');
+    expect(screen.queryByText(/does not schedule its own games/)).toBeNull();
+    expect(mockRedirect).not.toHaveBeenCalled();
+  });
+});
+
+describe('League games page fields', () => {
+  it('should show an error when the fields fail to load', async () => {
+    mockListPlayingFields.mockResolvedValue(failed);
+    mockListLeagueGameSeasons.mockResolvedValue({
+      ok: true,
+      data: { seasons: ['Spring 2027'], currentSeason: 'Spring 2027' },
+    });
+    mockListLeagueGames.mockResolvedValue({ ok: true, data: { games: [] } });
+    render((await LeagueGamesPage({ searchParams: {} }))!);
+    expect(screen.getByRole('alert').textContent).toContain('could not be loaded');
+  });
+});

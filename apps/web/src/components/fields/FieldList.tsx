@@ -92,7 +92,11 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
                       <FieldForm
                         field={field}
                         onSubmit={clearingErrorOnSuccess((values) => onUpdate(field.id, values))}
-                        onDone={() => setEditingId(null)}
+                        // Closes only its own editor: a save that finishes after another
+                        // field's editor opened leaves that one open.
+                        onDone={() =>
+                          setEditingId((current) => (current === field.id ? null : current))
+                        }
                       />
                     </td>
                   </tr>

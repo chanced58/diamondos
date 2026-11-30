@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useId, useState, type FormEvent, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type JSX } from 'react';
 import type { ScheduleTeamRow } from '@/lib/services/league-schedule/schedule-data';
 import type { PlayingField } from '@/lib/services/playing-fields/playing-fields';
 import { saveDraftGameAction } from './actions';
 import { BUTTON, ERROR_TEXT, INPUT, LABEL, PRIMARY } from './schedule-styles';
+import { useModalFocus } from './use-modal-focus';
 
 /** The dialog's starting values; date and time are local to the field's zone. */
 export interface DraftGameDraft {
@@ -41,6 +42,8 @@ export function DraftGameDialog({
   onPendingChange,
 }: DraftGameDialogProps): JSX.Element {
   const headingId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(dialogRef);
   const [homeTeamId, setHomeTeamId] = useState(initial.homeTeamId);
   const [awayTeamId, setAwayTeamId] = useState(initial.awayTeamId);
   const [fieldId, setFieldId] = useState(initial.fieldId);
@@ -127,91 +130,97 @@ export function DraftGameDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="bg-white rounded-xl shadow-2xl w-full max-w-lg"
+        aria-busy={pending}
+        tabIndex={-1}
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-xl bg-white shadow-2xl"
       >
-        <form onSubmit={submit} className="p-4 space-y-3">
-          <h2 id={headingId} className="text-base font-semibold text-gray-900">
-            {title}
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {teamSelect('Home team', homeTeamId, setHomeTeamId)}
-            {teamSelect('Away team', awayTeamId, setAwayTeamId)}
-          </div>
-          <button type="button" onClick={swap} className={BUTTON}>
-            Swap home and away
-          </button>
-          <label className={LABEL}>
-            Field
-            <select
-              required
-              value={fieldId}
-              onChange={(e) => setFieldId(e.target.value)}
-              className={`${INPUT} w-full`}
-            >
-              <option value="">Choose a field</option>
-              {fields.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.displayName}
-                  {option.isActive ? '' : ' (inactive)'}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className={LABEL}>
-              Date
-              <input
-                required
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className={`${INPUT} w-full`}
-              />
-            </label>
-            <label className={LABEL}>
-              Time
-              <input
-                required
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className={`${INPUT} w-full`}
-              />
-            </label>
-            <label className={LABEL}>
-              Length (minutes)
-              <input
-                required
-                type="number"
-                min={30}
-                max={480}
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                className={`${INPUT} w-full`}
-              />
-            </label>
-          </div>
-          {field ? (
-            <p className="text-xs text-gray-500">
-              Date and time are local to {field.displayName} ({field.timeZone}).
-            </p>
-          ) : null}
-          {error ? (
-            <p role="alert" className={ERROR_TEXT}>
-              {error}
-            </p>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <button type="submit" disabled={pending} className={PRIMARY}>
-              {pending ? 'Saving…' : 'Save game'}
+        <form onSubmit={submit} className="p-4">
+          {/* Disabled while saving, so nothing typed meanwhile is dropped when the save closes it. */}
+          <fieldset disabled={pending} className="m-0 min-w-0 space-y-3 border-0 p-0">
+            <h2 id={headingId} className="text-base font-semibold text-gray-900">
+              {title}
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {teamSelect('Home team', homeTeamId, setHomeTeamId)}
+              {teamSelect('Away team', awayTeamId, setAwayTeamId)}
+            </div>
+            <button type="button" onClick={swap} className={BUTTON}>
+              Swap home and away
             </button>
-            <button type="button" onClick={onClose} disabled={pending} className={BUTTON}>
-              Cancel
-            </button>
-          </div>
+            <label className={LABEL}>
+              Field
+              <select
+                required
+                value={fieldId}
+                onChange={(e) => setFieldId(e.target.value)}
+                className={`${INPUT} w-full`}
+              >
+                <option value="">Choose a field</option>
+                {fields.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.displayName}
+                    {option.isActive ? '' : ' (inactive)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className={LABEL}>
+                Date
+                <input
+                  required
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className={`${INPUT} w-full`}
+                />
+              </label>
+              <label className={LABEL}>
+                Time
+                <input
+                  required
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className={`${INPUT} w-full`}
+                />
+              </label>
+              <label className={LABEL}>
+                Length (minutes)
+                <input
+                  required
+                  type="number"
+                  min={30}
+                  max={480}
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                  className={`${INPUT} w-full`}
+                />
+              </label>
+            </div>
+            {field ? (
+              <p className="text-xs text-gray-500">
+                Date and time are local to {field.displayName} ({field.timeZone}).
+              </p>
+            ) : null}
+            {error ? (
+              <p role="alert" className={ERROR_TEXT}>
+                {error}
+              </p>
+            ) : null}
+            <div className="flex items-center gap-2">
+              <button type="submit" disabled={pending} className={PRIMARY}>
+                {pending ? 'Saving…' : 'Save game'}
+              </button>
+              <button type="button" onClick={onClose} disabled={pending} className={BUTTON}>
+                Cancel
+              </button>
+            </div>
+          </fieldset>
         </form>
       </div>
     </div>

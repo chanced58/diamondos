@@ -116,7 +116,7 @@ export function Sidebar({
             ? [
                 { href: '/league/admin/games', label: 'League Games', icon: <Icon.admin /> },
                 { href: '/league/admin/fields', label: 'Fields', icon: <Icon.admin /> },
-                { href: '/league/admin/schedule', label: 'Schedule', icon: <Icon.admin /> },
+                { href: '/league/admin/schedule', label: 'Schedule Builder', icon: <Icon.admin /> },
               ]
             : []),
           { href: '/league/admin/import', label: 'Import Data', icon: <Icon.plus /> },
@@ -241,7 +241,7 @@ export function Sidebar({
           const isActive = item.href === activeHref;
           return (
             <Link
-              key={item.label}
+              key={item.href}
               href={item.href}
               className={`sb-item ${isActive ? 'active' : ''}`}
               style={{ textDecoration: 'none' }}

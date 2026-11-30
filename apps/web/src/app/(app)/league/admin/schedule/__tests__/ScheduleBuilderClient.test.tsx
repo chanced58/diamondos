@@ -277,4 +277,78 @@ describe('ScheduleBuilderClient', () => {
     rerender(builder(noDraft));
     expect(screen.getByText('Reload to see whether the schedule was published.')).toBeTruthy();
   });
+
+  it('should name the team schedule table', () => {
+    renderBuilder();
+    expect(screen.getByRole('table', { name: 'Team schedule summary' })).toBeTruthy();
+  });
+
+  it('should move focus into the game dialog, keep Tab inside it and give it back on close', () => {
+    renderBuilder();
+    const edit = button(/^Edit$/);
+    edit.focus();
+    fireEvent.click(edit);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    const cancel = button(/^Cancel$/);
+    cancel.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Home team' }));
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(cancel);
+
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(edit);
+  });
+
+  it('should lock the game form while it saves and unlock it when the save fails', async () => {
+    let finish: (value: { ok: false; error: string }) => void = () => undefined;
+    mockActions.saveDraftGameAction.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderBuilder();
+    fireEvent.click(button(/^Edit$/));
+    fireEvent.click(button(/^Save game$/));
+    const time = screen.getByLabelText('Time') as HTMLInputElement;
+    await waitFor(() => expect(time.matches(':disabled')).toBe(true));
+    expect(button(/^Swap home and away$/).matches(':disabled')).toBe(true);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    await act(async () => finish({ ok: false, error: 'Riverside Park – Field 1 is booked.' }));
+    expect(time.matches(':disabled')).toBe(false);
+    expect(screen.getByText('Riverside Park – Field 1 is booked.')).toBeTruthy();
+  });
+
+  it('should lock the settings while a re-run builds and unlock them when it fails', async () => {
+    let finish: (value: { ok: false; error: string }) => void = () => undefined;
+    mockActions.generateScheduleDraftAction.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderBuilder();
+    fireEvent.click(button(/^Re-run$/));
+    const length = screen.getByLabelText('Game length (minutes)');
+    fireEvent.click(button(/^Build draft$/));
+    await waitFor(() => expect(length.matches(':disabled')).toBe(true));
+    await act(async () => finish({ ok: false, error: 'Pick at least one day.' }));
+    expect(length.matches(':disabled')).toBe(false);
+  });
+
+  it('should give each matchup control its own label', () => {
+    renderBuilder();
+    fireEvent.click(button(/^Re-run$/));
+    expect(screen.getByRole('radio', { name: 'Balanced' })).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'games against each opponent' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Division weighted' })).toBeTruthy();
+    expect(
+      screen.getByRole('spinbutton', { name: 'games against each team in the same division' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'in other divisions' })).toBeTruthy();
+  });
 });

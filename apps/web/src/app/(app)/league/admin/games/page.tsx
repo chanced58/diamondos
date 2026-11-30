@@ -27,12 +27,16 @@ export default async function LeagueGamesPage({
   const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId);
   if (!league) redirect('/dashboard');
 
-  const { data: settings } = await db
+  const { data: settings, error: settingsError } = await db
     .from('leagues')
     .select('schedules_games')
     .eq('id', league.id)
     .maybeSingle();
 
+  if (settingsError) {
+    console.error(`[league-games] league settings read failed league=${league.id}`, settingsError);
+    return <LoadError leagueName={league.name} />;
+  }
   if (settings?.schedules_games !== true) {
     return (
       <div className="max-w-3xl mx-auto space-y-2">
@@ -53,6 +57,11 @@ export default async function LeagueGamesPage({
   ]);
   if (!seasonsResult.ok) {
     if (seasonsResult.code === 'failed') return <LoadError leagueName={league.name} />;
+    redirect('/dashboard');
+  }
+  // Without the fields the add and edit forms could not offer any: an error, not an empty list.
+  if (!fieldsResult.ok) {
+    if (fieldsResult.code === 'failed') return <LoadError leagueName={league.name} />;
     redirect('/dashboard');
   }
 
@@ -86,7 +95,10 @@ export default async function LeagueGamesPage({
         leagueId={league.id}
         season={season}
         seasons={seasonOptions}
-        fields={fieldsResult.ok ? fieldsResult.data.fields.map((field) => ({ id: field.id, name: field.displayName })) : []}
+        fields={fieldsResult.data.fields.map((field) => ({
+          id: field.id,
+          name: field.displayName,
+        }))}
         isLeagueAdmin={league.isLeagueAdmin}
         teams={teams}
         games={games?.ok ? games.data.games : []}

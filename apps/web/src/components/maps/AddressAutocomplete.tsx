@@ -23,7 +23,11 @@ type Props = {
  *   - `<name>_longitude`  → longitude
  *   - `<name>_place_id`   → Google Place ID
  *
- * All five values are submitted as hidden inputs with the parent form.
+ * All five values are submitted as hidden inputs with the parent form. Typing
+ * over the address forgets the picked place, so a typed address is never sent
+ * with another place's details. While the search loads, the input is disabled
+ * and `defaultValue` is sent as `<name>`, so a save then leaves the address as
+ * it was rather than clearing it.
  */
 export function AddressAutocomplete({ name, placeholder, defaultValue }: Props): JSX.Element | null {
   const { isLoaded, loadError } = useJsApiLoader({
@@ -72,13 +76,24 @@ export function AddressAutocomplete({ name, placeholder, defaultValue }: Props):
 
   if (!isLoaded) {
     return (
-      <input
-        type="text"
-        disabled
-        placeholder="Loading address search..."
-        className={`${inputClass} opacity-60 cursor-wait`}
-      />
+      <>
+        <input
+          type="text"
+          disabled
+          placeholder="Loading address search..."
+          className={`${inputClass} opacity-60 cursor-wait`}
+        />
+        <input type="hidden" name={name} value={defaultValue ?? ''} />
+      </>
     );
+  }
+
+  function onType(value: string) {
+    setDisplayValue(value);
+    setAddress('');
+    setLatitude('');
+    setLongitude('');
+    setPlaceId('');
   }
 
   return (
@@ -91,7 +106,7 @@ export function AddressAutocomplete({ name, placeholder, defaultValue }: Props):
           type="text"
           name={name}
           value={displayValue}
-          onChange={(e) => setDisplayValue(e.target.value)}
+          onChange={(e) => onType(e.target.value)}
           placeholder={placeholder}
           className={inputClass}
           autoComplete="off"

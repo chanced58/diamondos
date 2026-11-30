@@ -29,12 +29,27 @@ export default async function LeagueSchedulePage({
   const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId);
   if (!league) redirect('/dashboard');
 
-  const { data: settings } = await db
+  const { data: settings, error: settingsError } = await db
     .from('leagues')
     .select('schedules_games, current_season')
     .eq('id', league.id)
     .maybeSingle();
 
+  if (settingsError) {
+    console.error(
+      `[league-schedule] league settings read failed league=${league.id}`,
+      settingsError,
+    );
+    return (
+      <div className="max-w-3xl mx-auto space-y-2">
+        <h1 className="text-xl font-semibold text-gray-900">Schedule</h1>
+        <p className="text-sm text-gray-500">{league.name}</p>
+        <p role="alert" className="text-sm text-red-600">
+          The league&apos;s settings could not be loaded. Reload the page to try again.
+        </p>
+      </div>
+    );
+  }
   if (settings?.schedules_games !== true) {
     return (
       <div className="max-w-3xl mx-auto space-y-2">
