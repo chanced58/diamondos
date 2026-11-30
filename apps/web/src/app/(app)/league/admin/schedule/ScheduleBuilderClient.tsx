@@ -1,0 +1,288 @@
+'use client';
+
+import { useMemo, useState, type JSX } from 'react';
+import Link from 'next/link';
+import type { ScheduleDraftView } from '@/lib/services/league-schedule/schedule-drafts';
+import {
+  discardScheduleDraftAction,
+  publishScheduleDraftAction,
+  removeDraftGameAction,
+} from './actions';
+import { DraftGameDialog, type DraftGameDraft } from './DraftGameDialog';
+import { DraftGameList } from './DraftGameList';
+import { DraftSummaryTable } from './DraftSummaryTable';
+import { groupGamesByLocalDate, nameMap, type DisplayGame } from './draft-display';
+import { ScheduleSettingsForm } from './ScheduleSettingsForm';
+import { BUTTON, DANGER, ERROR_TEXT, PRIMARY, WARNING_LINE } from './schedule-styles';
+
+interface ScheduleBuilderClientProps {
+  leagueId: string;
+  leagueName: string;
+  isLeagueAdmin: boolean;
+  currentSeason: string;
+  view: ScheduleDraftView;
+}
+
+const RERUN_CONFIRM = 'Re-running replaces this draft, including your changes.';
+
+type DialogState = { title: string; initial: DraftGameDraft } | null;
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function ScheduleBuilderClient({
+  leagueId,
+  leagueName,
+  isLeagueAdmin,
+  currentSeason,
+  view,
+}: ScheduleBuilderClientProps): JSX.Element {
+  const [rerunOpen, setRerunOpen] = useState(false);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [busyGameId, setBusyGameId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<'discard' | 'publish' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [published, setPublished] = useState<{ gamesCreated: number; season: string } | null>(null);
+
+  const teamNames = useMemo(() => nameMap(view.teams), [view.teams]);
+  const groups = useMemo(
+    () => groupGamesByLocalDate(view.games, view.fields),
+    [view.games, view.fields],
+  );
+  const activeFields = view.fields.filter((field) => field.isActive);
+  const settings = view.settings;
+  const blockingCount = view.games.filter((game) => game.check.blocking !== null).length;
+  const gameCount = view.games.length;
+
+  const settingsForm = (
+    <ScheduleSettingsForm
+      leagueId={leagueId}
+      initialSettings={settings ?? view.lastSettings}
+      defaultSeason={currentSeason}
+      fields={activeFields}
+      teamCount={view.teams.length}
+      divisionCount={view.divisions.length}
+      confirmMessage={view.draftId ? RERUN_CONFIRM : undefined}
+      onCancel={view.draftId ? () => setRerunOpen(false) : undefined}
+      onBuilt={() => {
+        setRerunOpen(false);
+        setPublished(null);
+        setError(null);
+      }}
+    />
+  );
+
+  const publishedLine = published ? (
+    <p className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+      {plural(published.gamesCreated, 'game', 'games')} created.{' '}
+      <Link
+        href={`/league/admin/games?leagueId=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(published.season)}`}
+        className="font-medium text-brand-700 hover:underline"
+      >
+        View league games
+      </Link>
+    </p>
+  ) : null;
+
+  if (!view.draftId || !settings) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">Schedule</h1>
+          <p className="text-sm text-gray-500">{leagueName}</p>
+        </div>
+        {publishedLine}
+        {isLeagueAdmin ? (
+          settingsForm
+        ) : (
+          <p className="text-sm text-gray-500">
+            No schedule draft is open. League admins build the season schedule here.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  async function discard(): Promise<void> {
+    if (!confirm('Discard this schedule draft? Its games are deleted and nothing is published.')) {
+      return;
+    }
+    setPendingAction('discard');
+    setError(null);
+    const result = await discardScheduleDraftAction({ leagueId });
+    setPendingAction(null);
+    if (!result.ok) setError(result.error);
+  }
+
+  async function publish(season: string): Promise<void> {
+    const unplacedNote =
+      view.unplaced.length > 0
+        ? ` ${plural(view.unplaced.length, 'matchup is', 'matchups are')} still not placed.`
+        : '';
+    const question = `Publish ${plural(gameCount, 'game', 'games')} to ${season}? Both teams will see each game on their schedule.${unplacedNote}`;
+    if (!confirm(question)) return;
+    setPendingAction('publish');
+    setError(null);
+    const result = await publishScheduleDraftAction({ leagueId });
+    setPendingAction(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setPublished({ gamesCreated: result.data.gamesCreated, season });
+  }
+
+  async function remove(display: DisplayGame): Promise<void> {
+    const away = teamNames.get(display.game.awayTeamId) ?? 'Unknown team';
+    const home = teamNames.get(display.game.homeTeamId) ?? 'Unknown team';
+    if (!confirm(`Remove ${away} @ ${home} from the draft?`)) return;
+    setBusyGameId(display.game.id);
+    setError(null);
+    const result = await removeDraftGameAction({ leagueId, draftGameId: display.game.id });
+    setBusyGameId(null);
+    if (!result.ok) setError(result.error);
+  }
+
+  const defaultFieldId =
+    settings.fields.find((chosen) => activeFields.some((field) => field.id === chosen.fieldId))
+      ?.fieldId ?? '';
+  const newGame = (homeTeamId: string, awayTeamId: string): DraftGameDraft => ({
+    homeTeamId,
+    awayTeamId,
+    fieldId: defaultFieldId,
+    date: '',
+    time: '',
+    durationMinutes: settings.gameLengthMinutes,
+  });
+  const dialogFields = (fieldId: string) =>
+    view.fields.filter((field) => field.isActive || field.id === fieldId);
+  const busy = pendingAction !== null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">
+            Schedule — {settings.season} draft
+          </h1>
+          <p className="text-sm text-gray-500">
+            {leagueName}, {settings.startDate} to {settings.endDate}
+          </p>
+        </div>
+        {isLeagueAdmin ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRerunOpen(true)}
+              disabled={busy || rerunOpen}
+              className={BUTTON}
+            >
+              Re-run
+            </button>
+            <button type="button" onClick={discard} disabled={busy} className={DANGER}>
+              {pendingAction === 'discard' ? 'Discarding…' : 'Discard'}
+            </button>
+            <button
+              type="button"
+              onClick={() => publish(settings.season)}
+              disabled={busy || gameCount === 0}
+              className={PRIMARY}
+            >
+              {pendingAction === 'publish'
+                ? 'Publishing…'
+                : `Publish ${plural(gameCount, 'game', 'games')}`}
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">Read only: league admins edit and publish.</p>
+        )}
+      </div>
+
+      {error ? (
+        <p role="alert" className={ERROR_TEXT}>
+          {error}
+        </p>
+      ) : null}
+      {publishedLine}
+
+      <div className="space-y-2">
+        {view.unplaced.length > 0 ? (
+          <p className={WARNING_LINE}>
+            {plural(view.unplaced.length, 'matchup', 'matchups')} could not be placed. They are
+            listed under Not placed below.
+          </p>
+        ) : null}
+        {blockingCount > 0 ? (
+          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {plural(blockingCount, 'game clashes', 'games clash')} with another game on the same
+            field or team. Move or remove {blockingCount === 1 ? 'it' : 'them'} before publishing.
+          </p>
+        ) : null}
+        {view.warnings.map((warning) => (
+          <p key={warning} className={WARNING_LINE}>
+            {warning}
+          </p>
+        ))}
+      </div>
+
+      {rerunOpen && isLeagueAdmin ? settingsForm : null}
+
+      <DraftSummaryTable
+        summary={view.summary}
+        teamNames={teamNames}
+        showDivisions={settings.matchups.mode === 'division_weighted'}
+        showDoubleheaders={settings.allowDoubleheaders}
+      />
+
+      {isLeagueAdmin ? (
+        <button
+          type="button"
+          onClick={() => setDialog({ title: 'Add game', initial: newGame('', '') })}
+          className={BUTTON}
+        >
+          Add game
+        </button>
+      ) : null}
+
+      <DraftGameList
+        groups={groups}
+        unplaced={view.unplaced}
+        teamNames={teamNames}
+        canEdit={isLeagueAdmin}
+        showDivisions={settings.matchups.mode === 'division_weighted'}
+        busyGameId={busyGameId}
+        onEdit={(display) =>
+          setDialog({
+            title: 'Edit game',
+            initial: {
+              draftGameId: display.game.id,
+              homeTeamId: display.game.homeTeamId,
+              awayTeamId: display.game.awayTeamId,
+              fieldId: display.field ? display.game.fieldId : '',
+              date: display.field ? display.date : '',
+              time: display.field ? display.time : '',
+              durationMinutes: display.game.durationMinutes,
+            },
+          })
+        }
+        onRemove={remove}
+        onPlace={(teamA, teamB) =>
+          setDialog({ title: 'Place matchup', initial: newGame(teamA, teamB) })
+        }
+      />
+
+      {dialog && isLeagueAdmin ? (
+        <DraftGameDialog
+          leagueId={leagueId}
+          title={dialog.title}
+          initial={dialog.initial}
+          teams={view.teams}
+          fields={dialogFields(dialog.initial.fieldId)}
+          onClose={() => setDialog(null)}
+          onSaved={() => setDialog(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
