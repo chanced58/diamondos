@@ -1,6 +1,6 @@
 import type { Matchup } from './matchups';
-import { dayNumberOf, localMomentOf, weekKeyOf, zoneForField } from './local-time';
 import { playDaysOf, roundTargetDay, type PlacementSlot } from './placement-slots';
+import { addAppearance, initialTeamStates, type TeamState } from './team-state';
 import type { BookedGame, ScheduleField } from './types';
 
 /**
@@ -18,11 +18,6 @@ const START_TIME_USE_COST = 1;
  * fill: the next round starts after this round's last game, so it is lost.
  */
 const WASTED_SLOT_COST = 10;
-/**
- * Per team doubling up: three days' worth, so a slot that doubles up one team
- * beats one that doubles up two, but a doubleheader still beats waiting a week.
- */
-const DOUBLEHEADER_COST = 300;
 /** Per team doubling up, scaled by the pass's fairness factor. */
 const DOUBLEHEADER_ABOVE_MINIMUM_COST = 20000;
 const DOUBLEHEADER_CONSECUTIVE_WEEK_COST = 3000;
@@ -34,6 +29,8 @@ export type PlacementPass = {
   spread: boolean;
   /** Doubleheaders are allowed only on this day number or later; null forbids them. */
   doubleheadersFromDay: number | null;
+  /** Base cost per team doubling up (100 is a day of waiting). */
+  doubleheaderCost: number;
   /** Scales the cost of an uneven or consecutive-week doubleheader. */
   fairness: number;
 };
@@ -42,67 +39,9 @@ export type PlacementResult = {
   placed: { matchup: Matchup; slotIndex: number }[];
   unplaced: Matchup[];
   doubleheadersByTeam: Map<string, number>;
+  /** Each team's doubleheader week keys, one per doubleheader, in order. */
+  doubleheaderWeeksByTeam: Map<string, string[]>;
 };
-
-type Appearance = { opponent: string; startMs: number; endMs: number; fieldId: string | null };
-
-type TeamState = {
-  perDay: Map<number, Appearance[]>;
-  perWeek: Map<string, number>;
-  doubleheaders: number;
-  doubleheaderWeeks: Set<string>;
-  fieldUse: Map<string, number>;
-  startTimeUse: Map<string, number>;
-};
-
-function newTeamState(): TeamState {
-  return {
-    perDay: new Map(),
-    perWeek: new Map(),
-    doubleheaders: 0,
-    doubleheaderWeeks: new Set(),
-    fieldUse: new Map(),
-    startTimeUse: new Map(),
-  };
-}
-
-function addAppearance(
-  state: TeamState,
-  appearance: Appearance,
-  dayNumber: number,
-  weekKey: string,
-) {
-  const sameDay = state.perDay.get(dayNumber) ?? [];
-  if (sameDay.length === 1) {
-    state.doubleheaders += 1;
-    state.doubleheaderWeeks.add(weekKey);
-  }
-  state.perDay.set(dayNumber, [...sameDay, appearance]);
-  state.perWeek.set(weekKey, (state.perWeek.get(weekKey) ?? 0) + 1);
-}
-
-function initialTeamStates(teamIds: string[], booked: BookedGame[], fields: ScheduleField[]) {
-  const states = new Map(teamIds.map((id) => [id, newTeamState()]));
-  for (const game of booked) {
-    const local = localMomentOf(game.startsAt, zoneForField(game.fieldId, fields));
-    const startMs = Date.parse(game.startsAt);
-    const endMs = Date.parse(game.endsAt);
-    for (const [team, opponent] of [
-      [game.homeTeamId, game.awayTeamId],
-      [game.awayTeamId, game.homeTeamId],
-    ]) {
-      const state = states.get(team);
-      if (!state) continue;
-      addAppearance(
-        state,
-        { opponent, startMs, endMs, fieldId: game.fieldId },
-        dayNumberOf(local.localDate),
-        weekKeyOf(local.localDate),
-      );
-    }
-  }
-  return states;
-}
 
 type Context = {
   slots: PlacementSlot[];
@@ -142,7 +81,7 @@ function teamCost(
   const earlier = sameDay[0];
   const fromDay = pass.doubleheadersFromDay;
   if (fromDay === null || slot.dayNumber < fromDay || earlier.opponent === opponent) return null;
-  cost += DOUBLEHEADER_COST;
+  cost += pass.doubleheaderCost;
   if (state.doubleheaders > context.minimumDoubleheaders)
     cost += DOUBLEHEADER_ABOVE_MINIMUM_COST * pass.fairness;
   if (
@@ -170,14 +109,22 @@ function isSlotFree(context: Context, index: number): boolean {
  * from `targetDay` (never before the cursor's day); `othersInRound` can still
  * fill slots it skips.
  */
+type SlotChoice = {
+  slotIndex: number;
+  cost: number;
+  /** The free slots skipped earlier that day, and how many of them counted as wasted. */
+  freeEarlierToday: number;
+  wasted: number;
+};
+
 function bestSlotFor(
   context: Context,
   matchup: Matchup,
   cursor: number,
   targetDay: number | null,
   othersInRound: number,
-): { slotIndex: number; cost: number } | null {
-  let best: { slotIndex: number; cost: number } | null = null;
+): SlotChoice | null {
+  let best: SlotChoice | null = null;
   const cursorDay = context.slots[cursor]?.dayNumber ?? 0;
   const anchorDay = targetDay === null ? cursorDay : Math.max(targetDay, cursorDay);
   let day = cursorDay;
@@ -200,9 +147,49 @@ function bestSlotFor(
     const costB = teamCost(context, matchup.teamB, matchup.teamA, slot);
     if (costB === null) continue;
     const cost = dayCost + WASTED_SLOT_COST * wasted + costA + costB;
-    if (!best || cost < best.cost) best = { slotIndex: index, cost };
+    if (!best || cost < best.cost) {
+      best = { slotIndex: index, cost, freeEarlierToday: freeEarlierToday - 1, wasted };
+    }
   }
   return best;
+}
+
+/**
+ * After a game goes into `placedIndex`, drops the cached choices that may no
+ * longer be the cheapest. Within a round no team plays twice, so the others'
+ * team costs are unchanged; with one fewer matchup left, a slot's wasted count
+ * can only rise, except later the same day, where the taken slot no longer
+ * counts and the two cancel out. So every cost stays the same or rises, and a
+ * cached choice whose own cost is unchanged is still the cheapest. A slot that
+ * overlaps others, or a change in the league's fewest doubleheaders, clears all.
+ */
+function dropStaleChoices(
+  cache: Map<Matchup, SlotChoice>,
+  context: Context,
+  placedIndex: number,
+  othersInRound: number,
+  minimumChanged: boolean,
+) {
+  const placedSlot = context.slots[placedIndex];
+  if (minimumChanged || placedSlot.overlapping.length > 0) {
+    cache.clear();
+    return;
+  }
+  for (const [matchup, choice] of cache) {
+    if (choice.slotIndex === placedIndex) {
+      cache.delete(matchup);
+      continue;
+    }
+    const sameRunAfter =
+      choice.slotIndex > placedIndex &&
+      context.slots[choice.slotIndex].dayRunStart === placedSlot.dayRunStart;
+    if (sameRunAfter) {
+      choice.freeEarlierToday -= 1;
+      continue;
+    }
+    if (Math.max(0, choice.freeEarlierToday - othersInRound) !== choice.wasted)
+      cache.delete(matchup);
+  }
 }
 
 function place(context: Context, matchup: Matchup, slotIndex: number) {
@@ -255,17 +242,21 @@ export function placeMatchups(
     const targetDay = pass.spread ? roundTargetDay(roundIndex, rounds.length, playDays) : null;
     let remaining = [...round];
     let lastPlacedIndex = -1;
+    const cache = new Map<Matchup, SlotChoice>();
     // Each step places the matchup whose best slot is cheapest, so the round
     // chooses which of its matchups takes a contested slot.
     while (remaining.length > 0) {
       let choice: { position: number; slotIndex: number; cost: number } | null = null;
       const stillPlaceable: Matchup[] = [];
       for (const matchup of remaining) {
-        const best = bestSlotFor(context, matchup, cursor, targetDay, remaining.length - 1);
+        const best =
+          cache.get(matchup) ??
+          bestSlotFor(context, matchup, cursor, targetDay, remaining.length - 1);
         if (!best) {
           unplaced.push(matchup);
           continue;
         }
+        cache.set(matchup, best);
         stillPlaceable.push(matchup);
         const isBetter =
           !choice ||
@@ -280,14 +271,21 @@ export function placeMatchups(
       }
       if (!choice) break;
       const matchup = stillPlaceable[choice.position];
+      const minimumBefore = context.minimumDoubleheaders;
       place(context, matchup, choice.slotIndex);
       placed.push({ matchup, slotIndex: choice.slotIndex });
       lastPlacedIndex = Math.max(lastPlacedIndex, choice.slotIndex);
       remaining = stillPlaceable.filter((_, position) => position !== choice?.position);
+      cache.delete(matchup);
+      const minimumChanged = context.minimumDoubleheaders !== minimumBefore;
+      dropStaleChoices(cache, context, choice.slotIndex, remaining.length - 1, minimumChanged);
     }
     if (lastPlacedIndex >= 0) cursor = lastPlacedIndex + 1;
   }
 
   const doubleheadersByTeam = new Map([...teams].map(([id, state]) => [id, state.doubleheaders]));
-  return { placed, unplaced, doubleheadersByTeam };
+  const doubleheaderWeeksByTeam = new Map(
+    [...teams].map(([id, state]) => [id, [...state.doubleheaderWeekList].sort()]),
+  );
+  return { placed, unplaced, doubleheadersByTeam, doubleheaderWeeksByTeam };
 }

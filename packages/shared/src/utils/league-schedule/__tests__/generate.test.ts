@@ -364,6 +364,78 @@ describe('generateLeagueSchedule', () => {
     }
   });
 
+  // Leagues that only fit with doubleheaders anywhere in the season, not just at its end.
+  it.each([
+    {
+      teams: 16,
+      fieldIds: [FIELD_1, FIELD_2, FIELD_3, FIELD_4],
+      endDate: '2027-05-22',
+      perOpponent: 1,
+    },
+    { teams: 10, fieldIds: [FIELD_1, FIELD_2], endDate: '2027-06-05', perOpponent: 2 },
+  ])(
+    'should place every matchup for $teams teams on $fieldIds.length fields when doubleheaders are needed',
+    ({ teams: teamCount, fieldIds, endDate, perOpponent }) => {
+      const teams = makeTeams(teamCount);
+      const settings = settingsFor({
+        fieldIds,
+        endDate,
+        closes: '21:00',
+        matchups: { mode: 'balanced', gamesPerOpponent: perOpponent },
+      });
+      const result = generateLeagueSchedule({
+        teams,
+        fields: FIELDS,
+        settings,
+        booked: [],
+        seed: 4,
+      });
+
+      expect(result.unplaced).toEqual([]);
+      expectHardRules(result, settings);
+    },
+  );
+
+  it('should place thirty teams that need doubleheaders in under a second', () => {
+    const teams = makeTeams(30);
+    // Twelve weekends: 24 play days for 29 rounds, so some teams must double up.
+    const settings = settingsFor({
+      fieldIds: [FIELD_1, FIELD_2, FIELD_3, FIELD_4],
+      daysPlayed: [0, 6],
+      endDate: '2027-06-20',
+      closes: '21:00',
+      matchups: { mode: 'balanced', gamesPerOpponent: 1 },
+    });
+    const startedAt = Date.now();
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 30,
+    });
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+
+    expect(result.unplaced).toEqual([]);
+    expectHardRules(result, settings);
+  });
+
+  it('should keep doubleheaders fair and near the minimum for seven teams', () => {
+    const teams = makeTeams(7);
+    // Ten Saturdays, 8 slots each: a day holds 3 games without doubleheaders, so 42 games need
+    // 12 extra games; 4 games in a day double up at least 1 team and 5 games at least 3, so at
+    // least 8 × 1 + 2 × 3 = 14 team doubleheader days.
+    const settings = settingsFor({ endDate: '2027-06-05' });
+    const result = generateLeagueSchedule({ teams, fields: FIELDS, settings, booked: [], seed: 7 });
+
+    expect(result.unplaced).toEqual([]);
+    expectHardRules(result, settings);
+    const weeksByTeam = doubleheaderWeeks(result.games);
+    const total = [...weeksByTeam.values()].reduce((sum, weeks) => sum + weeks.length, 0);
+    expect(total).toBeLessThanOrEqual(14 + 2);
+    expectFairDoubleheaders(weeksByTeam);
+  });
+
   it('should never put a team in two games a day without doubleheaders', () => {
     const teams = makeTeams(5);
     const settings = settingsFor({

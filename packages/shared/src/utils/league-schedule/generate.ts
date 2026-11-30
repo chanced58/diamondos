@@ -27,10 +27,6 @@ export type GenerateResult = {
   warnings: string[];
 };
 
-const WIDER_WINDOWS_TRIED = 3;
-/** Lets doubleheader fairness give way to placing every matchup. */
-const LAST_RESORT_FAIRNESS = 0.01;
-
 function collectWarnings(
   teams: ScheduleTeam[],
   fields: ScheduleField[],
@@ -60,11 +56,40 @@ function totalDoubleheaders(result: PlacementResult): number {
   return [...result.doubleheadersByTeam.values()].reduce((sum, count) => sum + count, 0);
 }
 
-/** Fewest unplaced, then the fewest doubleheaders, then the most even. */
+const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Breaches of "never the same team in consecutive weeks while another team has
+ * had fewer": for each team's doubleheader in the week after its previous one,
+ * one per other team that had fewer doubleheaders before that week.
+ */
+function consecutiveWeekBreaches(result: PlacementResult): number {
+  let breaches = 0;
+  const weeksByTeam = [...result.doubleheaderWeeksByTeam];
+  for (const [team, weeks] of weeksByTeam) {
+    for (let index = 1; index < weeks.length; index += 1) {
+      if (Date.parse(weeks[index]) - Date.parse(weeks[index - 1]) !== MS_PER_WEEK) continue;
+      for (const [otherTeam, otherWeeks] of weeksByTeam) {
+        if (otherTeam === team) continue;
+        if (otherWeeks.filter((week) => week < weeks[index]).length < index) breaches += 1;
+      }
+    }
+  }
+  return breaches;
+}
+
+/** Unfairness: consecutive-week breaches plus how far the counts spread beyond one. */
+function doubleheaderUnfairness(result: PlacementResult): number {
+  return consecutiveWeekBreaches(result) + Math.max(0, doubleheaderSpread(result) - 1);
+}
+
+/** Fewest unplaced always wins; then the fairest doubleheaders, the fewest, the most even. */
 function isBetter(candidate: PlacementResult, best: PlacementResult): boolean {
   if (candidate.unplaced.length !== best.unplaced.length) {
     return candidate.unplaced.length < best.unplaced.length;
   }
+  const unfairnessDifference = doubleheaderUnfairness(candidate) - doubleheaderUnfairness(best);
+  if (unfairnessDifference !== 0) return unfairnessDifference < 0;
   const totalDifference = totalDoubleheaders(candidate) - totalDoubleheaders(best);
   if (totalDifference !== 0) return totalDifference < 0;
   return doubleheaderSpread(candidate) < doubleheaderSpread(best);
@@ -73,50 +98,69 @@ function isBetter(candidate: PlacementResult, best: PlacementResult): boolean {
 type RunPass = (pass: PlacementPass) => PlacementResult;
 
 /**
+ * Doubleheaders limited to the last k days cost three days' waiting per team,
+ * so a slot that doubles up one team beats one that doubles up two.
+ */
+const WINDOWED_DOUBLEHEADER_COST = 300;
+/** A few windows wider than the smallest that fits are tried as well. */
+const WIDER_WINDOWS_TRIED = 3;
+/**
+ * Doubleheaders allowed on any day, from dear to free; the last lets fairness
+ * give way. Tight leagues fit only with these.
+ */
+const WHOLE_SEASON_DOUBLEHEADER_PASSES = [
+  { doubleheaderCost: 3000, fairness: 1 },
+  { doubleheaderCost: 600, fairness: 1 },
+  { doubleheaderCost: 0, fairness: 1 },
+  { doubleheaderCost: 0, fairness: 0.01 },
+];
+
+/**
  * Without doubleheaders, spread across the season, else as early as the rounds
- * allow. Only if matchups are still left over, doubleheaders are allowed on the
- * last k play days, with k grown (doubling, then a binary search) to the
- * smallest that places everything, so they are used only where needed. If
- * nothing places everything, a last pass lets fairness give way.
+ * allow. Only if matchups are still left over: doubleheaders on the last k play
+ * days, with k grown (doubling, then a binary search, then a few wider) to the
+ * smallest that places everything, and doubleheaders on any day at several
+ * costs. `isBetter` picks among them all.
  */
 function findPlacement(run: RunPass, playDays: number[], allowDoubleheaders: boolean) {
-  let best = run({ spread: true, doubleheadersFromDay: null, fairness: 1 });
+  let best = run({ spread: true, doubleheadersFromDay: null, doubleheaderCost: 0, fairness: 1 });
   if (best.unplaced.length === 0) return best;
-  const early = run({ spread: false, doubleheadersFromDay: null, fairness: 1 });
-  if (isBetter(early, best)) best = early;
-  if (best.unplaced.length === 0 || !allowDoubleheaders || playDays.length === 0) return best;
-
-  const lastDays = playDays.length;
-  const placesAll = (dayCount: number, fairness: number) => {
-    const fromDay = playDays[lastDays - dayCount];
-    const candidate = run({ spread: false, doubleheadersFromDay: fromDay, fairness });
+  const consider = (candidate: PlacementResult) => {
     if (isBetter(candidate, best)) best = candidate;
     return candidate.unplaced.length === 0;
   };
+  consider(run({ spread: false, doubleheadersFromDay: null, doubleheaderCost: 0, fairness: 1 }));
+  if (best.unplaced.length === 0 || !allowDoubleheaders || playDays.length === 0) return best;
+
+  const lastDays = playDays.length;
+  const placesAllInLastDays = (dayCount: number) =>
+    consider(
+      run({
+        spread: false,
+        doubleheadersFromDay: playDays[lastDays - dayCount],
+        doubleheaderCost: WINDOWED_DOUBLEHEADER_COST,
+        fairness: 1,
+      }),
+    );
 
   let failed = 0;
   let dayCount = 1;
-  while (!placesAll(dayCount, 1)) {
-    if (dayCount === lastDays) {
-      placesAll(lastDays, LAST_RESORT_FAIRNESS);
-      return best;
-    }
+  while (dayCount <= lastDays && !placesAllInLastDays(dayCount)) {
     failed = dayCount;
-    dayCount = Math.min(lastDays, dayCount * 2);
+    dayCount = dayCount === lastDays ? lastDays + 1 : Math.min(lastDays, dayCount * 2);
   }
-  while (dayCount - failed > 1) {
-    const middle = Math.floor((failed + dayCount) / 2);
-    if (placesAll(middle, 1)) dayCount = middle;
-    else failed = middle;
+  if (dayCount <= lastDays) {
+    while (dayCount - failed > 1) {
+      const middle = Math.floor((failed + dayCount) / 2);
+      if (placesAllInLastDays(middle)) dayCount = middle;
+      else failed = middle;
+    }
+    const widest = Math.min(lastDays, dayCount + WIDER_WINDOWS_TRIED);
+    for (let wider = dayCount + 1; wider <= widest; wider += 1) placesAllInLastDays(wider);
   }
-  // The fixed round order can force two teams to double up on one day; a slightly wider window
-  // sometimes needs fewer doubleheaders in all, so a few wider ones are tried too.
-  for (
-    let wider = dayCount + 1;
-    wider <= Math.min(lastDays, dayCount + WIDER_WINDOWS_TRIED);
-    wider += 1
-  ) {
-    placesAll(wider, 1);
+
+  for (const costs of WHOLE_SEASON_DOUBLEHEADER_PASSES) {
+    consider(run({ spread: false, doubleheadersFromDay: playDays[0], ...costs }));
   }
   return best;
 }

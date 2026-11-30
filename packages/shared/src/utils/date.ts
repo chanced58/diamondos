@@ -6,15 +6,23 @@
  * game-local wall-clock time. Omitting it keeps the host's local zone.
  */
 
+/** Zone names already checked: building an Intl.DateTimeFormat is slow, and the answer is fixed. */
+const timeZoneValidity = new Map<string, boolean>();
+
 /** True when `tz` is an IANA zone name the runtime's Intl data recognises. */
 export function isValidTimeZone(tz: unknown): tz is string {
   if (typeof tz !== 'string' || tz === '') return false;
+  const known = timeZoneValidity.get(tz);
+  if (known !== undefined) return known;
+  let valid: boolean;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  timeZoneValidity.set(tz, valid);
+  return valid;
 }
 
 function zoneOption(timeZone: string | null | undefined): { timeZone?: string } {
@@ -48,16 +56,29 @@ export function formatInTimeZone(
 
 type WallClock = { year: number; month: number; day: number; hour: number; minute: number };
 
+// Building an Intl.DateTimeFormat is far slower than using one; the schedule
+// generator converts thousands of instants, so keep one per zone.
+const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = wallClockFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    wallClockFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function wallClockIn(utcMs: number, timeZone: string): WallClock {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).formatToParts(new Date(utcMs));
+  const parts = wallClockFormatter(timeZone).formatToParts(new Date(utcMs));
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour') % 24, minute: get('minute') };
 }

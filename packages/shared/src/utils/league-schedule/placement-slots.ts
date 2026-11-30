@@ -15,6 +15,8 @@ export type PlacementSlot = ScheduleSlot & {
   nextWeekKey: string;
   /** Indexes of other slots on the same field that overlap this one. */
   overlapping: number[];
+  /** Index of the first slot in this slot's run of consecutive slots on the same local day. */
+  dayRunStart: number;
 };
 
 function shiftWeek(weekKey: string, days: number): string {
@@ -33,7 +35,13 @@ export function toPlacementSlots(slots: ScheduleSlot[], fields: ScheduleField[])
     previousWeekKey: shiftWeek(slot.weekKey, -7),
     nextWeekKey: shiftWeek(slot.weekKey, 7),
     overlapping: [] as number[],
+    dayRunStart: 0,
   }));
+  placementSlots.forEach((slot, index) => {
+    const previous = placementSlots[index - 1];
+    slot.dayRunStart =
+      previous && previous.dayNumber === slot.dayNumber ? previous.dayRunStart : index;
+  });
   const indexesByField = new Map<string, number[]>();
   placementSlots.forEach((slot, index) => {
     indexesByField.set(slot.fieldId, [...(indexesByField.get(slot.fieldId) ?? []), index]);
