@@ -302,7 +302,7 @@ interface MovedGame {
   newTimeZone: string;
 }
 
-/** PostgREST's default row cap; the field's games are read in pages of this size. */
+/** Rows asked for per request; the server may cap lower, so paging goes by rows received. */
 const PAGE_SIZE = 1000;
 
 const GAME_COLUMNS =
@@ -337,11 +337,13 @@ function overlapsInTime(aStart: number, aEnd: number, bStart: number, bEnd: numb
 
 /**
  * Every non-cancelled league game on the field, whichever league of the owner it
- * belongs to, read a page at a time so a busy shared field is never cut short.
+ * belongs to, read a page at a time so a busy shared field is never cut short. Each
+ * page starts after the rows already received and the read stops at an empty page,
+ * so a server row cap below the page size hides nothing.
  */
 async function loadFieldGames(db: SupabaseClient, fieldId: string): Promise<FieldGameRow[]> {
   const rows: FieldGameRow[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
+  for (let from = 0; ; ) {
     const { data, error } = await db
       .from('league_games')
       .select(GAME_COLUMNS)
@@ -351,8 +353,9 @@ async function loadFieldGames(db: SupabaseClient, fieldId: string): Promise<Fiel
       .range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
     const page = (data ?? []) as FieldGameRow[];
+    if (page.length === 0) return rows;
     rows.push(...page);
-    if (page.length < PAGE_SIZE) return rows;
+    from += page.length;
   }
 }
 

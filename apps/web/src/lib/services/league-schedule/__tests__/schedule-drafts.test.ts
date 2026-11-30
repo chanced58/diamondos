@@ -107,6 +107,8 @@ function scheduleFixture(
     teamLeagueGames?: unknown[];
     overrides?: Record<string, FakeResult | ((call: FakeCall) => FakeResult)>;
     rpc?: { data?: unknown; error?: unknown };
+    /** The most rows the fake server returns per request. */
+    rowCap?: number;
   } = {},
 ) {
   let nextId = 1;
@@ -135,91 +137,94 @@ function scheduleFixture(
     games: (options.games ?? []).map((game) => ({ ...game, id: rowId(nextId++), draft_id: DRAFT })),
   };
 
-  const fake = fakeDb({
-    'league_staff.select': {
-      data: {
-        role: options.role ?? 'league_admin',
-        leagues: { id: LEAGUE, name: 'Valley League' },
+  const fake = fakeDb(
+    {
+      'league_staff.select': {
+        data: {
+          role: options.role ?? 'league_admin',
+          leagues: { id: LEAGUE, name: 'Valley League' },
+        },
       },
-    },
-    'leagues.select': { data: { schedules_games: true, organization_id: null } },
-    'playing_fields.select': (call) =>
-      call.filters.id
-        ? { data: FIELDS.find((field) => field.id === call.filters.id) ?? null }
-        : { data: FIELDS },
-    'league_members.select': { data: members },
-    'league_divisions.select': { data: [{ id: DIVISION, name: 'North' }] },
-    'league_games.select': (call) => {
-      if (call.filters.field_id) return { data: options.otherLeagueGames ?? [] };
-      if (call.filters.or) return { data: options.teamLeagueGames ?? [] };
-      return { data: [] };
-    },
-    'league_schedule_drafts.select': (call) =>
-      call.filters.status === 'draft'
-        ? { data: store.draft && store.draft.status === 'draft' ? store.draft : null }
-        : { data: store.previous },
-    'league_schedule_drafts.insert': (call) => {
-      store.draft = { ...(call.payload as DraftRow), id: DRAFT };
-      return { data: { id: DRAFT } };
-    },
-    // The table's trigger advances updated_at on every update.
-    'league_schedule_drafts.update': (call) => {
-      const draft = store.draft;
-      const matches =
-        draft !== null &&
-        draft.id === call.filters.id &&
-        (call.filters.status === undefined || draft.status === call.filters.status) &&
-        (call.filters.updated_at === undefined || draft.updated_at === call.filters.updated_at);
-      if (!matches) return { data: [] };
-      revision += 1;
-      store.draft = {
-        ...draft,
-        ...(call.payload as Partial<DraftRow>),
-        updated_at: `rev-${revision}`,
-      };
-      return { data: [{ id: draft.id }] };
-    },
-    'league_schedule_draft_games.select': () => ({ data: store.games }),
-    'league_schedule_draft_games.delete': (call) => {
-      if (Array.isArray(call.filters.id)) {
-        const ids = call.filters.id as string[];
-        store.games = store.games.filter((game) => !ids.includes(game.id));
+      'leagues.select': { data: { schedules_games: true, organization_id: null } },
+      'playing_fields.select': (call) =>
+        call.filters.id
+          ? { data: FIELDS.find((field) => field.id === call.filters.id) ?? null }
+          : { data: FIELDS },
+      'league_members.select': { data: members },
+      'league_divisions.select': { data: [{ id: DIVISION, name: 'North' }] },
+      'league_games.select': (call) => {
+        if (call.filters.field_id) return { data: options.otherLeagueGames ?? [] };
+        if (call.filters.or) return { data: options.teamLeagueGames ?? [] };
+        return { data: [] };
+      },
+      'league_schedule_drafts.select': (call) =>
+        call.filters.status === 'draft'
+          ? { data: store.draft && store.draft.status === 'draft' ? store.draft : null }
+          : { data: store.previous },
+      'league_schedule_drafts.insert': (call) => {
+        store.draft = { ...(call.payload as DraftRow), id: DRAFT };
+        return { data: { id: DRAFT } };
+      },
+      // The table's trigger advances updated_at on every update.
+      'league_schedule_drafts.update': (call) => {
+        const draft = store.draft;
+        const matches =
+          draft !== null &&
+          draft.id === call.filters.id &&
+          (call.filters.status === undefined || draft.status === call.filters.status) &&
+          (call.filters.updated_at === undefined || draft.updated_at === call.filters.updated_at);
+        if (!matches) return { data: [] };
+        revision += 1;
+        store.draft = {
+          ...draft,
+          ...(call.payload as Partial<DraftRow>),
+          updated_at: `rev-${revision}`,
+        };
+        return { data: [{ id: draft.id }] };
+      },
+      'league_schedule_draft_games.select': () => ({ data: store.games }),
+      'league_schedule_draft_games.delete': (call) => {
+        if (Array.isArray(call.filters.id)) {
+          const ids = call.filters.id as string[];
+          store.games = store.games.filter((game) => !ids.includes(game.id));
+          return { data: null };
+        }
+        if (call.filters.id) {
+          const before = store.games.length;
+          store.games = store.games.filter((game) => game.id !== call.filters.id);
+          return { data: before === store.games.length ? [] : [{ id: call.filters.id }] };
+        }
+        store.games = [];
         return { data: null };
-      }
-      if (call.filters.id) {
-        const before = store.games.length;
-        store.games = store.games.filter((game) => game.id !== call.filters.id);
-        return { data: before === store.games.length ? [] : [{ id: call.filters.id }] };
-      }
-      store.games = [];
-      return { data: null };
+      },
+      'league_schedule_draft_games.insert': (call) => {
+        const rows = Array.isArray(call.payload) ? call.payload : [call.payload];
+        const added = (rows as Omit<DraftGameRow, 'id'>[]).map((row) => ({
+          ...row,
+          id: rowId(nextId++),
+        }));
+        store.games.push(...added);
+        return { data: Array.isArray(call.payload) ? added : { id: added[0].id } };
+      },
+      'league_schedule_draft_games.update': (call) => {
+        store.games = store.games.map((game) =>
+          game.id === call.filters.id
+            ? { ...game, ...(call.payload as Partial<DraftGameRow>) }
+            : game,
+        );
+        return { data: null };
+      },
+      'opponent_teams.select': {
+        data: [TEAM_A, TEAM_B, TEAM_C, TEAM_D].map((team, index) => ({
+          id: rowId(500 + index),
+          linked_team_id: team,
+        })),
+      },
+      'seasons.select': { data: { id: 'season-1' } },
+      ...options.overrides,
     },
-    'league_schedule_draft_games.insert': (call) => {
-      const rows = Array.isArray(call.payload) ? call.payload : [call.payload];
-      const added = (rows as Omit<DraftGameRow, 'id'>[]).map((row) => ({
-        ...row,
-        id: rowId(nextId++),
-      }));
-      store.games.push(...added);
-      return { data: Array.isArray(call.payload) ? added : { id: added[0].id } };
-    },
-    'league_schedule_draft_games.update': (call) => {
-      store.games = store.games.map((game) =>
-        game.id === call.filters.id
-          ? { ...game, ...(call.payload as Partial<DraftGameRow>) }
-          : game,
-      );
-      return { data: null };
-    },
-    'opponent_teams.select': {
-      data: [TEAM_A, TEAM_B, TEAM_C, TEAM_D].map((team, index) => ({
-        id: rowId(500 + index),
-        linked_team_id: team,
-      })),
-    },
-    'seasons.select': { data: { id: 'season-1' } },
-    ...options.overrides,
-  });
+    { rowCap: options.rowCap },
+  );
   const rpc = jest.fn().mockResolvedValue({ data: [], error: null, ...options.rpc });
   Object.assign(fake.db, { rpc });
   return { ...fake, rpc, store };
@@ -1008,13 +1013,11 @@ describe('paged reads', () => {
         scheduled_at: '2027-03-01T14:00:00.000Z',
         ends_at: '2027-03-01T16:00:00.000Z',
       }));
-    const seasonPages = jest.fn((call: FakeCall) =>
-      call.range?.[0] === 0 ? { data: page(0, 1000) } : { data: page(1000, 1) },
-    );
     const { db, calls } = scheduleFixture({
       draft: {},
       overrides: {
-        'league_games.select': (call) => (call.filters.season ? seasonPages(call) : { data: [] }),
+        'league_games.select': (call) =>
+          call.filters.season ? { data: page(0, 1001) } : { data: [] },
       },
     });
     const result = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
@@ -1025,8 +1028,34 @@ describe('paged reads', () => {
     expect(seasonCalls.map((call) => call.range)).toEqual([
       [0, 999],
       [1000, 1999],
+      [1001, 2000],
     ]);
     const fieldCall = calls.find((call) => call.table === 'league_games' && call.filters.field_id);
     expect(fieldCall?.filters).toMatchObject({ 'scheduled_at<': expect.any(String) });
+  });
+
+  it('should read every booked game when the server returns at most 400 rows a request', async () => {
+    const rows = Array.from({ length: 1001 }, (_, index) => ({
+      id: `season-${index}`,
+      league_id: LEAGUE,
+      season: 'Spring 2027',
+      home_team_id: rowId(600),
+      away_team_id: rowId(601),
+      field_id: null,
+      scheduled_at: '2027-03-01T14:00:00.000Z',
+      ends_at: '2027-03-01T16:00:00.000Z',
+    }));
+    const { db, calls } = scheduleFixture({
+      draft: {},
+      rowCap: 400,
+      overrides: {
+        'league_games.select': (call) => (call.filters.season ? { data: rows } : { data: [] }),
+      },
+    });
+    expect((await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE })).ok).toBe(true);
+    const offsets = calls
+      .filter((call) => call.table === 'league_games' && call.filters.season)
+      .map((call) => call.range?.[0]);
+    expect(offsets).toEqual([0, 400, 800, 1001]);
   });
 });

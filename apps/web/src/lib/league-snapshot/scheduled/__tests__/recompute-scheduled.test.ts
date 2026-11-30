@@ -374,10 +374,7 @@ describe('recomputeScheduledLeagueSnapshot', () => {
       games: [LG1],
       events: { 'lg-1-home': HAWKS_BOOK },
       overrides: {
-        'opponent_players.select': (call: FakeCall) => {
-          const [from, to] = call.range ?? [0, allRecords.length - 1];
-          return { data: allRecords.slice(from, to + 1) };
-        },
+        'opponent_players.select': { data: allRecords },
       },
     });
 

@@ -840,6 +840,22 @@ describe('listLeagueGameSeasons', () => {
     expect(calls.find((c) => c.table === 'league_games')?.filters).toEqual({ league_id: LEAGUE });
   });
 
+  it('should read every game season when the server returns at most 400 rows a request', async () => {
+    const rows = Array.from({ length: 1001 }, (_, index) => ({ season: `Season ${index}` }));
+    const { db, calls } = fakeDb(
+      {
+        'league_staff.select': staff('league_admin'),
+        'league_games.select': { data: rows },
+        'leagues.select': { data: { current_season: null } },
+      },
+      { rowCap: 400 },
+    );
+    const result = await listLeagueGameSeasons(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data.seasons).toHaveLength(1001);
+    const offsets = calls.filter((c) => c.table === 'league_games').map((c) => c.range?.[0]);
+    expect(offsets).toEqual([0, 400, 800, 1001]);
+  });
+
   it('should answer no current season when the league has none', async () => {
     const { db } = fakeDb({
       'league_staff.select': staff('league_admin'),

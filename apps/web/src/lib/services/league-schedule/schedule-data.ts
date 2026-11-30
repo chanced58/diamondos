@@ -14,22 +14,27 @@ import {
  */
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-/** PostgREST's default row cap; reads that may pass it are paged. */
+/** Rows asked for per request; the server may cap lower, so paging goes by rows received. */
 const PAGE_SIZE = 1000;
 
 type PageResult = { data: unknown; error: unknown };
 
-/** Every row of a query, read `PAGE_SIZE` at a time. The query must have a stable order. */
+/**
+ * Every row of a query, read up to `PAGE_SIZE` at a time. Each page starts after the rows
+ * already received and the read stops at an empty page, so a server row cap below
+ * `PAGE_SIZE` hides nothing. The query must have a stable order.
+ */
 async function readAllPages<T>(
   page: (from: number, to: number) => PromiseLike<PageResult>,
 ): Promise<T[]> {
   const rows: T[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
+  for (let from = 0; ; ) {
     const { data, error } = await page(from, from + PAGE_SIZE - 1);
     if (error) throw error;
     const batch = (data ?? []) as T[];
+    if (batch.length === 0) return rows;
     rows.push(...batch);
-    if (batch.length < PAGE_SIZE) return rows;
+    from += batch.length;
   }
 }
 

@@ -35,6 +35,7 @@ const TEAM_DOUBLE_BOOKED = 'One of these teams already has a game at that time.'
 const FIELD_NOT_FOUND = 'Field not found.';
 /** `league_games.duration_minutes` default. */
 const DEFAULT_DURATION_MINUTES = 120;
+/** Rows asked for per request; the server may cap lower, so paging goes by rows received. */
 const SEASON_PAGE = 1000;
 
 export interface LeagueGameListItem {
@@ -704,7 +705,7 @@ export async function listLeagueGameSeasons(
 
   try {
     const seasons = new Set<string>();
-    for (let from = 0; ; from += SEASON_PAGE) {
+    for (let from = 0; ; ) {
       const { data, error } = await db
         .from('league_games')
         .select('season')
@@ -713,8 +714,9 @@ export async function listLeagueGameSeasons(
         .range(from, from + SEASON_PAGE - 1);
       if (error) throw error;
       const page = (data ?? []) as { season: string }[];
+      if (page.length === 0) break;
       for (const row of page) seasons.add(row.season);
-      if (page.length < SEASON_PAGE) break;
+      from += page.length;
     }
 
     const { data: league, error: leagueError } = await db

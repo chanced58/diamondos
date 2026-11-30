@@ -513,9 +513,7 @@ describe('updatePlayingField', () => {
       'leagues.select': { data: { organization_id: null } },
       'playing_fields.select': { data: fieldRow() },
       'playing_fields.update': {},
-      'league_games.select': (call) => ({
-        data: call.range ? games.slice(call.range[0], call.range[1] + 1) : games.slice(0, 1000),
-      }),
+      'league_games.select': { data: games },
       'games.select': (call) => ({
         data: (call.filters.id as string[]).map((id) => ({ id, status: 'scheduled' })),
       }),
@@ -524,6 +522,35 @@ describe('updatePlayingField', () => {
     const updated = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
     expect(updated).toHaveLength(1001);
     expect(updated.some((c) => c.filters.id === 'lg-1000')).toBe(true);
+  });
+
+  it("should read every one of the field's games when the server returns at most 400 rows a request", async () => {
+    const games = Array.from({ length: 1001 }, (_, index) =>
+      scheduledGame(
+        `lg-${String(index).padStart(4, '0')}`,
+        `h-${index}`,
+        `a-${index}`,
+        new Date(Date.parse('2027-04-10T16:00:00Z') + index * 86_400_000).toISOString(),
+      ),
+    );
+    const { db, calls } = fakeDb(
+      {
+        'league_staff.select': staff('league_admin'),
+        'leagues.select': { data: { organization_id: null } },
+        'playing_fields.select': { data: fieldRow() },
+        'playing_fields.update': {},
+        'league_games.select': { data: games },
+        'games.select': (call) => ({
+          data: (call.filters.id as string[]).map((id) => ({ id, status: 'scheduled' })),
+        }),
+      },
+      { rowCap: 400 },
+    );
+    await updatePlayingField(db, 'u1', { leagueId: LEAGUE, fieldId: FIELD, name: 'Field 3' });
+    const reads = calls.filter((c) => c.table === 'league_games' && c.op === 'select');
+    expect(reads.map((c) => c.range?.[0])).toEqual([0, 400, 800, 1001]);
+    const updated = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(updated).toHaveLength(1001);
   });
 
   it('should undo moved games last-written first, so no undo lands in a slot still taken', async () => {
