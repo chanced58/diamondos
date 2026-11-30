@@ -162,7 +162,7 @@ Slots: for each date in range that is in `daysPlayed` and not in `datesOff`, for
   - Sat window 09:00–17:00, 135-minute games, `America/Chicago`, one Saturday → starts 09:00, 11:15, 13:30 local (three; 15:45 would end 18:00).
   - Review Focus 3: 2027-03-14 (US clocks spring forward), window 09:00–13:00, 120 min → first `startsAt` is `2027-03-14T14:00:00.000Z`.
   - A date in `datesOff` and a weekday not in `daysPlayed` yield nothing.
-  - A booked game 11:00–13:00 on the field removes the 11:15 slot only.
+  - A booked game 11:30–13:00 on the field removes the 11:15 slot only (the 09:00 slot ends at 11:15, so a booking from 11:00 would remove both).
   - Review Focus 5: window 09:00–10:00 with 120-minute games → `[]`.
   - `weekKey` for Sunday 2027-04-04 is `2027-03-29`.
 - [ ] **Step 2: Run** `pnpm --filter @baseball/shared test -- slots` → FAIL.

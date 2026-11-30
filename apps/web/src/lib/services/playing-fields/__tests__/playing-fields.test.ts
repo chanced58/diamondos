@@ -551,7 +551,10 @@ describe('updatePlayingField', () => {
     expect(result).toMatchObject({ ok: false, code: 'failed' });
     const leagueGameUpdates = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
     expect(
-      leagueGameUpdates.map((c) => [c.filters.id, (c.payload as { scheduled_at: string }).scheduled_at]),
+      leagueGameUpdates.map((c) => [
+        c.filters.id,
+        (c.payload as { scheduled_at: string }).scheduled_at,
+      ]),
     ).toEqual([
       [LG1, '2027-04-10T13:00:00.000Z'],
       [LG2, '2027-04-10T15:00:00.000Z'],
