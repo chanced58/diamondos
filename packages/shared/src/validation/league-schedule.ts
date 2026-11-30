@@ -135,9 +135,15 @@ export const generateScheduleInputSchema = z
   .strict();
 export type GenerateScheduleInput = z.infer<typeof generateScheduleInputSchema>;
 
+/**
+ * A hand-placed draft game. `draftId` (optional, so older callers still work)
+ * is the draft the builder showed; the service refuses when another draft is
+ * open now.
+ */
 export const draftGameInputSchema = z
   .object({
     leagueId: uuid,
+    draftId: uuid.optional(),
     draftGameId: uuid.optional(),
     homeTeamId: uuid,
     awayTeamId: uuid,
@@ -153,5 +159,7 @@ export const draftGameInputSchema = z
   });
 export type DraftGameInput = z.infer<typeof draftGameInputSchema>;
 
-export const draftGameIdInputSchema = z.object({ leagueId: uuid, draftGameId: uuid }).strict();
+export const draftGameIdInputSchema = z
+  .object({ leagueId: uuid, draftId: uuid.optional(), draftGameId: uuid })
+  .strict();
 export type DraftGameIdInput = z.infer<typeof draftGameIdInputSchema>;

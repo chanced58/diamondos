@@ -137,7 +137,8 @@ export function ScheduleBuilderClient({
     );
   }
 
-  // The draft and revision on screen, so publish and discard act on the draft the admin reviewed.
+  // The draft and revision on screen, so publish and discard act on the draft the admin reviewed
+  // (and game saves and removals on the draft shown).
   const reviewed = {
     leagueId,
     draftId: view.draftId,
@@ -203,7 +204,11 @@ export function ScheduleBuilderClient({
     setBusyGameId(display.game.id);
     setError(null);
     try {
-      const result = await removeDraftGameAction({ leagueId, draftGameId: display.game.id });
+      const result = await removeDraftGameAction({
+        leagueId,
+        draftId: reviewed.draftId,
+        draftGameId: display.game.id,
+      });
       if (!result.ok) setError(result.error);
     } catch (thrown) {
       console.error(`[league-schedule] remove failed league=${leagueId}`, thrown);
@@ -347,6 +352,7 @@ export function ScheduleBuilderClient({
       {dialog && isLeagueAdmin ? (
         <DraftGameDialog
           leagueId={leagueId}
+          draftId={reviewed.draftId}
           title={dialog.title}
           initial={dialog.initial}
           teams={view.teams}

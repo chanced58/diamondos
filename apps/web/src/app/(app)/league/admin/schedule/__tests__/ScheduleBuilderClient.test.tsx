@@ -224,6 +224,26 @@ describe('ScheduleBuilderClient', () => {
     );
   });
 
+  it('should save and remove games in the draft on screen', async () => {
+    mockActions.saveDraftGameAction.mockResolvedValue({ ok: true, data: { draftGameId: 'g' } });
+    mockActions.removeDraftGameAction.mockResolvedValue({ ok: true, data: null });
+    renderBuilder();
+    fireEvent.click(button(/^Edit$/));
+    fireEvent.click(button(/^Save game$/));
+    await waitFor(() =>
+      expect(mockActions.saveDraftGameAction).toHaveBeenCalledWith(
+        expect.objectContaining({ leagueId: LEAGUE, draftId: DRAFT }),
+      ),
+    );
+    await waitFor(() => expect((button(/^Remove$/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button(/^Remove$/));
+    await waitFor(() =>
+      expect(mockActions.removeDraftGameAction).toHaveBeenCalledWith(
+        expect.objectContaining({ leagueId: LEAGUE, draftId: DRAFT }),
+      ),
+    );
+  });
+
   it('should not say discarding deletes the games', async () => {
     mockActions.discardScheduleDraftAction.mockResolvedValue({ ok: true, data: null });
     renderBuilder();

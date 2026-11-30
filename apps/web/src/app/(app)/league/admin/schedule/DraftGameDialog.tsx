@@ -20,6 +20,8 @@ export interface DraftGameDraft {
 
 interface DraftGameDialogProps {
   leagueId: string;
+  /** The draft on screen, so a save into a draft opened since is refused. */
+  draftId: string;
   title: string;
   initial: DraftGameDraft;
   teams: ScheduleTeamRow[];
@@ -33,6 +35,7 @@ interface DraftGameDialogProps {
 
 export function DraftGameDialog({
   leagueId,
+  draftId,
   title,
   initial,
   teams,
@@ -81,6 +84,7 @@ export function DraftGameDialog({
     try {
       const result = await saveDraftGameAction({
         leagueId,
+        draftId,
         ...(initial.draftGameId ? { draftGameId: initial.draftGameId } : {}),
         homeTeamId,
         awayTeamId,

@@ -217,6 +217,7 @@ function scheduleFixture(
     save_league_schedule_draft_game: (args) => {
       const draft = openDraft();
       if (!draft) return refusal('draft_not_open');
+      if (args.p_draft_id != null && args.p_draft_id !== draft.id) return refusal('draft_changed');
       let id = args.p_draft_game_id as string | null;
       if (id === null) {
         const row = toRow(args.p_game as RpcArgs);
@@ -232,6 +233,7 @@ function scheduleFixture(
     remove_league_schedule_draft_game: (args) => {
       const draft = openDraft();
       if (!draft) return refusal('draft_not_open');
+      if (args.p_draft_id != null && args.p_draft_id !== draft.id) return refusal('draft_changed');
       const before = store.games.length;
       store.games = store.games.filter((game) => game.id !== args.p_draft_game_id);
       if (store.games.length === before) return refusal('draft_game_not_found');
@@ -523,6 +525,7 @@ describe('saveDraftGame', () => {
       {
         p_league_id: LEAGUE,
         p_draft_game_id: null,
+        p_draft_id: DRAFT,
         p_game: {
           home_team_id: TEAM_A,
           away_team_id: TEAM_B,
@@ -572,6 +575,31 @@ describe('saveDraftGame', () => {
       error: NO_DRAFT,
     });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('should refuse a game for a draft other than the open one, before any work', async () => {
+    const { db, rpc, calls } = scheduleFixture({ draft: {} });
+    expect(
+      await saveDraftGame(db, 'u1', {
+        ...base,
+        draftId: rowId(77),
+        date: '2027-04-10',
+        time: '09:00',
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(calls.some((call) => call.table === 'playing_fields')).toBe(false);
+  });
+
+  it('should refuse a game when another draft opened after it was checked', async () => {
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      rpc: { save_league_schedule_draft_game: refusal('draft_changed') },
+    });
+    expect(
+      await saveDraftGame(db, 'u1', { ...base, draftId: DRAFT, date: '2027-04-10', time: '09:00' }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(rpcCalls(rpc, 'save_league_schedule_draft_game')[0].p_draft_id).toBe(DRAFT);
   });
 
   it('should refuse to save a game to a draft that closed meanwhile', async () => {
@@ -661,9 +689,27 @@ describe('removeDraftGame and discardScheduleDraft', () => {
     });
     expect(store.games).toHaveLength(0);
     expect(rpcCalls(rpc, 'remove_league_schedule_draft_game')).toEqual([
-      { p_league_id: LEAGUE, p_draft_game_id: draftGameId },
+      { p_league_id: LEAGUE, p_draft_game_id: draftGameId, p_draft_id: null },
     ]);
     expect(calls.some((call) => call.op !== 'select')).toBe(false);
+  });
+
+  it('should remove only from the draft on screen', async () => {
+    const { db, store, rpc } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+    });
+    const draftGameId = store.games[0].id;
+    expect(
+      await removeDraftGame(db, 'u1', { leagueId: LEAGUE, draftId: rowId(77), draftGameId }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(store.games).toHaveLength(1);
+    const onScreen = { leagueId: LEAGUE, draftId: DRAFT, draftGameId };
+    expect(await removeDraftGame(db, 'u1', onScreen)).toEqual({ ok: true, data: null });
+    const sentDrafts = rpcCalls(rpc, 'remove_league_schedule_draft_game').map(
+      (args) => args.p_draft_id,
+    );
+    expect(sentDrafts).toEqual([rowId(77), DRAFT]);
   });
 
   it('should answer not_found without an open draft or for a game not in it', async () => {

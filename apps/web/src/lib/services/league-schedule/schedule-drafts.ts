@@ -446,6 +446,7 @@ function refusedDraftGameWrite<T>(
 ): ServiceResult<T> | null {
   const hint = hintOf(error);
   if (hint === 'draft_not_open') return draftNotOpen;
+  if (hint === 'draft_changed') return serviceError('conflict', DRAFT_CHANGED);
   if (hint === 'draft_game_not_found') return serviceError('not_found', GAME_NOT_FOUND);
   return concurrentWriteRefusal(error);
 }
@@ -466,6 +467,9 @@ export async function saveDraftGame(
   try {
     const draft = await loadOpenDraft(db, leagueId);
     if (!draft) return serviceError('not_found', NO_DRAFT);
+    if (input.draftId !== undefined && input.draftId !== draft.id) {
+      return serviceError('conflict', DRAFT_CHANGED);
+    }
     const field = await loadUsableField(db, leagueId, input.fieldId);
     if (!field) return serviceError('not_found', 'Field not found.');
     const teams = await loadLeagueTeams(db, leagueId);
@@ -515,6 +519,8 @@ export async function saveDraftGame(
     const { data, error } = await db.rpc('save_league_schedule_draft_game', {
       p_league_id: leagueId,
       p_draft_game_id: input.draftGameId ?? null,
+      // The draft the game was checked against: refused (draft_changed) if another one is open now.
+      p_draft_id: draft.id,
       p_game: {
         home_team_id: game.homeTeamId,
         away_team_id: game.awayTeamId,
@@ -547,7 +553,7 @@ export async function removeDraftGame(
 ): Promise<ServiceResult<null>> {
   const parsed = draftGameIdInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { leagueId, draftGameId } = parsed.data;
+  const { leagueId, draftId, draftGameId } = parsed.data;
 
   const access = await authorizeAdmin(db, actorUserId, leagueId);
   if (!access.ok) return access;
@@ -556,6 +562,8 @@ export async function removeDraftGame(
     const { error } = await db.rpc('remove_league_schedule_draft_game', {
       p_league_id: leagueId,
       p_draft_game_id: draftGameId,
+      // The draft the builder showed: refused (draft_changed) if another one is open now.
+      p_draft_id: draftId ?? null,
     });
     if (error) {
       const refused = refusedDraftGameWrite<null>(error, serviceError('not_found', NO_DRAFT));
