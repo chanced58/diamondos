@@ -1,5 +1,6 @@
 import type { ScheduleSettings } from '../../validation/league-schedule';
 import { zonedDateTimeToUtc } from '../date';
+import { weekKeyOf } from './local-time';
 import type { BookedGame, ScheduleField, ScheduleSlot } from './types';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -21,12 +22,6 @@ function minutesOf(time: string): number {
 function formatTime(totalMinutes: number): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${pad(Math.floor(totalMinutes / 60))}:${pad(totalMinutes % 60)}`;
-}
-
-/** Monday of the Monday-Sunday week holding `noonUtcMs`, as a local date. */
-function weekKeyFor(noonUtcMs: number): string {
-  const daysSinceMonday = (new Date(noonUtcMs).getUTCDay() + 6) % 7;
-  return toDateString(noonUtcMs - daysSinceMonday * MS_PER_DAY);
 }
 
 function overlapsBooking(startMs: number, endMs: number, fieldId: string, booked: BookedGame[]): boolean {
@@ -57,7 +52,7 @@ export function buildScheduleSlots(
     const localDate = toDateString(dayMs);
     const weekday = new Date(dayMs).getUTCDay();
     if (!daysPlayed.has(weekday) || datesOff.has(localDate)) continue;
-    const weekKey = weekKeyFor(dayMs);
+    const weekKey = weekKeyOf(localDate);
 
     for (const field of settings.fields) {
       const timeZone = zoneByField.get(field.fieldId);
