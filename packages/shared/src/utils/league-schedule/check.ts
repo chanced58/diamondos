@@ -1,6 +1,6 @@
 import type { ScheduleSettings } from '../../validation/league-schedule';
 import type { PlannedGame } from './generate';
-import { localMomentOf, minutesOfTime, weekdayOf, zoneForField } from './local-time';
+import { localMomentOf, minutesOfTime, weekdayOf, zoneForField, zoneForGame } from './local-time';
 import type { BookedGame, ScheduleField } from './types';
 
 export type DraftFlag =
@@ -19,6 +19,8 @@ type OtherGame = {
   fieldId: string | null;
   startMs: number;
   endMs: number;
+  /** A booked game's own zone (see `BookedGame.timeZone`). */
+  timeZone?: string | null;
 };
 
 function toOtherGames(others: PlannedGame[], booked: BookedGame[]): OtherGame[] {
@@ -36,6 +38,7 @@ function toOtherGames(others: PlannedGame[], booked: BookedGame[]): OtherGame[] 
       fieldId: game.fieldId,
       startMs: Date.parse(game.startsAt),
       endMs: Date.parse(game.endsAt),
+      timeZone: game.timeZone,
     })),
   ];
 }
@@ -85,7 +88,7 @@ function limitFlags(
     for (const other of others) {
       const otherOpponent = opponentIn(other, team);
       if (otherOpponent === null) continue;
-      const otherLocal = localMomentOf(other.startMs, zoneForField(other.fieldId, fields));
+      const otherLocal = localMomentOf(other.startMs, zoneForGame(other, fields));
       if (otherLocal.weekKey === local.weekKey) sameWeek += 1;
       if (otherLocal.localDate !== local.localDate) continue;
       sameDay += 1;

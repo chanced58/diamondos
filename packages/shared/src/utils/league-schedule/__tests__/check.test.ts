@@ -169,4 +169,23 @@ describe('checkPlannedGame', () => {
       flags: [],
     });
   });
+
+  it("should read a booked game's day in its own venue's zone", () => {
+    const booked: BookedGame[] = [
+      {
+        fieldId: null,
+        homeTeamId: 'a',
+        awayTeamId: 'c',
+        startsAt: '2027-04-03T06:00:00.000Z',
+        endsAt: '2027-04-03T08:00:00.000Z',
+        countsTowardMatchups: true,
+        timeZone: 'America/Los_Angeles',
+      },
+    ];
+    expect(checkPlannedGame(game(), [], booked, settingsFor(), FIELDS).flags).toEqual([]);
+    expect(
+      checkPlannedGame(game(), [], [{ ...booked[0], timeZone: undefined }], settingsFor(), FIELDS)
+        .flags,
+    ).toEqual(['over_daily_limit']);
+  });
 });

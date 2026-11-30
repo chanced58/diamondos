@@ -27,6 +27,16 @@ export function zoneForField(fieldId: string | null, fields: ScheduleField[]): s
   return field && isValidTimeZone(field.timeZone) ? field.timeZone : 'UTC';
 }
 
+/** A booked game's zone: its own when known and valid, else its field's (`zoneForField`). */
+export function zoneForGame(
+  game: { fieldId: string | null; timeZone?: string | null },
+  fields: ScheduleField[],
+): string {
+  return game.timeZone && isValidTimeZone(game.timeZone)
+    ? game.timeZone
+    : zoneForField(game.fieldId, fields);
+}
+
 export type LocalMoment = { localDate: string; time: string; weekKey: string };
 
 export function localMomentOf(instant: string | number, timeZone: string): LocalMoment {

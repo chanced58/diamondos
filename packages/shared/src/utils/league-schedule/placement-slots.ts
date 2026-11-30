@@ -44,7 +44,9 @@ export function toPlacementSlots(slots: ScheduleSlot[], fields: ScheduleField[])
   });
   const indexesByField = new Map<string, number[]>();
   placementSlots.forEach((slot, index) => {
-    indexesByField.set(slot.fieldId, [...(indexesByField.get(slot.fieldId) ?? []), index]);
+    const indexes = indexesByField.get(slot.fieldId);
+    if (indexes) indexes.push(index);
+    else indexesByField.set(slot.fieldId, [index]);
   });
   for (const indexes of indexesByField.values()) {
     for (let i = 0; i < indexes.length; i += 1) {

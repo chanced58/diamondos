@@ -12,8 +12,11 @@ function pairKey(teamA: string, teamB: string): string {
 /**
  * Chooses home teams in play order: a repeat meeting flips the pair's previous
  * home team; a first meeting goes to the team with fewer home games so far,
- * ties seeded. A repair pass then flips whole pairs (keeping each pair's
- * alternation) until every team's home and away are within one where possible.
+ * ties seeded. Booked meetings keep their sides and anchor the pair where they
+ * fall in time: a later meeting flips the latest earlier one, booked or not, and
+ * meetings before the pair's first booked one alternate back from it. A repair
+ * pass then flips whole pairs (keeping each pair's alternation) until every
+ * team's home and away are within one where possible.
  */
 export function assignHomeTeams(
   games: UnsidedGame[],
@@ -24,8 +27,8 @@ export function assignHomeTeams(
   const teamSet = new Set(teamIds);
   const balance = new Map(teamIds.map((id) => [id, 0]));
   const homeCount = new Map(teamIds.map((id) => [id, 0]));
-  const lastHome = new Map<string, string>();
-  const bookedPairs = new Set<string>();
+  const lastHome = new Map<string, Meeting>();
+  const bookedByPair = new Map<string, Meeting[]>();
 
   const countedBooked = booked
     .filter(
@@ -35,8 +38,10 @@ export function assignHomeTeams(
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   for (const game of countedBooked) {
     const key = pairKey(game.homeTeamId, game.awayTeamId);
-    bookedPairs.add(key);
-    lastHome.set(key, game.homeTeamId);
+    const meetings = bookedByPair.get(key);
+    const meeting = { home: game.homeTeamId, startsAt: game.startsAt };
+    if (meetings) meetings.push(meeting);
+    else bookedByPair.set(key, [meeting]);
     homeCount.set(game.homeTeamId, (homeCount.get(game.homeTeamId) ?? 0) + 1);
     balance.set(game.homeTeamId, (balance.get(game.homeTeamId) ?? 0) + 1);
     balance.set(game.awayTeamId, (balance.get(game.awayTeamId) ?? 0) - 1);
@@ -52,13 +57,17 @@ export function assignHomeTeams(
         games[a].fieldId.localeCompare(games[b].fieldId),
     );
   const gamesByPair = new Map<string, number[]>();
+  const beforeBooked = sidesBeforeFirstBooked(games, order, bookedByPair);
 
   for (const index of order) {
-    const { teamA, teamB } = games[index];
+    const { teamA, teamB, startsAt } = games[index];
     const key = pairKey(teamA, teamB);
-    const previousHome = lastHome.get(key);
+    const previousHome = latestHomeBefore(lastHome.get(key), bookedByPair.get(key), startsAt);
     let home: string;
-    if (previousHome !== undefined) {
+    const anchoredHome = beforeBooked.get(index);
+    if (anchoredHome !== undefined) {
+      home = anchoredHome;
+    } else if (previousHome !== undefined) {
       home = previousHome === teamA ? teamB : teamA;
     } else {
       const homesA = homeCount.get(teamA) ?? 0;
@@ -68,19 +77,63 @@ export function assignHomeTeams(
     }
     const away = home === teamA ? teamB : teamA;
     sides[index] = { homeTeamId: home, awayTeamId: away };
-    lastHome.set(key, home);
+    lastHome.set(key, { home, startsAt });
     homeCount.set(home, (homeCount.get(home) ?? 0) + 1);
     balance.set(home, (balance.get(home) ?? 0) + 1);
     balance.set(away, (balance.get(away) ?? 0) - 1);
-    gamesByPair.set(key, [...(gamesByPair.get(key) ?? []), index]);
+    const pairGames = gamesByPair.get(key);
+    if (pairGames) pairGames.push(index);
+    else gamesByPair.set(key, [index]);
   }
 
   // Only pairs with no booked meeting and an odd number of placed games change a team's balance when flipped.
   const flippable = [...gamesByPair].filter(
-    ([key, indexes]) => !bookedPairs.has(key) && indexes.length % 2 === 1,
+    ([key, indexes]) => !bookedByPair.has(key) && indexes.length % 2 === 1,
   );
   repairBalance(sides, flippable, balance, teamIds);
   return sides;
+}
+
+type Meeting = { home: string; startsAt: string };
+
+/** The home team of the pair's latest meeting before `startsAt`, booked or placed. */
+function latestHomeBefore(
+  lastPlaced: Meeting | undefined,
+  booked: Meeting[] | undefined,
+  startsAt: string,
+): string | undefined {
+  let latest = lastPlaced;
+  for (const meeting of booked ?? []) {
+    if (meeting.startsAt >= startsAt) break;
+    if (!latest || meeting.startsAt > latest.startsAt) latest = meeting;
+  }
+  return latest?.home;
+}
+
+/**
+ * Home teams for placed meetings that come before their pair's first booked
+ * meeting: alternating back from it, so the booked side keeps the pair in turn.
+ * `bookedByPair` lists are in play order.
+ */
+function sidesBeforeFirstBooked(
+  games: UnsidedGame[],
+  order: number[],
+  bookedByPair: Map<string, Meeting[]>,
+): Map<number, string> {
+  const anchored = new Map<number, string>();
+  const nextHome = new Map<string, string>();
+  for (let position = order.length - 1; position >= 0; position -= 1) {
+    const index = order[position];
+    const { teamA, teamB, startsAt } = games[index];
+    const key = pairKey(teamA, teamB);
+    const first = bookedByPair.get(key)?.[0];
+    if (!first || startsAt >= first.startsAt) continue;
+    const later = nextHome.get(key) ?? first.home;
+    const home = later === teamA ? teamB : teamA;
+    anchored.set(index, home);
+    nextHome.set(key, home);
+  }
+  return anchored;
 }
 
 /** Net home games a team has within a pair: +1, 0 or -1. */

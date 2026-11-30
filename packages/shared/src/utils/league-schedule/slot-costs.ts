@@ -77,7 +77,9 @@ export function teamCost(
     (state.perWeek.get(slot.weekKey) ?? 0) >= context.maxGamesPerWeek
   )
     return null;
-  for (const day of [slot.dayNumber - 1, slot.dayNumber, slot.dayNumber + 1]) {
+  // Each game is keyed by its own field's local day, and zone offsets span 26
+  // hours, so one instant can fall on local days up to two apart.
+  for (let day = slot.dayNumber - 2; day <= slot.dayNumber + 2; day += 1) {
     for (const game of state.perDay.get(day) ?? []) {
       if (game.startMs < slot.endMs && slot.startMs < game.endMs) return null;
     }

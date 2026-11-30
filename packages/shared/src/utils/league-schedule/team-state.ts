@@ -1,4 +1,4 @@
-import { dayNumberOf, localMomentOf, weekKeyOf, zoneForField } from './local-time';
+import { dayNumberOf, localMomentOf, weekKeyOf, zoneForGame } from './local-time';
 import type { BookedGame, ScheduleField } from './types';
 
 /** What placement tracks per team: games by day and week, doubleheaders, field and time use. */
@@ -55,7 +55,7 @@ export function initialTeamStates(
 ) {
   const states = new Map(teamIds.map((id) => [id, newTeamState()]));
   for (const game of booked) {
-    const local = localMomentOf(game.startsAt, zoneForField(game.fieldId, fields));
+    const local = localMomentOf(game.startsAt, zoneForGame(game, fields));
     const startMs = Date.parse(game.startsAt);
     const endMs = Date.parse(game.endsAt);
     for (const [team, opponent] of [

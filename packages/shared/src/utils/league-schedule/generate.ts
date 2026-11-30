@@ -54,7 +54,7 @@ function collectWarnings(
     const divisions = new Set(teams.map((team) => team.divisionId).filter((id) => id !== null));
     if (divisions.size < 2) {
       warnings.push(
-        'Division weighted matchups need at least two divisions; every pair is played as other division.',
+        'Division weighted matchups work best with teams in at least two divisions; teams in the same division still meet the same-division number of times, and every other pair the other-division number.',
       );
     }
   }

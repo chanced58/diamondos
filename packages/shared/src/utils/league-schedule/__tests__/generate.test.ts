@@ -559,6 +559,23 @@ describe('generateLeagueSchedule', () => {
     expectHardRules(result, weighted);
   });
 
+  it('should describe the meetings it schedules when every team is in one division', () => {
+    const weighted = settingsFor({
+      matchups: { mode: 'division_weighted', sameDivision: 2, otherDivision: 1 },
+    });
+    const teams = makeTeams(3).map((team) => ({ ...team, divisionId: 'east' }));
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings: weighted,
+      booked: [],
+      seed: 1,
+    });
+    expect(result.games.length + result.unplaced.length).toBe(6);
+    expect(result.warnings.join(' ')).not.toMatch(/every pair is played as other division/);
+    expect(result.warnings.join(' ')).toMatch(/same division/);
+  });
+
   it('should return the same schedule for the same input', () => {
     const input = {
       teams: makeTeams(7),

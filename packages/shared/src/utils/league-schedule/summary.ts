@@ -1,6 +1,6 @@
 import type { ScheduleSettings } from '../../validation/league-schedule';
 import type { PlannedGame } from './generate';
-import { localMomentOf, zoneForField } from './local-time';
+import { localMomentOf, zoneForGame } from './local-time';
 import { requiredMeetings, type ScheduleTeam } from './matchups';
 import type { BookedGame, ScheduleField } from './types';
 
@@ -20,6 +20,7 @@ type CountedGame = {
   awayTeamId: string;
   fieldId: string | null;
   startsAt: string;
+  timeZone?: string | null;
 };
 
 function inSameDivision(a: ScheduleTeam | undefined, b: ScheduleTeam | undefined): boolean {
@@ -65,7 +66,7 @@ export function summarizeSchedule(
       else row.away += 1;
       if (inSameDivision(team, opponent)) row.sameDivision += 1;
       else row.otherDivision += 1;
-      const { localDate } = localMomentOf(game.startsAt, zoneForField(game.fieldId, fields));
+      const { localDate } = localMomentOf(game.startsAt, zoneForGame(game, fields));
       gamesPerDay.set(localDate, (gamesPerDay.get(localDate) ?? 0) + 1);
     }
     row.doubleheaders = [...gamesPerDay.values()].filter((count) => count >= 2).length;

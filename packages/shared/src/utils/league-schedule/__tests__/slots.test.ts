@@ -50,6 +50,38 @@ describe('buildScheduleSlots', () => {
     expect(slots).toHaveLength(2);
   });
 
+  it('leaves out a game the spring-forward hour pushes past closing time', () => {
+    const slots = buildScheduleSlots(
+      settingsFor({
+        startDate: '2027-03-14',
+        endDate: '2027-03-14',
+        daysPlayed: [0],
+        gameLengthMinutes: 120,
+        windows: [{ day: 0, opens: '01:00', closes: '03:00' }],
+      }),
+      [CHICAGO],
+      [],
+    );
+    expect(slots).toEqual([]);
+  });
+
+  it('keeps a game that ends by closing time on a fall-back day', () => {
+    const slots = buildScheduleSlots(
+      settingsFor({
+        startDate: '2027-11-07',
+        endDate: '2027-11-07',
+        daysPlayed: [0],
+        gameLengthMinutes: 120,
+        windows: [{ day: 0, opens: '01:00', closes: '03:00' }],
+      }),
+      [CHICAGO],
+      [],
+    );
+    expect(slots.map((slot) => [slot.startsAt, slot.endsAt])).toEqual([
+      ['2027-11-07T06:00:00.000Z', '2027-11-07T08:00:00.000Z'],
+    ]);
+  });
+
   it('skips dates off and days not played', () => {
     expect(buildScheduleSlots(settingsFor({ datesOff: ['2027-04-03'] }), [CHICAGO], [])).toEqual([]);
     expect(buildScheduleSlots(settingsFor({ daysPlayed: [0] }), [CHICAGO], [])).toEqual([]);

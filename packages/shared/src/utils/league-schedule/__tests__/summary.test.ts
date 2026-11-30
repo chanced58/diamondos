@@ -100,4 +100,34 @@ describe('summarizeSchedule', () => {
       summary.every((row) => row.required === 6 && row.games === 0 && row.doubleheaders === 0),
     ).toBe(true);
   });
+
+  it("should count a booked game on its own venue's local day", () => {
+    const booked: BookedGame[] = [
+      {
+        fieldId: null,
+        homeTeamId: 'a',
+        awayTeamId: 'c',
+        startsAt: '2027-04-03T06:00:00.000Z',
+        endsAt: '2027-04-03T08:00:00.000Z',
+        countsTowardMatchups: true,
+        timeZone: 'America/Los_Angeles',
+      },
+    ];
+    const summary = summarizeSchedule(
+      TEAMS,
+      SETTINGS,
+      [game('a', 'b', '2027-04-03T14:00:00.000Z')],
+      booked,
+      FIELDS,
+    );
+    expect(summary.find((row) => row.teamId === 'a')?.doubleheaders).toBe(0);
+    const withoutZone = summarizeSchedule(
+      TEAMS,
+      SETTINGS,
+      [game('a', 'b', '2027-04-03T14:00:00.000Z')],
+      [{ ...booked[0], timeZone: undefined }],
+      FIELDS,
+    );
+    expect(withoutZone.find((row) => row.teamId === 'a')?.doubleheaders).toBe(1);
+  });
 });

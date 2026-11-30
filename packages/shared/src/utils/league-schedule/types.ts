@@ -10,4 +10,9 @@ export type BookedGame = {
   startsAt: string;
   endsAt: string;
   countsTowardMatchups: boolean;
+  /**
+   * The IANA zone the game was entered in (`league_games.time_zone`). When
+   * known, the game's local day and week are read in it, not in its field's.
+   */
+  timeZone?: string | null;
 };
