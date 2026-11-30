@@ -641,7 +641,9 @@ function refusedPublish<T>(error: unknown): ServiceResult<T> | null {
   if (hint === 'draft_not_open') return serviceError('conflict', DRAFT_CLOSED);
   if (hint === 'draft_changed') return serviceError('conflict', DRAFT_CHANGED);
   if (hint === 'field_not_active') return serviceError('conflict', FIELD_TURNED_OFF);
-  if (hint === 'field_changed') return serviceError('conflict', FIELD_CHANGED);
+  if (hint === 'field_changed' || hint === 'field_not_usable_by_league') {
+    return serviceError('conflict', FIELD_CHANGED);
+  }
   return concurrentWriteRefusal(error);
 }
 

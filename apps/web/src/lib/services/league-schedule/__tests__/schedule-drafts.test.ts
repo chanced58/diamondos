@@ -1107,6 +1107,20 @@ describe('a draft write that lost to a concurrent one', () => {
     expect(mockReportError).not.toHaveBeenCalled();
   });
 
+  it('should refuse to publish when a field was taken from the league after it was read', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { create_league_games: refusal('field_not_usable_by_league') },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'A field in this draft changed. Reload and review it again.',
+    });
+    expect(mockReportError).not.toHaveBeenCalled();
+  });
+
   it("should refuse to publish when a field's zone changed after it was read", async () => {
     const { db } = scheduleFixture({
       draft: {},
