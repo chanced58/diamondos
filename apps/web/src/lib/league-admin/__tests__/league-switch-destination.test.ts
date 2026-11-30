@@ -10,6 +10,8 @@ describe('leagueSwitchDestination', () => {
     '/league/admin/players',
     '/league/admin/games',
     '/league/admin/games/unmatched',
+    '/league/admin/fields',
+    '/league/admin/schedule',
     '/league/admin/import',
   ])('should keep the list page %s with the new league', (pathname) => {
     expect(leagueSwitchDestination(pathname, params(`leagueId=${OLD}`), NEW)).toBe(`${pathname}?leagueId=${NEW}`);

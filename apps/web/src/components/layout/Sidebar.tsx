@@ -113,7 +113,11 @@ export function Sidebar({
           { href: '/league/admin', label: 'League Admin', icon: <Icon.admin /> },
           { href: '/league/admin/players', label: 'League Players', icon: <Icon.team /> },
           ...(leagueSchedulesGames
-            ? [{ href: '/league/admin/games', label: 'League Games', icon: <Icon.admin /> }]
+            ? [
+                { href: '/league/admin/games', label: 'League Games', icon: <Icon.admin /> },
+                { href: '/league/admin/fields', label: 'Fields', icon: <Icon.admin /> },
+                { href: '/league/admin/schedule', label: 'Schedule', icon: <Icon.admin /> },
+              ]
             : []),
           { href: '/league/admin/import', label: 'Import Data', icon: <Icon.plus /> },
         ]
