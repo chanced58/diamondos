@@ -10,14 +10,16 @@ import {
   utcToZonedDateTime,
   zonedDateTimeToUtc,
 } from '@baseball/shared';
+import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
  * A league's saved playing fields. A field belongs to the league's organization
  * when it has one (shared by every league of it), otherwise to the league. Any
- * league staff list; league admins create, edit and deactivate. Shared by the
- * web actions and the mobile `/api/m/v1` routes.
+ * league staff list; league admins create, edit and deactivate. Called by the
+ * web league and organization Fields pages and the league game and schedule
+ * services (no mobile route manages fields yet).
  */
 
 const ADMIN_ONLY = 'Only league admins can change playing fields.';
@@ -341,18 +343,24 @@ async function loadFieldGames(db: SupabaseClient, fieldId: string): Promise<Fiel
   return (data ?? []) as FieldGameRow[];
 }
 
-/** The scheduled games with no plays on either team row: the ones an edit may rewrite. */
+/**
+ * The scheduled games neither team has started: the ones an edit may rewrite. A
+ * league game counts as not started only while both team `games` rows are still
+ * 'scheduled' (a started, finished, postponed or cancelled row has left it).
+ */
 async function rewritableGames(
   db: SupabaseClient,
   fieldGames: FieldGameRow[],
 ): Promise<FieldGameRow[]> {
   const scheduled = fieldGames.filter((game) => game.status === 'scheduled');
   const gameIds = scheduled.flatMap(teamGameIds);
-  if (gameIds.length === 0) return scheduled;
-  const { data, error } = await db.from('game_events').select('game_id').in('game_id', gameIds);
-  if (error) throw error;
-  const played = new Set((data ?? []).map((row: { game_id: string }) => row.game_id));
-  return scheduled.filter((game) => !teamGameIds(game).some((id) => played.has(id)));
+  const rows = await inChunks(gameIds, IN_CHUNK_SIZE, async (chunk) => {
+    const { data, error } = await db.from('games').select('id, status').in('id', chunk);
+    if (error) throw error;
+    return (data ?? []) as { id: string; status: string }[];
+  });
+  const started = new Set(rows.filter((row) => row.status !== 'scheduled').map((row) => row.id));
+  return scheduled.filter((game) => !teamGameIds(game).some((id) => started.has(id)));
 }
 
 /** Keep each game's local clock time when the field's zone changes. */
@@ -391,12 +399,18 @@ async function movedGamesOverlap(
     }
   }
 
+  // Only the teams' games that could touch a moved game's new time; the field's own games
+  // are already in hand.
   const teamIds = [...new Set(moved.flatMap(({ game }) => [game.home_team_id, game.away_team_id]))];
+  const earliestStart = Math.min(...moved.map(({ game }) => startOf(game)));
+  const latestEnd = Math.max(...moved.map(({ game }) => endOf(game)));
   const { data, error } = await db
     .from('league_games')
     .select(GAME_COLUMNS)
     .or(`home_team_id.in.(${teamIds.join(',')}),away_team_id.in.(${teamIds.join(',')})`)
-    .neq('status', 'cancelled');
+    .neq('status', 'cancelled')
+    .lt('scheduled_at', new Date(latestEnd).toISOString())
+    .gt('ends_at', new Date(earliestStart).toISOString());
   if (error) throw error;
   const teamGames = new Map<string, FieldGameRow>();
   for (const game of [...fieldGames, ...((data ?? []) as FieldGameRow[])])
@@ -525,8 +539,11 @@ export async function updatePlayingField(
       place_id: input.placeId === undefined ? current.placeId : input.placeId,
       notes: input.notes === undefined ? current.notes : input.notes,
     };
+    // Only coordinates move a field's zone. Without them it keeps its zone: games of every
+    // league sharing the field are in it, so the editor's browser zone is never used here.
     const nextTimeZone =
-      resolveFieldTimeZone(next.latitude, next.longitude, input.browserTimeZone) ??
+      resolveFieldTimeZone(next.latitude, next.longitude, null) ??
+      (current.timeZone || resolveFieldTimeZone(null, null, input.browserTimeZone)) ??
       current.timeZone;
     const zoneChanged = nextTimeZone !== current.timeZone;
     const after = venueFields(next);

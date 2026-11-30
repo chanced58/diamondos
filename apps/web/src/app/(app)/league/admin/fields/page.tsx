@@ -42,7 +42,19 @@ export default async function LeagueFieldsPage({
   }
 
   const result = await listPlayingFields(db, user.id, { leagueId: league.id, includeInactive: true });
-  if (!result.ok) redirect('/dashboard');
+  if (!result.ok) {
+    if (result.code !== 'failed') redirect('/dashboard');
+    // A failed read (not a refusal): say so on the page instead of leaving it.
+    return (
+      <div className="max-w-3xl mx-auto space-y-2">
+        <h1 className="text-xl font-semibold text-gray-900">Fields</h1>
+        <p className="text-sm text-gray-500">{league.name}</p>
+        <p role="alert" className="text-sm text-red-600">
+          The fields could not be loaded. Reload the page to try again.
+        </p>
+      </div>
+    );
+  }
 
   const organization = settings?.organizations as { name: string } | { name: string }[] | null | undefined;
   const organizationName = (Array.isArray(organization) ? organization[0]?.name : organization?.name) ?? null;

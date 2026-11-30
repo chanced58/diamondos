@@ -275,8 +275,15 @@ describe('updatePlayingField', () => {
           scheduledGame(LG2, H2, A2, '2027-04-17T16:00:00Z'),
         ],
       },
-      // The second game has a play already on its home row.
-      'game_events.select': { data: [{ game_id: H2 }] },
+      // The second game has started: its home row has left 'scheduled'.
+      'games.select': {
+        data: [
+          { id: H1, status: 'scheduled' },
+          { id: A1, status: 'scheduled' },
+          { id: H2, status: 'in_progress' },
+          { id: A2, status: 'scheduled' },
+        ],
+      },
     });
     const result = await updatePlayingField(db, 'u1', {
       leagueId: LEAGUE,
@@ -311,7 +318,7 @@ describe('updatePlayingField', () => {
       'playing_fields.update': {},
       // 09:00 Boise (MDT, UTC-6) on Apr 10 2027.
       'league_games.select': { data: [scheduledGame(LG1, H1, A1, '2027-04-10T15:00:00Z')] },
-      'game_events.select': { data: [] },
+      'games.select': { data: [] },
     });
     // Eastern coordinates: New York.
     const result = await updatePlayingField(db, 'u1', {
@@ -352,7 +359,7 @@ describe('updatePlayingField', () => {
           scheduledGame(LG2, H2, A2, '2027-04-10T12:00:00Z', { status: 'completed' }),
         ],
       },
-      'game_events.select': { data: [] },
+      'games.select': { data: [] },
     });
     const result = await updatePlayingField(db, 'u1', {
       leagueId: LEAGUE,
@@ -375,7 +382,7 @@ describe('updatePlayingField', () => {
       'playing_fields.select': { data: fieldRow() },
       'playing_fields.update': {},
       'league_games.select': { data: [scheduledGame(LG1, H1, A1, '2027-04-10T15:00:00Z')] },
-      'game_events.select': { data: [] },
+      'games.select': { data: [] },
       'league_games.update': [{ error: { code: '23P01', message: 'conflicting key' } }, {}],
     });
     const result = await updatePlayingField(db, 'u1', {
@@ -395,6 +402,122 @@ describe('updatePlayingField', () => {
       time_zone: 'America/Boise',
       latitude: 43.6,
       longitude: -116.2,
+    });
+  });
+
+  it('should tell started games by their team rows, not by reading plays', async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      'league_games.select': {
+        data: [
+          scheduledGame(LG1, H1, A1, '2027-04-10T16:00:00Z'),
+          scheduledGame(LG2, H2, A2, '2027-04-17T16:00:00Z'),
+        ],
+      },
+      // The second game's away team finished its book; the league game is still scheduled.
+      'games.select': {
+        data: [
+          { id: H1, status: 'scheduled' },
+          { id: A1, status: 'scheduled' },
+          { id: H2, status: 'scheduled' },
+          { id: A2, status: 'completed' },
+        ],
+      },
+    });
+    await updatePlayingField(db, 'u1', { leagueId: LEAGUE, fieldId: FIELD, name: 'Field 3' });
+    expect(calls.some((c) => c.table === 'game_events')).toBe(false);
+    const statusRead = calls.find((c) => c.table === 'games' && c.op === 'select');
+    expect(statusRead?.filters).toEqual({ id: [H1, A1, H2, A2] });
+    const leagueGameUpdates = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(leagueGameUpdates.map((c) => c.filters)).toEqual([{ id: LG1 }]);
+  });
+
+  it('should read the team rows of a large field 200 ids at a time', async () => {
+    const games = Array.from({ length: 150 }, (_, index) =>
+      scheduledGame(
+        `lg-${index}`,
+        `h-${index}`,
+        `a-${index}`,
+        new Date(Date.parse('2027-04-10T16:00:00Z') + index * 86_400_000).toISOString(),
+      ),
+    );
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      'league_games.select': { data: games },
+      'games.select': (call) => ({
+        data: (call.filters.id as string[]).map((id) => ({
+          id,
+          status: id === 'h-149' ? 'in_progress' : 'scheduled',
+        })),
+      }),
+    });
+    await updatePlayingField(db, 'u1', { leagueId: LEAGUE, fieldId: FIELD, name: 'Field 3' });
+    const reads = calls.filter((c) => c.table === 'games' && c.op === 'select');
+    expect(reads.map((c) => (c.filters.id as string[]).length)).toEqual([200, 100]);
+    const updated = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(updated).toHaveLength(149);
+    expect(updated.some((c) => c.filters.id === 'lg-149')).toBe(false);
+  });
+
+  it("should keep the field's zone when a retyped address has no coordinates", async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      'league_games.select': { data: [scheduledGame(LG1, H1, A1, '2027-04-10T15:00:00Z')] },
+      'games.select': { data: [] },
+    });
+    const result = await updatePlayingField(db, 'u1', {
+      leagueId: LEAGUE,
+      fieldId: FIELD,
+      address: '9 Elm St',
+      latitude: null,
+      longitude: null,
+      placeId: null,
+      browserTimeZone: 'America/New_York',
+    });
+    expect(result).toEqual({ ok: true, data: { fieldId: FIELD } });
+    expect(
+      calls.find((c) => c.table === 'playing_fields' && c.op === 'update')?.payload,
+    ).toMatchObject({ address: '9 Elm St', latitude: null, time_zone: 'America/Boise' });
+    const lg = calls.find((c) => c.table === 'league_games' && c.op === 'update');
+    expect(lg?.payload).not.toHaveProperty('scheduled_at');
+  });
+
+  it("should read only the teams' games around the moved games' new times", async () => {
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff('league_admin'),
+      'leagues.select': { data: { organization_id: null } },
+      'playing_fields.select': { data: fieldRow() },
+      'playing_fields.update': {},
+      // 09:00 Boise on Apr 10 and Apr 17; in New York they start 13:00Z.
+      'league_games.select': {
+        data: [
+          scheduledGame(LG1, H1, A1, '2027-04-10T15:00:00Z'),
+          scheduledGame(LG2, H2, A2, '2027-04-17T15:00:00Z'),
+        ],
+      },
+      'games.select': { data: [] },
+    });
+    await updatePlayingField(db, 'u1', {
+      leagueId: LEAGUE,
+      fieldId: FIELD,
+      latitude: 40.7,
+      longitude: -74.0,
+    });
+    const teamRead = calls.find(
+      (c) => c.table === 'league_games' && c.op === 'select' && c.filters.or !== undefined,
+    );
+    expect(teamRead?.filters).toMatchObject({
+      'scheduled_at<': '2027-04-17T15:00:00.000Z',
+      'ends_at>': '2027-04-10T13:00:00.000Z',
     });
   });
 

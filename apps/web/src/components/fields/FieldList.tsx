@@ -25,6 +25,15 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
   const [error, setError] = useState<string | null>(null);
 
   const visible = fields.filter((field) => showInactive || field.isActive);
+
+  /** A save that works clears the list's earlier error, which is about something else. */
+  const clearingErrorOnSuccess =
+    (save: (values: FieldFormValues) => Promise<string | null>) =>
+    async (values: FieldFormValues): Promise<string | null> => {
+      const message = await save(values);
+      if (!message) setError(null);
+      return message;
+    };
   const hasInactive = fields.some((field) => !field.isActive);
 
   async function deactivate(field: PlayingField): Promise<void> {
@@ -56,7 +65,9 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
         ) : null}
       </div>
 
-      {adding ? <FieldForm onSubmit={onCreate} onDone={() => setAdding(false)} /> : null}
+      {adding ? (
+        <FieldForm onSubmit={clearingErrorOnSuccess(onCreate)} onDone={() => setAdding(false)} />
+      ) : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
 
       {visible.length === 0 ? (
@@ -80,7 +91,7 @@ export function FieldList({ fields, canEdit, onCreate, onUpdate, onDeactivate }:
                     <td colSpan={5} className="p-3">
                       <FieldForm
                         field={field}
-                        onSubmit={(values) => onUpdate(field.id, values)}
+                        onSubmit={clearingErrorOnSuccess((values) => onUpdate(field.id, values))}
                         onDone={() => setEditingId(null)}
                       />
                     </td>

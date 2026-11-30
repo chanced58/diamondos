@@ -27,7 +27,8 @@ function text(form: FormData, key: string): string {
 }
 
 /**
- * The values a save sends. Adding sends only what was filled in. Editing sends
+ * The values a save sends. Adding sends only what was filled in (with the
+ * browser's zone, used when the address has no coordinates). Editing sends
  * every detail: a blank clears it (null), and the location moves only when the
  * address changed, so an untouched address keeps its coordinates and zone.
  */
@@ -66,7 +67,8 @@ function toValues(form: FormData, field: PlayingField | undefined): FieldFormVal
     values.latitude = address && hasCoordinates ? latitude : null;
     values.longitude = address && hasCoordinates ? longitude : null;
     values.placeId = address && hasCoordinates && placeId ? placeId : null;
-    if (address && !hasCoordinates && browserTimeZone) values.browserTimeZone = browserTimeZone;
+    // No browser zone: without picked coordinates a field keeps its zone, which games of
+    // every league sharing it are in.
   }
   return values;
 }

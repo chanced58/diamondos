@@ -13,6 +13,9 @@ import type { ServiceResult } from '@/lib/services/result';
 // Thin wrappers over lib/services/playing-fields, shared with the organization
 // page's Fields card; each returns an error message or null.
 
+const PAGE = '/league/admin/fields';
+const ORGANIZATION_PAGE = '/(app)/organization/[orgSlug]';
+
 async function run<T>(
   action: (db: SupabaseClient, userId: string) => Promise<ServiceResult<T>>,
   paths: string[],
@@ -26,10 +29,11 @@ async function run<T>(
   if (!result.ok) return result.error;
 
   for (const path of paths) revalidatePath(path);
+  // An organization's fields are shared: its page lists them too. Every organization page
+  // (the route pattern), as the league's organization slug is not at hand here.
+  revalidatePath(ORGANIZATION_PAGE, 'page');
   return null;
 }
-
-const PAGE = '/league/admin/fields';
 
 export async function createPlayingFieldAction(input: unknown): Promise<string | null> {
   return run((db, userId) => createPlayingField(db, userId, input), [PAGE]);
