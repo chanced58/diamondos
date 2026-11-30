@@ -1724,6 +1724,9 @@ export type Database = {
           away_team_id: string
           created_at: string
           created_by: string | null
+          duration_minutes: number
+          ends_at: string
+          field_id: string | null
           home_game_id: string | null
           home_runs: number | null
           home_team_id: string
@@ -1742,6 +1745,9 @@ export type Database = {
           away_team_id: string
           created_at?: string
           created_by?: string | null
+          duration_minutes?: number
+          ends_at?: string
+          field_id?: string | null
           home_game_id?: string | null
           home_runs?: number | null
           home_team_id: string
@@ -1760,6 +1766,9 @@ export type Database = {
           away_team_id?: string
           created_at?: string
           created_by?: string | null
+          duration_minutes?: number
+          ends_at?: string
+          field_id?: string | null
           home_game_id?: string | null
           home_runs?: number | null
           home_team_id?: string
@@ -1785,6 +1794,13 @@ export type Database = {
             columns: ["away_team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_games_field_id_fkey"
+            columns: ["field_id"]
+            isOneToOne: false
+            referencedRelation: "playing_fields"
             referencedColumns: ["id"]
           },
           {
@@ -3590,6 +3606,75 @@ export type Database = {
             columns: ["team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      playing_fields: {
+        Row: {
+          address: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          latitude: number | null
+          league_id: string | null
+          longitude: number | null
+          name: string
+          notes: string | null
+          organization_id: string | null
+          park_name: string | null
+          place_id: string | null
+          time_zone: string
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          latitude?: number | null
+          league_id?: string | null
+          longitude?: number | null
+          name: string
+          notes?: string | null
+          organization_id?: string | null
+          park_name?: string | null
+          place_id?: string | null
+          time_zone: string
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          latitude?: number | null
+          league_id?: string | null
+          longitude?: number | null
+          name?: string
+          notes?: string | null
+          organization_id?: string | null
+          park_name?: string | null
+          place_id?: string | null
+          time_zone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "playing_fields_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "playing_fields_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -5854,6 +5939,10 @@ export type Database = {
       }
       league_home_game_staff: {
         Args: { p_game_id: string; p_user_id: string }
+        Returns: boolean
+      }
+      can_league_use_field: {
+        Args: { p_league_id: string; p_field_id: string }
         Returns: boolean
       }
       can_manage_league_placeholder: {
