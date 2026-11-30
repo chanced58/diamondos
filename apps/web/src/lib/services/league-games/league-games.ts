@@ -444,6 +444,12 @@ export async function updateLeagueGame(
         venue_name: venue.venue_name,
       });
       Object.assign(gameChanges, venue);
+      if (newField) {
+        // A booking onto a field must carry the field's zone (else HINT field_changed), so it is
+        // sent even when the stored zone already matches: that value may be stale.
+        leagueChanges.time_zone = newField.timeZone;
+        gameChanges.time_zone = newField.timeZone;
+      }
     } else if (input.venueName !== undefined) {
       // A game that never had a field: only an explicit venue (or null) changes its name, and
       // its address columns are already empty. `fieldId: null` alone keeps the typed venue.

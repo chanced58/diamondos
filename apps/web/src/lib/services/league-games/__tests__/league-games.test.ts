@@ -508,6 +508,25 @@ describe('updateLeagueGame', () => {
     });
   });
 
+  it("should always send the field's zone with a field, even when the game is already in it", async () => {
+    // The database refuses a booking whose zone is not the field's; the stored one may be stale.
+    const { db, calls, rpc } = updateFixture(
+      existing('scheduled', { venue_name: 'Memorial Park', time_zone: 'America/Chicago' }),
+    );
+    expect(
+      await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: FIELD }),
+    ).toMatchObject({ ok: true });
+    const sent = sentEdit(rpc, calls);
+    expect(sent.p_changes).toEqual({
+      time_zone: 'America/Chicago',
+      field_id: FIELD,
+      venue_name: FIELD_NAME,
+    });
+    // The start is unchanged: the clock time and zone are the same.
+    expect(sent.p_changes).not.toHaveProperty('scheduled_at');
+    expect(sent.p_game_changes).toMatchObject({ time_zone: 'America/Chicago' });
+  });
+
   it('should refuse a field the league cannot use', async () => {
     const { db, calls, rpc } = updateFixture(existing('scheduled'), {
       'playing_fields.select': { data: null },
