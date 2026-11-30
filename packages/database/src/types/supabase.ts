@@ -2124,6 +2124,7 @@ export type Database = {
           id: string
           league_id: string
           published_at: string | null
+          revision: number
           season: string
           settings: Json
           status: string
@@ -2135,6 +2136,7 @@ export type Database = {
           id?: string
           league_id: string
           published_at?: string | null
+          revision?: number
           season: string
           settings: Json
           status?: string
@@ -2146,6 +2148,7 @@ export type Database = {
           id?: string
           league_id?: string
           published_at?: string | null
+          revision?: number
           season?: string
           settings?: Json
           status?: string
@@ -5785,10 +5788,50 @@ export type Database = {
         Args: {
           p_actor: string
           p_draft_id?: string
+          p_expected_revision?: number
           p_games: Json
           p_league_id: string
           p_season: string
         }
+        Returns: Json
+      }
+      deactivate_playing_field: { Args: { p_field_id: string }; Returns: Json }
+      discard_league_schedule_draft: {
+        Args: {
+          p_draft_id: string
+          p_expected_revision: number
+          p_league_id: string
+        }
+        Returns: Json
+      }
+      remove_league_schedule_draft_game: {
+        Args: { p_draft_game_id: string; p_league_id: string }
+        Returns: Json
+      }
+      replace_league_schedule_draft: {
+        Args: {
+          p_actor: string
+          p_games: Json
+          p_league_id: string
+          p_season: string
+          p_settings: Json
+        }
+        Returns: Json
+      }
+      save_league_schedule_draft_game: {
+        Args: { p_draft_game_id: string; p_game: Json; p_league_id: string }
+        Returns: Json
+      }
+      update_league_game: {
+        Args: {
+          p_changes: Json
+          p_game_changes: Json
+          p_league_game_id: string
+        }
+        Returns: undefined
+      }
+      update_playing_field: {
+        Args: { p_changes: Json; p_field_id: string }
         Returns: Json
       }
       create_tournament: {

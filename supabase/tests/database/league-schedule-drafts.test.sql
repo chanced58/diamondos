@@ -102,7 +102,14 @@ SELECT lives_ok(
 INSERT INTO public.league_schedule_draft_games (draft_id, home_team_id, away_team_id, field_id, starts_at, duration_minutes)
 VALUES ('b7000000-0000-4000-8000-000000000001', 'b3000000-0000-4000-8000-000000000001',
         'b3000000-0000-4000-8000-000000000002', 'b6000000-0000-4000-8000-000000000001',
-        '2030-06-01 09:00:00+00', 120);
+        '2030-06-01 09:00:00+00', 120),
+       -- Publishing needs one draft game per created game (create_league_games
+       -- refuses a count mismatch with draft_changed since 20261130000003).
+       ('b7000000-0000-4000-8000-000000000001', 'b3000000-0000-4000-8000-000000000003',
+        'b3000000-0000-4000-8000-000000000004', NULL, '2030-06-01 09:00:00+00', 120),
+       ('b7000000-0000-4000-8000-000000000001', 'b3000000-0000-4000-8000-000000000001',
+        'b3000000-0000-4000-8000-000000000003', 'b6000000-0000-4000-8000-000000000001',
+        '2030-06-01 11:00:00+00', 120);
 
 SELECT throws_ok(
   $$INSERT INTO public.league_schedule_draft_games (draft_id, home_team_id, away_team_id, starts_at, duration_minutes)
@@ -317,8 +324,8 @@ SELECT is(
 
 -- Privileges and RLS.
 SELECT ok(
-  NOT has_function_privilege('authenticated', 'public.create_league_games(uuid, text, uuid, jsonb, uuid)', 'execute')
-  AND NOT has_function_privilege('anon', 'public.create_league_games(uuid, text, uuid, jsonb, uuid)', 'execute'),
+  NOT has_function_privilege('authenticated', 'public.create_league_games(uuid, text, uuid, jsonb, uuid, integer)', 'execute')
+  AND NOT has_function_privilege('anon', 'public.create_league_games(uuid, text, uuid, jsonb, uuid, integer)', 'execute'),
   'neither anon nor authenticated may execute create_league_games');
 
 SET LOCAL ROLE authenticated;
@@ -330,7 +337,7 @@ SELECT throws_ok(
 SELECT is(
   (SELECT count(*)::int FROM public.league_schedule_drafts)
     + (SELECT count(*)::int FROM public.league_schedule_draft_games),
-  4, 'league staff read their league''s drafts (three) and draft games (one)');
+  6, 'league staff read their league''s drafts (three) and draft games (three)');
 SELECT throws_ok(
   $$INSERT INTO public.league_schedule_drafts (league_id, season, settings)
     VALUES ('b2000000-0000-4000-8000-000000000001', '2031', '{}'::jsonb)$$,
