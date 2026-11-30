@@ -4,8 +4,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  * A chainable Supabase client fake for service tests. Results are keyed
  * `table.op` (op = select | insert | update | upsert | delete); an array is consumed in
  * call order, its last entry repeating, and a function picks the result from
- * the call (its filters, say) when one table is read several ways. Every call
- * is recorded with its filters and payload so tests can assert scoping.
+ * the call (its filters, say) when one table is read several ways. Array `data`
+ * is cut to the `.range(from, to)` a read asked for (and to `rowCap` rows, like a server
+ * whose row cap is below the page size), so a paged read ends on an empty page. Every call is recorded with its filters and payload so tests can assert scoping.
  */
 
 export type FakeOp = 'select' | 'insert' | 'update' | 'upsert' | 'delete';
@@ -20,17 +21,27 @@ export interface FakeCall {
 export type FakeResult = { data?: unknown; error?: unknown; count?: number };
 export type FakeResultFor = (call: FakeCall) => FakeResult;
 
-export function fakeDb(results: Record<string, FakeResult | FakeResult[] | FakeResultFor> = {}) {
+export function fakeDb(
+  results: Record<string, FakeResult | FakeResult[] | FakeResultFor> = {},
+  options: { rowCap?: number } = {},
+) {
   const calls: FakeCall[] = [];
   const consumed: Record<string, number> = {};
 
   function next(key: string, call: FakeCall): FakeResult {
     const entry = results[key];
-    if (typeof entry === 'function') return entry(call);
-    if (!Array.isArray(entry)) return entry ?? {};
+    if (typeof entry === 'function') return pageOf(entry(call), call);
+    if (!Array.isArray(entry)) return pageOf(entry ?? {}, call);
     const index = consumed[key] ?? 0;
     consumed[key] = index + 1;
-    return entry[Math.min(index, entry.length - 1)] ?? {};
+    return pageOf(entry[Math.min(index, entry.length - 1)] ?? {}, call);
+  }
+
+  function pageOf(result: FakeResult, call: FakeCall): FakeResult {
+    if (!call.range || !Array.isArray(result.data)) return result;
+    const [from, to] = call.range;
+    const end = Math.min(to + 1, from + (options.rowCap ?? Infinity));
+    return { ...result, data: result.data.slice(from, end) };
   }
 
   const db = {

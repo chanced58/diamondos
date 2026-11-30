@@ -16,6 +16,8 @@ const LIST_PAGES = new Set([
   `${LEAGUE_ADMIN}/players`,
   `${LEAGUE_ADMIN}/games`,
   `${LEAGUE_ADMIN}/games/unmatched`,
+  `${LEAGUE_ADMIN}/fields`,
+  `${LEAGUE_ADMIN}/schedule`,
   `${LEAGUE_ADMIN}/import`,
 ]);
 

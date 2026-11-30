@@ -8,6 +8,7 @@ import {
   type ReconciliationOverride,
   type ScoreConflict,
 } from '@baseball/shared';
+import { IN_CHUNK_SIZE, inChunks } from '@/lib/services/chunked-in';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import { lineupContextsFromRows, type LineupRow } from '@/lib/stats/lineups';
 import {
@@ -254,45 +255,54 @@ export async function loadScheduledLeagueInputs(
   const rowIds = leagueGames.flatMap((game) => [game.home_game_id, game.away_game_id]).filter((id): id is string => !!id);
   const homeRowIds = leagueGames.map((game) => game.home_game_id).filter((id): id is string => !!id);
 
+  // The id lists grow with the season's games, so they go 200 ids per request.
   const [teamRows, reconciliationRows, manualRows, manualLineRows, rosterRows, membershipRows, allLineupRows] =
     await Promise.all([
-      readAll<LeagueGameTeamRow>('games', (from, to) =>
-        db
-          .from('games')
-          .select('id, team_id, status, result_source, home_score, away_score, location_type, neutral_home_team, opponent_team_id')
-          .in('id', rowIds)
-          .order('id')
-          .range(from, to),
+      inChunks(rowIds, IN_CHUNK_SIZE, (ids) =>
+        readAll<LeagueGameTeamRow>('games', (from, to) =>
+          db
+            .from('games')
+            .select('id, team_id, status, result_source, home_score, away_score, location_type, neutral_home_team, opponent_team_id')
+            .in('id', ids)
+            .order('id')
+            .range(from, to),
+        ),
       ),
-      readAll<{ home_game_id: string; conflicts: unknown; resolved_overrides: unknown }>('game_reconciliations', (from, to) =>
-        db
-          .from('game_reconciliations')
-          .select('home_game_id, conflicts, resolved_overrides')
-          .in('home_game_id', homeRowIds)
-          .order('home_game_id')
-          .range(from, to),
+      inChunks(homeRowIds, IN_CHUNK_SIZE, (ids) =>
+        readAll<{ home_game_id: string; conflicts: unknown; resolved_overrides: unknown }>('game_reconciliations', (from, to) =>
+          db
+            .from('game_reconciliations')
+            .select('home_game_id, conflicts, resolved_overrides')
+            .in('home_game_id', ids)
+            .order('home_game_id')
+            .range(from, to),
+        ),
       ),
-      readAll<{
-        league_game_id: string;
-        kind: LeagueGameManualResult['kind'];
-        home_runs: number | null;
-        away_runs: number | null;
-        forfeit_winner_team_id: string | null;
-      }>('league_game_manual_results', (from, to) =>
-        db
-          .from('league_game_manual_results')
-          .select('league_game_id, kind, home_runs, away_runs, forfeit_winner_team_id')
-          .in('league_game_id', leagueGameIds)
-          .order('league_game_id')
-          .range(from, to),
+      inChunks(leagueGameIds, IN_CHUNK_SIZE, (ids) =>
+        readAll<{
+          league_game_id: string;
+          kind: LeagueGameManualResult['kind'];
+          home_runs: number | null;
+          away_runs: number | null;
+          forfeit_winner_team_id: string | null;
+        }>('league_game_manual_results', (from, to) =>
+          db
+            .from('league_game_manual_results')
+            .select('league_game_id, kind, home_runs, away_runs, forfeit_winner_team_id')
+            .in('league_game_id', ids)
+            .order('league_game_id')
+            .range(from, to),
+        ),
       ),
-      readAll<ManualLineRow>('league_game_manual_batting_lines', (from, to) =>
-        db
-          .from('league_game_manual_batting_lines')
-          .select('league_game_id, team_id, player_id, ab, r, h, doubles, triples, hr, rbi, bb, so, hbp, sf, sb')
-          .in('league_game_id', leagueGameIds)
-          .order('id')
-          .range(from, to),
+      inChunks(leagueGameIds, IN_CHUNK_SIZE, (ids) =>
+        readAll<ManualLineRow>('league_game_manual_batting_lines', (from, to) =>
+          db
+            .from('league_game_manual_batting_lines')
+            .select('league_game_id, team_id, player_id, ab, r, h, doubles, triples, hr, rbi, bb, so, hbp, sf, sb')
+            .in('league_game_id', ids)
+            .order('id')
+            .range(from, to),
+        ),
       ),
       readAll<PlayerRow>('players', (from, to) =>
         db
@@ -311,13 +321,15 @@ export async function loadScheduledLeagueInputs(
           .range(from, to),
       ),
       // One read serves both the side maps (who is on each team) and each book's lineup context.
-      readAll<LineupRow>('game_lineups', (from, to) =>
-        db
-          .from('game_lineups')
-          .select('game_id, player_id, batting_order, is_guest, count_toward_stats')
-          .in('game_id', rowIds)
-          .order('id')
-          .range(from, to),
+      inChunks(rowIds, IN_CHUNK_SIZE, (ids) =>
+        readAll<LineupRow>('game_lineups', (from, to) =>
+          db
+            .from('game_lineups')
+            .select('game_id, player_id, batting_order, is_guest, count_toward_stats')
+            .in('game_id', ids)
+            .order('id')
+            .range(from, to),
+        ),
       ),
     ]);
 
@@ -364,7 +376,9 @@ export async function loadScheduledLeagueInputs(
   // Events and lineups only matter for a finished book: an unfinished one never counts.
   const finishedRows = teamRows.filter((row) => isFinishedBook(row));
   const finishedRowIds = finishedRows.map((row) => row.id);
-  const rawEvents = await fetchAllEventsForGames(db, finishedRowIds, SNAPSHOT_EVENT_TYPES);
+  const rawEvents = await inChunks(finishedRowIds, IN_CHUNK_SIZE, (ids) =>
+    fetchAllEventsForGames(db, ids, SNAPSHOT_EVENT_TYPES),
+  );
   const rawEventsByRow = groupBy(rawEvents, (event) => String(event.game_id));
   const lineupByRow = lineupContextsFromRows(finishedRows, allLineupRows);
 

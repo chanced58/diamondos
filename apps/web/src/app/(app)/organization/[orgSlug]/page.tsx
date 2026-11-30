@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { getOrganizationBySlug } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
+import { listPlayingFields } from '@/lib/services/playing-fields/playing-fields';
 import { loadOrganizationOverview } from '@/lib/services/organizations/organizations';
 import { OrganizationOverviewClient } from './OrganizationOverviewClient';
 
@@ -33,5 +34,18 @@ export default async function OrganizationOverviewPage({
     throw new Error(result.error);
   }
 
-  return <OrganizationOverviewClient overview={result.data} />;
+  // Fields are shared across the organization, so any of its leagues lists them all.
+  const fieldsLeagueId = result.data.leagues[0]?.id ?? null;
+  const fields = fieldsLeagueId
+    ? await listPlayingFields(db, user.id, { leagueId: fieldsLeagueId, includeInactive: true })
+    : null;
+  if (fields && !fields.ok) throw new Error(fields.error);
+
+  return (
+    <OrganizationOverviewClient
+      overview={result.data}
+      fieldsLeagueId={fieldsLeagueId}
+      fields={fields?.ok ? fields.data.fields : []}
+    />
+  );
 }

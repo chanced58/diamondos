@@ -13,6 +13,11 @@ import {
   addOrganizationAdmin,
   removeOrganizationAdmin,
 } from '@/lib/services/organizations/organization-staff';
+import {
+  createPlayingField,
+  deactivatePlayingField,
+  updatePlayingField,
+} from '@/lib/services/playing-fields/playing-fields';
 import type { ServiceResult } from '@/lib/services/result';
 
 // Thin wrappers over lib/services/organizations; each returns { error? }.
@@ -95,4 +100,31 @@ export async function createOrganizationLeagueAction(
     );
   }
   redirect(`/league/setup?leagueId=${encodeURIComponent(leagueId)}`);
+}
+
+// The Fields card acts through a league of the organization (an organization
+// admin holds a league-admin seat in each); the field services authorize that seat.
+
+async function runFieldService<T>(
+  orgSlug: string,
+  action: (db: SupabaseClient, userId: string) => Promise<ServiceResult<T>>,
+): Promise<string | null> {
+  const outcome = await call(action);
+  if ('error' in outcome) return outcome.error;
+  if (!outcome.result.ok) return outcome.result.error;
+  revalidatePath(pagePath(orgSlug));
+  revalidatePath('/league/admin/fields');
+  return null;
+}
+
+export async function createOrganizationFieldAction(orgSlug: string, input: unknown): Promise<string | null> {
+  return runFieldService(orgSlug, (db, userId) => createPlayingField(db, userId, input));
+}
+
+export async function updateOrganizationFieldAction(orgSlug: string, input: unknown): Promise<string | null> {
+  return runFieldService(orgSlug, (db, userId) => updatePlayingField(db, userId, input));
+}
+
+export async function deactivateOrganizationFieldAction(orgSlug: string, input: unknown): Promise<string | null> {
+  return runFieldService(orgSlug, (db, userId) => deactivatePlayingField(db, userId, input));
 }

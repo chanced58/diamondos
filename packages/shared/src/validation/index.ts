@@ -49,3 +49,5 @@ export * from './league-admin';
 export * from './league-games';
 export * from './client-errors';
 export * from './organization';
+export * from './playing-fields';
+export * from './league-schedule';

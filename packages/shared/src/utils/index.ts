@@ -44,3 +44,5 @@ export * from './league-game-result';
 export * from './opponent-roster';
 export * from './league-game-controls';
 export * from './event-clock';
+export * from './playing-field';
+export * from './league-schedule';

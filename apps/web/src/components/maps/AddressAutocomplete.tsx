@@ -11,6 +11,12 @@ type Props = {
   name: string;
   placeholder?: string;
   defaultValue?: string;
+  /**
+   * Typing over the text forgets the picked place. For forms whose visible text
+   * is the address itself (the field form); elsewhere the text is a venue label
+   * that can be edited after a pick without losing the place.
+   */
+  forgetPlaceOnEdit?: boolean;
 };
 
 /**
@@ -23,9 +29,18 @@ type Props = {
  *   - `<name>_longitude`  → longitude
  *   - `<name>_place_id`   → Google Place ID
  *
- * All five values are submitted as hidden inputs with the parent form.
+ * All five values are submitted as hidden inputs with the parent form. With
+ * `forgetPlaceOnEdit`, typing over the address forgets the picked place, so a
+ * typed address is never sent with another place's details. While the search loads, the input is disabled
+ * and `defaultValue` is sent as `<name>`, so a save then leaves the address as
+ * it was rather than clearing it.
  */
-export function AddressAutocomplete({ name, placeholder, defaultValue }: Props): JSX.Element | null {
+export function AddressAutocomplete({
+  name,
+  placeholder,
+  defaultValue,
+  forgetPlaceOnEdit = false,
+}: Props): JSX.Element | null {
   const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? '',
     libraries: LIBRARIES,
@@ -72,13 +87,25 @@ export function AddressAutocomplete({ name, placeholder, defaultValue }: Props):
 
   if (!isLoaded) {
     return (
-      <input
-        type="text"
-        disabled
-        placeholder="Loading address search..."
-        className={`${inputClass} opacity-60 cursor-wait`}
-      />
+      <>
+        <input
+          type="text"
+          disabled
+          placeholder="Loading address search..."
+          className={`${inputClass} opacity-60 cursor-wait`}
+        />
+        <input type="hidden" name={name} value={defaultValue ?? ''} />
+      </>
     );
+  }
+
+  function onType(value: string) {
+    setDisplayValue(value);
+    if (!forgetPlaceOnEdit) return;
+    setAddress('');
+    setLatitude('');
+    setLongitude('');
+    setPlaceId('');
   }
 
   return (
@@ -91,7 +118,7 @@ export function AddressAutocomplete({ name, placeholder, defaultValue }: Props):
           type="text"
           name={name}
           value={displayValue}
-          onChange={(e) => setDisplayValue(e.target.value)}
+          onChange={(e) => onType(e.target.value)}
           placeholder={placeholder}
           className={inputClass}
           autoComplete="off"

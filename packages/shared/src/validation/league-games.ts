@@ -11,9 +11,14 @@ const uuid = z.string().uuid();
 const count = z.number().int().min(0);
 const inningRuns = z.array(count).min(1);
 
-const gameDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.');
-const gameTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be HH:MM.');
-const timeZone = z.string().refine(isValidTimeZone, 'Unknown time zone.');
+export const gameDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.');
+export const gameTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be HH:MM.');
+export const timeZoneSchema = z.string().refine(isValidTimeZone, 'Unknown time zone.');
+const gameDate = gameDateSchema;
+const gameTime = gameTimeSchema;
+const timeZone = timeZoneSchema;
+const durationMinutes = z.number().int().min(30).max(480);
+const gameSeason = z.string().trim().min(1).max(50);
 const venueName = z.string().trim().min(1).max(200);
 
 // ── Games ────────────────────────────────────────────────────────────────────
@@ -25,13 +30,24 @@ export const createLeagueGameInputSchema = z
     awayTeamId: uuid,
     date: gameDate,
     time: gameTime,
-    timeZone,
+    timeZone: timeZone.optional(),
     venueName: venueName.optional(),
+    fieldId: uuid.optional(),
+    durationMinutes: durationMinutes.optional(),
+    season: gameSeason.optional(),
   })
   .strict()
   .refine((input) => input.homeTeamId !== input.awayTeamId, {
     message: 'A team cannot play itself.',
     path: ['awayTeamId'],
+  })
+  .refine((input) => input.fieldId !== undefined || input.timeZone !== undefined, {
+    message: 'A time zone is required without a field.',
+    path: ['timeZone'],
+  })
+  .refine((input) => input.fieldId === undefined || input.venueName === undefined, {
+    message: 'Pick a field or type a venue, not both.',
+    path: ['venueName'],
   });
 export type CreateLeagueGameInput = z.infer<typeof createLeagueGameInputSchema>;
 
@@ -41,9 +57,15 @@ export const updateLeagueGameInputSchema = z
     date: gameDate.optional(),
     time: gameTime.optional(),
     timeZone: timeZone.optional(),
-    venueName: venueName.optional(),
+    venueName: venueName.nullable().optional(),
+    fieldId: uuid.nullable().optional(),
+    durationMinutes: durationMinutes.optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.fieldId || typeof input.venueName !== 'string', {
+    message: 'Pick a field or type a venue, not both.',
+    path: ['venueName'],
+  });
 export type UpdateLeagueGameInput = z.infer<typeof updateLeagueGameInputSchema>;
 
 export const leagueGameIdInputSchema = z.object({ leagueGameId: uuid }).strict();

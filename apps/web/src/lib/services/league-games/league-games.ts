@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Json } from '@baseball/database';
 import {
   createLeagueGameInputSchema,
   leagueGameIdInputSchema,
   listLeagueGamesInputSchema,
+  SEASON_TERMS,
   updateLeagueGameInputSchema,
   utcToZonedDateTime,
   zonedDateTimeToUtc,
@@ -11,19 +13,36 @@ import {
 } from '@baseball/shared';
 import { countUnsettledConflicts } from '@/lib/dual-scorekeeper/unsettled';
 import { refreshLeagueGame } from '@/lib/league-games/refresh';
+import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
+import { loadUsableField, type PlayingField } from '../playing-fields/playing-fields';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { concurrentWriteRefusal } from '../write-conflict';
 import { ensureTeamSeason } from './ensure-team-season';
 
 /**
  * A league's scheduled games. A league game is one matchup between two of the
  * league's teams: a `league_games` row plus one team-owned `games` row per
  * team (each pointing at the other team's league roster record), so both
- * teams score and see it. League admins create, edit and cancel; any league
- * staff list. Shared by the web actions and the mobile `/api/m/v1` routes.
+ * teams score and see it. A game may be on one of the league's playing
+ * fields, whose zone, name and address it takes; otherwise its venue is typed.
+ * Every league game is created by the `create_league_games` database function
+ * and edited by `update_league_game`, each in one transaction that checks the
+ * teams and the field under their locks. League admins create, edit and cancel;
+ * any league staff list. Shared by the web actions and the mobile `/api/m/v1`
+ * routes.
  */
 
 const ADMIN_ONLY = 'Only league admins can change league games.';
+const TEAM_DOUBLE_BOOKED = 'One of these teams already has a game at that time.';
+const FIELD_NOT_FOUND = 'Field not found.';
+const FIELD_NOT_ACTIVE = 'That field is no longer active.';
+const FIELD_CHANGED = 'This field changed. Reload and try again.';
+const GAME_NOT_FOUND = 'Game not found.';
+/** `league_games.duration_minutes` default. */
+const DEFAULT_DURATION_MINUTES = 120;
+/** Rows asked for per request; the server may cap lower, so paging goes by rows received. */
+const SEASON_PAGE = 1000;
 
 export interface LeagueGameListItem {
   id: string;
@@ -31,6 +50,8 @@ export interface LeagueGameListItem {
   scheduledAt: string;
   timeZone: string | null;
   venueName: string | null;
+  fieldId: string | null;
+  durationMinutes: number;
   status: string;
   home: { teamId: string; name: string; gameId: string | null };
   away: { teamId: string; name: string; gameId: string | null };
@@ -40,12 +61,164 @@ export interface LeagueGameListItem {
   needsSettling: boolean;
 }
 
-function failed<T>(action: string, context: string, actorUserId: string, error: unknown): ServiceResult<T> {
+function failed<T>(
+  action: string,
+  context: string,
+  actorUserId: string,
+  error: unknown,
+): ServiceResult<T> {
   console.error(`[league-games] ${action} failed ${context} actor=${actorUserId}:`, error);
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
+function fieldBooked<T>(fieldName: string | null): ServiceResult<T> {
+  return serviceError('conflict', `${fieldName ?? 'That field'} already has a game at that time.`);
+}
+
+/**
+ * The answer for a write the database refused for a known reason: the field
+ * booked (23P01, the exclusion constraint), a team booked, a field the league
+ * cannot use, a field turned off or whose zone changed since it was read, or a
+ * concurrent write that won (40001, 40P01). Null for any other error.
+ */
+function refusedWrite<T>(error: unknown, fieldName: string | null): ServiceResult<T> | null {
+  const { code, hint } = (error ?? {}) as { code?: string; hint?: string };
+  if (code === '23P01') return fieldBooked(fieldName);
+  if (hint === 'team_double_booked') return serviceError('conflict', TEAM_DOUBLE_BOOKED);
+  if (hint === 'field_not_usable_by_league') return serviceError('not_found', FIELD_NOT_FOUND);
+  if (hint === 'field_not_active') return serviceError('conflict', FIELD_NOT_ACTIVE);
+  if (hint === 'field_changed') return serviceError('conflict', FIELD_CHANGED);
+  return concurrentWriteRefusal(error);
+}
+
+/** The venue columns a team `games` row carries: the field's, or a typed name and nothing else. */
+function venueColumns(field: PlayingField | null, typedVenue: string | null) {
+  return {
+    venue_name: field ? field.displayName : typedVenue,
+    address: field?.address ?? null,
+    latitude: field?.latitude ?? null,
+    longitude: field?.longitude ?? null,
+    place_id: field?.placeId ?? null,
+  };
+}
+
 // ── Create ───────────────────────────────────────────────────────────────────
+
+export interface LeagueGameToCreate {
+  homeTeamId: string;
+  awayTeamId: string;
+  /** First pitch, UTC ISO. */
+  scheduledAt: string;
+  durationMinutes: number;
+  field: PlayingField | null;
+  /** A typed venue, used only without a field. */
+  venueName?: string;
+  /** The field's zone when there is a field. */
+  timeZone: string;
+}
+
+/** "Hawks is no longer an active team in the league." (or "Hawks and Bears are …"). */
+async function departedTeamsMessage(db: SupabaseClient, teamIds: string[]): Promise<string> {
+  const { data, error } = await db.from('teams').select('id, name').in('id', teamIds);
+  if (error) throw error;
+  const nameOf = new Map(
+    (data ?? []).map((team: { id: string; name: string }) => [team.id, team.name]),
+  );
+  const names = teamIds.map((teamId) => nameOf.get(teamId) ?? 'A team');
+  if (names.length === 1) return `${names[0]} is no longer an active team in the league.`;
+  const listed = `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${listed} are no longer active teams in the league.`;
+}
+
+/**
+ * The `create_league_games` elements for these games of one league season.
+ * Checks once per team that it is an active member with a league roster
+ * record, and makes sure each team has the season (dated from its earliest
+ * game). Throws on a database error.
+ */
+export async function buildLeagueGameRows(
+  db: SupabaseClient,
+  leagueId: string,
+  season: string,
+  games: LeagueGameToCreate[],
+): Promise<ServiceResult<Json[]>> {
+  const teamIds = [...new Set(games.flatMap((game) => [game.homeTeamId, game.awayTeamId]))];
+  if (teamIds.length === 0) return serviceOk([]);
+
+  const { data: members, error: membersError } = await db
+    .from('league_members')
+    .select('team_id')
+    .eq('league_id', leagueId)
+    .eq('is_active', true)
+    .in('team_id', teamIds);
+  if (membersError) throw membersError;
+  const memberTeamIds = new Set((members ?? []).map((row: { team_id: string }) => row.team_id));
+  const departed = teamIds.filter((teamId) => !memberTeamIds.has(teamId));
+  if (departed.length > 0) {
+    return serviceError('invalid', await departedTeamsMessage(db, departed));
+  }
+
+  const { data: records, error: recordsError } = await db
+    .from('opponent_teams')
+    .select('id, linked_team_id')
+    .eq('league_id', leagueId)
+    .in('linked_team_id', teamIds);
+  if (recordsError) throw recordsError;
+  const rosterRecord = new Map<string, string>(
+    (records ?? []).map((row: { id: string; linked_team_id: string }) => [
+      row.linked_team_id,
+      row.id,
+    ]),
+  );
+  const missing = teamIds.filter((teamId) => !rosterRecord.has(teamId));
+  if (missing.length > 0) {
+    console.error(
+      `[league-games] league roster record missing league=${leagueId} teams=${missing.join(',')}`,
+    );
+    return serviceError('failed', 'Something went wrong. Please try again.');
+  }
+
+  const firstDay = new Map<string, string>();
+  for (const game of games) {
+    const day = utcToZonedDateTime(game.scheduledAt, game.timeZone).date;
+    for (const teamId of [game.homeTeamId, game.awayTeamId]) {
+      const known = firstDay.get(teamId);
+      if (!known || day < known) firstDay.set(teamId, day);
+    }
+  }
+  const seasonIds = new Map<string, string>(
+    await Promise.all(
+      teamIds.map(
+        async (teamId) =>
+          [teamId, await ensureTeamSeason(db, teamId, season, firstDay.get(teamId)!)] as const,
+      ),
+    ),
+  );
+
+  return serviceOk(
+    games.map(
+      (game): Json => ({
+        home_team_id: game.homeTeamId,
+        away_team_id: game.awayTeamId,
+        scheduled_at: game.scheduledAt,
+        time_zone: game.timeZone,
+        duration_minutes: game.durationMinutes,
+        field_id: game.field?.id ?? null,
+        ...venueColumns(game.field, game.venueName ?? null),
+        home_season_id: seasonIds.get(game.homeTeamId)!,
+        away_season_id: seasonIds.get(game.awayTeamId)!,
+        home_opponent_team_id: rosterRecord.get(game.awayTeamId)!,
+        away_opponent_team_id: rosterRecord.get(game.homeTeamId)!,
+      }),
+    ),
+  );
+}
+
+interface CreatedLeagueGame {
+  league_game_id: string;
+  home_game_id: string;
+  away_game_id: string;
+}
 
 export async function createLeagueGame(
   db: SupabaseClient,
@@ -64,163 +237,68 @@ export async function createLeagueGame(
   });
   if (!access.ok) return access;
 
-  let scheduledAt: string;
+  let field: PlayingField | null = null;
   try {
-    scheduledAt = zonedDateTimeToUtc(input.date, input.time, input.timeZone);
-  } catch {
-    return serviceError('invalid', 'That date and time is not valid.');
-  }
+    if (input.fieldId) {
+      field = await loadUsableField(db, leagueId, input.fieldId);
+      if (!field) return serviceError('not_found', FIELD_NOT_FOUND);
+    }
+    // The schema asks for a zone whenever there is no field.
+    const timeZone = field?.timeZone ?? input.timeZone;
+    if (!timeZone) return serviceError('invalid', 'A time zone is required without a field.');
 
-  const createdGameIds: string[] = [];
-  let leagueGameId: string | null = null;
-  try {
-    const { data: league, error: leagueError } = await db
-      .from('leagues')
-      .select('current_season')
-      .eq('id', leagueId)
-      .maybeSingle();
-    if (leagueError) throw leagueError;
-    const season = (league?.current_season as string | null | undefined)?.trim();
-    if (!season) return serviceError('invalid', "Set the league's current season first.");
-
-    const { data: members, error: membersError } = await db
-      .from('league_members')
-      .select('team_id')
-      .eq('league_id', leagueId)
-      .eq('is_active', true)
-      .in('team_id', [homeTeamId, awayTeamId]);
-    if (membersError) throw membersError;
-    const memberTeamIds = new Set((members ?? []).map((row: { team_id: string }) => row.team_id));
-    if (!memberTeamIds.has(homeTeamId) || !memberTeamIds.has(awayTeamId)) {
-      return serviceError('invalid', 'Both teams must be active teams in the league.');
+    let scheduledAt: string;
+    try {
+      scheduledAt = zonedDateTimeToUtc(input.date, input.time, timeZone);
+    } catch {
+      return serviceError('invalid', 'That date and time is not valid.');
     }
 
-    const [teamsResult, rosterResult] = await Promise.all([
-      db.from('teams').select('id, name').in('id', [homeTeamId, awayTeamId]),
-      db
-        .from('opponent_teams')
-        .select('id, linked_team_id')
-        .eq('league_id', leagueId)
-        .in('linked_team_id', [homeTeamId, awayTeamId]),
-    ]);
-    if (teamsResult.error) throw teamsResult.error;
-    if (rosterResult.error) throw rosterResult.error;
-    const teamName = new Map<string, string>(
-      (teamsResult.data ?? []).map((row: { id: string; name: string }) => [row.id, row.name]),
-    );
-    const rosterRecord = new Map<string, string>(
-      (rosterResult.data ?? []).map((row: { id: string; linked_team_id: string }) => [row.linked_team_id, row.id]),
-    );
-    const homeRecord = rosterRecord.get(homeTeamId);
-    const awayRecord = rosterRecord.get(awayTeamId);
-    if (!homeRecord || !awayRecord) {
-      return failed('createLeagueGame', `${context} (missing league roster record)`, actorUserId, new Error('opponent_teams record missing for a league team'));
+    let season = input.season;
+    if (!season) {
+      const { data: league, error: leagueError } = await db
+        .from('leagues')
+        .select('current_season')
+        .eq('id', leagueId)
+        .maybeSingle();
+      if (leagueError) throw leagueError;
+      season = (league?.current_season as string | null | undefined)?.trim();
+      if (!season) return serviceError('invalid', "Set the league's current season first.");
     }
 
-    const [homeSeasonId, awaySeasonId] = await Promise.all([
-      ensureTeamSeason(db, homeTeamId, season, input.date),
-      ensureTeamSeason(db, awayTeamId, season, input.date),
+    const rows = await buildLeagueGameRows(db, leagueId, season, [
+      {
+        homeTeamId,
+        awayTeamId,
+        scheduledAt,
+        durationMinutes: input.durationMinutes ?? DEFAULT_DURATION_MINUTES,
+        field,
+        venueName: input.venueName,
+        timeZone,
+      },
     ]);
+    if (!rows.ok) return rows;
 
-    const { data: leagueGame, error: leagueGameError } = await db
-      .from('league_games')
-      .insert({
-        league_id: leagueId,
-        season,
-        home_team_id: homeTeamId,
-        away_team_id: awayTeamId,
-        scheduled_at: scheduledAt,
-        time_zone: input.timeZone,
-        venue_name: input.venueName ?? null,
-        status: 'scheduled',
-        created_by: actorUserId,
-      })
-      .select('id')
-      .single();
-    if (leagueGameError || !leagueGame) throw leagueGameError ?? new Error('league_games insert returned no row');
-    leagueGameId = leagueGame.id as string;
-
-    const shared = {
-      scheduled_at: scheduledAt,
-      time_zone: input.timeZone,
-      venue_name: input.venueName ?? null,
-      neutral_home_team: null,
-      status: 'scheduled',
-      created_by: actorUserId,
-      league_game_id: leagueGameId,
-    };
-
-    // The partial unique index on paired_game_id means the home row goes in
-    // unpaired, the away row points at it, and the home row is back-linked.
-    const { data: home, error: homeError } = await db
-      .from('games')
-      .insert({
-        ...shared,
-        team_id: homeTeamId,
-        season_id: homeSeasonId,
-        opponent_team_id: awayRecord,
-        opponent_name: teamName.get(awayTeamId) ?? null,
-        location_type: 'home',
-        scorer_side: 'home',
-        paired_game_id: null,
-      })
-      .select('id')
-      .single();
-    if (homeError || !home) throw homeError ?? new Error('home game insert returned no row');
-    createdGameIds.push(home.id as string);
-
-    const { data: away, error: awayError } = await db
-      .from('games')
-      .insert({
-        ...shared,
-        team_id: awayTeamId,
-        season_id: awaySeasonId,
-        opponent_team_id: homeRecord,
-        opponent_name: teamName.get(homeTeamId) ?? null,
-        location_type: 'away',
-        scorer_side: 'away',
-        paired_game_id: home.id,
-      })
-      .select('id')
-      .single();
-    if (awayError || !away) throw awayError ?? new Error('away game insert returned no row');
-    createdGameIds.push(away.id as string);
-
-    const { error: pairError } = await db.from('games').update({ paired_game_id: away.id }).eq('id', home.id);
-    if (pairError) throw pairError;
-
-    const { error: linkError } = await db
-      .from('league_games')
-      .update({ home_game_id: home.id, away_game_id: away.id })
-      .eq('id', leagueGameId);
-    if (linkError) throw linkError;
-
-    return serviceOk({ leagueGameId, homeGameId: home.id as string, awayGameId: away.id as string });
+    const { data, error } = await db.rpc('create_league_games', {
+      p_league_id: leagueId,
+      p_season: season,
+      p_actor: actorUserId,
+      p_games: rows.data,
+    });
+    if (error) {
+      const refused = refusedWrite<never>(error, field?.displayName ?? null);
+      if (refused) return refused;
+      throw error;
+    }
+    const createdGame = (data as CreatedLeagueGame[] | null)?.[0];
+    if (!createdGame) throw new Error('create_league_games returned no row');
+    return serviceOk({
+      leagueGameId: createdGame.league_game_id,
+      homeGameId: createdGame.home_game_id,
+      awayGameId: createdGame.away_game_id,
+    });
   } catch (error) {
-    await rollbackCreate(db, leagueGameId, createdGameIds);
     return failed('createLeagueGame', context, actorUserId, error);
-  }
-}
-
-/**
- * Best-effort removal of a half-created matchup; the pairing columns go first so deletes are not blocked.
- * supabase-js returns `{ error }` rather than throwing, so each step's error is logged and the rest still run.
- */
-async function rollbackCreate(db: SupabaseClient, leagueGameId: string | null, gameIds: string[]): Promise<void> {
-  const context = `league_game=${leagueGameId} games=${gameIds.join(',')}`;
-  const log = (step: string, error: unknown) => {
-    if (error) console.error(`[league-games] rollback ${step} failed ${context}:`, error);
-  };
-  try {
-    if (gameIds.length > 0) {
-      log('unpair', (await db.from('games').update({ paired_game_id: null }).in('id', gameIds)).error);
-      log('delete games', (await db.from('games').delete().in('id', gameIds)).error);
-    }
-    if (leagueGameId) {
-      log('delete league game', (await db.from('league_games').delete().eq('id', leagueGameId)).error);
-    }
-  } catch (error) {
-    log('step', error);
   }
 }
 
@@ -232,6 +310,11 @@ interface LeagueGameRow {
   status: string;
   scheduled_at: string;
   time_zone: string | null;
+  duration_minutes: number;
+  field_id: string | null;
+  venue_name: string | null;
+  home_team_id: string;
+  away_team_id: string;
   home_game_id: string | null;
   away_game_id: string | null;
 }
@@ -243,11 +326,13 @@ async function loadAdminLeagueGame(
 ): Promise<ServiceResult<LeagueGameRow>> {
   const { data, error } = await db
     .from('league_games')
-    .select('id, league_id, status, scheduled_at, time_zone, home_game_id, away_game_id')
+    .select(
+      'id, league_id, status, scheduled_at, time_zone, duration_minutes, field_id, venue_name, home_team_id, away_team_id, home_game_id, away_game_id',
+    )
     .eq('id', leagueGameId)
     .maybeSingle();
   if (error) return failed('loadLeagueGame', `league_game=${leagueGameId}`, actorUserId, error);
-  if (!data) return serviceError('not_found', 'Game not found.');
+  if (!data) return serviceError('not_found', GAME_NOT_FOUND);
   const row = data as LeagueGameRow;
   const access = await authorizeLeagueStaff(db, actorUserId, row.league_id, {
     requireAdmin: true,
@@ -261,6 +346,34 @@ function teamGameIds(row: LeagueGameRow): string[] {
   return [row.home_game_id, row.away_game_id].filter((id): id is string => id !== null);
 }
 
+/** Why a league game in this status cannot be edited; null while it is scheduled. */
+function notEditable<T>(status: string): ServiceResult<T> | null {
+  if (status === 'completed') return serviceError('conflict', 'A completed game cannot be edited.');
+  if (status === 'cancelled') return serviceError('conflict', 'A cancelled game cannot be edited.');
+  return null;
+}
+
+/**
+ * The answer when `update_league_game` found the game no longer scheduled: its
+ * status read again, so the message says whether it finished or was cancelled.
+ */
+async function noLongerEditable<T>(
+  db: SupabaseClient,
+  leagueGameId: string,
+): Promise<ServiceResult<T>> {
+  const { data, error } = await db
+    .from('league_games')
+    .select('status')
+    .eq('id', leagueGameId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return serviceError('not_found', GAME_NOT_FOUND);
+  return (
+    notEditable<T>((data as { status: string }).status) ??
+    serviceError('conflict', 'A completed game cannot be edited.')
+  );
+}
+
 export async function updateLeagueGame(
   db: SupabaseClient,
   actorUserId: string,
@@ -269,36 +382,109 @@ export async function updateLeagueGame(
   const parsed = updateLeagueGameInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
+  if (input.fieldId && typeof input.venueName === 'string') {
+    return serviceError('invalid', 'Pick a field or type a venue, not both.');
+  }
 
   const loaded = await loadAdminLeagueGame(db, actorUserId, input.leagueGameId);
   if (!loaded.ok) return loaded;
   const row = loaded.data;
-  if (row.status === 'completed') return serviceError('conflict', 'A completed game cannot be edited.');
-  if (row.status === 'cancelled') return serviceError('conflict', 'A cancelled game cannot be edited.');
+  const refusedStatus = notEditable<{ leagueGameId: string }>(row.status);
+  if (refusedStatus) return refusedStatus;
+  const context = `league_game=${row.id}`;
 
-  const changes: Record<string, unknown> = {};
-  if (input.date !== undefined || input.time !== undefined || input.timeZone !== undefined) {
-    const zone = input.timeZone ?? row.time_zone ?? undefined;
-    const current = utcToZonedDateTime(row.scheduled_at, zone);
-    try {
-      changes.scheduled_at = zonedDateTimeToUtc(input.date ?? current.date, input.time ?? current.time, zone ?? 'UTC');
-    } catch {
-      return serviceError('invalid', 'That date and time is not valid.');
+  try {
+    // A new field brings its own zone; a typed venue or a cleared field leaves the game off any field.
+    let newField: PlayingField | null = null;
+    if (input.fieldId) {
+      newField = await loadUsableField(db, row.league_id, input.fieldId);
+      if (!newField) return serviceError('not_found', FIELD_NOT_FOUND);
     }
-    changes.time_zone = zone ?? 'UTC';
-  }
-  if (input.venueName !== undefined) changes.venue_name = input.venueName;
-  if (Object.keys(changes).length === 0) return serviceOk({ leagueGameId: row.id });
+    const venueChanged = input.fieldId !== undefined || input.venueName !== undefined;
+    const staysOnField = !venueChanged && row.field_id !== null;
 
-  const { error: leagueGameError } = await db.from('league_games').update(changes).eq('id', row.id);
-  if (leagueGameError) return failed('updateLeagueGame', `league_game=${row.id}`, actorUserId, leagueGameError);
+    const currentZone = row.time_zone ?? 'UTC';
+    const zone = newField
+      ? newField.timeZone
+      : staysOnField
+        ? currentZone
+        : (input.timeZone ?? currentZone);
+    const timeChanged =
+      input.date !== undefined ||
+      input.time !== undefined ||
+      zone !== currentZone ||
+      (input.timeZone !== undefined && !staysOnField);
 
-  const gameIds = teamGameIds(row);
-  if (gameIds.length > 0) {
-    const { error: gamesError } = await db.from('games').update(changes).in('id', gameIds);
-    if (gamesError) return failed('updateLeagueGame games', `league_game=${row.id}`, actorUserId, gamesError);
+    // Only the columns that change; a key with null clears its column.
+    const leagueChanges: Record<string, unknown> = {};
+    const gameChanges: Record<string, unknown> = {};
+    let scheduledAt = row.scheduled_at;
+    if (timeChanged) {
+      // The local clock time stays unless a new one is given, whatever the zone.
+      const current = utcToZonedDateTime(row.scheduled_at, currentZone);
+      try {
+        scheduledAt = zonedDateTimeToUtc(
+          input.date ?? current.date,
+          input.time ?? current.time,
+          zone,
+        );
+      } catch {
+        return serviceError('invalid', 'That date and time is not valid.');
+      }
+      // The edit form always sends the date, time and zone it showed: only a different start or
+      // zone is a change.
+      const sameStart = Date.parse(scheduledAt) === Date.parse(row.scheduled_at);
+      if (!sameStart || zone !== row.time_zone) {
+        Object.assign(leagueChanges, { scheduled_at: scheduledAt, time_zone: zone });
+        Object.assign(gameChanges, { scheduled_at: scheduledAt, time_zone: zone });
+      }
+    }
+    if (input.durationMinutes !== undefined && input.durationMinutes !== row.duration_minutes) {
+      leagueChanges.duration_minutes = input.durationMinutes;
+    }
+
+    if (newField || (row.field_id !== null && venueChanged)) {
+      // Onto a field, or off one: the field's venue columns, or the typed name and nothing else.
+      const venue = venueColumns(newField, input.venueName ?? null);
+      Object.assign(leagueChanges, {
+        field_id: newField?.id ?? null,
+        venue_name: venue.venue_name,
+      });
+      Object.assign(gameChanges, venue);
+      if (newField) {
+        // A booking onto a field must carry the field's zone (else HINT field_changed), so it is
+        // sent even when the stored zone already matches: that value may be stale.
+        leagueChanges.time_zone = newField.timeZone;
+        gameChanges.time_zone = newField.timeZone;
+      }
+    } else if (input.venueName !== undefined) {
+      // A game that never had a field: only an explicit venue (or null) changes its name, and
+      // its address columns are already empty. `fieldId: null` alone keeps the typed venue.
+      leagueChanges.venue_name = input.venueName;
+      gameChanges.venue_name = input.venueName;
+    }
+    // Nothing changes: no call, since the function checks the teams even for an empty edit.
+    if (Object.keys(leagueChanges).length === 0) return serviceOk({ leagueGameId: row.id });
+
+    // One transaction: the league game, both team rows, and the team and field checks.
+    const { error } = await db.rpc('update_league_game', {
+      p_league_game_id: row.id,
+      p_changes: leagueChanges,
+      p_game_changes: gameChanges,
+    });
+    if (error) {
+      const fieldName = newField?.displayName ?? (staysOnField ? row.venue_name : null);
+      const refused = refusedWrite<{ leagueGameId: string }>(error, fieldName);
+      if (refused) return refused;
+      const hint = (error as { hint?: string }).hint;
+      if (hint === 'league_game_not_found') return serviceError('not_found', GAME_NOT_FOUND);
+      if (hint === 'league_game_not_editable') return await noLongerEditable(db, row.id);
+      throw error;
+    }
+    return serviceOk({ leagueGameId: row.id });
+  } catch (error) {
+    return failed('updateLeagueGame', context, actorUserId, error);
   }
-  return serviceOk({ leagueGameId: row.id });
 }
 
 export async function cancelLeagueGame(
@@ -313,13 +499,21 @@ export async function cancelLeagueGame(
   if (!loaded.ok) return loaded;
   const row = loaded.data;
 
-  const { error: leagueGameError } = await db.from('league_games').update({ status: 'cancelled' }).eq('id', row.id);
-  if (leagueGameError) return failed('cancelLeagueGame', `league_game=${row.id}`, actorUserId, leagueGameError);
+  const { error: leagueGameError } = await db
+    .from('league_games')
+    .update({ status: 'cancelled' })
+    .eq('id', row.id);
+  if (leagueGameError)
+    return failed('cancelLeagueGame', `league_game=${row.id}`, actorUserId, leagueGameError);
 
   const gameIds = teamGameIds(row);
   if (gameIds.length > 0) {
-    const { error: gamesError } = await db.from('games').update({ status: 'cancelled' }).in('id', gameIds);
-    if (gamesError) return failed('cancelLeagueGame games', `league_game=${row.id}`, actorUserId, gamesError);
+    const { error: gamesError } = await db
+      .from('games')
+      .update({ status: 'cancelled' })
+      .in('id', gameIds);
+    if (gamesError)
+      return failed('cancelLeagueGame games', `league_game=${row.id}`, actorUserId, gamesError);
   }
   // A completed game counted in the league; rebuild the snapshot without it.
   if (row.status === 'completed') await refreshLeagueGame(db, row.id, actorUserId);
@@ -334,6 +528,8 @@ interface ListedLeagueGame {
   scheduled_at: string;
   time_zone: string | null;
   venue_name: string | null;
+  field_id: string | null;
+  duration_minutes: number;
   status: string;
   home_team_id: string;
   away_team_id: string;
@@ -366,7 +562,7 @@ export async function listLeagueGames(
     let query = db
       .from('league_games')
       .select(
-        'id, season, scheduled_at, time_zone, venue_name, status, home_team_id, away_team_id, home_game_id, away_game_id, home_runs, away_runs',
+        'id, season, scheduled_at, time_zone, venue_name, field_id, duration_minutes, status, home_team_id, away_team_id, home_game_id, away_game_id, home_runs, away_runs',
       )
       .eq('league_id', leagueId);
     if (season) query = query.eq('season', season);
@@ -377,28 +573,44 @@ export async function listLeagueGames(
 
     const teamIds = [...new Set(rows.flatMap((row) => [row.home_team_id, row.away_team_id]))];
     const leagueGameIds = rows.map((row) => row.id);
-    const homeGameIds = rows.map((row) => row.home_game_id).filter((id): id is string => id !== null);
+    const homeGameIds = rows
+      .map((row) => row.home_game_id)
+      .filter((id): id is string => id !== null);
 
+    // A published season has hundreds of games, so the id lists go 200 at a time.
     const [teams, reconciliations, manualResults] = await Promise.all([
       db.from('teams').select('id, name').in('id', teamIds),
-      db
-        .from('game_reconciliations')
-        .select('home_game_id, conflicts, resolved_overrides, resolved_at')
-        .in('home_game_id', homeGameIds),
-      db.from('league_game_manual_results').select('league_game_id').in('league_game_id', leagueGameIds),
+      inChunks(homeGameIds, IN_CHUNK_SIZE, async (chunk) => {
+        const { data: chunkRows, error: chunkError } = await db
+          .from('game_reconciliations')
+          .select('home_game_id, conflicts, resolved_overrides, resolved_at')
+          .in('home_game_id', chunk);
+        if (chunkError) throw chunkError;
+        return (chunkRows ?? []) as ReconciliationRow[];
+      }),
+      inChunks(leagueGameIds, IN_CHUNK_SIZE, async (chunk) => {
+        const { data: chunkRows, error: chunkError } = await db
+          .from('league_game_manual_results')
+          .select('league_game_id')
+          .in('league_game_id', chunk);
+        if (chunkError) throw chunkError;
+        return (chunkRows ?? []) as { league_game_id: string }[];
+      }),
     ]);
-    for (const result of [teams, reconciliations, manualResults]) {
-      if (result.error) throw result.error;
-    }
+    if (teams.error) throw teams.error;
 
-    const names = new Map<string, string>((teams.data ?? []).map((t: { id: string; name: string }) => [t.id, t.name]));
+    const names = new Map<string, string>(
+      (teams.data ?? []).map((t: { id: string; name: string }) => [t.id, t.name]),
+    );
     // The same definition of "still to settle" as the game page and dashboard banners.
     const needsSettling = new Set<string>(
-      ((reconciliations.data ?? []) as ReconciliationRow[])
-        .filter((r) => countUnsettledConflicts(r.conflicts, r.resolved_overrides, r.resolved_at) > 0)
+      reconciliations
+        .filter(
+          (r) => countUnsettledConflicts(r.conflicts, r.resolved_overrides, r.resolved_at) > 0,
+        )
         .map((r) => r.home_game_id),
     );
-    const manual = new Set<string>((manualResults.data ?? []).map((r: { league_game_id: string }) => r.league_game_id));
+    const manual = new Set<string>(manualResults.map((r) => r.league_game_id));
 
     // The runs of the result that counts, which refreshLeagueGame keeps on the league game.
     const games = rows.map((row): LeagueGameListItem => {
@@ -409,9 +621,19 @@ export async function listLeagueGames(
         scheduledAt: row.scheduled_at,
         timeZone: row.time_zone,
         venueName: row.venue_name,
+        fieldId: row.field_id,
+        durationMinutes: row.duration_minutes,
         status: row.status,
-        home: { teamId: row.home_team_id, name: names.get(row.home_team_id) ?? 'Unknown', gameId: row.home_game_id },
-        away: { teamId: row.away_team_id, name: names.get(row.away_team_id) ?? 'Unknown', gameId: row.away_game_id },
+        home: {
+          teamId: row.home_team_id,
+          name: names.get(row.home_team_id) ?? 'Unknown',
+          gameId: row.home_game_id,
+        },
+        away: {
+          teamId: row.away_team_id,
+          name: names.get(row.away_team_id) ?? 'Unknown',
+          gameId: row.away_game_id,
+        },
         homeRuns: counted ? row.home_runs : null,
         awayRuns: counted ? row.away_runs : null,
         hasManualResult: manual.has(row.id),
@@ -421,5 +643,66 @@ export async function listLeagueGames(
     return serviceOk({ games });
   } catch (error) {
     return failed('listLeagueGames', `league=${leagueId}`, actorUserId, error);
+  }
+}
+
+// ── Seasons ──────────────────────────────────────────────────────────────────
+
+const SEASON_NAME = /^(\S+) (\d{4})$/;
+
+/** Newest first: by year, then term (Fall after Summer after Spring); other names last, A–Z. */
+function compareSeasons(a: string, b: string): number {
+  const rank = (name: string): [number, number] | null => {
+    const match = SEASON_NAME.exec(name);
+    const term = match ? (SEASON_TERMS as readonly string[]).indexOf(match[1]) : -1;
+    return match && term >= 0 ? [Number(match[2]), term] : null;
+  };
+  const [rankA, rankB] = [rank(a), rank(b)];
+  if (rankA && rankB) return rankB[0] - rankA[0] || rankB[1] - rankA[1];
+  if (rankA || rankB) return rankA ? -1 : 1;
+  return a.localeCompare(b);
+}
+
+/** The seasons the league has games in, plus its current season, for the season filter. */
+export async function listLeagueGameSeasons(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<{ seasons: string[]; currentSeason: string | null }>> {
+  const parsed = listLeagueGamesInputSchema.pick({ leagueId: true }).strict().safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { leagueId } = parsed.data;
+
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: false });
+  if (!access.ok) return access;
+
+  try {
+    const seasons = new Set<string>();
+    for (let from = 0; ; ) {
+      const { data, error } = await db
+        .from('league_games')
+        .select('season')
+        .eq('league_id', leagueId)
+        .order('id', { ascending: true })
+        .range(from, from + SEASON_PAGE - 1);
+      if (error) throw error;
+      const page = (data ?? []) as { season: string }[];
+      if (page.length === 0) break;
+      for (const row of page) seasons.add(row.season);
+      from += page.length;
+    }
+
+    const { data: league, error: leagueError } = await db
+      .from('leagues')
+      .select('current_season')
+      .eq('id', leagueId)
+      .maybeSingle();
+    if (leagueError) throw leagueError;
+    const currentSeason = (league?.current_season as string | null | undefined)?.trim() || null;
+    if (currentSeason) seasons.add(currentSeason);
+
+    return serviceOk({ seasons: [...seasons].sort(compareSeasons), currentSeason });
+  } catch (error) {
+    return failed('listLeagueGameSeasons', `league=${leagueId}`, actorUserId, error);
   }
 }

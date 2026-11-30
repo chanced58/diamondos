@@ -1,7 +1,9 @@
 /**
  * GET: the league's scheduled games (optional `?season=`, else every season),
  * each with teams, venue, status and score. League staff.
- * POST: schedule a game. Body: `{ homeTeamId, awayTeamId, date, time, timeZone, venueName? }`.
+ * POST: schedule a game. Body: `{ homeTeamId, awayTeamId, date, time, fieldId?, timeZone?,
+ * venueName?, durationMinutes?, season? }` (a time zone is required without a field; a field
+ * brings its own zone and venue). The body is passed to the service as is.
  * Responds 201 `{ leagueGameId, homeGameId, awayGameId }`. League admins only.
  * Same services as the web /league/admin/games page.
  */

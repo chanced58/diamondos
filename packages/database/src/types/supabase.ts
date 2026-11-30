@@ -1724,6 +1724,9 @@ export type Database = {
           away_team_id: string
           created_at: string
           created_by: string | null
+          duration_minutes: number
+          ends_at: string
+          field_id: string | null
           home_game_id: string | null
           home_runs: number | null
           home_team_id: string
@@ -1742,6 +1745,9 @@ export type Database = {
           away_team_id: string
           created_at?: string
           created_by?: string | null
+          duration_minutes?: number
+          ends_at?: string
+          field_id?: string | null
           home_game_id?: string | null
           home_runs?: number | null
           home_team_id: string
@@ -1760,6 +1766,9 @@ export type Database = {
           away_team_id?: string
           created_at?: string
           created_by?: string | null
+          duration_minutes?: number
+          ends_at?: string
+          field_id?: string | null
           home_game_id?: string | null
           home_runs?: number | null
           home_team_id?: string
@@ -1785,6 +1794,13 @@ export type Database = {
             columns: ["away_team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_games_field_id_fkey"
+            columns: ["field_id"]
+            isOneToOne: false
+            referencedRelation: "playing_fields"
             referencedColumns: ["id"]
           },
           {
@@ -2038,6 +2054,112 @@ export type Database = {
             columns: ["player_id"]
             isOneToOne: false
             referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      league_schedule_draft_games: {
+        Row: {
+          away_team_id: string
+          draft_id: string
+          duration_minutes: number
+          field_id: string | null
+          home_team_id: string
+          id: string
+          starts_at: string
+        }
+        Insert: {
+          away_team_id: string
+          draft_id: string
+          duration_minutes: number
+          field_id?: string | null
+          home_team_id: string
+          id?: string
+          starts_at: string
+        }
+        Update: {
+          away_team_id?: string
+          draft_id?: string
+          duration_minutes?: number
+          field_id?: string | null
+          home_team_id?: string
+          id?: string
+          starts_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_schedule_draft_games_away_team_id_fkey"
+            columns: ["away_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_schedule_draft_games_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "league_schedule_drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_schedule_draft_games_field_id_fkey"
+            columns: ["field_id"]
+            isOneToOne: false
+            referencedRelation: "playing_fields"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_schedule_draft_games_home_team_id_fkey"
+            columns: ["home_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      league_schedule_drafts: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          league_id: string
+          published_at: string | null
+          revision: number
+          season: string
+          settings: Json
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id: string
+          published_at?: string | null
+          revision?: number
+          season: string
+          settings: Json
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id?: string
+          published_at?: string | null
+          revision?: number
+          season?: string
+          settings?: Json
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_schedule_drafts_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
             referencedColumns: ["id"]
           },
         ]
@@ -3590,6 +3712,75 @@ export type Database = {
             columns: ["team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      playing_fields: {
+        Row: {
+          address: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          latitude: number | null
+          league_id: string | null
+          longitude: number | null
+          name: string
+          notes: string | null
+          organization_id: string | null
+          park_name: string | null
+          place_id: string | null
+          time_zone: string
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          latitude?: number | null
+          league_id?: string | null
+          longitude?: number | null
+          name: string
+          notes?: string | null
+          organization_id?: string | null
+          park_name?: string | null
+          place_id?: string | null
+          time_zone: string
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          latitude?: number | null
+          league_id?: string | null
+          longitude?: number | null
+          name?: string
+          notes?: string | null
+          organization_id?: string | null
+          park_name?: string | null
+          place_id?: string | null
+          time_zone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "playing_fields_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "playing_fields_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -5593,6 +5784,17 @@ export type Database = {
           last_success_at: string
         }[]
       }
+      create_league_games: {
+        Args: {
+          p_actor: string
+          p_draft_id?: string
+          p_expected_revision?: number
+          p_games: Json
+          p_league_id: string
+          p_season: string
+        }
+        Returns: Json
+      }
       create_tournament: {
         Args: { p_input: Json }
         Returns: {
@@ -5600,6 +5802,15 @@ export type Database = {
           team_id: string
           tournament_id: string
         }[]
+      }
+      deactivate_playing_field: { Args: { p_field_id: string }; Returns: Json }
+      discard_league_schedule_draft: {
+        Args: {
+          p_draft_id: string
+          p_expected_revision: number
+          p_league_id: string
+        }
+        Returns: Json
       }
       find_auth_user_id_by_email: { Args: { p_email: string }; Returns: string }
       fn_commit_historical_player_stats: {
@@ -5856,6 +6067,10 @@ export type Database = {
         Args: { p_game_id: string; p_user_id: string }
         Returns: boolean
       }
+      can_league_use_field: {
+        Args: { p_league_id: string; p_field_id: string }
+        Returns: boolean
+      }
       can_manage_league_placeholder: {
         Args: {
           p_placeholder_game_id: string
@@ -5923,9 +6138,32 @@ export type Database = {
         Args: { p_game_id: string }
         Returns: undefined
       }
+      remove_league_schedule_draft_game: {
+        Args: { p_draft_game_id: string; p_draft_id?: string; p_league_id: string }
+        Returns: Json
+      }
+      replace_league_schedule_draft: {
+        Args: {
+          p_actor: string
+          p_games: Json
+          p_league_id: string
+          p_season: string
+          p_settings: Json
+        }
+        Returns: Json
+      }
       resolve_compliance_rule_for_player: {
         Args: { p_game_date?: string; p_player_id: string }
         Returns: string
+      }
+      save_league_schedule_draft_game: {
+        Args: {
+          p_draft_game_id: string
+          p_draft_id?: string
+          p_game: Json
+          p_league_id: string
+        }
+        Returns: Json
       }
       server_time: { Args: never; Returns: string }
       set_reconciliation_override: {
@@ -5950,6 +6188,18 @@ export type Database = {
       sync_organization_league_staff: {
         Args: { p_league_id: string }
         Returns: undefined
+      }
+      update_league_game: {
+        Args: {
+          p_changes: Json
+          p_game_changes: Json
+          p_league_game_id: string
+        }
+        Returns: undefined
+      }
+      update_playing_field: {
+        Args: { p_changes: Json; p_field_id: string }
+        Returns: Json
       }
     }
     Enums: {

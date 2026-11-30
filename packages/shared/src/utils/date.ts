@@ -6,15 +6,32 @@
  * game-local wall-clock time. Omitting it keeps the host's local zone.
  */
 
+/**
+ * Building an Intl.DateTimeFormat is slow, so valid zone names and one formatter
+ * per zone are kept. Zone names can come from request input and match
+ * case-insensitively, so only valid names are kept and each cache is emptied
+ * once it reaches this many entries.
+ */
+const ZONE_CACHE_LIMIT = 500;
+const validZones = new Set<string>();
+
+/** Entry counts of this module's zone caches, for tests. */
+export function timeZoneCacheSizes(): { validZones: number; formatters: number } {
+  return { validZones: validZones.size, formatters: wallClockFormatters.size };
+}
+
 /** True when `tz` is an IANA zone name the runtime's Intl data recognises. */
 export function isValidTimeZone(tz: unknown): tz is string {
   if (typeof tz !== 'string' || tz === '') return false;
+  if (validZones.has(tz)) return true;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
   } catch {
     return false;
   }
+  if (validZones.size >= ZONE_CACHE_LIMIT) validZones.clear();
+  validZones.add(tz);
+  return true;
 }
 
 function zoneOption(timeZone: string | null | undefined): { timeZone?: string } {
@@ -48,16 +65,30 @@ export function formatInTimeZone(
 
 type WallClock = { year: number; month: number; day: number; hour: number; minute: number };
 
+// One formatter per zone (see ZONE_CACHE_LIMIT): the schedule generator converts
+// thousands of instants.
+const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = wallClockFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    if (wallClockFormatters.size >= ZONE_CACHE_LIMIT) wallClockFormatters.clear();
+    wallClockFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function wallClockIn(utcMs: number, timeZone: string): WallClock {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).formatToParts(new Date(utcMs));
+  const parts = wallClockFormatter(timeZone).formatToParts(new Date(utcMs));
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour') % 24, minute: get('minute') };
 }

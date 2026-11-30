@@ -5,12 +5,17 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { OrganizationOverview } from '@baseball/shared';
+import type { PlayingField } from '@/lib/services/playing-fields/playing-fields';
+import { FieldList } from '@/components/fields/FieldList';
 import { setActiveLeagueAction } from '@/lib/league-admin/active-league-actions';
 import {
   addOrganizationAdminAction,
+  createOrganizationFieldAction,
   createOrganizationLeagueAction,
+  deactivateOrganizationFieldAction,
   removeOrganizationAdminAction,
   updateOrganizationAction,
+  updateOrganizationFieldAction,
 } from './actions';
 
 const CARD = 'bg-white rounded-xl border border-gray-200 overflow-hidden';
@@ -24,7 +29,18 @@ function leagueTypeLabel(leagueType: string | null): string {
   return leagueType.charAt(0).toUpperCase() + leagueType.slice(1);
 }
 
-export function OrganizationOverviewClient({ overview }: { overview: OrganizationOverview }): JSX.Element {
+interface OrganizationOverviewClientProps {
+  overview: OrganizationOverview;
+  /** The league the Fields card acts through; null while the organization has none. */
+  fieldsLeagueId: string | null;
+  fields: PlayingField[];
+}
+
+export function OrganizationOverviewClient({
+  overview,
+  fieldsLeagueId,
+  fields,
+}: OrganizationOverviewClientProps): JSX.Element {
   const { organization, leagues, admins } = overview;
   const router = useRouter();
   const [isPending, setIsPending] = useState(false);
@@ -248,6 +264,28 @@ export function OrganizationOverviewClient({ overview }: { overview: Organizatio
             </div>
             <button type="submit" disabled={isPending} className={PRIMARY_BUTTON}>Add league</button>
           </form>
+        </div>
+      </section>
+
+      <section className={CARD}>
+        <div className={CARD_HEADER}>
+          <h2 className="font-semibold text-gray-900">Fields</h2>
+          <p className="text-xs text-gray-500">Shared with every league in {organization.name}</p>
+        </div>
+        <div className="p-6">
+          {fieldsLeagueId ? (
+            <FieldList
+              fields={fields}
+              canEdit
+              onCreate={(values) => createOrganizationFieldAction(orgSlug, { leagueId: fieldsLeagueId, ...values })}
+              onUpdate={(fieldId, values) =>
+                updateOrganizationFieldAction(orgSlug, { leagueId: fieldsLeagueId, fieldId, ...values })
+              }
+              onDeactivate={(fieldId) => deactivateOrganizationFieldAction(orgSlug, { leagueId: fieldsLeagueId, fieldId })}
+            />
+          ) : (
+            <p className="text-sm text-gray-400">Add a league to manage fields.</p>
+          )}
         </div>
       </section>
 

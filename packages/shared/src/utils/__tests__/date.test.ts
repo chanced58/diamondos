@@ -3,6 +3,7 @@ import {
   formatInTimeZone,
   formatTime,
   isValidTimeZone,
+  timeZoneCacheSizes,
   utcToZonedDateTime,
   zonedDateTimeToUtc,
 } from '../date';
@@ -93,5 +94,32 @@ describe('isValidTimeZone', () => {
     expect(isValidTimeZone('Mars/Olympus')).toBe(false);
     expect(isValidTimeZone('')).toBe(false);
     expect(isValidTimeZone(null)).toBe(false);
+  });
+});
+
+describe('time zone caches', () => {
+  /** Distinct spellings of one zone: zone names match case-insensitively. */
+  function spellingsOf(zone: string, count: number): string[] {
+    return Array.from({ length: count }, (_, index) =>
+      [...zone]
+        .map((char, position) => ((index >> position) & 1 ? char.toUpperCase() : char.toLowerCase()))
+        .join(''),
+    );
+  }
+
+  it('does not keep strings that are not zones', () => {
+    const before = timeZoneCacheSizes();
+    for (let index = 0; index < 50; index += 1) expect(isValidTimeZone(`Not/A_Zone_${index}`)).toBe(false);
+    expect(timeZoneCacheSizes()).toEqual(before);
+  });
+
+  it('stays bounded however many spellings it is given, with the same answers', () => {
+    for (const spelling of spellingsOf('america/chicago', 1200)) {
+      expect(isValidTimeZone(spelling)).toBe(true);
+      expect(utcToZonedDateTime('2026-04-11T02:00:00.000Z', spelling)).toEqual({ date: '2026-04-10', time: '21:00' });
+    }
+    const sizes = timeZoneCacheSizes();
+    expect(sizes.validZones).toBeLessThanOrEqual(500);
+    expect(sizes.formatters).toBeLessThanOrEqual(500);
   });
 });
