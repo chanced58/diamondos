@@ -53,8 +53,11 @@ export interface OpenDraft {
   id: string;
   season: string;
   settings: ScheduleSettings;
-  /** `updated_at`, advanced by every change to the draft or its games (see `touchDraft`). */
-  revision: string;
+  /**
+   * `league_schedule_drafts.revision`, bumped by the database functions that write the draft or
+   * its games; publish and discard send back the one the admin reviewed.
+   */
+  revision: number;
 }
 
 /** A draft game; `fieldId` is '' when its field was deleted. */
@@ -120,72 +123,25 @@ export function parseStoredSettings(raw: unknown): ScheduleSettings {
   return parsed.data;
 }
 
-/** The open draft's id, without reading its settings (discard and remove work on any draft). */
-export async function loadOpenDraftId(
-  db: SupabaseClient,
-  leagueId: string,
-): Promise<string | null> {
-  const { data, error } = await db
-    .from('league_schedule_drafts')
-    .select('id')
-    .eq('league_id', leagueId)
-    .eq('status', 'draft')
-    .maybeSingle();
-  if (error) throw error;
-  return data ? (data as { id: string }).id : null;
-}
-
 export async function loadOpenDraft(
   db: SupabaseClient,
   leagueId: string,
 ): Promise<OpenDraft | null> {
   const { data, error } = await db
     .from('league_schedule_drafts')
-    .select('id, season, settings, updated_at')
+    .select('id, season, settings, revision')
     .eq('league_id', leagueId)
     .eq('status', 'draft')
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as { id: string; season: string; settings: unknown; updated_at: string };
+  const row = data as { id: string; season: string; settings: unknown; revision: number };
   return {
     id: row.id,
     season: row.season,
     settings: parseStoredSettings(row.settings),
-    revision: row.updated_at,
+    revision: row.revision,
   };
-}
-
-/** The draft's current revision, or null once it is no longer open. */
-export async function loadOpenDraftRevision(
-  db: SupabaseClient,
-  draftId: string,
-): Promise<string | null> {
-  const { data, error } = await db
-    .from('league_schedule_drafts')
-    .select('updated_at')
-    .eq('id', draftId)
-    .eq('status', 'draft')
-    .maybeSingle();
-  if (error) throw error;
-  return data ? (data as { updated_at: string }).updated_at : null;
-}
-
-/**
- * Advances an open draft's revision (its `updated_at`; the table's trigger sets
- * it on any update). Every draft-game write calls it before and after the
- * write, so a publish or discard of the revision an admin reviewed refuses a
- * draft that changed since. False when the draft is no longer open.
- */
-export async function touchDraft(db: SupabaseClient, draftId: string): Promise<boolean> {
-  const { data, error } = await db
-    .from('league_schedule_drafts')
-    .update({ updated_at: new Date().toISOString() })
-    .eq('id', draftId)
-    .eq('status', 'draft')
-    .select('id');
-  if (error) throw error;
-  return Array.isArray(data) && data.length > 0;
 }
 
 /** The settings of the league's latest published or discarded draft, for a new run. */

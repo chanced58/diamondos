@@ -116,15 +116,16 @@ export type LeagueIdInput = z.infer<typeof leagueIdInputSchema>;
 
 /**
  * Publish and discard of the open draft. `draftId` and `revision` (the draft's
- * `updated_at` as the builder loaded it) name the draft the admin reviewed; the
- * service refuses when the open draft is another one or has changed since.
- * Both optional, so older callers still work.
+ * `league_schedule_drafts.revision` as the builder loaded it, bumped by every
+ * write to the draft) name the draft the admin reviewed; the database refuses
+ * when the open draft is another one or has changed since. Both optional, so
+ * older callers still work.
  */
 export const draftActionInputSchema = z
   .object({
     leagueId: uuid,
     draftId: uuid.optional(),
-    revision: z.string().min(1).max(64).optional(),
+    revision: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type DraftActionInput = z.infer<typeof draftActionInputSchema>;

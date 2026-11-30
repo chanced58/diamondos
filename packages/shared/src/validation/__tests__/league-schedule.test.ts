@@ -1,6 +1,10 @@
 import { createLeagueGameInputSchema, updateLeagueGameInputSchema } from '../league-games';
 import { createPlayingFieldInputSchema, updatePlayingFieldInputSchema } from '../playing-fields';
-import { draftGameInputSchema, scheduleSettingsSchema } from '../league-schedule';
+import {
+  draftActionInputSchema,
+  draftGameInputSchema,
+  scheduleSettingsSchema,
+} from '../league-schedule';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -119,6 +123,21 @@ describe('draftGameInputSchema', () => {
   it('should reject a team playing itself', () => {
     expect(draftGameInputSchema.safeParse({ ...draft, awayTeamId: id(2) }).success).toBe(false);
     expect(draftGameInputSchema.safeParse(draft).success).toBe(true);
+  });
+});
+
+describe('draftActionInputSchema', () => {
+  it('should take the reviewed draft and its integer revision, both optional', () => {
+    expect(
+      draftActionInputSchema.safeParse({ leagueId: id(1), draftId: id(2), revision: 0 }).success,
+    ).toBe(true);
+    expect(draftActionInputSchema.safeParse({ leagueId: id(1) }).success).toBe(true);
+  });
+
+  it('should reject a revision that is not a non-negative integer', () => {
+    for (const revision of ['3', -1, 1.5]) {
+      expect(draftActionInputSchema.safeParse({ leagueId: id(1), revision }).success).toBe(false);
+    }
   });
 });
 

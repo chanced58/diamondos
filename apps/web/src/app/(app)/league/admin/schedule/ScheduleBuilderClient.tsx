@@ -141,7 +141,7 @@ export function ScheduleBuilderClient({
   const reviewed = {
     leagueId,
     draftId: view.draftId,
-    ...(view.revision ? { revision: view.revision } : {}),
+    ...(view.revision !== null ? { revision: view.revision } : {}),
   };
 
   async function discard(): Promise<void> {

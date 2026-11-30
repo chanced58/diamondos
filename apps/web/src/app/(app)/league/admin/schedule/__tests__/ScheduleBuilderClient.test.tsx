@@ -64,7 +64,8 @@ const settings: ScheduleSettings = {
 };
 
 const DRAFT = '13131313-1313-4313-8313-131313131313';
-const REVISION = '2026-11-30T12:00:00.123456+00:00';
+// The first revision a draft gets, so a falsy check would drop it.
+const REVISION = 0;
 
 const view: ScheduleDraftView = {
   draftId: DRAFT,
