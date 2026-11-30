@@ -25,10 +25,15 @@ jest.mock('@react-google-maps/api', () => ({
   },
 }));
 
-function renderInForm(defaultValue?: string) {
+function renderInForm(defaultValue?: string, forgetPlaceOnEdit?: boolean) {
   render(
     <form aria-label="venue form">
-      <AddressAutocomplete name="venue" placeholder="Search" defaultValue={defaultValue} />
+      <AddressAutocomplete
+        name="venue"
+        placeholder="Search"
+        defaultValue={defaultValue}
+        forgetPlaceOnEdit={forgetPlaceOnEdit}
+      />
     </form>,
   );
   return () =>
@@ -50,8 +55,28 @@ beforeEach(() => {
 });
 
 describe('AddressAutocomplete', () => {
-  it('should forget a picked place once the address is typed over', () => {
+  it('should keep a picked place when the venue label is edited', () => {
     const values = renderInForm();
+    pick({
+      name: 'Riverside Park',
+      formatted_address: '1 River Rd, Boise',
+      place_id: 'place-a',
+      geometry: { location: { lat: () => 43.6, lng: () => -116.2 } },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Search'), {
+      target: { value: 'Riverside Park – Field 2' },
+    });
+    expect(values()).toEqual({
+      venue: 'Riverside Park – Field 2',
+      venue_address: '1 River Rd, Boise',
+      venue_latitude: '43.6',
+      venue_longitude: '-116.2',
+      venue_place_id: 'place-a',
+    });
+  });
+
+  it('should forget a picked place once the address is typed over, when asked to', () => {
+    const values = renderInForm(undefined, true);
     pick({
       name: 'Riverside Park',
       formatted_address: '1 River Rd, Boise',

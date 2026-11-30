@@ -110,7 +110,12 @@ export function FieldForm({ field, onSubmit, onDone }: FieldFormProps): JSX.Elem
         </label>
         <div className="text-xs text-gray-600 space-y-1 sm:col-span-2">
           <span className="block">Address</span>
-          <AddressAutocomplete name="venue" placeholder="Search for the park or address" defaultValue={field?.address ?? ''} />
+          <AddressAutocomplete
+            name="venue"
+            placeholder="Search for the park or address"
+            defaultValue={field?.address ?? ''}
+            forgetPlaceOnEdit
+          />
         </div>
         <label className="text-xs text-gray-600 space-y-1 block sm:col-span-2">
           Notes (optional)

@@ -4,8 +4,21 @@ import type { PlayingField } from '@/lib/services/playing-fields/playing-fields'
 import { FieldList } from '../FieldList';
 
 jest.mock('@/components/maps/AddressAutocomplete', () => ({
-  AddressAutocomplete: ({ name, defaultValue }: { name: string; defaultValue?: string }) => (
-    <input aria-label="Address" name={name} defaultValue={defaultValue} />
+  AddressAutocomplete: ({
+    name,
+    defaultValue,
+    forgetPlaceOnEdit,
+  }: {
+    name: string;
+    defaultValue?: string;
+    forgetPlaceOnEdit?: boolean;
+  }) => (
+    <input
+      aria-label="Address"
+      name={name}
+      defaultValue={defaultValue}
+      data-forget-place={forgetPlaceOnEdit ? 'yes' : 'no'}
+    />
   ),
 }));
 
@@ -135,5 +148,19 @@ describe('FieldForm editing', () => {
     await act(async () => finish(null));
     expect(screen.getByDisplayValue('Field 2')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save field' })).toBeTruthy();
+  });
+
+  it('should ask the address search to forget a picked place once the address is retyped', () => {
+    render(
+      <FieldList
+        fields={FIELDS}
+        canEdit
+        onCreate={jest.fn()}
+        onUpdate={jest.fn()}
+        onDeactivate={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.getByLabelText('Address').getAttribute('data-forget-place')).toBe('yes');
   });
 });
