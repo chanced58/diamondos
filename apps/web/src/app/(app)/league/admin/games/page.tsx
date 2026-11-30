@@ -6,7 +6,8 @@ import { createClient } from '@supabase/supabase-js';
 import { getLeagueTeams } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
-import { listLeagueGames } from '@/lib/services/league-games/league-games';
+import { listLeagueGames, listLeagueGameSeasons } from '@/lib/services/league-games/league-games';
+import { listPlayingFields } from '@/lib/services/playing-fields/playing-fields';
 import { listUnmatchedPlaceholders } from '@/lib/services/league-games/placeholders';
 import { LeagueGamesClient } from './LeagueGamesClient';
 
@@ -15,7 +16,7 @@ export const metadata: Metadata = { title: 'League Games' };
 export default async function LeagueGamesPage({
   searchParams,
 }: {
-  searchParams: { leagueId?: string };
+  searchParams: { leagueId?: string; season?: string };
 }): Promise<JSX.Element | null> {
   const supabase = createServerClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -27,10 +28,9 @@ export default async function LeagueGamesPage({
 
   const { data: settings } = await db
     .from('leagues')
-    .select('schedules_games, current_season')
+    .select('schedules_games')
     .eq('id', league.id)
     .maybeSingle();
-  const season = (settings?.current_season as string | null | undefined)?.trim() || null;
 
   if (settings?.schedules_games !== true) {
     return (
@@ -44,11 +44,20 @@ export default async function LeagueGamesPage({
     );
   }
 
-  const [games, unmatched, members] = await Promise.all([
-    season ? listLeagueGames(db, user.id, { leagueId: league.id, season }) : null,
+  const [seasonsResult, unmatched, members, fieldsResult] = await Promise.all([
+    listLeagueGameSeasons(db, user.id, { leagueId: league.id }),
     listUnmatchedPlaceholders(db, user.id, { leagueId: league.id }),
     getLeagueTeams(db, league.id),
+    listPlayingFields(db, user.id, { leagueId: league.id }),
   ]);
+  if (!seasonsResult.ok) redirect('/dashboard');
+
+  const { seasons, currentSeason } = seasonsResult.data;
+  const requestedSeason = searchParams.season?.trim() || null;
+  const season = requestedSeason ?? currentSeason;
+  const seasonOptions = season && !seasons.includes(season) ? [season, ...seasons] : seasons;
+
+  const games = season ? await listLeagueGames(db, user.id, { leagueId: league.id, season }) : null;
   if (games && !games.ok) redirect('/dashboard');
 
   const teams = members
@@ -69,6 +78,8 @@ export default async function LeagueGamesPage({
         key={league.id}
         leagueId={league.id}
         season={season}
+        seasons={seasonOptions}
+        fields={fieldsResult.ok ? fieldsResult.data.fields.map((field) => ({ id: field.id, name: field.displayName })) : []}
         isLeagueAdmin={league.isLeagueAdmin}
         teams={teams}
         games={games?.ok ? games.data.games : []}

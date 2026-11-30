@@ -1,17 +1,24 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type JSX } from 'react';
+import { useState, type FormEvent, type JSX } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { formatDate, formatTime, utcToZonedDateTime } from '@baseball/shared';
 import type { LeagueGameListItem } from '@/lib/services/league-games/league-games';
 import { startGameAction } from '@/app/(app)/games/[gameId]/actions';
 import { cancelLeagueGameAction, createLeagueGameAction, updateLeagueGameAction } from './actions';
 
+interface FieldOption {
+  id: string;
+  name: string;
+}
+
 interface LeagueGamesClientProps {
   leagueId: string;
   season: string | null;
+  seasons: string[];
+  fields: FieldOption[];
   isLeagueAdmin: boolean;
   teams: { id: string; name: string }[];
   games: LeagueGameListItem[];
@@ -22,6 +29,10 @@ const INPUT = 'text-sm rounded-md border border-gray-200 bg-white px-2 py-1';
 const BUTTON = 'text-xs font-medium px-2.5 py-1 rounded-md border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-50';
 const PRIMARY = 'text-sm font-medium px-3 py-1.5 rounded-md bg-brand-700 text-white hover:bg-brand-600 disabled:opacity-50';
 const LINK = 'text-xs font-medium text-brand-700 hover:underline';
+
+const NO_VENUE = '';
+const OTHER_VENUE = '__other__';
+const DEFAULT_DURATION_MINUTES = 120;
 
 const STATUS_LABEL: Record<string, string> = {
   scheduled: 'Scheduled',
@@ -46,6 +57,64 @@ function scoreLabel(game: LeagueGameListItem): string {
   return `${game.awayRuns}–${game.homeRuns}`;
 }
 
+interface VenueChoice {
+  /** '' (no venue), OTHER_VENUE, or a field id. */
+  selection: string;
+  typedVenue: string;
+}
+
+/** The venue keys to send: a field, a typed venue, or neither. */
+function venueInput(choice: VenueChoice): { fieldId?: string; venueName?: string } {
+  if (choice.selection === NO_VENUE) return {};
+  if (choice.selection === OTHER_VENUE) {
+    const typed = choice.typedVenue.trim();
+    return typed ? { venueName: typed } : {};
+  }
+  return { fieldId: choice.selection };
+}
+
+function VenuePicker({
+  fields,
+  choice,
+  onChange,
+  inactiveField,
+  compact,
+}: {
+  fields: FieldOption[];
+  choice: VenueChoice;
+  onChange: (choice: VenueChoice) => void;
+  /** A field the game is on that is no longer active; shown disabled so the select is not blank. */
+  inactiveField?: FieldOption | null;
+  compact?: boolean;
+}): JSX.Element {
+  const width = compact ? '' : 'w-full';
+  return (
+    <>
+      <select
+        aria-label="Venue"
+        value={choice.selection}
+        onChange={(e) => onChange({ ...choice, selection: e.target.value })}
+        className={`${INPUT} ${width}`}
+      >
+        <option value={NO_VENUE}>No venue</option>
+        {inactiveField ? <option value={inactiveField.id} disabled>{inactiveField.name}</option> : null}
+        {fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
+        <option value={OTHER_VENUE}>Other (type a venue)</option>
+      </select>
+      {choice.selection === OTHER_VENUE ? (
+        <input
+          aria-label="Venue name"
+          placeholder="Venue name"
+          value={choice.typedVenue}
+          maxLength={200}
+          onChange={(e) => onChange({ ...choice, typedVenue: e.target.value })}
+          className={`${INPUT} ${width}`}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function StartButton(): JSX.Element {
   const { pending } = useFormStatus();
   return <button type="submit" disabled={pending} className={`${LINK} disabled:opacity-50`}>{pending ? 'Starting…' : 'Start scoring'}</button>;
@@ -63,17 +132,27 @@ function StartScoringForm({ gameId }: { gameId: string }): JSX.Element {
   );
 }
 
-function AddGameForm({ leagueId, teams, onDone }: { leagueId: string; teams: LeagueGamesClientProps['teams']; onDone: () => void }): JSX.Element {
+function AddGameForm({
+  leagueId,
+  season,
+  teams,
+  fields,
+  onDone,
+}: {
+  leagueId: string;
+  season: string;
+  teams: LeagueGamesClientProps['teams'];
+  fields: FieldOption[];
+  onDone: () => void;
+}): JSX.Element {
   const [homeTeamId, setHomeTeamId] = useState('');
   const [awayTeamId, setAwayTeamId] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
-  const [timeZone, setTimeZone] = useState('');
-  const [venueName, setVenueName] = useState('');
+  const [venue, setVenue] = useState<VenueChoice>({ selection: NO_VENUE, typedVenue: '' });
+  const [durationMinutes, setDurationMinutes] = useState(String(DEFAULT_DURATION_MINUTES));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => setTimeZone(browserTimeZone()), []);
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -85,8 +164,11 @@ function AddGameForm({ leagueId, teams, onDone }: { leagueId: string; teams: Lea
       awayTeamId,
       date,
       time,
-      timeZone,
-      ...(venueName.trim() ? { venueName: venueName.trim() } : {}),
+      season,
+      durationMinutes: Number(durationMinutes),
+      ...venueInput(venue),
+      // A field carries its own time zone; every other venue uses the browser's.
+      ...(venue.selection === NO_VENUE || venue.selection === OTHER_VENUE ? { timeZone: browserTimeZone() } : {}),
     });
     setPending(false);
     if (message) {
@@ -122,13 +204,28 @@ function AddGameForm({ leagueId, teams, onDone }: { leagueId: string; teams: Lea
           <input required type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${INPUT} w-full`} />
         </label>
         <label className="text-xs text-gray-600 space-y-1 block">
-          Time zone
-          <input required value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className={`${INPUT} w-full`} />
+          Length (minutes)
+          <input
+            required
+            type="number"
+            min={30}
+            max={480}
+            step={5}
+            value={durationMinutes}
+            onChange={(e) => setDurationMinutes(e.target.value)}
+            className={`${INPUT} w-full`}
+          />
         </label>
-        <label className="text-xs text-gray-600 space-y-1 block">
-          Venue (optional)
-          <input value={venueName} maxLength={200} onChange={(e) => setVenueName(e.target.value)} className={`${INPUT} w-full`} />
-        </label>
+        <div className="text-xs text-gray-600 space-y-1 block">
+          <span className="block">Venue (optional)</span>
+          <VenuePicker fields={fields} choice={venue} onChange={setVenue} />
+          {fields.length === 0 ? (
+            <span className="block text-gray-500">
+              No fields saved yet.{' '}
+              <Link href={`/league/admin/fields?leagueId=${encodeURIComponent(leagueId)}`} className={LINK}>Add fields</Link>
+            </span>
+          ) : null}
+        </div>
       </div>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       <div className="flex gap-2">
@@ -139,14 +236,40 @@ function AddGameForm({ leagueId, teams, onDone }: { leagueId: string; teams: Lea
   );
 }
 
-function EditGameRow({ game, onDone }: { game: LeagueGameListItem; onDone: () => void }): JSX.Element {
+function initialVenue(game: LeagueGameListItem): VenueChoice {
+  if (game.fieldId) return { selection: game.fieldId, typedVenue: '' };
+  if (game.venueName) return { selection: OTHER_VENUE, typedVenue: game.venueName };
+  return { selection: NO_VENUE, typedVenue: '' };
+}
+
+function EditGameRow({ game, fields, onDone }: { game: LeagueGameListItem; fields: FieldOption[]; onDone: () => void }): JSX.Element {
   const zone = game.timeZone ?? browserTimeZone();
   const current = utcToZonedDateTime(game.scheduledAt, zone);
   const [date, setDate] = useState(current.date);
   const [time, setTime] = useState(current.time);
-  const [venueName, setVenueName] = useState(game.venueName ?? '');
+  const startingVenue = initialVenue(game);
+  const [venue, setVenue] = useState<VenueChoice>(startingVenue);
+  const [durationMinutes, setDurationMinutes] = useState(String(game.durationMinutes));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inactiveField =
+    game.fieldId && !fields.some((field) => field.id === game.fieldId)
+      ? { id: game.fieldId, name: game.venueName ?? 'Saved field' }
+      : null;
+  const venueChanged =
+    venue.selection !== startingVenue.selection || venue.typedVenue.trim() !== startingVenue.typedVenue.trim();
+  const durationChanged = Number(durationMinutes) !== game.durationMinutes;
+
+  /** Only a changed venue control is sent, so an untouched edit leaves the venue alone. */
+  function venueUpdate(): { fieldId?: string | null; venueName?: string | null } {
+    if (!venueChanged) return {};
+    if (venue.selection === NO_VENUE) return { fieldId: null, venueName: null };
+    if (venue.selection === OTHER_VENUE) {
+      const typed = venue.typedVenue.trim();
+      return typed ? { venueName: typed } : { fieldId: null, venueName: null };
+    }
+    return { fieldId: venue.selection };
+  }
 
   async function save(): Promise<void> {
     setPending(true);
@@ -156,7 +279,8 @@ function EditGameRow({ game, onDone }: { game: LeagueGameListItem; onDone: () =>
       date,
       time,
       timeZone: zone,
-      ...(venueName.trim() ? { venueName: venueName.trim() } : {}),
+      ...venueUpdate(),
+      ...(durationChanged ? { durationMinutes: Number(durationMinutes) } : {}),
     });
     setPending(false);
     if (message) {
@@ -170,7 +294,17 @@ function EditGameRow({ game, onDone }: { game: LeagueGameListItem; onDone: () =>
     <div className="flex flex-wrap items-center gap-2">
       <input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
       <input type="time" aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)} className={INPUT} />
-      <input aria-label="Venue" placeholder="Venue" value={venueName} maxLength={200} onChange={(e) => setVenueName(e.target.value)} className={INPUT} />
+      <VenuePicker fields={fields} choice={venue} onChange={setVenue} inactiveField={inactiveField} compact />
+      <input
+        type="number"
+        aria-label="Length (minutes)"
+        min={30}
+        max={480}
+        step={5}
+        value={durationMinutes}
+        onChange={(e) => setDurationMinutes(e.target.value)}
+        className={`${INPUT} w-20`}
+      />
       <button type="button" disabled={pending} onClick={save} className={BUTTON}>{pending ? 'Saving…' : 'Save'}</button>
       <button type="button" onClick={onDone} className={BUTTON}>Close</button>
       {error ? <span role="alert" className="text-xs text-red-600">{error}</span> : null}
@@ -178,7 +312,7 @@ function EditGameRow({ game, onDone }: { game: LeagueGameListItem; onDone: () =>
   );
 }
 
-function GameRow({ game, isLeagueAdmin }: { game: LeagueGameListItem; isLeagueAdmin: boolean }): JSX.Element {
+function GameRow({ game, fields, isLeagueAdmin }: { game: LeagueGameListItem; fields: FieldOption[]; isLeagueAdmin: boolean }): JSX.Element {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -203,7 +337,9 @@ function GameRow({ game, isLeagueAdmin }: { game: LeagueGameListItem; isLeagueAd
     <tr className="border-t border-gray-100 align-top">
       <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">
         {formatDate(game.scheduledAt, game.timeZone)}
-        <div className="text-xs text-gray-500">{formatTime(game.scheduledAt, game.timeZone)}</div>
+        <div className="text-xs text-gray-500">
+          {formatTime(game.scheduledAt, game.timeZone)} · {game.durationMinutes} min
+        </div>
       </td>
       <td className="px-3 py-2 text-sm text-gray-900">{game.home.name}</td>
       <td className="px-3 py-2 text-sm text-gray-900">{game.away.name}</td>
@@ -215,7 +351,7 @@ function GameRow({ game, isLeagueAdmin }: { game: LeagueGameListItem; isLeagueAd
       <td className="px-3 py-2 text-sm text-gray-900 whitespace-nowrap">{scoreLabel(game)}</td>
       <td className="px-3 py-2 space-y-1">
         {editing ? (
-          <EditGameRow game={game} onDone={() => { setEditing(false); router.refresh(); }} />
+          <EditGameRow game={game} fields={fields} onDone={() => { setEditing(false); router.refresh(); }} />
         ) : (
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             {editable ? <button type="button" className={LINK} onClick={() => setEditing(true)}>Edit time/venue</button> : null}
@@ -244,8 +380,17 @@ function GameRow({ game, isLeagueAdmin }: { game: LeagueGameListItem; isLeagueAd
   );
 }
 
-export function LeagueGamesClient({ leagueId, season, isLeagueAdmin, teams, games, unmatchedCount }: LeagueGamesClientProps): JSX.Element {
+export function LeagueGamesClient({ leagueId, season, seasons, fields, isLeagueAdmin, teams, games, unmatchedCount }: LeagueGamesClientProps): JSX.Element {
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  function chooseSeason(next: string): void {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('leagueId', leagueId);
+    params.set('season', next);
+    router.push(`/league/admin/games?${params.toString()}`);
+  }
+
   const [adding, setAdding] = useState(false);
 
   return (
@@ -258,8 +403,16 @@ export function LeagueGamesClient({ leagueId, season, isLeagueAdmin, teams, game
           <button type="button" className={PRIMARY} onClick={() => setAdding(true)}>Add game</button>
         ) : null}
       </div>
+      {seasons.length > 0 ? (
+        <label className="text-xs text-gray-600 flex items-center gap-2">
+          Season
+          <select value={season ?? ''} onChange={(e) => chooseSeason(e.target.value)} className={INPUT}>
+            {seasons.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+      ) : null}
       {!season ? <p className="text-sm text-gray-500">Set the league&apos;s current season in League Admin before scheduling games.</p> : null}
-      {adding ? <AddGameForm leagueId={leagueId} teams={teams} onDone={() => { setAdding(false); router.refresh(); }} /> : null}
+      {adding && season ? <AddGameForm leagueId={leagueId} season={season} teams={teams} fields={fields} onDone={() => { setAdding(false); router.refresh(); }} /> : null}
       {games.length === 0 ? (
         <p className="text-sm text-gray-500">No league games scheduled for this season.</p>
       ) : (
@@ -277,7 +430,7 @@ export function LeagueGamesClient({ leagueId, season, isLeagueAdmin, teams, game
               </tr>
             </thead>
             <tbody>
-              {games.map((game) => <GameRow key={game.id} game={game} isLeagueAdmin={isLeagueAdmin} />)}
+              {games.map((game) => <GameRow key={game.id} game={game} fields={fields} isLeagueAdmin={isLeagueAdmin} />)}
             </tbody>
           </table>
         </div>
