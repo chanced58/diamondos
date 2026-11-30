@@ -402,6 +402,31 @@ describe('updateLeagueGame', () => {
     expect(gamesUpdate?.filters).toEqual({ id: [HOME_GAME, AWAY_GAME] });
   });
 
+  it('should undo a time change when another edit booked one of the teams meanwhile', async () => {
+    const overlap = {
+      id: 'other-league-game',
+      scheduled_at: '2026-11-11T01:30:00.000Z',
+      ends_at: '2026-11-11T03:30:00.000Z',
+    };
+    const { db, calls } = updateFixture(existing('scheduled'), {
+      // The game, the check before the write (clear), then the check after it.
+      'league_games.select': [existing('scheduled'), { data: [] }, { data: [overlap] }],
+    });
+    expect(
+      await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, time: '18:00' }),
+    ).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'One of these teams already has a game at that time.',
+    });
+    const leagueUpdates = calls.filter((c) => c.table === 'league_games' && c.op === 'update');
+    expect(leagueUpdates.map((c) => c.payload)).toEqual([
+      { scheduled_at: '2026-11-11T01:00:00.000Z', time_zone: 'America/Boise' },
+      { scheduled_at: '2026-11-11T02:00:00.000Z', time_zone: 'America/Boise' },
+    ]);
+    expect(calls.some((c) => c.table === 'games' && c.op === 'update')).toBe(false);
+  });
+
   it('should put the league game back when the team games cannot follow, so a retry redoes it', async () => {
     const before = { field_id: FIELD, venue_name: FIELD_NAME, time_zone: 'America/Chicago' };
     const { db, calls } = updateFixture(existing('scheduled', before), {

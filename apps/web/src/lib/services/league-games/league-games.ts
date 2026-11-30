@@ -474,12 +474,11 @@ export async function updateLeagueGame(
     }
     if (Object.keys(leagueChanges).length === 0) return serviceOk({ leagueGameId: row.id });
 
-    if (timeChanged || input.durationMinutes !== undefined) {
-      const start = Date.parse(scheduledAt);
-      const end = start + (input.durationMinutes ?? row.duration_minutes) * 60_000;
-      if (await teamsDoubleBooked(db, row, start, end)) {
-        return serviceError('conflict', TEAM_DOUBLE_BOOKED);
-      }
+    const movesInTime = timeChanged || input.durationMinutes !== undefined;
+    const start = Date.parse(scheduledAt);
+    const end = start + (input.durationMinutes ?? row.duration_minutes) * 60_000;
+    if (movesInTime && (await teamsDoubleBooked(db, row, start, end))) {
+      return serviceError('conflict', TEAM_DOUBLE_BOOKED);
     }
 
     const { error: leagueGameError } = await db
@@ -491,6 +490,13 @@ export async function updateLeagueGame(
       const refused = refusedWrite<{ leagueGameId: string }>(leagueGameError, fieldName);
       if (refused) return refused;
       throw leagueGameError;
+    }
+    // Checked again once the write is in: nothing locks the teams between the check and the
+    // write, so two edits racing each other each see the other here and back out (at worst
+    // both are refused). Not a lock; a database-side check would close it fully.
+    if (movesInTime && (await teamsDoubleBooked(db, row, start, end))) {
+      await restoreLeagueGame(db, row, leagueChanges, context, actorUserId);
+      return serviceError('conflict', TEAM_DOUBLE_BOOKED);
     }
 
     const gameIds = teamGameIds(row);
