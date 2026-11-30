@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { loadScheduleDraft } from '@/lib/services/league-schedule/schedule-drafts';
+import { DiscardDraftButton } from './DiscardDraftButton';
 import { ScheduleBuilderClient } from './ScheduleBuilderClient';
 
 export const metadata: Metadata = { title: 'Schedule' };
@@ -53,7 +54,30 @@ export default async function LeagueSchedulePage({
   }
 
   const result = await loadScheduleDraft(db, user.id, { leagueId: league.id });
-  if (!result.ok) redirect('/dashboard');
+  if (!result.ok) {
+    if (result.code !== 'failed') redirect('/dashboard');
+    // A failed read (not a refusal), such as a draft whose stored settings no longer load:
+    // say so, and let an admin discard the draft to start again.
+    return (
+      <div className="max-w-3xl mx-auto space-y-3">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">Schedule</h1>
+          <p className="text-sm text-gray-500">{league.name}</p>
+        </div>
+        <p role="alert" className="text-sm text-red-600">
+          The schedule draft could not be loaded. Reload the page to try again.
+        </p>
+        {league.isLeagueAdmin ? (
+          <>
+            <p className="text-sm text-gray-600">
+              If it keeps failing, discard the draft and build a new one.
+            </p>
+            <DiscardDraftButton leagueId={league.id} />
+          </>
+        ) : null}
+      </div>
+    );
+  }
 
   const currentSeason = (settings.current_season as string | null | undefined)?.trim() ?? '';
 

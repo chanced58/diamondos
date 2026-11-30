@@ -26,6 +26,8 @@ interface DraftGameDialogProps {
   fields: PlayingField[];
   onClose: () => void;
   onSaved: () => void;
+  /** Told when a save starts and ends, so the builder holds its other actions meanwhile. */
+  onPendingChange?: (pending: boolean) => void;
 }
 
 export function DraftGameDialog({
@@ -36,6 +38,7 @@ export function DraftGameDialog({
   fields,
   onClose,
   onSaved,
+  onPendingChange,
 }: DraftGameDialogProps): JSX.Element {
   const headingId = useId();
   const [homeTeamId, setHomeTeamId] = useState(initial.homeTeamId);
@@ -70,23 +73,31 @@ export function DraftGameDialog({
       return;
     }
     setPending(true);
+    onPendingChange?.(true);
     setError(null);
-    const result = await saveDraftGameAction({
-      leagueId,
-      ...(initial.draftGameId ? { draftGameId: initial.draftGameId } : {}),
-      homeTeamId,
-      awayTeamId,
-      fieldId,
-      date,
-      time,
-      durationMinutes: Number(duration),
-    });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      const result = await saveDraftGameAction({
+        leagueId,
+        ...(initial.draftGameId ? { draftGameId: initial.draftGameId } : {}),
+        homeTeamId,
+        awayTeamId,
+        fieldId,
+        date,
+        time,
+        durationMinutes: Number(duration),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onSaved();
+    } catch (thrown) {
+      console.error(`[league-schedule] save game failed league=${leagueId}`, thrown);
+      setError('Something went wrong. Please try again.');
+    } finally {
+      setPending(false);
+      onPendingChange?.(false);
     }
-    onSaved();
   }
 
   const teamSelect = (label: string, value: string, onChange: (id: string) => void) => (

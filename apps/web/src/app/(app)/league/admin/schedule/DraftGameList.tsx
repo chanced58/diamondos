@@ -13,6 +13,8 @@ interface DraftGameListProps {
   /** Label unplaced matchups same- or cross-division (division-weighted settings). */
   showDivisions: boolean;
   busyGameId: string | null;
+  /** Another action is running: every row's buttons wait. */
+  disabled: boolean;
   onEdit: (game: DisplayGame) => void;
   onRemove: (game: DisplayGame) => void;
   onPlace: (teamA: string, teamB: string) => void;
@@ -23,13 +25,16 @@ function GameRow({
   teamNames,
   canEdit,
   busy,
+  disabled,
   onEdit,
   onRemove,
 }: {
   display: DisplayGame;
   teamNames: Map<string, string>;
   canEdit: boolean;
+  /** This row is being removed. */
   busy: boolean;
+  disabled: boolean;
   onEdit: () => void;
   onRemove: () => void;
 }): JSX.Element {
@@ -55,10 +60,10 @@ function GameRow({
       </span>
       {canEdit ? (
         <span className="flex gap-2">
-          <button type="button" onClick={onEdit} disabled={busy} className={BUTTON}>
+          <button type="button" onClick={onEdit} disabled={disabled} className={BUTTON}>
             Edit
           </button>
-          <button type="button" onClick={onRemove} disabled={busy} className={DANGER}>
+          <button type="button" onClick={onRemove} disabled={disabled} className={DANGER}>
             {busy ? 'Removing…' : 'Remove'}
           </button>
         </span>
@@ -75,6 +80,7 @@ export function DraftGameList({
   canEdit,
   showDivisions,
   busyGameId,
+  disabled,
   onEdit,
   onRemove,
   onPlace,
@@ -97,6 +103,7 @@ export function DraftGameList({
                   teamNames={teamNames}
                   canEdit={canEdit}
                   busy={busyGameId === display.game.id}
+                  disabled={disabled}
                   onEdit={() => onEdit(display)}
                   onRemove={() => onRemove(display)}
                 />
@@ -131,6 +138,7 @@ export function DraftGameList({
                   <button
                     type="button"
                     onClick={() => onPlace(matchup.teamA, matchup.teamB)}
+                    disabled={disabled}
                     className={BUTTON}
                   >
                     Place

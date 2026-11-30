@@ -22,6 +22,10 @@ interface ScheduleSettingsFormProps {
   divisionCount: number;
   /** Asked before building, when building replaces an open draft. */
   confirmMessage?: string;
+  /** Another builder action is running: building waits for it. */
+  busy?: boolean;
+  /** Told when a build starts and ends, so the builder holds its other actions meanwhile. */
+  onPendingChange?: (pending: boolean) => void;
   onCancel?: () => void;
   onBuilt: () => void;
 }
@@ -34,6 +38,8 @@ export function ScheduleSettingsForm({
   teamCount,
   divisionCount,
   confirmMessage,
+  busy = false,
+  onPendingChange,
   onCancel,
   onBuilt,
 }: ScheduleSettingsFormProps): JSX.Element {
@@ -78,14 +84,22 @@ export function ScheduleSettingsForm({
     }
     if (confirmMessage && !confirm(confirmMessage)) return;
     setPending(true);
+    onPendingChange?.(true);
     setErrors([]);
-    const response = await generateScheduleDraftAction({ leagueId, settings: result.settings });
-    setPending(false);
-    if (!response.ok) {
-      setErrors([response.error]);
-      return;
+    try {
+      const response = await generateScheduleDraftAction({ leagueId, settings: result.settings });
+      if (!response.ok) {
+        setErrors([response.error]);
+        return;
+      }
+      onBuilt();
+    } catch (thrown) {
+      console.error(`[league-schedule] build failed league=${leagueId}`, thrown);
+      setErrors(['Something went wrong. Please try again.']);
+    } finally {
+      setPending(false);
+      onPendingChange?.(false);
     }
-    onBuilt();
   }
 
   return (
@@ -286,11 +300,15 @@ export function ScheduleSettingsForm({
       ) : null}
       {blockedReason ? <p className="text-sm text-gray-600">{blockedReason}</p> : null}
       <div className="flex items-center gap-2">
-        <button type="submit" disabled={pending || blockedReason !== null} className={PRIMARY}>
+        <button
+          type="submit"
+          disabled={pending || busy || blockedReason !== null}
+          className={PRIMARY}
+        >
           {pending ? 'Building…' : 'Build draft'}
         </button>
         {onCancel ? (
-          <button type="button" onClick={onCancel} disabled={pending} className={BUTTON}>
+          <button type="button" onClick={onCancel} disabled={pending || busy} className={BUTTON}>
             Cancel
           </button>
         ) : null}

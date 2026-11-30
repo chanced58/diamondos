@@ -50,7 +50,8 @@ import {
  * hand, then published as league games in one database call. Draft games book
  * nothing, so every load and the publish check them against live games. League
  * admins generate, edit, discard and publish; any league staff read. Reads live
- * in `schedule-data.ts`. Shared by the web actions and the mobile routes.
+ * in `schedule-data.ts`. Called by the web schedule builder's actions and page
+ * (there are no mobile routes for it yet).
  */
 
 const AREA = 'league.schedule';

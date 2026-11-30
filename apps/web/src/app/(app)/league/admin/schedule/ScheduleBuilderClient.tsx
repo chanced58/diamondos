@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type JSX } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { ScheduleDraftView } from '@/lib/services/league-schedule/schedule-drafts';
 import {
   discardScheduleDraftAction,
@@ -24,6 +25,11 @@ interface ScheduleBuilderClientProps {
 }
 
 const RERUN_CONFIRM = 'Re-running replaces this draft, including your changes.';
+const SOMETHING_WRONG = 'Something went wrong. Please try again.';
+const PUBLISH_UNKNOWN = 'Reload to see whether the schedule was published.';
+
+/** The one action the builder runs at a time; every control waits while it runs. */
+type PendingAction = 'build' | 'save' | 'remove' | 'discard' | 'publish';
 
 type DialogState = { title: string; initial: DraftGameDraft } | null;
 
@@ -38,10 +44,11 @@ export function ScheduleBuilderClient({
   currentSeason,
   view,
 }: ScheduleBuilderClientProps): JSX.Element {
+  const router = useRouter();
   const [rerunOpen, setRerunOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [busyGameId, setBusyGameId] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<'discard' | 'publish' | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<{ gamesCreated: number; season: string } | null>(null);
 
@@ -54,6 +61,9 @@ export function ScheduleBuilderClient({
   const settings = view.settings;
   const blockingCount = view.games.filter((game) => game.check.blocking !== null).length;
   const gameCount = view.games.length;
+  const busy = pendingAction !== null;
+  const trackPending = (action: PendingAction) => (pending: boolean) =>
+    setPendingAction(pending ? action : null);
 
   const settingsForm = (
     <ScheduleSettingsForm
@@ -64,6 +74,8 @@ export function ScheduleBuilderClient({
       teamCount={view.teams.length}
       divisionCount={view.divisions.length}
       confirmMessage={view.draftId ? RERUN_CONFIRM : undefined}
+      busy={busy}
+      onPendingChange={trackPending('build')}
       onCancel={view.draftId ? () => setRerunOpen(false) : undefined}
       onBuilt={() => {
         setRerunOpen(false);
@@ -110,9 +122,15 @@ export function ScheduleBuilderClient({
     }
     setPendingAction('discard');
     setError(null);
-    const result = await discardScheduleDraftAction({ leagueId });
-    setPendingAction(null);
-    if (!result.ok) setError(result.error);
+    try {
+      const result = await discardScheduleDraftAction({ leagueId });
+      if (!result.ok) setError(result.error);
+    } catch (thrown) {
+      console.error(`[league-schedule] discard failed league=${leagueId}`, thrown);
+      setError(SOMETHING_WRONG);
+    } finally {
+      setPendingAction(null);
+    }
   }
 
   async function publish(season: string): Promise<void> {
@@ -124,24 +142,40 @@ export function ScheduleBuilderClient({
     if (!confirm(question)) return;
     setPendingAction('publish');
     setError(null);
-    const result = await publishScheduleDraftAction({ leagueId });
-    setPendingAction(null);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      const result = await publishScheduleDraftAction({ leagueId });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setPublished({ gamesCreated: result.data.gamesCreated, season });
+    } catch (thrown) {
+      // The games may have been created before the response was lost.
+      console.error(`[league-schedule] publish failed league=${leagueId}`, thrown);
+      setError(PUBLISH_UNKNOWN);
+      router.refresh();
+    } finally {
+      setPendingAction(null);
     }
-    setPublished({ gamesCreated: result.data.gamesCreated, season });
   }
 
   async function remove(display: DisplayGame): Promise<void> {
     const away = teamNames.get(display.game.awayTeamId) ?? 'Unknown team';
     const home = teamNames.get(display.game.homeTeamId) ?? 'Unknown team';
     if (!confirm(`Remove ${away} @ ${home} from the draft?`)) return;
+    setPendingAction('remove');
     setBusyGameId(display.game.id);
     setError(null);
-    const result = await removeDraftGameAction({ leagueId, draftGameId: display.game.id });
-    setBusyGameId(null);
-    if (!result.ok) setError(result.error);
+    try {
+      const result = await removeDraftGameAction({ leagueId, draftGameId: display.game.id });
+      if (!result.ok) setError(result.error);
+    } catch (thrown) {
+      console.error(`[league-schedule] remove failed league=${leagueId}`, thrown);
+      setError(SOMETHING_WRONG);
+    } finally {
+      setBusyGameId(null);
+      setPendingAction(null);
+    }
   }
 
   const defaultFieldId =
@@ -157,7 +191,6 @@ export function ScheduleBuilderClient({
   });
   const dialogFields = (fieldId: string) =>
     view.fields.filter((field) => field.isActive || field.id === fieldId);
-  const busy = pendingAction !== null;
 
   return (
     <div className="space-y-4">
@@ -239,6 +272,7 @@ export function ScheduleBuilderClient({
         <button
           type="button"
           onClick={() => setDialog({ title: 'Add game', initial: newGame('', '') })}
+          disabled={busy}
           className={BUTTON}
         >
           Add game
@@ -252,6 +286,7 @@ export function ScheduleBuilderClient({
         canEdit={isLeagueAdmin}
         showDivisions={settings.matchups.mode === 'division_weighted'}
         busyGameId={busyGameId}
+        disabled={busy}
         onEdit={(display) =>
           setDialog({
             title: 'Edit game',
@@ -280,6 +315,7 @@ export function ScheduleBuilderClient({
           teams={view.teams}
           fields={dialogFields(dialog.initial.fieldId)}
           onClose={() => setDialog(null)}
+          onPendingChange={trackPending('save')}
           onSaved={() => setDialog(null)}
         />
       ) : null}

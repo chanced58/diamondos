@@ -611,6 +611,23 @@ describe('publishScheduleDraft', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it('should name a team that left the league since the draft was made', async () => {
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      overrides: {
+        'league_members.select': { data: members.filter((member) => member.team_id !== TEAM_D) },
+        'teams.select': { data: [{ id: TEAM_D, name: 'Dukes' }] },
+      },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'invalid',
+      error: 'Dukes is no longer an active team in the league.',
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('should refuse an empty draft and a missing one', async () => {
     const empty = scheduleFixture({ draft: {} });
     expect(await publishScheduleDraft(empty.db, 'u1', { leagueId: LEAGUE })).toMatchObject({
