@@ -11,16 +11,12 @@ const START_TIME_USE_COST = 1;
  * Per free slot with an earlier start the same day that the rest of the round
  * cannot fill: the next round starts at this round's last start time, so it is
  * lost, and the day would not be compact. It outweighs the per-team field and
- * start-time costs, so spreading a team never opens a gap in a day.
+ * start-time costs, so spreading a team never opens a gap in a day. Against
+ * DAY_COST (100), three wasted slots outweigh moving the game a day.
  */
 export const WASTED_SLOT_COST = 50;
-/**
- * Per league game a field has had beyond the least-used field, up to the cap, so
- * fields share the games; the cap keeps it below one wasted slot, so the day
- * stays compact.
- */
-const FIELD_SHARE_COST = 3;
-const FIELD_SHARE_CAP = 3;
+/** The wasted-slot cost of the original placement rules (see `compactDays`). */
+export const ORIGINAL_WASTED_SLOT_COST = 10;
 /** Per team doubling up, scaled by the pass's fairness factor. */
 const DOUBLEHEADER_ABOVE_MINIMUM_COST = 20000;
 const DOUBLEHEADER_CONSECUTIVE_WEEK_COST = 3000;
@@ -45,14 +41,25 @@ export type PlacementContext = {
   maxGamesPerWeek: number | null;
   pass: PlacementPass;
   minimumDoubleheaders: number;
-  /** League games so far on each field that has slots, and the fewest on any of them. */
+  /**
+   * True: the next round may use slots at the start time of this round's last
+   * game, only earlier starts count as wasted, and fields share the games. False:
+   * the original rules (next round after the last game's slot, every earlier
+   * slot counts as wasted, at the original cost, no field sharing).
+   */
+  compactDays: boolean;
+  /** League games so far on each field. */
   fieldGames: Map<string, number>;
-  minimumFieldGames: number;
 };
 
-export function fieldShareCost(context: PlacementContext, fieldId: string): number {
-  const beyondLeast = (context.fieldGames.get(fieldId) ?? 0) - context.minimumFieldGames;
-  return FIELD_SHARE_COST * Math.min(FIELD_SHARE_CAP, beyondLeast);
+/**
+ * How many league games a field has had: the tie-break between slots that start
+ * at the same instant and cost the same, so it never changes a game's day or
+ * start time. Fields in different time zones rarely share a start instant, so
+ * they are balanced only where they do.
+ */
+export function fieldShare(context: PlacementContext, fieldId: string): number {
+  return context.compactDays ? (context.fieldGames.get(fieldId) ?? 0) : 0;
 }
 
 /** The cost one team adds to a slot, or null when the slot is illegal for it. */

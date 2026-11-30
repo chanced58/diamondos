@@ -117,4 +117,28 @@ describe('placeMatchups', () => {
       });
     }
   });
+
+  it('should place exactly as it would without reusing choices under the original rules', () => {
+    const random = createSeededRandom(1931);
+    for (let configuration = 0; configuration < 100; configuration += 1) {
+      const { teams, fields, settings, booked } = randomConfiguration(random);
+      const slots = toPlacementSlots(buildScheduleSlots(settings, fields, booked), fields);
+      const rounds = buildMatchupRounds(teams, settings.matchups, booked, configuration);
+      const pass = randomPass(random, playDaysOf(slots));
+      const teamIds = teams.map((team) => team.id);
+      const place = (reuseChoices: boolean) =>
+        placeMatchups(rounds, slots, teamIds, booked, fields, settings.maxGamesPerWeek, pass, {
+          reuseChoices,
+          compactDays: false,
+        });
+
+      const cached = place(true);
+      const uncached = place(false);
+      expect({ configuration, placed: cached.placed, unplaced: cached.unplaced }).toEqual({
+        configuration,
+        placed: uncached.placed,
+        unplaced: uncached.unplaced,
+      });
+    }
+  });
 });

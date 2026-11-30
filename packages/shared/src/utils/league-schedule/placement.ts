@@ -2,8 +2,9 @@ import type { Matchup } from './matchups';
 import { playDaysOf, roundTargetDay, type PlacementSlot } from './placement-slots';
 import {
   DAY_COST,
+  ORIGINAL_WASTED_SLOT_COST,
   WASTED_SLOT_COST,
-  fieldShareCost,
+  fieldShare,
   isSlotFree,
   teamCost,
   type PlacementContext as Context,
@@ -39,6 +40,10 @@ type SlotChoice = {
   /** The free slots skipped earlier that day, and how many of them counted as wasted. */
   freeEarlierToday: number;
   wasted: number;
+  /** The slot's field share, the tie-break between equal slots at one start. */
+  share: number;
+  /** Whether another slot at the same start cost the same, so the share decided it. */
+  tied: boolean;
 };
 
 function bestSlotFor(
@@ -51,11 +56,12 @@ function bestSlotFor(
   let best: SlotChoice | null = null;
   const cursorDay = context.slots[cursor]?.dayNumber ?? 0;
   const anchorDay = targetDay === null ? cursorDay : Math.max(targetDay, cursorDay);
+  const wastedSlotCost = context.compactDays ? WASTED_SLOT_COST : ORIGINAL_WASTED_SLOT_COST;
   let day = cursorDay;
   let startMs = Number.NaN;
   // Free slots scanned so far today, and those with a start earlier than this slot's.
   let freeToday = 0;
-  let freeEarlierToday = 0;
+  let freeEarlierStarts = 0;
   for (let index = cursor; index < context.slots.length; index += 1) {
     const slot = context.slots[index];
     const dayCost = DAY_COST * Math.abs(slot.dayNumber - anchorDay);
@@ -68,19 +74,25 @@ function bestSlotFor(
     }
     if (slot.startMs !== startMs) {
       startMs = slot.startMs;
-      freeEarlierToday = freeToday;
+      freeEarlierStarts = freeToday;
     }
     if (!isSlotFree(context, index)) continue;
+    const freeEarlierToday = context.compactDays ? freeEarlierStarts : freeToday;
     freeToday += 1;
     const wasted = Math.max(0, freeEarlierToday - othersInRound);
     const costA = teamCost(context, matchup.teamA, matchup.teamB, slot);
     if (costA === null) continue;
     const costB = teamCost(context, matchup.teamB, matchup.teamA, slot);
     if (costB === null) continue;
-    const cost =
-      dayCost + WASTED_SLOT_COST * wasted + fieldShareCost(context, slot.fieldId) + costA + costB;
+    const cost = dayCost + wastedSlotCost * wasted + costA + costB;
+    const share = fieldShare(context, slot.fieldId);
     if (!best || cost < best.cost) {
-      best = { slotIndex: index, cost, freeEarlierToday, wasted };
+      best = { slotIndex: index, cost, freeEarlierToday, wasted, share, tied: false };
+    } else if (cost === best.cost && slot.startMs === context.slots[best.slotIndex].startMs) {
+      // The field share breaks a tie between slots at the same start, nothing else.
+      if (share < best.share)
+        best = { slotIndex: index, cost, freeEarlierToday, wasted, share, tied: true };
+      else best.tied = true;
     }
   }
   return best;
@@ -93,33 +105,37 @@ function bestSlotFor(
  * twice, so the others' team costs are unchanged. At least one matchup fewer is
  * left (more when some became unplaceable), so a slot's wasted count can only
  * rise; later starts the same day also stop counting the taken slot as skipped,
- * which offsets one of that. The placed game's field costs more to share, and
- * no other field's share cost moves unless the least-used count does. Every
- * cost stays the same or rises, so a cached choice on another field whose own
- * wasted count, and so its cost, is unchanged is still the cheapest. A slot
- * that overlaps others, or a change in the league's fewest doubleheaders or
- * fewest games on a field, clears all.
+ * which offsets one of that (under the original rules, later slots by index).
+ * Only the placed game's field rises in the field-share tie-break, which can
+ * matter only to a choice on that field that won a tie. Every cost and share
+ * stays the same or rises, so any other cached choice whose own wasted count,
+ * and so its cost, is unchanged is still the cheapest. A slot
+ * that overlaps others, or a change in the league's fewest doubleheaders,
+ * clears all.
  */
 function dropStaleChoices(
   cache: Map<Matchup, SlotChoice>,
   context: Context,
   placedIndex: number,
   othersInRound: number,
-  leastChanged: boolean,
+  minimumChanged: boolean,
 ) {
   const placedSlot = context.slots[placedIndex];
-  if (leastChanged || placedSlot.overlapping.length > 0) {
+  if (minimumChanged || placedSlot.overlapping.length > 0) {
     cache.clear();
     return;
   }
   for (const [matchup, choice] of cache) {
     const slot = context.slots[choice.slotIndex];
-    if (choice.slotIndex === placedIndex || slot.fieldId === placedSlot.fieldId) {
+    const shareMayDecide = choice.tied && slot.fieldId === placedSlot.fieldId;
+    if (choice.slotIndex === placedIndex || shareMayDecide) {
       cache.delete(matchup);
       continue;
     }
-    const sameDayLater =
-      slot.startMs > placedSlot.startMs && slot.dayRunStart === placedSlot.dayRunStart;
+    const later = context.compactDays
+      ? slot.startMs > placedSlot.startMs
+      : choice.slotIndex > placedIndex;
+    const sameDayLater = later && slot.dayRunStart === placedSlot.dayRunStart;
     if (sameDayLater) choice.freeEarlierToday -= 1;
     if (Math.max(0, choice.freeEarlierToday - othersInRound) !== choice.wasted)
       cache.delete(matchup);
@@ -148,7 +164,6 @@ function place(context: Context, matchup: Matchup, slotIndex: number) {
     ...[...context.teams.values()].map((state) => state.doubleheaders),
   );
   context.fieldGames.set(slot.fieldId, (context.fieldGames.get(slot.fieldId) ?? 0) + 1);
-  context.minimumFieldGames = Math.min(...context.fieldGames.values());
 }
 
 /** The first slot starting with the slot at `index`: the next round may still use the others. */
@@ -166,8 +181,14 @@ export function placeMatchups(
   fields: ScheduleField[],
   maxGamesPerWeek: number | null,
   pass: PlacementPass,
-  /** Tests turn `reuseChoices` off to check the cache against a fresh search at every step. */
-  { reuseChoices = true }: { reuseChoices?: boolean } = {},
+  /**
+   * Tests turn `reuseChoices` off to check the cache against a fresh search at
+   * every step; `compactDays` false places by the original rules (see the context).
+   */
+  {
+    reuseChoices = true,
+    compactDays = true,
+  }: { reuseChoices?: boolean; compactDays?: boolean } = {},
 ): PlacementResult {
   const teams = initialTeamStates(teamIds, booked, fields);
   const context: Context = {
@@ -177,8 +198,8 @@ export function placeMatchups(
     maxGamesPerWeek,
     pass,
     minimumDoubleheaders: Math.min(...[...teams.values()].map((state) => state.doubleheaders)),
+    compactDays,
     fieldGames: new Map(slots.map((slot) => [slot.fieldId, 0])),
-    minimumFieldGames: 0,
   };
   const placed: PlacementResult['placed'] = [];
   const unplaced: Matchup[] = [];
@@ -219,19 +240,18 @@ export function placeMatchups(
       if (!choice) break;
       const matchup = stillPlaceable[choice.position];
       const minimumBefore = context.minimumDoubleheaders;
-      const fieldMinimumBefore = context.minimumFieldGames;
       place(context, matchup, choice.slotIndex);
       placed.push({ matchup, slotIndex: choice.slotIndex });
       lastPlacedIndex = Math.max(lastPlacedIndex, choice.slotIndex);
       remaining = stillPlaceable.filter((_, position) => position !== choice?.position);
       cache.delete(matchup);
-      const leastChanged =
-        context.minimumDoubleheaders !== minimumBefore ||
-        context.minimumFieldGames !== fieldMinimumBefore;
-      dropStaleChoices(cache, context, choice.slotIndex, remaining.length - 1, leastChanged);
+      const minimumChanged = context.minimumDoubleheaders !== minimumBefore;
+      dropStaleChoices(cache, context, choice.slotIndex, remaining.length - 1, minimumChanged);
     }
     if (lastPlacedIndex >= 0) {
-      cursor = Math.max(cursor, firstSlotStartingWith(slots, lastPlacedIndex));
+      cursor = compactDays
+        ? Math.max(cursor, firstSlotStartingWith(slots, lastPlacedIndex))
+        : lastPlacedIndex + 1;
     }
   }
 

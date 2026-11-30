@@ -3,6 +3,7 @@ import { isValidTimeZone } from '../date';
 import { assignHomeTeams } from './home-away';
 import { buildMatchupRounds, type Matchup, type ScheduleTeam } from './matchups';
 import { placeMatchups, type PlacementPass, type PlacementResult } from './placement';
+import { isBetter, isBetterOverall } from './placement-ranking';
 import { playDaysOf, toPlacementSlots } from './placement-slots';
 import { buildScheduleSlots } from './slots';
 import type { BookedGame, ScheduleField } from './types';
@@ -62,54 +63,6 @@ function collectWarnings(
   return warnings;
 }
 
-function doubleheaderSpread(result: PlacementResult): number {
-  const counts = [...result.doubleheadersByTeam.values()];
-  return counts.length === 0 ? 0 : Math.max(...counts) - Math.min(...counts);
-}
-
-function totalDoubleheaders(result: PlacementResult): number {
-  return [...result.doubleheadersByTeam.values()].reduce((sum, count) => sum + count, 0);
-}
-
-const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Breaches of "never the same team in consecutive weeks while another team has
- * had fewer": for each team's doubleheader in the week after its previous one,
- * one per other team that had fewer doubleheaders before that week.
- */
-function consecutiveWeekBreaches(result: PlacementResult): number {
-  let breaches = 0;
-  const weeksByTeam = [...result.doubleheaderWeeksByTeam];
-  for (const [team, weeks] of weeksByTeam) {
-    for (let index = 1; index < weeks.length; index += 1) {
-      if (Date.parse(weeks[index]) - Date.parse(weeks[index - 1]) !== MS_PER_WEEK) continue;
-      for (const [otherTeam, otherWeeks] of weeksByTeam) {
-        if (otherTeam === team) continue;
-        if (otherWeeks.filter((week) => week < weeks[index]).length < index) breaches += 1;
-      }
-    }
-  }
-  return breaches;
-}
-
-/** Unfairness: consecutive-week breaches plus how far the counts spread beyond one. */
-function doubleheaderUnfairness(result: PlacementResult): number {
-  return consecutiveWeekBreaches(result) + Math.max(0, doubleheaderSpread(result) - 1);
-}
-
-/** Fewest unplaced always wins; then the fairest doubleheaders, the fewest, the most even. */
-function isBetter(candidate: PlacementResult, best: PlacementResult): boolean {
-  if (candidate.unplaced.length !== best.unplaced.length) {
-    return candidate.unplaced.length < best.unplaced.length;
-  }
-  const unfairnessDifference = doubleheaderUnfairness(candidate) - doubleheaderUnfairness(best);
-  if (unfairnessDifference !== 0) return unfairnessDifference < 0;
-  const totalDifference = totalDoubleheaders(candidate) - totalDoubleheaders(best);
-  if (totalDifference !== 0) return totalDifference < 0;
-  return doubleheaderSpread(candidate) < doubleheaderSpread(best);
-}
-
 type RunPass = (pass: PlacementPass) => PlacementResult;
 
 /**
@@ -130,33 +83,37 @@ const WHOLE_SEASON_DOUBLEHEADER_PASSES = [
   { doubleheaderCost: 0, fairness: 0.01 },
 ];
 
+type Found = { result: PlacementResult; pass: PlacementPass };
+
 /**
  * Without doubleheaders, spread across the season, else as early as the rounds
  * allow. Only if matchups are still left over: doubleheaders on the last k play
  * days, with k grown (doubling, then a binary search, then a few wider) to the
  * smallest that places everything, and doubleheaders on any day at several
- * costs. `isBetter` picks among them all.
+ * costs. `isBetter` picks among them all; the pass that placed it comes back too.
  */
-function findPlacement(run: RunPass, playDays: number[], allowDoubleheaders: boolean) {
-  let best = run({ spread: true, doubleheadersFromDay: null, doubleheaderCost: 0, fairness: 1 });
-  if (best.unplaced.length === 0) return best;
-  const consider = (candidate: PlacementResult) => {
-    if (isBetter(candidate, best)) best = candidate;
-    return candidate.unplaced.length === 0;
+function findPlacement(run: RunPass, playDays: number[], allowDoubleheaders: boolean): Found {
+  const spreadPass = { spread: true, doubleheadersFromDay: null, doubleheaderCost: 0, fairness: 1 };
+  let best: Found = { result: run(spreadPass), pass: spreadPass };
+  if (best.result.unplaced.length === 0) return best;
+  const tryPass = (pass: PlacementPass) => {
+    const result = run(pass);
+    if (isBetter(result, best.result)) best = { result, pass };
+    return result.unplaced.length === 0;
   };
-  consider(run({ spread: false, doubleheadersFromDay: null, doubleheaderCost: 0, fairness: 1 }));
-  if (best.unplaced.length === 0 || !allowDoubleheaders || playDays.length === 0) return best;
+  tryPass({ spread: false, doubleheadersFromDay: null, doubleheaderCost: 0, fairness: 1 });
+  if (best.result.unplaced.length === 0 || !allowDoubleheaders || playDays.length === 0) {
+    return best;
+  }
 
   const lastDays = playDays.length;
   const placesAllInLastDays = (dayCount: number) =>
-    consider(
-      run({
-        spread: false,
-        doubleheadersFromDay: playDays[lastDays - dayCount],
-        doubleheaderCost: WINDOWED_DOUBLEHEADER_COST,
-        fairness: 1,
-      }),
-    );
+    tryPass({
+      spread: false,
+      doubleheadersFromDay: playDays[lastDays - dayCount],
+      doubleheaderCost: WINDOWED_DOUBLEHEADER_COST,
+      fairness: 1,
+    });
 
   let failed = 0;
   let dayCount = 1;
@@ -175,7 +132,7 @@ function findPlacement(run: RunPass, playDays: number[], allowDoubleheaders: boo
   }
 
   for (const costs of WHOLE_SEASON_DOUBLEHEADER_PASSES) {
-    consider(run({ spread: false, doubleheadersFromDay: playDays[0], ...costs }));
+    tryPass({ spread: false, doubleheadersFromDay: playDays[0], ...costs });
   }
   return best;
 }
@@ -200,9 +157,29 @@ export function generateLeagueSchedule(input: GenerateInput): GenerateResult {
   if (slots.length === 0) warnings.push(NO_SLOTS_WARNING);
 
   const teamIds = teams.map((team) => team.id);
-  const run = (pass: PlacementPass) =>
-    placeMatchups(rounds, slots, teamIds, booked, fields, settings.maxGamesPerWeek, pass);
-  const best = findPlacement(run, playDaysOf(slots), settings.allowDoubleheaders);
+  const runWith =
+    (compactDays: boolean): RunPass =>
+    (pass) =>
+      placeMatchups(rounds, slots, teamIds, booked, fields, settings.maxGamesPerWeek, pass, {
+        compactDays,
+      });
+  const playDays = playDaysOf(slots);
+  const compact = runWith(true);
+  // Compact days with fields shared, when the season fits without doubleheaders.
+  let best = findPlacement(compact, playDays, false).result;
+  if (best.unplaced.length > 0) {
+    // Otherwise the original placement rules and their doubleheader search decide:
+    // fitting games and fair, few doubleheaders rank above sharing fields. The
+    // compact rules are tried again with the pass that won, and keep the result
+    // when it ranks as well and is more compact or shares fields more evenly.
+    const original = findPlacement(runWith(false), playDays, settings.allowDoubleheaders);
+    const compactCandidates = [best];
+    if (original.pass.doubleheadersFromDay !== null) compactCandidates.push(compact(original.pass));
+    best = original.result;
+    for (const candidate of compactCandidates) {
+      if (isBetterOverall(candidate, best, slots)) best = candidate;
+    }
+  }
 
   const unsided = best.placed.map(({ matchup, slotIndex }) => ({
     teamA: matchup.teamA,
