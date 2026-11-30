@@ -1,0 +1,633 @@
+import type { ScheduleSettings } from '@baseball/shared';
+import {
+  discardScheduleDraft,
+  generateScheduleDraft,
+  loadScheduleDraft,
+  publishScheduleDraft,
+  removeDraftGame,
+  saveDraftGame,
+} from '../schedule-drafts';
+import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
+
+const mockReportError = jest.fn();
+jest.mock('@/lib/errors/report-error', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
+}));
+
+const LEAGUE = '11111111-1111-4111-8111-111111111111';
+const TEAM_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const TEAM_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const TEAM_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const TEAM_D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const FIELD = '99999999-9999-4999-8999-999999999999';
+const FIELD_2 = '98989898-9898-4898-8898-989898989898';
+const DIVISION = '12121212-1212-4212-8212-121212121212';
+const DRAFT = '13131313-1313-4313-8313-131313131313';
+const FIELD_NAME = 'Riverside Park – Field 1';
+const NOTHING_CREATED =
+  'The schedule changed while you were publishing. Nothing was created; review the draft and try again.';
+
+const settings: ScheduleSettings = {
+  season: 'Spring 2027',
+  startDate: '2027-04-03',
+  endDate: '2027-05-29',
+  daysPlayed: [6],
+  fields: [{ fieldId: FIELD, windows: [{ day: 6, opens: '09:00', closes: '18:00' }] }],
+  gameLengthMinutes: 120,
+  datesOff: [],
+  matchups: { mode: 'balanced', gamesPerOpponent: 1 },
+  allowDoubleheaders: false,
+  maxGamesPerWeek: null,
+};
+
+function fieldRow(id: string, name: string) {
+  return {
+    id,
+    organization_id: null,
+    league_id: LEAGUE,
+    name,
+    park_name: 'Riverside Park',
+    address: '1 River Rd',
+    latitude: null,
+    longitude: null,
+    place_id: null,
+    time_zone: 'America/Chicago',
+    notes: null,
+    is_active: true,
+  };
+}
+const FIELDS = [fieldRow(FIELD, 'Field 1'), fieldRow(FIELD_2, 'Field 2')];
+
+const members = [
+  { team_id: TEAM_A, division_id: DIVISION, teams: { name: 'Aces' } },
+  { team_id: TEAM_B, division_id: DIVISION, teams: { name: 'Bandits' } },
+  { team_id: TEAM_C, division_id: null, teams: { name: 'Cubs' } },
+  { team_id: TEAM_D, division_id: null, teams: { name: 'Dukes' } },
+  { team_id: null, division_id: null, teams: null },
+];
+
+type DraftRow = {
+  id: string;
+  league_id: string;
+  season: string;
+  settings: unknown;
+  status: string;
+};
+type DraftGameRow = {
+  id: string;
+  draft_id: string;
+  home_team_id: string;
+  away_team_id: string;
+  field_id: string | null;
+  starts_at: string;
+  duration_minutes: number;
+};
+
+function rowId(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+/**
+ * The drafts tables as a small in-memory store behind the fake client, so a
+ * generate followed by a load or a second generate sees what the first wrote.
+ */
+function scheduleFixture(
+  options: {
+    role?: string;
+    draft?: Partial<DraftRow> | null;
+    previous?: Partial<DraftRow> | null;
+    games?: Omit<DraftGameRow, 'id' | 'draft_id'>[];
+    otherLeagueGames?: unknown[];
+    overrides?: Record<string, FakeResult | ((call: FakeCall) => FakeResult)>;
+    rpc?: { data?: unknown; error?: unknown };
+  } = {},
+) {
+  let nextId = 1;
+  const store = {
+    draft: options.draft
+      ? ({
+          id: DRAFT,
+          league_id: LEAGUE,
+          season: 'Spring 2027',
+          settings,
+          status: 'draft',
+          ...options.draft,
+        } as DraftRow)
+      : null,
+    previous: options.previous
+      ? ({
+          id: rowId(900),
+          league_id: LEAGUE,
+          season: 'Fall 2026',
+          status: 'published',
+          ...options.previous,
+        } as DraftRow)
+      : null,
+    games: (options.games ?? []).map((game) => ({ ...game, id: rowId(nextId++), draft_id: DRAFT })),
+  };
+
+  const fake = fakeDb({
+    'league_staff.select': {
+      data: {
+        role: options.role ?? 'league_admin',
+        leagues: { id: LEAGUE, name: 'Valley League' },
+      },
+    },
+    'leagues.select': { data: { schedules_games: true, organization_id: null } },
+    'playing_fields.select': (call) =>
+      call.filters.id
+        ? { data: FIELDS.find((field) => field.id === call.filters.id) ?? null }
+        : { data: FIELDS },
+    'league_members.select': { data: members },
+    'league_divisions.select': { data: [{ id: DIVISION, name: 'North' }] },
+    'league_games.select': (call) =>
+      call.filters.field_id ? { data: options.otherLeagueGames ?? [] } : { data: [] },
+    'league_schedule_drafts.select': (call) =>
+      call.filters.status === 'draft'
+        ? { data: store.draft && store.draft.status === 'draft' ? store.draft : null }
+        : { data: store.previous },
+    'league_schedule_drafts.insert': (call) => {
+      store.draft = { ...(call.payload as DraftRow), id: DRAFT };
+      return { data: { id: DRAFT } };
+    },
+    'league_schedule_drafts.update': (call) => {
+      if (store.draft && store.draft.id === call.filters.id) {
+        store.draft = { ...store.draft, ...(call.payload as Partial<DraftRow>) };
+      }
+      return { data: null };
+    },
+    'league_schedule_draft_games.select': () => ({ data: store.games }),
+    'league_schedule_draft_games.delete': (call) => {
+      if (call.filters.id) {
+        const before = store.games.length;
+        store.games = store.games.filter((game) => game.id !== call.filters.id);
+        return { data: before === store.games.length ? [] : [{ id: call.filters.id }] };
+      }
+      store.games = [];
+      return { data: null };
+    },
+    'league_schedule_draft_games.insert': (call) => {
+      const rows = Array.isArray(call.payload) ? call.payload : [call.payload];
+      const added = (rows as Omit<DraftGameRow, 'id'>[]).map((row) => ({
+        ...row,
+        id: rowId(nextId++),
+      }));
+      store.games.push(...added);
+      return { data: Array.isArray(call.payload) ? added : { id: added[0].id } };
+    },
+    'league_schedule_draft_games.update': (call) => {
+      store.games = store.games.map((game) =>
+        game.id === call.filters.id
+          ? { ...game, ...(call.payload as Partial<DraftGameRow>) }
+          : game,
+      );
+      return { data: null };
+    },
+    'opponent_teams.select': {
+      data: [TEAM_A, TEAM_B, TEAM_C, TEAM_D].map((team, index) => ({
+        id: rowId(500 + index),
+        linked_team_id: team,
+      })),
+    },
+    'seasons.select': { data: { id: 'season-1' } },
+    ...options.overrides,
+  });
+  const rpc = jest.fn().mockResolvedValue({ data: [], error: null, ...options.rpc });
+  Object.assign(fake.db, { rpc });
+  return { ...fake, rpc, store };
+}
+
+/** A draft game row at a Chicago wall-clock time (CDT, UTC-5, in April). */
+function gameAt(home: string, away: string, utc: string, fieldId: string = FIELD) {
+  return {
+    home_team_id: home,
+    away_team_id: away,
+    field_id: fieldId,
+    starts_at: utc,
+    duration_minutes: 120,
+  };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+describe('generateScheduleDraft', () => {
+  it('should refuse a league manager', async () => {
+    const { db, calls } = scheduleFixture({ role: 'league_manager' });
+    const result = await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings });
+    expect(result).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(calls.some((call) => call.op !== 'select')).toBe(false);
+  });
+
+  it('should refuse a league that does not schedule its games', async () => {
+    const { db } = scheduleFixture({
+      overrides: { 'leagues.select': { data: { schedules_games: false, organization_id: null } } },
+    });
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({
+      ok: false,
+      code: 'invalid',
+      error: 'Turn on league scheduling first.',
+    });
+  });
+
+  it('should refuse a field the league cannot use', async () => {
+    const { db, calls } = scheduleFixture({
+      overrides: { 'playing_fields.select': { data: null } },
+    });
+    const result = await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings });
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(calls.some((call) => call.op !== 'select')).toBe(false);
+  });
+
+  it('should store the settings and games, and a second run should replace them', async () => {
+    const { db, store } = scheduleFixture();
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({
+      ok: true,
+      data: { draftId: DRAFT },
+    });
+    expect(store.draft).toMatchObject({
+      league_id: LEAGUE,
+      season: 'Spring 2027',
+      status: 'draft',
+      settings,
+      created_by: 'u1',
+    });
+    // Four teams, one meeting per pair.
+    expect(store.games).toHaveLength(6);
+    expect(store.games.every((game) => game.draft_id === DRAFT && game.field_id === FIELD)).toBe(
+      true,
+    );
+
+    const twice: ScheduleSettings = {
+      ...settings,
+      matchups: { mode: 'balanced', gamesPerOpponent: 2 },
+    };
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings: twice })).toEqual({
+      ok: true,
+      data: { draftId: DRAFT },
+    });
+    expect(store.draft?.settings).toEqual(twice);
+    expect(store.games).toHaveLength(12);
+  });
+
+  it('should give the same schedule for the same league and season', async () => {
+    const first = scheduleFixture();
+    const second = scheduleFixture();
+    await generateScheduleDraft(first.db, 'u1', { leagueId: LEAGUE, settings });
+    await generateScheduleDraft(second.db, 'u1', { leagueId: LEAGUE, settings });
+    const strip = (games: DraftGameRow[]) => games.map(({ id: _id, ...rest }) => rest);
+    expect(strip(second.store.games)).toEqual(strip(first.store.games));
+  });
+
+  it('should refuse division weighting with fewer than two divisions', async () => {
+    const { db } = scheduleFixture();
+    const weighted: ScheduleSettings = {
+      ...settings,
+      matchups: { mode: 'division_weighted', sameDivision: 2, otherDivision: 1 },
+    };
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings: weighted })).toEqual(
+      {
+        ok: false,
+        code: 'invalid',
+        error: 'Division weighting needs at least two divisions.',
+      },
+    );
+  });
+
+  it('should report a failed game insert and keep the draft', async () => {
+    const { db, store } = scheduleFixture({
+      overrides: { 'league_schedule_draft_games.insert': { error: { message: 'boom' } } },
+    });
+    const result = await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+    expect(store.draft).toMatchObject({ status: 'draft', settings });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'league.schedule',
+      expect.anything(),
+      expect.objectContaining({ userId: 'u1' }),
+    );
+  });
+});
+
+describe('loadScheduleDraft', () => {
+  it('should let a manager read, with the last settings when no draft is open', async () => {
+    const previousSettings = { ...settings, season: 'Fall 2026' };
+    const { db } = scheduleFixture({
+      role: 'league_manager',
+      previous: { settings: previousSettings },
+    });
+    const result = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        draftId: null,
+        settings: null,
+        lastSettings: previousSettings,
+        games: [],
+        unplaced: [],
+        divisions: [{ id: DIVISION, name: 'North' }],
+      },
+    });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.data.teams.map((team) => team.name)).toEqual([
+      'Aces',
+      'Bandits',
+      'Cubs',
+      'Dukes',
+    ]);
+    expect(result.data.fields.map((field) => field.id)).toEqual([FIELD, FIELD_2]);
+  });
+
+  it('should check each draft game against live games', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      // Sat 3 Apr 9:00 in Chicago.
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+      otherLeagueGames: [
+        {
+          id: 'other-1',
+          home_team_id: rowId(700),
+          away_team_id: rowId(701),
+          field_id: FIELD,
+          scheduled_at: '2027-04-03T15:00:00.000Z',
+          ends_at: '2027-04-03T17:00:00.000Z',
+        },
+      ],
+    });
+    const result = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.draftId).toBe(DRAFT);
+    expect(result.data.settings).toEqual(settings);
+    expect(result.data.games[0].check).toEqual({ blocking: 'field_overlap', flags: [] });
+  });
+});
+
+describe('saveDraftGame', () => {
+  const base = {
+    leagueId: LEAGUE,
+    homeTeamId: TEAM_A,
+    awayTeamId: TEAM_B,
+    fieldId: FIELD,
+    durationMinutes: 120,
+  };
+
+  it('should refuse a field already booked at that time, naming the field', async () => {
+    const { db, store } = scheduleFixture({
+      draft: {},
+      otherLeagueGames: [
+        {
+          id: 'other-1',
+          home_team_id: rowId(700),
+          away_team_id: rowId(701),
+          field_id: FIELD,
+          scheduled_at: '2027-04-03T14:00:00.000Z',
+          ends_at: '2027-04-03T16:00:00.000Z',
+        },
+      ],
+    });
+    expect(await saveDraftGame(db, 'u1', { ...base, date: '2027-04-03', time: '10:00' })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: `${FIELD_NAME} already has a game at that time.`,
+    });
+    expect(store.games).toHaveLength(0);
+  });
+
+  it('should refuse a team already playing at that time, naming the team', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_C, TEAM_A, '2027-04-03T14:00:00.000Z', FIELD)],
+    });
+    expect(
+      await saveDraftGame(db, 'u1', {
+        ...base,
+        fieldId: FIELD_2,
+        date: '2027-04-03',
+        time: '09:00',
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: 'Aces already has a game at that time.' });
+  });
+
+  it('should allow a Wednesday make-up and flag it on reload', async () => {
+    const { db, store } = scheduleFixture({ draft: {} });
+    const result = await saveDraftGame(db, 'u1', { ...base, date: '2027-04-07', time: '18:00' });
+    expect(result).toMatchObject({ ok: true });
+    expect(store.games).toEqual([
+      expect.objectContaining({
+        draft_id: DRAFT,
+        home_team_id: TEAM_A,
+        away_team_id: TEAM_B,
+        field_id: FIELD,
+        // 18:00 CDT.
+        starts_at: '2027-04-07T23:00:00.000Z',
+        duration_minutes: 120,
+      }),
+    ]);
+
+    const loaded = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    if (!loaded.ok) throw new Error(loaded.error);
+    expect(loaded.data.games[0].check.blocking).toBeNull();
+    expect(loaded.data.games[0].check.flags).toContain('day_not_played');
+  });
+
+  it('should move an existing draft game without clashing with itself', async () => {
+    const { db, store } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+    });
+    const draftGameId = store.games[0].id;
+    expect(
+      await saveDraftGame(db, 'u1', { ...base, draftGameId, date: '2027-04-03', time: '10:00' }),
+    ).toEqual({ ok: true, data: { draftGameId } });
+    expect(store.games).toHaveLength(1);
+    expect(store.games[0].starts_at).toBe('2027-04-03T15:00:00.000Z');
+  });
+
+  it('should answer not_found without an open draft', async () => {
+    const { db } = scheduleFixture();
+    expect(
+      await saveDraftGame(db, 'u1', { ...base, date: '2027-04-03', time: '10:00' }),
+    ).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
+  });
+});
+
+describe('unplaced matchups', () => {
+  it('should shrink when a draft game for that pair is added', async () => {
+    const { db } = scheduleFixture({ draft: {} });
+    const before = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    if (!before.ok) throw new Error(before.error);
+    expect(before.data.unplaced).toHaveLength(6);
+    expect(before.data.unplaced).toContainEqual({
+      teamA: TEAM_A,
+      teamB: TEAM_B,
+      sameDivision: true,
+    });
+
+    await saveDraftGame(db, 'u1', {
+      leagueId: LEAGUE,
+      homeTeamId: TEAM_B,
+      awayTeamId: TEAM_A,
+      fieldId: FIELD,
+      date: '2027-04-03',
+      time: '09:00',
+      durationMinutes: 120,
+    });
+    const after = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    if (!after.ok) throw new Error(after.error);
+    expect(after.data.unplaced).toHaveLength(5);
+    expect(after.data.unplaced).not.toContainEqual(
+      expect.objectContaining({ teamA: TEAM_A, teamB: TEAM_B }),
+    );
+    expect(after.data.summary.find((row) => row.teamId === TEAM_A)).toMatchObject({
+      games: 1,
+      away: 1,
+    });
+  });
+});
+
+describe('removeDraftGame and discardScheduleDraft', () => {
+  it('should remove a draft game', async () => {
+    const { db, store } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+    });
+    expect(
+      await removeDraftGame(db, 'u1', { leagueId: LEAGUE, draftGameId: store.games[0].id }),
+    ).toEqual({ ok: true, data: null });
+    expect(store.games).toHaveLength(0);
+  });
+
+  it('should discard the open draft', async () => {
+    const { db, store } = scheduleFixture({ draft: {} });
+    expect(await discardScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(store.draft?.status).toBe('discarded');
+  });
+});
+
+describe('publishScheduleDraft', () => {
+  const draftGames = [
+    gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z'),
+    gameAt(TEAM_C, TEAM_D, '2027-04-03T16:15:00.000Z'),
+  ];
+
+  it('should create every game in one call that publishes the draft', async () => {
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { data: [{ league_game_id: 'lg1' }, { league_game_id: 'lg2' }] },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: true,
+      data: { gamesCreated: 2 },
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [name, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(name).toBe('create_league_games');
+    expect(args).toMatchObject({
+      p_league_id: LEAGUE,
+      p_season: 'Spring 2027',
+      p_actor: 'u1',
+      p_draft_id: DRAFT,
+    });
+    expect(args.p_games).toEqual([
+      expect.objectContaining({
+        home_team_id: TEAM_A,
+        away_team_id: TEAM_B,
+        scheduled_at: '2027-04-03T14:00:00.000Z',
+        time_zone: 'America/Chicago',
+        field_id: FIELD,
+        venue_name: FIELD_NAME,
+        duration_minutes: 120,
+      }),
+      expect.objectContaining({ home_team_id: TEAM_C, away_team_id: TEAM_D }),
+    ]);
+  });
+
+  it('should answer conflict and keep the draft when the database finds a clash', async () => {
+    const { db, store } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { data: null, error: { code: '23P01', message: 'conflicting key value' } },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: NOTHING_CREATED,
+    });
+    expect(store.draft?.status).toBe('draft');
+  });
+
+  it('should answer the same conflict for a team booked meanwhile', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { data: null, error: { code: 'P0001', hint: 'team_double_booked', details: '0' } },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: NOTHING_CREATED,
+    });
+  });
+
+  it('should list the draft games that clash with live games and create nothing', async () => {
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      otherLeagueGames: [
+        {
+          id: 'other-1',
+          home_team_id: rowId(700),
+          away_team_id: rowId(701),
+          field_id: FIELD,
+          scheduled_at: '2027-04-03T14:30:00.000Z',
+          ends_at: '2027-04-03T15:30:00.000Z',
+        },
+      ],
+    });
+    const result = await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    expect(result).toMatchObject({ ok: false, code: 'conflict' });
+    if (result.ok) return;
+    expect(result.error).toContain('Sat 3 Apr 9:00 Riverside Park – Field 1');
+    expect(result.error).not.toContain('11:15');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('should refuse an empty draft and a missing one', async () => {
+    const empty = scheduleFixture({ draft: {} });
+    expect(await publishScheduleDraft(empty.db, 'u1', { leagueId: LEAGUE })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+    });
+    const none = scheduleFixture();
+    expect(await publishScheduleDraft(none.db, 'u1', { leagueId: LEAGUE })).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
+  });
+
+  it('should report an unexpected database error', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { data: null, error: { code: 'XX000', message: 'boom' } },
+    });
+    expect(await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toMatchObject({
+      ok: false,
+      code: 'failed',
+    });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'league.schedule',
+      expect.anything(),
+      expect.objectContaining({ userId: 'u1' }),
+    );
+  });
+});
