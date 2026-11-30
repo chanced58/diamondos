@@ -66,7 +66,7 @@ export async function createLeagueGame(
 
   let scheduledAt: string;
   try {
-    scheduledAt = zonedDateTimeToUtc(input.date, input.time, input.timeZone);
+    scheduledAt = zonedDateTimeToUtc(input.date, input.time, input.timeZone ?? 'UTC');
   } catch {
     return serviceError('invalid', 'That date and time is not valid.');
   }
