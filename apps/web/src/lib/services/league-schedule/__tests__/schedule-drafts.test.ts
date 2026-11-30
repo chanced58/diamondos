@@ -404,6 +404,67 @@ describe('generateScheduleDraft', () => {
   });
 });
 
+describe('generateScheduleDraft racing a publish or discard', () => {
+  const NEW_DRAFT = rowId(99);
+
+  it('should discard the draft a re-run opened after the reviewed one closed, and say so', async () => {
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      rpc: { replace_league_schedule_draft: { data: { draft_id: NEW_DRAFT, revision: 1 } } },
+    });
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: DRAFT_CHANGED,
+    });
+    expect(rpcCalls(rpc, 'discard_league_schedule_draft')).toEqual([
+      { p_league_id: LEAGUE, p_draft_id: NEW_DRAFT, p_expected_revision: null },
+    ]);
+  });
+
+  it('should still answer the conflict, reported, when that discard fails', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      rpc: {
+        replace_league_schedule_draft: { data: { draft_id: NEW_DRAFT, revision: 1 } },
+        discard_league_schedule_draft: { error: { code: 'XX000', message: 'boom' } },
+      },
+    });
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: DRAFT_CHANGED,
+    });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'league.schedule',
+      expect.anything(),
+      expect.objectContaining({
+        details: expect.objectContaining({ draftId: NEW_DRAFT }),
+      }),
+    );
+  });
+
+  it('should keep the draft of a first build, whatever its id', async () => {
+    const { db, rpc } = scheduleFixture({
+      rpc: { replace_league_schedule_draft: { data: { draft_id: NEW_DRAFT, revision: 1 } } },
+    });
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({
+      ok: true,
+      data: { draftId: NEW_DRAFT },
+    });
+    expect(rpcCalls(rpc, 'discard_league_schedule_draft')).toEqual([]);
+  });
+
+  it('should keep a re-run of the open draft', async () => {
+    const { db, rpc } = scheduleFixture({ draft: {} });
+    expect(await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({
+      ok: true,
+      data: { draftId: DRAFT },
+    });
+    expect(rpcCalls(rpc, 'discard_league_schedule_draft')).toEqual([]);
+  });
+});
+
 describe('generateScheduleDraft when a draft was opened and closed meanwhile', () => {
   it('should ask the admin to reload', async () => {
     const { db } = scheduleFixture({

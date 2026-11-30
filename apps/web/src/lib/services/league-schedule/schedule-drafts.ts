@@ -38,6 +38,7 @@ import {
   loadLeagueDivisions,
   loadLeagueTeams,
   loadOpenDraft,
+  loadOpenDraftId,
   loadSchedulesGames,
   scheduleSeed,
   type DraftGameRecord,
@@ -321,10 +322,39 @@ export async function loadScheduleDraft(
 // ── Generate ─────────────────────────────────────────────────────────────────
 
 /**
+ * Discards a draft a re-run opened by mistake. Best effort: the re-run already
+ * answers a conflict, so a failure is reported and otherwise ignored.
+ */
+async function discardStrayDraft(
+  db: SupabaseClient,
+  leagueId: string,
+  actorUserId: string,
+  draftId: string,
+): Promise<void> {
+  try {
+    const { error } = await db.rpc('discard_league_schedule_draft', {
+      p_league_id: leagueId,
+      p_draft_id: draftId,
+      p_expected_revision: null,
+    });
+    if (error) throw error;
+  } catch (error) {
+    reportError(AREA, error, {
+      userId: actorUserId,
+      details: { action: 'generateScheduleDraft discard stray draft', leagueId, draftId },
+    });
+  }
+}
+
+/**
  * Puts the run's settings and games on the league's open draft (created when
  * there is none) in one `replace_league_schedule_draft` call: all or nothing,
  * and the draft's revision moves, so a publish or discard of the old draft is
- * refused from here on.
+ * refused from here on. `openDraftId` is the draft open when the run started:
+ * if the function answers with another one, that draft was published or
+ * discarded meanwhile and the function opened a new draft from games computed
+ * before (they would repeat a just-published schedule), so the new draft is
+ * discarded and the run answers a conflict.
  */
 async function replaceDraft(
   db: SupabaseClient,
@@ -332,6 +362,7 @@ async function replaceDraft(
   actorUserId: string,
   settings: ScheduleSettings,
   games: PlannedGame[],
+  openDraftId: string | null,
 ): Promise<ServiceResult<string>> {
   const { data, error } = await db.rpc('replace_league_schedule_draft', {
     p_league_id: leagueId,
@@ -353,6 +384,10 @@ async function replaceDraft(
   if (error) throw error;
   const draftId = (data as { draft_id?: string } | null)?.draft_id;
   if (!draftId) throw new Error('replace_league_schedule_draft returned no draft.');
+  if (openDraftId !== null && draftId !== openDraftId) {
+    await discardStrayDraft(db, leagueId, actorUserId, draftId);
+    return serviceError('conflict', DRAFT_CHANGED);
+  }
   return serviceOk(draftId);
 }
 
@@ -373,7 +408,9 @@ export async function generateScheduleDraft(
     if (schedulesGames === null) return serviceError('not_found', 'League not found.');
     if (!schedulesGames) return serviceError('invalid', 'Turn on league scheduling first.');
 
-    const [teams, divisions] = await Promise.all([
+    // Read before the games are computed: a re-run that ends up on another draft lost a race.
+    const [openDraftId, teams, divisions] = await Promise.all([
+      loadOpenDraftId(db, leagueId),
       loadLeagueTeams(db, leagueId),
       loadLeagueDivisions(db, leagueId),
     ]);
@@ -404,7 +441,14 @@ export async function generateScheduleDraft(
       seed: scheduleSeed(leagueId, settings.season),
     });
 
-    const saved = await replaceDraft(db, leagueId, actorUserId, settings, result.games);
+    const saved = await replaceDraft(
+      db,
+      leagueId,
+      actorUserId,
+      settings,
+      result.games,
+      openDraftId,
+    );
     if (!saved.ok) return saved;
     return serviceOk({ draftId: saved.data });
   } catch (error) {

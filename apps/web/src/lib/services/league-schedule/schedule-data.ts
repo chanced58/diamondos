@@ -123,6 +123,21 @@ export function parseStoredSettings(raw: unknown): ScheduleSettings {
   return parsed.data;
 }
 
+/** The league's open draft id, without reading its settings; null when none is open. */
+export async function loadOpenDraftId(
+  db: SupabaseClient,
+  leagueId: string,
+): Promise<string | null> {
+  const { data, error } = await db
+    .from('league_schedule_drafts')
+    .select('id')
+    .eq('league_id', leagueId)
+    .eq('status', 'draft')
+    .maybeSingle();
+  if (error) throw error;
+  return data ? (data as { id: string }).id : null;
+}
+
 export async function loadOpenDraft(
   db: SupabaseClient,
   leagueId: string,
