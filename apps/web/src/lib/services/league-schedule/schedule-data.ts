@@ -48,6 +48,8 @@ export interface OpenDraft {
   id: string;
   season: string;
   settings: ScheduleSettings;
+  /** `updated_at`, advanced by every change to the draft or its games (see `touchDraft`). */
+  revision: string;
 }
 
 /** A draft game; `fieldId` is '' when its field was deleted. */
@@ -134,14 +136,51 @@ export async function loadOpenDraft(
 ): Promise<OpenDraft | null> {
   const { data, error } = await db
     .from('league_schedule_drafts')
-    .select('id, season, settings')
+    .select('id, season, settings, updated_at')
     .eq('league_id', leagueId)
     .eq('status', 'draft')
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as { id: string; season: string; settings: unknown };
-  return { id: row.id, season: row.season, settings: parseStoredSettings(row.settings) };
+  const row = data as { id: string; season: string; settings: unknown; updated_at: string };
+  return {
+    id: row.id,
+    season: row.season,
+    settings: parseStoredSettings(row.settings),
+    revision: row.updated_at,
+  };
+}
+
+/** The draft's current revision, or null once it is no longer open. */
+export async function loadOpenDraftRevision(
+  db: SupabaseClient,
+  draftId: string,
+): Promise<string | null> {
+  const { data, error } = await db
+    .from('league_schedule_drafts')
+    .select('updated_at')
+    .eq('id', draftId)
+    .eq('status', 'draft')
+    .maybeSingle();
+  if (error) throw error;
+  return data ? (data as { updated_at: string }).updated_at : null;
+}
+
+/**
+ * Advances an open draft's revision (its `updated_at`; the table's trigger sets
+ * it on any update). Every draft-game write calls it before and after the
+ * write, so a publish or discard of the revision an admin reviewed refuses a
+ * draft that changed since. False when the draft is no longer open.
+ */
+export async function touchDraft(db: SupabaseClient, draftId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('league_schedule_drafts')
+    .update({ updated_at: new Date().toISOString() })
+    .eq('id', draftId)
+    .eq('status', 'draft')
+    .select('id');
+  if (error) throw error;
+  return Array.isArray(data) && data.length > 0;
 }
 
 /** The settings of the league's latest published or discarded draft, for a new run. */
@@ -224,10 +263,11 @@ interface LeagueGameTimeRow {
   field_id: string | null;
   scheduled_at: string;
   ends_at: string;
+  time_zone: string | null;
 }
 
 const BOOKED_COLUMNS =
-  'id, league_id, season, home_team_id, away_team_id, field_id, scheduled_at, ends_at';
+  'id, league_id, season, home_team_id, away_team_id, field_id, scheduled_at, ends_at, time_zone';
 
 function toBooked(row: LeagueGameTimeRow, countsTowardMatchups: boolean): BookedGame {
   return {
@@ -237,6 +277,7 @@ function toBooked(row: LeagueGameTimeRow, countsTowardMatchups: boolean): Booked
     startsAt: new Date(row.scheduled_at).toISOString(),
     endsAt: new Date(row.ends_at).toISOString(),
     countsTowardMatchups,
+    timeZone: row.time_zone,
   };
 }
 

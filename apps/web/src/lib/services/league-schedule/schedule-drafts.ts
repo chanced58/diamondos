@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   checkPlannedGame,
   draftGameIdInputSchema,
+  draftActionInputSchema,
   draftGameInputSchema,
   generateLeagueSchedule,
   generateScheduleInputSchema,
@@ -37,8 +38,10 @@ import {
   loadLeagueTeams,
   loadOpenDraft,
   loadOpenDraftId,
+  loadOpenDraftRevision,
   loadSchedulesGames,
   scheduleSeed,
+  touchDraft,
   type DraftGameRecord,
   type OpenDraft,
   type ScheduleDivision,
@@ -60,6 +63,11 @@ const SOMETHING_WRONG = 'Something went wrong. Please try again.';
 const NO_DRAFT = 'There is no open schedule draft.';
 const NOTHING_CREATED =
   'The schedule changed while you were publishing. Nothing was created; review the draft and try again.';
+const DRAFT_CHANGED = 'This draft changed. Reload and review it again.';
+const DRAFT_CLOSED = 'This schedule draft is no longer open. Reload and try again.';
+/** The publish call's answer was lost: the games may or may not have been created. */
+export const PUBLISH_OUTCOME_UNKNOWN =
+  'The publish could not be confirmed. Check League Games for this season before publishing again.';
 const MS_PER_MINUTE = 60 * 1000;
 /** Old draft games deleted per request, to keep the id list in the URL short. */
 const DELETE_BATCH = 200;
@@ -67,6 +75,8 @@ const DELETE_BATCH = 200;
 export type DraftGameView = PlannedGame & { id: string; check: DraftCheck };
 export type ScheduleDraftView = {
   draftId: string | null;
+  /** The open draft's revision (`updated_at`), sent back by publish and discard; null without one. */
+  revision: string | null;
   settings: ScheduleSettings | null;
   lastSettings: ScheduleSettings | null;
   games: DraftGameView[];
@@ -264,6 +274,7 @@ export async function loadScheduleDraft(
     if (!draft) {
       return serviceOk({
         draftId: null,
+        revision: null,
         settings: null,
         lastSettings: await loadLastSettings(db, leagueId),
         games: [],
@@ -283,6 +294,7 @@ export async function loadScheduleDraft(
     const usedFields = new Set(games.map((game) => game.fieldId));
     return serviceOk({
       draftId: draft.id,
+      revision: draft.revision,
       settings: draft.settings,
       lastSettings: null,
       games: checkGames(games, booked, draft.settings, scheduleFields),
@@ -326,9 +338,12 @@ async function insertDraft(
 
 /**
  * Puts the run's games and settings on the league's open draft (created when
- * there is none). The new games go in first, so a failed insert leaves the
- * previous games and settings as they were; then the old games go and the
- * settings follow.
+ * there is none). The draft's revision moves first, so a publish or discard of
+ * the old draft is refused from here on. The new games go in next, so a failed
+ * insert leaves the previous games and settings as they were; then the old
+ * games go and the settings follow. These are separate requests, not one
+ * transaction: a failure after the insert leaves a mixed draft, which the
+ * error tells the admin to re-run.
  */
 async function replaceDraft(
   db: SupabaseClient,
@@ -339,6 +354,7 @@ async function replaceDraft(
 ): Promise<ServiceResult<string>> {
   const openId = await loadOpenDraftId(db, leagueId);
   const oldGameIds = openId ? (await loadDraftGames(db, openId)).map((game) => game.id) : [];
+  if (openId && !(await touchDraft(db, openId))) return serviceError('conflict', DRAFT_CLOSED);
   let draftId = openId;
   if (!draftId) {
     const inserted = await insertDraft(db, leagueId, actorUserId, settings);
@@ -461,6 +477,30 @@ function busyTeamId(game: PlannedGame, others: PlannedGame[], booked: BookedGame
   return busy(game.homeTeamId) ? game.homeTeamId : game.awayTeamId;
 }
 
+async function writeDraftGame(
+  db: SupabaseClient,
+  draftId: string,
+  row: Record<string, unknown>,
+  draftGameId: string | undefined,
+): Promise<string> {
+  if (draftGameId) {
+    const { error } = await db
+      .from('league_schedule_draft_games')
+      .update(row)
+      .eq('id', draftGameId)
+      .eq('draft_id', draftId);
+    if (error) throw error;
+    return draftGameId;
+  }
+  const { data, error } = await db
+    .from('league_schedule_draft_games')
+    .insert({ ...row, draft_id: draftId })
+    .select('id')
+    .single();
+  if (error || !data) throw error ?? new Error('Draft game insert returned no row.');
+  return (data as { id: string }).id;
+}
+
 export async function saveDraftGame(
   db: SupabaseClient,
   actorUserId: string,
@@ -530,22 +570,10 @@ export async function saveDraftGame(
       starts_at: game.startsAt,
       duration_minutes: game.durationMinutes,
     };
-    if (input.draftGameId) {
-      const { error } = await db
-        .from('league_schedule_draft_games')
-        .update(row)
-        .eq('id', input.draftGameId)
-        .eq('draft_id', draft.id);
-      if (error) throw error;
-      return serviceOk({ draftGameId: input.draftGameId });
-    }
-    const { data, error } = await db
-      .from('league_schedule_draft_games')
-      .insert({ ...row, draft_id: draft.id })
-      .select('id')
-      .single();
-    if (error || !data) throw error ?? new Error('Draft game insert returned no row.');
-    return serviceOk({ draftGameId: (data as { id: string }).id });
+    if (!(await touchDraft(db, draft.id))) return serviceError('conflict', DRAFT_CLOSED);
+    const draftGameId = await writeDraftGame(db, draft.id, row, input.draftGameId);
+    await touchDraft(db, draft.id);
+    return serviceOk({ draftGameId });
   } catch (error) {
     return failed('saveDraftGame', leagueId, actorUserId, error);
   }
@@ -566,6 +594,7 @@ export async function removeDraftGame(
   try {
     const draftId = await loadOpenDraftId(db, leagueId);
     if (!draftId) return serviceError('not_found', NO_DRAFT);
+    if (!(await touchDraft(db, draftId))) return serviceError('conflict', DRAFT_CLOSED);
     const { data, error } = await db
       .from('league_schedule_draft_games')
       .delete()
@@ -573,6 +602,7 @@ export async function removeDraftGame(
       .eq('draft_id', draftId)
       .select('id');
     if (error) throw error;
+    await touchDraft(db, draftId);
     if (!data || (data as unknown[]).length === 0)
       return serviceError('not_found', 'Game not found.');
     return serviceOk(null);
@@ -581,14 +611,20 @@ export async function removeDraftGame(
   }
 }
 
+/**
+ * Discards the open draft. With `draftId` and `revision` (the builder sends
+ * both) it discards only that draft at that revision, in one conditional
+ * update; without them (the error page, where the draft cannot load) whichever
+ * draft is open. A draft that closed before the write answers `conflict`.
+ */
 export async function discardScheduleDraft(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
 ): Promise<ServiceResult<null>> {
-  const parsed = leagueIdInputSchema.safeParse(rawInput);
+  const parsed = draftActionInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { leagueId } = parsed.data;
+  const { leagueId, draftId: reviewedId, revision } = parsed.data;
 
   const access = await authorizeAdmin(db, actorUserId, leagueId);
   if (!access.ok) return access;
@@ -596,12 +632,22 @@ export async function discardScheduleDraft(
   try {
     const draftId = await loadOpenDraftId(db, leagueId);
     if (!draftId) return serviceError('not_found', NO_DRAFT);
-    const { error } = await db
+    if (reviewedId !== undefined && reviewedId !== draftId) {
+      return serviceError('conflict', DRAFT_CHANGED);
+    }
+    let update = db
       .from('league_schedule_drafts')
       .update({ status: 'discarded' })
       .eq('id', draftId)
       .eq('status', 'draft');
+    if (revision !== undefined) update = update.eq('updated_at', revision);
+    const { data, error } = await update.select('id');
     if (error) throw error;
+    if (!Array.isArray(data) || data.length === 0) {
+      if (revision === undefined) return serviceError('conflict', DRAFT_CLOSED);
+      const current = await loadOpenDraftRevision(db, draftId);
+      return serviceError('conflict', current === null ? DRAFT_CLOSED : DRAFT_CHANGED);
+    }
     return serviceOk(null);
   } catch (error) {
     return failed('discardScheduleDraft', leagueId, actorUserId, error);
@@ -639,14 +685,45 @@ function refusedPublish<T>(error: unknown): ServiceResult<T> | null {
   return null;
 }
 
+/** Draft games on a field that is gone or turned off, as a refusal; null when every field is usable. */
+function offFieldRefusal<T>(
+  games: PlannedGame[],
+  fieldsById: Map<string, PlayingField>,
+): ServiceResult<T> | null {
+  const offField = games.filter((game) => !fieldsById.get(game.fieldId)?.isActive);
+  if (offField.length === 0) return null;
+  const labels = offField.map((game) => gameLabel(game, fieldsById.get(game.fieldId)));
+  return serviceError(
+    'invalid',
+    `These games are on a field that is no longer available: ${labels.join('; ')}.`,
+  );
+}
+
+/**
+ * Whether a failed publish call reached the database: an error with a code is
+ * Postgres's or PostgREST's answer, so the transaction rolled back. One without
+ * (a dropped connection, a gateway timeout) may have committed.
+ */
+function databaseAnswered(error: unknown): boolean {
+  const { code } = (error ?? {}) as { code?: unknown };
+  return typeof code === 'string' && code !== '';
+}
+
+/**
+ * Publishes the open draft. With `draftId` and `revision` (the builder sends
+ * both) it publishes only the draft the admin reviewed, unchanged. Just before
+ * the database call it reads the revision and the fields again; that narrows
+ * the window for an edit or a field switched off meanwhile but does not close
+ * it (`create_league_games` locks the draft's status, not its games or fields).
+ */
 export async function publishScheduleDraft(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
 ): Promise<ServiceResult<{ gamesCreated: number }>> {
-  const parsed = leagueIdInputSchema.safeParse(rawInput);
+  const parsed = draftActionInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { leagueId } = parsed.data;
+  const { leagueId, draftId: reviewedId, revision } = parsed.data;
 
   const access = await authorizeAdmin(db, actorUserId, leagueId);
   if (!access.ok) return access;
@@ -657,21 +734,20 @@ export async function publishScheduleDraft(
     if (!schedulesGames) return serviceError('invalid', 'Turn on league scheduling first.');
     const draft = await loadOpenDraft(db, leagueId);
     if (!draft) return serviceError('not_found', 'There is no schedule draft to publish.');
+    if (
+      (reviewedId !== undefined && reviewedId !== draft.id) ||
+      (revision !== undefined && revision !== draft.revision)
+    ) {
+      return serviceError('conflict', DRAFT_CHANGED);
+    }
     const games = await loadDraftGames(db, draft.id);
     if (games.length === 0) return serviceError('invalid', 'The draft has no games to publish.');
 
     const allFields = await loadAllFields(db, actorUserId, leagueId);
     if (!allFields.ok) return allFields;
     const fieldsById = new Map(allFields.data.map((field) => [field.id, field]));
-
-    const offField = games.filter((game) => !fieldsById.get(game.fieldId)?.isActive);
-    if (offField.length > 0) {
-      const labels = offField.map((game) => gameLabel(game, fieldsById.get(game.fieldId)));
-      return serviceError(
-        'invalid',
-        `These games are on a field that is no longer available: ${labels.join('; ')}.`,
-      );
-    }
+    const offField = offFieldRefusal<{ gamesCreated: number }>(games, fieldsById);
+    if (offField) return offField;
 
     const teams = await loadLeagueTeams(db, leagueId);
     const booked = await loadBookedFor(db, leagueId, draft, games, teams);
@@ -699,20 +775,60 @@ export async function publishScheduleDraft(
     const rows = await buildLeagueGameRows(db, leagueId, draft.season, toCreate);
     if (!rows.ok) return rows;
 
-    const { data, error } = await db.rpc('create_league_games', {
-      p_league_id: leagueId,
-      p_season: draft.season,
-      p_actor: actorUserId,
-      p_games: rows.data,
-      p_draft_id: draft.id,
-    });
-    if (error) {
-      const refused = refusedPublish<never>(error);
-      if (refused) return refused;
-      throw error;
+    const fieldsNow = await loadAllFields(db, actorUserId, leagueId);
+    if (!fieldsNow.ok) return fieldsNow;
+    const turnedOff = offFieldRefusal<{ gamesCreated: number }>(
+      games,
+      new Map(fieldsNow.data.map((field) => [field.id, field])),
+    );
+    if (turnedOff) return turnedOff;
+    if ((await loadOpenDraftRevision(db, draft.id)) !== draft.revision) {
+      return serviceError('conflict', DRAFT_CHANGED);
     }
-    return serviceOk({ gamesCreated: Array.isArray(data) ? data.length : 0 });
+
+    return await callCreateLeagueGames(db, actorUserId, leagueId, draft, rows.data);
   } catch (error) {
     return failed('publishScheduleDraft', leagueId, actorUserId, error);
   }
+}
+
+/**
+ * The publish call. A database refusal answers as before; a call whose answer
+ * never arrived answers `unavailable` with `PUBLISH_OUTCOME_UNKNOWN`, since the
+ * games may exist.
+ */
+async function callCreateLeagueGames(
+  db: SupabaseClient,
+  actorUserId: string,
+  leagueId: string,
+  draft: OpenDraft,
+  rows: unknown[],
+): Promise<ServiceResult<{ gamesCreated: number }>> {
+  const outcomeUnknown = (error: unknown): ServiceResult<{ gamesCreated: number }> => {
+    reportError(AREA, error, {
+      userId: actorUserId,
+      details: { action: 'publishScheduleDraft', leagueId, draftId: draft.id, outcome: 'unknown' },
+    });
+    return serviceError('unavailable', PUBLISH_OUTCOME_UNKNOWN);
+  };
+  let response: { data: unknown; error: unknown };
+  try {
+    response = await db.rpc('create_league_games', {
+      p_league_id: leagueId,
+      p_season: draft.season,
+      p_actor: actorUserId,
+      p_games: rows,
+      p_draft_id: draft.id,
+    });
+  } catch (error) {
+    return outcomeUnknown(error);
+  }
+  const { data, error } = response;
+  if (error) {
+    const refused = refusedPublish<{ gamesCreated: number }>(error);
+    if (refused) return refused;
+    if (!databaseAnswered(error)) return outcomeUnknown(error);
+    return failed('publishScheduleDraft', leagueId, actorUserId, error);
+  }
+  return serviceOk({ gamesCreated: Array.isArray(data) ? data.length : 0 });
 }

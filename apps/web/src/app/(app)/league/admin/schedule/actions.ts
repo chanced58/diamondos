@@ -10,12 +10,20 @@ import {
   removeDraftGame,
   saveDraftGame,
 } from '@/lib/services/league-schedule/schedule-drafts';
-import type { ServiceResult } from '@/lib/services/result';
+import type { ServiceErrorCode, ServiceResult } from '@/lib/services/result';
 
 // Thin wrappers over lib/services/league-schedule; each returns an error
-// message, or the service's data on success.
+// message and the service's code, or the service's data on success.
 
-export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type ActionResult<T> =
+  | { ok: true; data: T }
+  | {
+      ok: false;
+      error: string;
+      code?: ServiceErrorCode;
+      /** The publish's answer was lost: the games may exist (the pages were revalidated). */
+      outcomeUnknown?: true;
+    };
 
 const PAGE = '/league/admin/schedule';
 const GAMES_PAGE = '/league/admin/games';
@@ -23,6 +31,7 @@ const GAMES_PAGE = '/league/admin/games';
 async function run<T>(
   action: (db: SupabaseClient, userId: string) => Promise<ServiceResult<T>>,
   paths: string[],
+  revalidateOnFailure: ServiceErrorCode[] = [],
 ): Promise<ActionResult<T>> {
   const auth = createServerClient();
   const {
@@ -35,7 +44,13 @@ async function run<T>(
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
   const result = await action(db, user.id);
-  if (!result.ok) return { ok: false, error: result.error };
+  if (!result.ok) {
+    if (!revalidateOnFailure.includes(result.code)) {
+      return { ok: false, error: result.error, code: result.code };
+    }
+    for (const path of paths) revalidatePath(path);
+    return { ok: false, error: result.error, code: result.code, outcomeUnknown: true };
+  }
 
   for (const path of paths) revalidatePath(path);
   return { ok: true, data: result.data };
@@ -64,5 +79,10 @@ export async function discardScheduleDraftAction(input: unknown): Promise<Action
 export async function publishScheduleDraftAction(
   input: unknown,
 ): Promise<ActionResult<{ gamesCreated: number }>> {
-  return run((db, userId) => publishScheduleDraft(db, userId, input), [PAGE, GAMES_PAGE]);
+  // `unavailable` is a publish whose answer was lost (PUBLISH_OUTCOME_UNKNOWN).
+  return run(
+    (db, userId) => publishScheduleDraft(db, userId, input),
+    [PAGE, GAMES_PAGE],
+    ['unavailable'],
+  );
 }

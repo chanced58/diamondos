@@ -63,8 +63,12 @@ const settings: ScheduleSettings = {
   maxGamesPerWeek: null,
 };
 
+const DRAFT = '13131313-1313-4313-8313-131313131313';
+const REVISION = '2026-11-30T12:00:00.123456+00:00';
+
 const view: ScheduleDraftView = {
-  draftId: '13131313-1313-4313-8313-131313131313',
+  draftId: DRAFT,
+  revision: REVISION,
   settings,
   lastSettings: null,
   games: [
@@ -89,17 +93,29 @@ const view: ScheduleDraftView = {
   fields: [field],
 };
 
-function renderBuilder() {
-  return render(
+function builder(shown: ScheduleDraftView = view) {
+  return (
     <ScheduleBuilderClient
       leagueId={LEAGUE}
       leagueName="Valley League"
       isLeagueAdmin
       currentSeason="Spring 2027"
-      view={view}
-    />,
+      view={shown}
+    />
   );
 }
+
+function renderBuilder() {
+  return render(builder());
+}
+
+const noDraft: ScheduleDraftView = {
+  ...view,
+  draftId: null,
+  revision: null,
+  settings: null,
+  games: [],
+};
 
 const button = (name: RegExp) => screen.getByRole('button', { name });
 
@@ -179,5 +195,86 @@ describe('ScheduleBuilderClient', () => {
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeTruthy();
     expect((button(/^Save game$/) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('should publish and discard the draft and revision on screen', async () => {
+    mockActions.publishScheduleDraftAction.mockResolvedValue({
+      ok: true,
+      data: { gamesCreated: 1 },
+    });
+    mockActions.discardScheduleDraftAction.mockResolvedValue({ ok: true, data: null });
+    renderBuilder();
+    fireEvent.click(button(/^Publish 1 game$/));
+    await waitFor(() =>
+      expect(mockActions.publishScheduleDraftAction).toHaveBeenCalledWith({
+        leagueId: LEAGUE,
+        draftId: DRAFT,
+        revision: REVISION,
+      }),
+    );
+    await waitFor(() => expect((button(/^Discard$/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button(/^Discard$/));
+    await waitFor(() =>
+      expect(mockActions.discardScheduleDraftAction).toHaveBeenCalledWith({
+        leagueId: LEAGUE,
+        draftId: DRAFT,
+        revision: REVISION,
+      }),
+    );
+  });
+
+  it('should not say discarding deletes the games', async () => {
+    mockActions.discardScheduleDraftAction.mockResolvedValue({ ok: true, data: null });
+    renderBuilder();
+    fireEvent.click(button(/^Discard$/));
+    await waitFor(() => expect(window.confirm).toHaveBeenCalled());
+    const question = (window.confirm as jest.Mock).mock.calls[0][0] as string;
+    expect(question).not.toMatch(/deleted/);
+    expect(question).toMatch(/without publishing any games/);
+  });
+
+  it('should reload the draft when discard finds it changed', async () => {
+    mockActions.discardScheduleDraftAction.mockResolvedValue({
+      ok: false,
+      code: 'conflict',
+      error: 'This draft changed. Reload and review it again.',
+    });
+    renderBuilder();
+    fireEvent.click(button(/^Discard$/));
+    expect(await screen.findByText('This draft changed. Reload and review it again.')).toBeTruthy();
+    expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  it('should keep the unknown publish warning, with a link to the games, once no draft is open', async () => {
+    const unknown =
+      'The publish could not be confirmed. Check League Games for this season before publishing again.';
+    mockActions.publishScheduleDraftAction.mockResolvedValue({
+      ok: false,
+      code: 'unavailable',
+      error: unknown,
+      outcomeUnknown: true,
+    });
+    const { rerender } = renderBuilder();
+    fireEvent.click(button(/^Publish 1 game$/));
+    expect(await screen.findByText(unknown)).toBeTruthy();
+    expect(mockRefresh).toHaveBeenCalled();
+
+    rerender(builder(noDraft));
+    expect(screen.getByText(unknown)).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Check league games' });
+    expect(link.getAttribute('href')).toBe(
+      `/league/admin/games?leagueId=${LEAGUE}&season=Spring%202027`,
+    );
+  });
+
+  it('should keep the reload warning once no draft is open when publishing throws', async () => {
+    mockActions.publishScheduleDraftAction.mockRejectedValue(new Error('network'));
+    const { rerender } = renderBuilder();
+    fireEvent.click(button(/^Publish 1 game$/));
+    expect(
+      await screen.findByText('Reload to see whether the schedule was published.'),
+    ).toBeTruthy();
+    rerender(builder(noDraft));
+    expect(screen.getByText('Reload to see whether the schedule was published.')).toBeTruthy();
   });
 });

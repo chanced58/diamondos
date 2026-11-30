@@ -27,6 +27,8 @@ interface ScheduleBuilderClientProps {
 const RERUN_CONFIRM = 'Re-running replaces this draft, including your changes.';
 const SOMETHING_WRONG = 'Something went wrong. Please try again.';
 const PUBLISH_UNKNOWN = 'Reload to see whether the schedule was published.';
+const DISCARD_CONFIRM =
+  'Discard this schedule draft? It closes without publishing any games, and it cannot be reopened.';
 
 /** The one action the builder runs at a time; every control waits while it runs. */
 type PendingAction = 'build' | 'save' | 'remove' | 'discard' | 'publish';
@@ -51,6 +53,10 @@ export function ScheduleBuilderClient({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<{ gamesCreated: number; season: string } | null>(null);
+  // Kept across the refresh that follows, which may find no open draft.
+  const [publishUnknown, setPublishUnknown] = useState<{ message: string; season: string } | null>(
+    null,
+  );
 
   const teamNames = useMemo(() => nameMap(view.teams), [view.teams]);
   const groups = useMemo(
@@ -80,19 +86,33 @@ export function ScheduleBuilderClient({
       onBuilt={() => {
         setRerunOpen(false);
         setPublished(null);
+        setPublishUnknown(null);
         setError(null);
       }}
     />
   );
 
+  const gamesHref = (season: string) =>
+    `/league/admin/games?leagueId=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(season)}`;
   const publishedLine = published ? (
     <p className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
       {plural(published.gamesCreated, 'game', 'games')} created.{' '}
       <Link
-        href={`/league/admin/games?leagueId=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(published.season)}`}
+        href={gamesHref(published.season)}
         className="font-medium text-brand-700 hover:underline"
       >
         View league games
+      </Link>
+    </p>
+  ) : null;
+  const publishUnknownLine = publishUnknown ? (
+    <p role="alert" className={WARNING_LINE}>
+      <span>{publishUnknown.message}</span>{' '}
+      <Link
+        href={gamesHref(publishUnknown.season)}
+        className="font-medium text-brand-700 hover:underline"
+      >
+        Check league games
       </Link>
     </p>
   ) : null;
@@ -104,6 +124,7 @@ export function ScheduleBuilderClient({
           <h1 className="text-xl font-semibold text-gray-900">Schedule</h1>
           <p className="text-sm text-gray-500">{leagueName}</p>
         </div>
+        {publishUnknownLine}
         {publishedLine}
         {isLeagueAdmin ? (
           settingsForm
@@ -116,15 +137,23 @@ export function ScheduleBuilderClient({
     );
   }
 
+  // The draft and revision on screen, so publish and discard act on the draft the admin reviewed.
+  const reviewed = {
+    leagueId,
+    draftId: view.draftId,
+    ...(view.revision ? { revision: view.revision } : {}),
+  };
+
   async function discard(): Promise<void> {
-    if (!confirm('Discard this schedule draft? Its games are deleted and nothing is published.')) {
-      return;
-    }
+    if (!confirm(DISCARD_CONFIRM)) return;
     setPendingAction('discard');
     setError(null);
     try {
-      const result = await discardScheduleDraftAction({ leagueId });
-      if (!result.ok) setError(result.error);
+      const result = await discardScheduleDraftAction(reviewed);
+      if (!result.ok) {
+        setError(result.error);
+        if (result.code === 'conflict') router.refresh();
+      }
     } catch (thrown) {
       console.error(`[league-schedule] discard failed league=${leagueId}`, thrown);
       setError(SOMETHING_WRONG);
@@ -142,17 +171,24 @@ export function ScheduleBuilderClient({
     if (!confirm(question)) return;
     setPendingAction('publish');
     setError(null);
+    setPublishUnknown(null);
     try {
-      const result = await publishScheduleDraftAction({ leagueId });
+      const result = await publishScheduleDraftAction(reviewed);
       if (!result.ok) {
+        if (result.outcomeUnknown) {
+          setPublishUnknown({ message: result.error, season });
+          router.refresh();
+          return;
+        }
         setError(result.error);
+        if (result.code === 'conflict') router.refresh();
         return;
       }
       setPublished({ gamesCreated: result.data.gamesCreated, season });
     } catch (thrown) {
       // The games may have been created before the response was lost.
       console.error(`[league-schedule] publish failed league=${leagueId}`, thrown);
-      setError(PUBLISH_UNKNOWN);
+      setPublishUnknown({ message: PUBLISH_UNKNOWN, season });
       router.refresh();
     } finally {
       setPendingAction(null);
@@ -237,6 +273,7 @@ export function ScheduleBuilderClient({
           {error}
         </p>
       ) : null}
+      {publishUnknownLine}
       {publishedLine}
 
       <div className="space-y-2">

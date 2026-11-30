@@ -16,7 +16,7 @@ export function DiscardDraftButton({ leagueId }: { leagueId: string }): JSX.Elem
 
   async function discard(): Promise<void> {
     const question =
-      'Discard the open schedule draft? Its games are deleted and nothing is published.';
+      'Discard the open schedule draft? It closes without publishing any games, and it cannot be reopened.';
     if (!confirm(question)) return;
     setPending(true);
     setError(null);

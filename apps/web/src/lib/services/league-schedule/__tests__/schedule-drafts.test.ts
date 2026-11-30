@@ -24,6 +24,10 @@ const FIELD_2 = '98989898-9898-4898-8898-989898989898';
 const DIVISION = '12121212-1212-4212-8212-121212121212';
 const DRAFT = '13131313-1313-4313-8313-131313131313';
 const FIELD_NAME = 'Riverside Park – Field 1';
+const DRAFT_CHANGED = 'This draft changed. Reload and review it again.';
+const DRAFT_CLOSED = 'This schedule draft is no longer open. Reload and try again.';
+const PUBLISH_UNKNOWN =
+  'The publish could not be confirmed. Check League Games for this season before publishing again.';
 const NOTHING_CREATED =
   'The schedule changed while you were publishing. Nothing was created; review the draft and try again.';
 
@@ -72,6 +76,7 @@ type DraftRow = {
   season: string;
   settings: unknown;
   status: string;
+  updated_at?: string;
 };
 type DraftGameRow = {
   id: string;
@@ -105,6 +110,7 @@ function scheduleFixture(
   } = {},
 ) {
   let nextId = 1;
+  let revision = 1;
   const store = {
     draft: options.draft
       ? ({
@@ -113,6 +119,7 @@ function scheduleFixture(
           season: 'Spring 2027',
           settings,
           status: 'draft',
+          updated_at: 'rev-1',
           ...options.draft,
         } as DraftRow)
       : null,
@@ -155,11 +162,22 @@ function scheduleFixture(
       store.draft = { ...(call.payload as DraftRow), id: DRAFT };
       return { data: { id: DRAFT } };
     },
+    // The table's trigger advances updated_at on every update.
     'league_schedule_drafts.update': (call) => {
-      if (store.draft && store.draft.id === call.filters.id) {
-        store.draft = { ...store.draft, ...(call.payload as Partial<DraftRow>) };
-      }
-      return { data: null };
+      const draft = store.draft;
+      const matches =
+        draft !== null &&
+        draft.id === call.filters.id &&
+        (call.filters.status === undefined || draft.status === call.filters.status) &&
+        (call.filters.updated_at === undefined || draft.updated_at === call.filters.updated_at);
+      if (!matches) return { data: [] };
+      revision += 1;
+      store.draft = {
+        ...draft,
+        ...(call.payload as Partial<DraftRow>),
+        updated_at: `rev-${revision}`,
+      };
+      return { data: [{ id: draft.id }] };
     },
     'league_schedule_draft_games.select': () => ({ data: store.games }),
     'league_schedule_draft_games.delete': (call) => {
@@ -520,6 +538,89 @@ describe('removeDraftGame and discardScheduleDraft', () => {
     });
     expect(store.draft?.status).toBe('discarded');
   });
+
+  it('should discard the draft the admin reviewed', async () => {
+    const { db, store } = scheduleFixture({ draft: {} });
+    expect(
+      await discardScheduleDraft(db, 'u1', { leagueId: LEAGUE, draftId: DRAFT, revision: 'rev-1' }),
+    ).toEqual({ ok: true, data: null });
+    expect(store.draft?.status).toBe('discarded');
+  });
+
+  it('should refuse to discard another draft or a changed one', async () => {
+    const other = scheduleFixture({ draft: {} });
+    expect(
+      await discardScheduleDraft(other.db, 'u1', {
+        leagueId: LEAGUE,
+        draftId: rowId(77),
+        revision: 'rev-1',
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(other.store.draft?.status).toBe('draft');
+
+    const changed = scheduleFixture({ draft: { updated_at: 'rev-5' } });
+    expect(
+      await discardScheduleDraft(changed.db, 'u1', {
+        leagueId: LEAGUE,
+        draftId: DRAFT,
+        revision: 'rev-1',
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(changed.store.draft?.status).toBe('draft');
+  });
+
+  it('should not report a discard when the draft closed before the write', async () => {
+    const { db } = scheduleFixture({
+      draft: {},
+      overrides: { 'league_schedule_drafts.update': { data: [] } },
+    });
+    expect(await discardScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: DRAFT_CLOSED,
+    });
+  });
+
+  it('should advance the draft revision when a game is removed or saved', async () => {
+    const { db, store } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+    });
+    await removeDraftGame(db, 'u1', { leagueId: LEAGUE, draftGameId: store.games[0].id });
+    const afterRemove = store.draft?.updated_at;
+    expect(afterRemove).not.toBe('rev-1');
+    const saved = await saveDraftGame(db, 'u1', {
+      leagueId: LEAGUE,
+      homeTeamId: TEAM_A,
+      awayTeamId: TEAM_B,
+      fieldId: FIELD,
+      date: '2027-04-10',
+      time: '09:00',
+      durationMinutes: 120,
+    });
+    expect(saved.ok).toBe(true);
+    expect(store.draft?.updated_at).not.toBe(afterRemove);
+    const loaded = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    expect(loaded.ok && loaded.data.revision).toBe(store.draft?.updated_at);
+  });
+
+  it('should refuse to save a game to a draft that closed meanwhile', async () => {
+    const { db, store } = scheduleFixture({
+      draft: {},
+      overrides: { 'league_schedule_drafts.update': { data: [] } },
+    });
+    const saved = await saveDraftGame(db, 'u1', {
+      leagueId: LEAGUE,
+      homeTeamId: TEAM_A,
+      awayTeamId: TEAM_B,
+      fieldId: FIELD,
+      date: '2027-04-10',
+      time: '09:00',
+      durationMinutes: 120,
+    });
+    expect(saved).toEqual({ ok: false, code: 'conflict', error: DRAFT_CLOSED });
+    expect(store.games).toHaveLength(0);
+  });
 });
 
 describe('publishScheduleDraft', () => {
@@ -639,6 +740,91 @@ describe('publishScheduleDraft', () => {
       ok: false,
       code: 'not_found',
     });
+  });
+
+  it('should refuse to publish a draft other than the one reviewed, or a changed one', async () => {
+    const other = scheduleFixture({ draft: {}, games: draftGames });
+    expect(
+      await publishScheduleDraft(other.db, 'u1', {
+        leagueId: LEAGUE,
+        draftId: rowId(77),
+        revision: 'rev-1',
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(other.rpc).not.toHaveBeenCalled();
+
+    const changed = scheduleFixture({ draft: { updated_at: 'rev-4' }, games: draftGames });
+    expect(
+      await publishScheduleDraft(changed.db, 'u1', {
+        leagueId: LEAGUE,
+        draftId: DRAFT,
+        revision: 'rev-1',
+      }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(changed.rpc).not.toHaveBeenCalled();
+  });
+
+  it('should refuse to publish when the draft changes while it is being checked', async () => {
+    let reads = 0;
+    const { db, rpc, store } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      overrides: {
+        'league_schedule_drafts.select': () => {
+          reads += 1;
+          return { data: { ...store.draft, updated_at: reads === 1 ? 'rev-1' : 'rev-2' } };
+        },
+      },
+    });
+    expect(
+      await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE, draftId: DRAFT, revision: 'rev-1' }),
+    ).toEqual({ ok: false, code: 'conflict', error: DRAFT_CHANGED });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('should refuse to publish when a field is turned off while the draft is checked', async () => {
+    let listReads = 0;
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      overrides: {
+        'playing_fields.select': (call) => {
+          if (call.filters.id) {
+            return { data: FIELDS.find((field) => field.id === call.filters.id) ?? null };
+          }
+          listReads += 1;
+          return {
+            data: listReads === 1 ? FIELDS : FIELDS.map((row) => ({ ...row, is_active: false })),
+          };
+        },
+      },
+    });
+    const result = await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    if (!result.ok) expect(result.error).toContain('no longer available');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('should say the outcome is unknown when the publish response is lost', async () => {
+    const lost = scheduleFixture({
+      draft: {},
+      games: draftGames,
+      rpc: { data: null, error: { message: 'TypeError: fetch failed', code: '' } },
+    });
+    expect(await publishScheduleDraft(lost.db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'unavailable',
+      error: PUBLISH_UNKNOWN,
+    });
+
+    const thrown = scheduleFixture({ draft: {}, games: draftGames });
+    thrown.rpc.mockRejectedValueOnce(new Error('socket hang up'));
+    expect(await publishScheduleDraft(thrown.db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: false,
+      code: 'unavailable',
+      error: PUBLISH_UNKNOWN,
+    });
+    expect(mockReportError).toHaveBeenCalled();
   });
 
   it('should report an unexpected database error', async () => {
