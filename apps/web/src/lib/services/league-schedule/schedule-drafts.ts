@@ -7,6 +7,7 @@ import {
   generateScheduleInputSchema,
   leagueIdInputSchema,
   requiredMeetings,
+  scheduleWarnings,
   summarizeSchedule,
   zonedDateTimeToUtc,
   type BookedGame,
@@ -35,6 +36,7 @@ import {
   loadLeagueDivisions,
   loadLeagueTeams,
   loadOpenDraft,
+  loadOpenDraftId,
   loadSchedulesGames,
   scheduleSeed,
   type DraftGameRecord,
@@ -58,6 +60,8 @@ const NO_DRAFT = 'There is no open schedule draft.';
 const NOTHING_CREATED =
   'The schedule changed while you were publishing. Nothing was created; review the draft and try again.';
 const MS_PER_MINUTE = 60 * 1000;
+/** Old draft games deleted per request, to keep the id list in the URL short. */
+const DELETE_BATCH = 200;
 
 export type DraftGameView = PlannedGame & { id: string; check: DraftCheck };
 export type ScheduleDraftView = {
@@ -67,7 +71,7 @@ export type ScheduleDraftView = {
   games: DraftGameView[];
   unplaced: GenerateResult['unplaced'];
   summary: TeamScheduleSummary[];
-  /** Problems found on load that the checks don't show: games on a gone field or team. */
+  /** The generator's warnings for the stored settings, then games on a gone field or team. */
   warnings: string[];
   teams: ScheduleTeamRow[];
   divisions: ScheduleDivision[];
@@ -117,17 +121,34 @@ function fieldIdsFor(settings: ScheduleSettings, games: PlannedGame[]): string[]
   return [...new Set(ids.filter((id) => id !== ''))];
 }
 
+/** The league's teams and every team in these games: whose other games hold their time. */
+function teamIdsFor(teams: ScheduleTeamRow[], games: PlannedGame[]): string[] {
+  const ids = [
+    ...teams.map((team) => team.id),
+    ...games.flatMap((game) => [game.homeTeamId, game.awayTeamId]),
+  ];
+  return [...new Set(ids)];
+}
+
 function loadBookedFor(
   db: SupabaseClient,
   leagueId: string,
   draft: OpenDraft,
   games: PlannedGame[],
+  teams: ScheduleTeamRow[],
 ): Promise<BookedGame[]> {
   const range = bookingRange(
     draft.settings,
     games.map((game) => game.startsAt),
   );
-  return loadBooked(db, leagueId, draft.season, fieldIdsFor(draft.settings, games), range);
+  return loadBooked(
+    db,
+    leagueId,
+    draft.season,
+    fieldIdsFor(draft.settings, games),
+    teamIdsFor(teams, games),
+    range,
+  );
 }
 
 function checkGames(
@@ -180,14 +201,29 @@ function missingMeetings(
   return unplaced;
 }
 
+/**
+ * The generator's warnings for the stored settings (recomputed, as the draft
+ * does not store them), then problems with the draft games themselves.
+ */
 function loadWarnings(
+  draft: OpenDraft,
   games: PlannedGame[],
   teams: ScheduleTeamRow[],
   fields: PlayingField[],
+  booked: BookedGame[],
 ): string[] {
   const activeFields = new Set(fields.filter((field) => field.isActive).map((field) => field.id));
   const teamIds = new Set(teams.map((team) => team.id));
-  const warnings: string[] = [];
+  const settingsFields = fields.filter(
+    (field) =>
+      field.isActive && draft.settings.fields.some((chosen) => chosen.fieldId === field.id),
+  );
+  const warnings = scheduleWarnings({
+    teams: toScheduleTeams(teams),
+    fields: toScheduleFields(settingsFields),
+    settings: draft.settings,
+    booked,
+  });
   const offField = games.filter((game) => !activeFields.has(game.fieldId)).length;
   if (offField > 0) {
     warnings.push(`${offField} draft game(s) are on a field that is no longer available.`);
@@ -240,7 +276,7 @@ export async function loadScheduleDraft(
     }
 
     const games = await loadDraftGames(db, draft.id);
-    const booked = await loadBookedFor(db, leagueId, draft, games);
+    const booked = await loadBookedFor(db, leagueId, draft, games, teams);
     const scheduleFields = toScheduleFields(allFields.data);
     const scheduleTeams = toScheduleTeams(teams);
     const usedFields = new Set(games.map((game) => game.fieldId));
@@ -251,7 +287,7 @@ export async function loadScheduleDraft(
       games: checkGames(games, booked, draft.settings, scheduleFields),
       unplaced: missingMeetings(scheduleTeams, draft.settings, games, booked),
       summary: summarizeSchedule(scheduleTeams, draft.settings, games, booked, scheduleFields),
-      warnings: loadWarnings(games, teams, allFields.data),
+      warnings: loadWarnings(draft, games, teams, allFields.data, booked),
       teams,
       divisions,
       fields: allFields.data.filter((field) => field.isActive || usedFields.has(field.id)),
@@ -263,30 +299,12 @@ export async function loadScheduleDraft(
 
 // ── Generate ─────────────────────────────────────────────────────────────────
 
-/** The open draft with these settings, created when there is none. */
-async function saveOpenDraft(
+async function insertDraft(
   db: SupabaseClient,
   leagueId: string,
   actorUserId: string,
   settings: ScheduleSettings,
 ): Promise<ServiceResult<string>> {
-  // Only the id: the run replaces the stored settings, valid or not.
-  const { data: open, error: openError } = await db
-    .from('league_schedule_drafts')
-    .select('id')
-    .eq('league_id', leagueId)
-    .eq('status', 'draft')
-    .maybeSingle();
-  if (openError) throw openError;
-  if (open) {
-    const openId = (open as { id: string }).id;
-    const { error } = await db
-      .from('league_schedule_drafts')
-      .update({ season: settings.season, settings })
-      .eq('id', openId);
-    if (error) throw error;
-    return serviceOk(openId);
-  }
   const { data, error } = await db
     .from('league_schedule_drafts')
     .insert({
@@ -303,6 +321,59 @@ async function saveOpenDraft(
   }
   if (error || !data) throw error ?? new Error('Draft insert returned no row.');
   return serviceOk((data as { id: string }).id);
+}
+
+/**
+ * Puts the run's games and settings on the league's open draft (created when
+ * there is none). The new games go in first, so a failed insert leaves the
+ * previous games and settings as they were; then the old games go and the
+ * settings follow.
+ */
+async function replaceDraft(
+  db: SupabaseClient,
+  leagueId: string,
+  actorUserId: string,
+  settings: ScheduleSettings,
+  games: PlannedGame[],
+): Promise<ServiceResult<string>> {
+  const openId = await loadOpenDraftId(db, leagueId);
+  const oldGameIds = openId ? (await loadDraftGames(db, openId)).map((game) => game.id) : [];
+  let draftId = openId;
+  if (!draftId) {
+    const inserted = await insertDraft(db, leagueId, actorUserId, settings);
+    if (!inserted.ok) return inserted;
+    draftId = inserted.data;
+  }
+
+  if (games.length > 0) {
+    const { error } = await db.from('league_schedule_draft_games').insert(
+      games.map((game) => ({
+        draft_id: draftId,
+        home_team_id: game.homeTeamId,
+        away_team_id: game.awayTeamId,
+        field_id: game.fieldId,
+        starts_at: game.startsAt,
+        duration_minutes: game.durationMinutes,
+      })),
+    );
+    if (error) throw error;
+  }
+  for (let index = 0; index < oldGameIds.length; index += DELETE_BATCH) {
+    const { error } = await db
+      .from('league_schedule_draft_games')
+      .delete()
+      .eq('draft_id', draftId)
+      .in('id', oldGameIds.slice(index, index + DELETE_BATCH));
+    if (error) throw error;
+  }
+  if (openId) {
+    const { error } = await db
+      .from('league_schedule_drafts')
+      .update({ season: settings.season, settings })
+      .eq('id', openId);
+    if (error) throw error;
+  }
+  return serviceOk(draftId);
 }
 
 export async function generateScheduleDraft(
@@ -342,6 +413,7 @@ export async function generateScheduleDraft(
       leagueId,
       settings.season,
       fields.map((field) => field.id),
+      teams.map((team) => team.id),
       bookingRange(settings, []),
     );
     const result = generateLeagueSchedule({
@@ -352,28 +424,9 @@ export async function generateScheduleDraft(
       seed: scheduleSeed(leagueId, settings.season),
     });
 
-    const saved = await saveOpenDraft(db, leagueId, actorUserId, settings);
+    const saved = await replaceDraft(db, leagueId, actorUserId, settings, result.games);
     if (!saved.ok) return saved;
     const draftId = saved.data;
-
-    const { error: deleteError } = await db
-      .from('league_schedule_draft_games')
-      .delete()
-      .eq('draft_id', draftId);
-    if (deleteError) throw deleteError;
-    if (result.games.length > 0) {
-      const { error: insertError } = await db.from('league_schedule_draft_games').insert(
-        result.games.map((game) => ({
-          draft_id: draftId,
-          home_team_id: game.homeTeamId,
-          away_team_id: game.awayTeamId,
-          field_id: game.fieldId,
-          starts_at: game.startsAt,
-          duration_minutes: game.durationMinutes,
-        })),
-      );
-      if (insertError) throw insertError;
-    }
     return serviceOk({ draftId });
   } catch (error) {
     return failed('generateScheduleDraft', leagueId, actorUserId, error);
@@ -452,7 +505,7 @@ export async function saveDraftGame(
     const others = games.filter((other) => other.id !== input.draftGameId);
     const allFields = await loadAllFields(db, actorUserId, leagueId);
     if (!allFields.ok) return allFields;
-    const booked = await loadBookedFor(db, leagueId, draft, [...others, game]);
+    const booked = await loadBookedFor(db, leagueId, draft, [...others, game], teams);
 
     const check = checkPlannedGame(
       game,
@@ -510,13 +563,13 @@ export async function removeDraftGame(
   if (!access.ok) return access;
 
   try {
-    const draft = await loadOpenDraft(db, leagueId);
-    if (!draft) return serviceError('not_found', NO_DRAFT);
+    const draftId = await loadOpenDraftId(db, leagueId);
+    if (!draftId) return serviceError('not_found', NO_DRAFT);
     const { data, error } = await db
       .from('league_schedule_draft_games')
       .delete()
       .eq('id', draftGameId)
-      .eq('draft_id', draft.id)
+      .eq('draft_id', draftId)
       .select('id');
     if (error) throw error;
     if (!data || (data as unknown[]).length === 0)
@@ -540,12 +593,12 @@ export async function discardScheduleDraft(
   if (!access.ok) return access;
 
   try {
-    const draft = await loadOpenDraft(db, leagueId);
-    if (!draft) return serviceError('not_found', NO_DRAFT);
+    const draftId = await loadOpenDraftId(db, leagueId);
+    if (!draftId) return serviceError('not_found', NO_DRAFT);
     const { error } = await db
       .from('league_schedule_drafts')
       .update({ status: 'discarded' })
-      .eq('id', draft.id)
+      .eq('id', draftId)
       .eq('status', 'draft');
     if (error) throw error;
     return serviceOk(null);
@@ -619,7 +672,8 @@ export async function publishScheduleDraft(
       );
     }
 
-    const booked = await loadBookedFor(db, leagueId, draft, games);
+    const teams = await loadLeagueTeams(db, leagueId);
+    const booked = await loadBookedFor(db, leagueId, draft, games, teams);
     const checked = checkGames(games, booked, draft.settings, toScheduleFields(allFields.data));
     const clashing = checked.filter((game) => game.check.blocking !== null);
     if (clashing.length > 0) {

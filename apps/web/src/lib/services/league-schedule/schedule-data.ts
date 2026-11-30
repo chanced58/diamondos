@@ -14,6 +14,24 @@ import {
  */
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/** PostgREST's default row cap; reads that may pass it are paged. */
+const PAGE_SIZE = 1000;
+
+type PageResult = { data: unknown; error: unknown };
+
+/** Every row of a query, read `PAGE_SIZE` at a time. The query must have a stable order. */
+async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<PageResult>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const batch = (data ?? []) as T[];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) return rows;
+  }
+}
 
 export interface ScheduleTeamRow {
   id: string;
@@ -95,6 +113,21 @@ export function parseStoredSettings(raw: unknown): ScheduleSettings {
   return parsed.data;
 }
 
+/** The open draft's id, without reading its settings (discard and remove work on any draft). */
+export async function loadOpenDraftId(
+  db: SupabaseClient,
+  leagueId: string,
+): Promise<string | null> {
+  const { data, error } = await db
+    .from('league_schedule_drafts')
+    .select('id')
+    .eq('league_id', leagueId)
+    .eq('status', 'draft')
+    .maybeSingle();
+  if (error) throw error;
+  return data ? (data as { id: string }).id : null;
+}
+
 export async function loadOpenDraft(
   db: SupabaseClient,
   leagueId: string,
@@ -134,12 +167,6 @@ export async function loadDraftGames(
   db: SupabaseClient,
   draftId: string,
 ): Promise<DraftGameRecord[]> {
-  const { data, error } = await db
-    .from('league_schedule_draft_games')
-    .select('id, home_team_id, away_team_id, field_id, starts_at, duration_minutes')
-    .eq('draft_id', draftId)
-    .order('starts_at', { ascending: true });
-  if (error) throw error;
   type Row = {
     id: string;
     home_team_id: string;
@@ -148,7 +175,16 @@ export async function loadDraftGames(
     starts_at: string;
     duration_minutes: number;
   };
-  return ((data ?? []) as Row[]).map((row) => ({
+  const rows = await readAllPages<Row>((from, to) =>
+    db
+      .from('league_schedule_draft_games')
+      .select('id, home_team_id, away_team_id, field_id, starts_at, duration_minutes')
+      .eq('draft_id', draftId)
+      .order('starts_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to),
+  );
+  return rows.map((row) => ({
     id: row.id,
     homeTeamId: row.home_team_id,
     awayTeamId: row.away_team_id,
@@ -181,6 +217,8 @@ export function bookingRange(settings: ScheduleSettings, extraInstants: string[]
 
 interface LeagueGameTimeRow {
   id: string;
+  league_id: string;
+  season: string;
   home_team_id: string;
   away_team_id: string;
   field_id: string | null;
@@ -188,7 +226,8 @@ interface LeagueGameTimeRow {
   ends_at: string;
 }
 
-const BOOKED_COLUMNS = 'id, home_team_id, away_team_id, field_id, scheduled_at, ends_at';
+const BOOKED_COLUMNS =
+  'id, league_id, season, home_team_id, away_team_id, field_id, scheduled_at, ends_at';
 
 function toBooked(row: LeagueGameTimeRow, countsTowardMatchups: boolean): BookedGame {
   return {
@@ -202,44 +241,71 @@ function toBooked(row: LeagueGameTimeRow, countsTowardMatchups: boolean): Booked
 }
 
 /**
- * Games already booked: the league's non-cancelled games of the season (they
- * count toward matchups), plus any league's non-cancelled games on these
- * fields in the range (they only hold the field). A game in both is listed once.
+ * Games already booked, each listed once:
+ * - the league's non-cancelled games of the season, whenever they are (they
+ *   count toward matchups);
+ * - any league's non-cancelled games on these fields in the range (they hold
+ *   the field);
+ * - any league's non-cancelled games of these teams in the range, in any
+ *   season and on any field (they hold the team, as `create_league_games`
+ *   checks at publish).
+ * Only the league's own games of the season count toward matchups.
  */
 export async function loadBooked(
   db: SupabaseClient,
   leagueId: string,
   season: string,
   fieldIds: string[],
+  teamIds: string[],
   range: BookingRange,
 ): Promise<BookedGame[]> {
-  const { data: seasonRows, error: seasonError } = await db
-    .from('league_games')
-    .select(BOOKED_COLUMNS)
-    .eq('league_id', leagueId)
-    .eq('season', season)
-    .neq('status', 'cancelled');
-  if (seasonError) throw seasonError;
-
-  let fieldRows: LeagueGameTimeRow[] = [];
-  if (fieldIds.length > 0) {
-    const { data, error } = await db
+  const seasonRows = await readAllPages<LeagueGameTimeRow>((from, to) =>
+    db
       .from('league_games')
       .select(BOOKED_COLUMNS)
-      .in('field_id', fieldIds)
+      .eq('league_id', leagueId)
+      .eq('season', season)
       .neq('status', 'cancelled')
-      .lt('scheduled_at', range.to)
-      .gt('ends_at', range.from);
-    if (error) throw error;
-    fieldRows = (data ?? []) as LeagueGameTimeRow[];
-  }
+      .order('id', { ascending: true })
+      .range(from, to),
+  );
+  const fieldRows =
+    fieldIds.length === 0
+      ? []
+      : await readAllPages<LeagueGameTimeRow>((from, to) =>
+          db
+            .from('league_games')
+            .select(BOOKED_COLUMNS)
+            .in('field_id', fieldIds)
+            .neq('status', 'cancelled')
+            .lt('scheduled_at', range.to)
+            .gt('ends_at', range.from)
+            .order('id', { ascending: true })
+            .range(from, to),
+        );
+  const teamList = [...new Set(teamIds)].join(',');
+  const teamRows =
+    teamList === ''
+      ? []
+      : await readAllPages<LeagueGameTimeRow>((from, to) =>
+          db
+            .from('league_games')
+            .select(BOOKED_COLUMNS)
+            .or(`home_team_id.in.(${teamList}),away_team_id.in.(${teamList})`)
+            .neq('status', 'cancelled')
+            .lt('scheduled_at', range.to)
+            .gt('ends_at', range.from)
+            .order('id', { ascending: true })
+            .range(from, to),
+        );
 
-  const seasonGames = (seasonRows ?? []) as LeagueGameTimeRow[];
-  const seen = new Set(seasonGames.map((row) => row.id));
-  return [
-    ...seasonGames.map((row) => toBooked(row, true)),
-    ...fieldRows.filter((row) => !seen.has(row.id)).map((row) => toBooked(row, false)),
-  ];
+  const byId = new Map<string, LeagueGameTimeRow>();
+  for (const row of [...seasonRows, ...fieldRows, ...teamRows]) {
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  return [...byId.values()].map((row) =>
+    toBooked(row, row.league_id === leagueId && row.season === season),
+  );
 }
 
 /** A stable 32-bit seed (FNV-1a) so a re-run with the same settings gives the same schedule. */

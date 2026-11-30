@@ -27,6 +27,21 @@ export type GenerateResult = {
   warnings: string[];
 };
 
+const NO_SLOTS_WARNING = 'No game fits the chosen days, fields and hours.';
+
+/**
+ * The warnings `generateLeagueSchedule` gives for this input, without placing
+ * anything, so a saved draft can show them again when it loads.
+ */
+export function scheduleWarnings(input: Omit<GenerateInput, 'seed'>): string[] {
+  const { teams, settings, booked } = input;
+  const warnings = collectWarnings(teams, input.fields, settings);
+  if (teams.length < 2) return warnings;
+  const fields = input.fields.filter((field) => isValidTimeZone(field.timeZone));
+  if (buildScheduleSlots(settings, fields, booked).length === 0) warnings.push(NO_SLOTS_WARNING);
+  return warnings;
+}
+
 function collectWarnings(
   teams: ScheduleTeam[],
   fields: ScheduleField[],
@@ -182,7 +197,7 @@ export function generateLeagueSchedule(input: GenerateInput): GenerateResult {
   if (teams.length < 2) return { games: [], unplaced: [], warnings };
 
   const slots = toPlacementSlots(buildScheduleSlots(settings, fields, booked), fields);
-  if (slots.length === 0) warnings.push('No game fits the chosen days, fields and hours.');
+  if (slots.length === 0) warnings.push(NO_SLOTS_WARNING);
 
   const teamIds = teams.map((team) => team.id);
   const run = (pass: PlacementPass) =>

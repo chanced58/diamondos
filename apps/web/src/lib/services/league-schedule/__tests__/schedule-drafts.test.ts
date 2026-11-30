@@ -98,6 +98,8 @@ function scheduleFixture(
     previous?: Partial<DraftRow> | null;
     games?: Omit<DraftGameRow, 'id' | 'draft_id'>[];
     otherLeagueGames?: unknown[];
+    /** League games found by the draft teams (any league, season or field). */
+    teamLeagueGames?: unknown[];
     overrides?: Record<string, FakeResult | ((call: FakeCall) => FakeResult)>;
     rpc?: { data?: unknown; error?: unknown };
   } = {},
@@ -140,8 +142,11 @@ function scheduleFixture(
         : { data: FIELDS },
     'league_members.select': { data: members },
     'league_divisions.select': { data: [{ id: DIVISION, name: 'North' }] },
-    'league_games.select': (call) =>
-      call.filters.field_id ? { data: options.otherLeagueGames ?? [] } : { data: [] },
+    'league_games.select': (call) => {
+      if (call.filters.field_id) return { data: options.otherLeagueGames ?? [] };
+      if (call.filters.or) return { data: options.teamLeagueGames ?? [] };
+      return { data: [] };
+    },
     'league_schedule_drafts.select': (call) =>
       call.filters.status === 'draft'
         ? { data: store.draft && store.draft.status === 'draft' ? store.draft : null }
@@ -158,6 +163,11 @@ function scheduleFixture(
     },
     'league_schedule_draft_games.select': () => ({ data: store.games }),
     'league_schedule_draft_games.delete': (call) => {
+      if (Array.isArray(call.filters.id)) {
+        const ids = call.filters.id as string[];
+        store.games = store.games.filter((game) => !ids.includes(game.id));
+        return { data: null };
+      }
       if (call.filters.id) {
         const before = store.games.length;
         store.games = store.games.filter((game) => game.id !== call.filters.id);
@@ -629,5 +639,157 @@ describe('publishScheduleDraft', () => {
       expect.anything(),
       expect.objectContaining({ userId: 'u1' }),
     );
+  });
+});
+
+describe('generator warnings on load', () => {
+  it('should show why no game fits when the only window is shorter than a game', async () => {
+    const shortWindow: ScheduleSettings = {
+      ...settings,
+      fields: [{ fieldId: FIELD, windows: [{ day: 6, opens: '09:00', closes: '10:00' }] }],
+    };
+    const { db } = scheduleFixture({ draft: { settings: shortWindow } });
+    const result = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.warnings).toContain('No game fits the chosen days, fields and hours.');
+  });
+});
+
+describe("the draft teams' other league games", () => {
+  // Aces play in another league, under another season, on a field not in the draft: Sat 3 Apr 9:00.
+  const elsewhere = {
+    id: 'elsewhere-1',
+    league_id: rowId(800),
+    season: 'Summer 2027',
+    home_team_id: TEAM_A,
+    away_team_id: rowId(801),
+    field_id: rowId(802),
+    scheduled_at: '2027-04-03T14:00:00.000Z',
+    ends_at: '2027-04-03T16:00:00.000Z',
+  };
+
+  it('should make a draft game at that time a team overlap on load', async () => {
+    const { db, calls } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+      teamLeagueGames: [elsewhere],
+    });
+    const result = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.games[0].check.blocking).toBe('team_overlap');
+    // It holds the time but is not a meeting of this league's season.
+    expect(result.data.unplaced).toHaveLength(5);
+    const byTeam = calls.find((call) => call.table === 'league_games' && call.filters.or);
+    expect(byTeam?.filters.or).toContain(TEAM_A);
+  });
+
+  it('should keep the generator off that time', async () => {
+    // One Saturday with room for three games; Aces are busy elsewhere all day.
+    const oneDay: ScheduleSettings = {
+      ...settings,
+      endDate: '2027-04-03',
+      fields: [{ fieldId: FIELD, windows: [{ day: 6, opens: '09:00', closes: '15:00' }] }],
+    };
+    const allDay = { ...elsewhere, ends_at: '2027-04-03T20:00:00.000Z' };
+    const { db, store } = scheduleFixture({ teamLeagueGames: [allDay] });
+    expect(
+      await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings: oneDay }),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect(store.games.length).toBeGreaterThan(0);
+    expect(
+      store.games.filter((game) => game.home_team_id === TEAM_A || game.away_team_id === TEAM_A),
+    ).toEqual([]);
+  });
+
+  it('should name the clashing game at publish instead of failing in the database', async () => {
+    const { db, rpc } = scheduleFixture({
+      draft: {},
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+      teamLeagueGames: [elsewhere],
+    });
+    const result = await publishScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    expect(result).toMatchObject({ ok: false, code: 'conflict' });
+    if (result.ok) return;
+    expect(result.error).toContain('Sat 3 Apr 9:00 Riverside Park – Field 1');
+    expect(result.error).not.toBe(NOTHING_CREATED);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('stored settings that no longer validate', () => {
+  const broken = { season: 'Spring 2027' };
+
+  it('should still discard the draft', async () => {
+    const { db, store } = scheduleFixture({ draft: { settings: broken } });
+    expect(await discardScheduleDraft(db, 'u1', { leagueId: LEAGUE })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(store.draft?.status).toBe('discarded');
+  });
+
+  it('should still remove a draft game', async () => {
+    const { db, store } = scheduleFixture({
+      draft: { settings: broken },
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+    });
+    expect(
+      await removeDraftGame(db, 'u1', { leagueId: LEAGUE, draftGameId: store.games[0].id }),
+    ).toEqual({ ok: true, data: null });
+    expect(store.games).toHaveLength(0);
+  });
+});
+
+describe('a re-run that fails to write its games', () => {
+  it('should keep the previous games and settings together', async () => {
+    const previous: ScheduleSettings = { ...settings, gameLengthMinutes: 90 };
+    const { db, store } = scheduleFixture({
+      draft: { settings: previous },
+      games: [gameAt(TEAM_A, TEAM_B, '2027-04-03T14:00:00.000Z')],
+      overrides: { 'league_schedule_draft_games.insert': { error: { message: 'boom' } } },
+    });
+    const kept = [...store.games];
+    const result = await generateScheduleDraft(db, 'u1', { leagueId: LEAGUE, settings });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+    expect(store.draft?.settings).toEqual(previous);
+    expect(store.games).toEqual(kept);
+  });
+});
+
+describe('paged reads', () => {
+  it('should read booked games past the row cap', async () => {
+    const page = (start: number, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `season-${start + index}`,
+        league_id: LEAGUE,
+        season: 'Spring 2027',
+        home_team_id: rowId(600),
+        away_team_id: rowId(601),
+        field_id: null,
+        scheduled_at: '2027-03-01T14:00:00.000Z',
+        ends_at: '2027-03-01T16:00:00.000Z',
+      }));
+    const seasonPages = jest.fn((call: FakeCall) =>
+      call.range?.[0] === 0 ? { data: page(0, 1000) } : { data: page(1000, 1) },
+    );
+    const { db, calls } = scheduleFixture({
+      draft: {},
+      overrides: {
+        'league_games.select': (call) => (call.filters.season ? seasonPages(call) : { data: [] }),
+      },
+    });
+    const result = await loadScheduleDraft(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok).toBe(true);
+    const seasonCalls = calls.filter(
+      (call) => call.table === 'league_games' && call.filters.season,
+    );
+    expect(seasonCalls.map((call) => call.range)).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+    const fieldCall = calls.find((call) => call.table === 'league_games' && call.filters.field_id);
+    expect(fieldCall?.filters).toMatchObject({ 'scheduled_at<': expect.any(String) });
   });
 });
