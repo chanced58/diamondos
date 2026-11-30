@@ -7,23 +7,26 @@ import {
   listPlayingFieldsInputSchema,
   playingFieldIdInputSchema,
   updatePlayingFieldInputSchema,
-  utcToZonedDateTime,
-  zonedDateTimeToUtc,
 } from '@baseball/shared';
-import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
  * A league's saved playing fields. A field belongs to the league's organization
  * when it has one (shared by every league of it), otherwise to the league. Any
- * league staff list; league admins create, edit and deactivate. Called by the
- * web league and organization Fields pages and the league game and schedule
- * services (no mobile route manages fields yet).
+ * league staff list; league admins create, edit and deactivate. An edit and a
+ * deactivation each run in one database function (`update_playing_field`,
+ * `deactivate_playing_field`) that locks the field, so the field's scheduled
+ * games follow an edit in the same transaction and no game is booked onto a
+ * field while it is turned off. Called by the web league and organization
+ * Fields pages and the league game and schedule services (no mobile route
+ * manages fields yet).
  */
 
 const ADMIN_ONLY = 'Only league admins can change playing fields.';
 const OVERLAP_MESSAGE = 'Changing the time zone would make games overlap.';
+const FIELD_NOT_FOUND = 'Field not found.';
+const DUPLICATE_NAME = 'A field with that name already exists.';
 const FIELD_COLUMNS =
   'id, organization_id, league_id, name, park_name, address, latitude, longitude, place_id, time_zone, notes, is_active';
 
@@ -88,6 +91,10 @@ function failed<T>(
 
 function errorCode(error: unknown): string | undefined {
   return (error as { code?: string } | null)?.code;
+}
+
+function errorHint(error: unknown): string | undefined {
+  return (error as { hint?: string } | null)?.hint;
 }
 
 function ownerColumn(owner: FieldOwner): { column: 'organization_id' | 'league_id'; id: string } {
@@ -224,8 +231,7 @@ export async function createPlayingField(
       })
       .select('id')
       .single();
-    if (errorCode(error) === '23505')
-      return serviceError('conflict', 'A field with that name already exists.');
+    if (errorCode(error) === '23505') return serviceError('conflict', DUPLICATE_NAME);
     if (error || !data) throw error ?? new Error('playing_fields insert returned no row');
     return serviceOk({ fieldId: (data as { id: string }).id });
   } catch (error) {
@@ -253,27 +259,19 @@ export async function deactivatePlayingField(
 
   try {
     const field = await loadUsableField(db, leagueId, fieldId);
-    if (!field) return serviceError('not_found', 'Field not found.');
+    if (!field) return serviceError('not_found', FIELD_NOT_FOUND);
 
-    // An organization field is shared, so count the games of every league on it.
-    const { data: upcoming, error: upcomingError } = await db
-      .from('league_games')
-      .select('id')
-      .eq('field_id', fieldId)
-      .eq('status', 'scheduled')
-      .gt('scheduled_at', new Date().toISOString());
-    if (upcomingError) throw upcomingError;
-    const count = (upcoming ?? []).length;
-    if (count > 0) {
+    // Counts the future games of every league on the field (an organization field is shared)
+    // under the field's lock, so none is booked between the count and the deactivation.
+    const { data, error } = await db.rpc('deactivate_playing_field', { p_field_id: fieldId });
+    if (errorHint(error) === 'field_not_found') return serviceError('not_found', FIELD_NOT_FOUND);
+    if (error) throw error;
+    const outcome = data as { deactivated?: boolean; scheduled_games?: number } | null;
+    if (outcome?.deactivated !== true) {
+      const count = outcome?.scheduled_games ?? 0;
       const games = count === 1 ? '1 scheduled game' : `${count} scheduled games`;
       return serviceError('conflict', `This field has ${games}. Move or cancel them first.`);
     }
-
-    const { error } = await db
-      .from('playing_fields')
-      .update({ is_active: false })
-      .eq('id', fieldId);
-    if (error) throw error;
     return serviceOk({ fieldId });
   } catch (error) {
     return failed('deactivatePlayingField', context, actorUserId, error);
@@ -281,233 +279,6 @@ export async function deactivatePlayingField(
 }
 
 // ── Update ───────────────────────────────────────────────────────────────────
-
-interface FieldGameRow {
-  id: string;
-  status: string;
-  scheduled_at: string;
-  ends_at: string;
-  duration_minutes: number;
-  time_zone: string | null;
-  home_team_id: string;
-  away_team_id: string;
-  home_game_id: string | null;
-  away_game_id: string | null;
-}
-
-/** A scheduled game on the field that the edit rewrites, with its new start when the zone changes. */
-interface MovedGame {
-  game: FieldGameRow;
-  newScheduledAt: string;
-  newTimeZone: string;
-}
-
-/** Rows asked for per request; the server may cap lower, so paging goes by rows received. */
-const PAGE_SIZE = 1000;
-
-const GAME_COLUMNS =
-  'id, status, scheduled_at, ends_at, duration_minutes, time_zone, home_team_id, away_team_id, home_game_id, away_game_id';
-
-type VenueFields = ReturnType<typeof venueFields>;
-
-function venueFields(field: {
-  name: string;
-  park_name: string | null;
-  address: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  place_id: string | null;
-}) {
-  return {
-    venue_name: fieldDisplayName({ name: field.name, parkName: field.park_name }),
-    address: field.address,
-    latitude: field.latitude,
-    longitude: field.longitude,
-    place_id: field.place_id,
-  };
-}
-
-function teamGameIds(game: FieldGameRow): string[] {
-  return [game.home_game_id, game.away_game_id].filter((id): id is string => id !== null);
-}
-
-function overlapsInTime(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
-  return aStart < bEnd && bStart < aEnd;
-}
-
-/**
- * Every non-cancelled league game on the field, whichever league of the owner it
- * belongs to, read a page at a time so a busy shared field is never cut short. Each
- * page starts after the rows already received and the read stops at an empty page,
- * so a server row cap below the page size hides nothing.
- */
-async function loadFieldGames(db: SupabaseClient, fieldId: string): Promise<FieldGameRow[]> {
-  const rows: FieldGameRow[] = [];
-  for (let from = 0; ; ) {
-    const { data, error } = await db
-      .from('league_games')
-      .select(GAME_COLUMNS)
-      .eq('field_id', fieldId)
-      .neq('status', 'cancelled')
-      .order('id', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-    if (error) throw error;
-    const page = (data ?? []) as FieldGameRow[];
-    if (page.length === 0) return rows;
-    rows.push(...page);
-    from += page.length;
-  }
-}
-
-/**
- * The scheduled games neither team has started: the ones an edit may rewrite. A
- * league game counts as not started only while both team `games` rows exist and
- * are still 'scheduled' (a started, finished, postponed, cancelled or deleted
- * row has left it).
- */
-async function rewritableGames(
-  db: SupabaseClient,
-  fieldGames: FieldGameRow[],
-): Promise<FieldGameRow[]> {
-  const scheduled = fieldGames.filter(
-    (game) =>
-      game.status === 'scheduled' && game.home_game_id !== null && game.away_game_id !== null,
-  );
-  const gameIds = scheduled.flatMap(teamGameIds);
-  const rows = await inChunks(gameIds, IN_CHUNK_SIZE, async (chunk) => {
-    const { data, error } = await db.from('games').select('id, status').in('id', chunk);
-    if (error) throw error;
-    return (data ?? []) as { id: string; status: string }[];
-  });
-  const started = new Set(rows.filter((row) => row.status !== 'scheduled').map((row) => row.id));
-  return scheduled.filter((game) => !teamGameIds(game).some((id) => started.has(id)));
-}
-
-/** Keep each game's local clock time when the field's zone changes. */
-function moveGames(games: FieldGameRow[], fromZone: string, toZone: string): MovedGame[] {
-  return games.map((game) => {
-    if (fromZone === toZone)
-      return { game, newScheduledAt: game.scheduled_at, newTimeZone: toZone };
-    const gameZone = game.time_zone ?? fromZone;
-    const local = utcToZonedDateTime(game.scheduled_at, gameZone);
-    return {
-      game,
-      newScheduledAt: zonedDateTimeToUtc(local.date, local.time, toZone),
-      newTimeZone: toZone,
-    };
-  });
-}
-
-/** True when a moved game would land on another game on the field, or on one of its teams' other games. */
-async function movedGamesOverlap(
-  db: SupabaseClient,
-  moved: MovedGame[],
-  fieldGames: FieldGameRow[],
-): Promise<boolean> {
-  const movedById = new Map(moved.map((m) => [m.game.id, m]));
-  const startOf = (game: FieldGameRow) =>
-    Date.parse(movedById.get(game.id)?.newScheduledAt ?? game.scheduled_at);
-  const endOf = (game: FieldGameRow) => startOf(game) + game.duration_minutes * 60_000;
-
-  for (const { game } of moved) {
-    for (const other of fieldGames) {
-      if (
-        other.id !== game.id &&
-        overlapsInTime(startOf(game), endOf(game), startOf(other), endOf(other))
-      )
-        return true;
-    }
-  }
-
-  // Only the teams' games that could touch a moved game's new time; the field's own games
-  // are already in hand.
-  const teamIds = [...new Set(moved.flatMap(({ game }) => [game.home_team_id, game.away_team_id]))];
-  const earliestStart = Math.min(...moved.map(({ game }) => startOf(game)));
-  const latestEnd = Math.max(...moved.map(({ game }) => endOf(game)));
-  const { data, error } = await db
-    .from('league_games')
-    .select(GAME_COLUMNS)
-    .or(`home_team_id.in.(${teamIds.join(',')}),away_team_id.in.(${teamIds.join(',')})`)
-    .neq('status', 'cancelled')
-    .lt('scheduled_at', new Date(latestEnd).toISOString())
-    .gt('ends_at', new Date(earliestStart).toISOString());
-  if (error) throw error;
-  const teamGames = new Map<string, FieldGameRow>();
-  for (const game of [...fieldGames, ...((data ?? []) as FieldGameRow[])])
-    teamGames.set(game.id, game);
-
-  for (const { game } of moved) {
-    for (const other of teamGames.values()) {
-      if (other.id === game.id) continue;
-      const sharesTeam = [other.home_team_id, other.away_team_id].some(
-        (team) => team === game.home_team_id || team === game.away_team_id,
-      );
-      if (sharesTeam && overlapsInTime(startOf(game), endOf(game), startOf(other), endOf(other)))
-        return true;
-    }
-  }
-  return false;
-}
-
-/** Writes in an order that cannot collide mid-way: later games first when moving later, else earlier first. */
-function inWriteOrder(moved: MovedGame[]): MovedGame[] {
-  const shift = moved.reduce(
-    (sum, m) => sum + Date.parse(m.newScheduledAt) - Date.parse(m.game.scheduled_at),
-    0,
-  );
-  return [...moved].sort((a, b) => {
-    const byStart = Date.parse(a.game.scheduled_at) - Date.parse(b.game.scheduled_at);
-    return shift > 0 ? -byStart : byStart;
-  });
-}
-
-/**
- * Best-effort undo after a failed write: the field columns the edit wrote, then
- * the games already rewritten, last-written first, so a game moving back never
- * lands on the slot an earlier one still holds. Separate requests, not one
- * transaction: a failed step is logged and the rest still run.
- */
-async function restoreField(
-  db: SupabaseClient,
-  fieldId: string,
-  previous: FieldRow,
-  fieldChanges: Record<string, unknown>,
-  before: VenueFields,
-  written: MovedGame[],
-  context: string,
-): Promise<void> {
-  const log = (step: string, error: unknown) => {
-    if (error) console.error(`[playing-fields] restore ${step} failed ${context}:`, error);
-  };
-  try {
-    const columns = Object.fromEntries(
-      Object.keys(fieldChanges).map((column) => [column, previous[column as keyof FieldRow]]),
-    );
-    log('field', (await db.from('playing_fields').update(columns).eq('id', fieldId)).error);
-    for (const { game } of [...written].reverse()) {
-      const leagueChanges = {
-        venue_name: before.venue_name,
-        scheduled_at: game.scheduled_at,
-        time_zone: game.time_zone,
-      };
-      log(
-        'league game',
-        (await db.from('league_games').update(leagueChanges).eq('id', game.id)).error,
-      );
-      const gameIds = teamGameIds(game);
-      if (gameIds.length > 0) {
-        const gameChanges = {
-          ...before,
-          scheduled_at: game.scheduled_at,
-          time_zone: game.time_zone,
-        };
-        log('games', (await db.from('games').update(gameChanges).in('id', gameIds)).error);
-      }
-    }
-  } catch (error) {
-    log('step', error);
-  }
-}
 
 /** The field columns an update request names, with the values it gives them. */
 function suppliedFieldColumns(
@@ -558,29 +329,9 @@ export async function updatePlayingField(
   });
   if (!access.ok) return access;
 
-  let previous: FieldRow | null = null;
-  let before: VenueFields | null = null;
-  let fieldChanges: Record<string, unknown> = {};
-  let fieldWritten = false;
-  const written: MovedGame[] = [];
   try {
     const current = await loadUsableField(db, leagueId, fieldId);
-    if (!current) return serviceError('not_found', 'Field not found.');
-    previous = {
-      id: current.id,
-      organization_id: null,
-      league_id: null,
-      name: current.name,
-      park_name: current.parkName,
-      address: current.address,
-      latitude: current.latitude,
-      longitude: current.longitude,
-      place_id: current.placeId,
-      time_zone: current.timeZone,
-      notes: current.notes,
-      is_active: current.isActive,
-    };
-    before = venueFields(previous);
+    if (!current) return serviceError('not_found', FIELD_NOT_FOUND);
 
     const next = {
       name: input.name ?? current.name,
@@ -597,65 +348,36 @@ export async function updatePlayingField(
       resolveFieldTimeZone(next.latitude, next.longitude, null) ??
       (current.timeZone || resolveFieldTimeZone(null, null, input.browserTimeZone)) ??
       current.timeZone;
-    const zoneChanged = nextTimeZone !== current.timeZone;
-    const after = venueFields(next);
-    const venueChanged = (Object.keys(after) as (keyof VenueFields)[]).some(
-      (key) => after[key] !== before?.[key],
-    );
-
-    // Decide everything before writing: which games change, and whether the new times collide.
-    let moved: MovedGame[] = [];
-    if (venueChanged || zoneChanged) {
-      const fieldGames = await loadFieldGames(db, fieldId);
-      moved = moveGames(await rewritableGames(db, fieldGames), current.timeZone, nextTimeZone);
-      if (zoneChanged && moved.length > 0 && (await movedGamesOverlap(db, moved, fieldGames))) {
-        return serviceError('conflict', OVERLAP_MESSAGE);
-      }
-    }
 
     // Only the columns the request supplied, and the zone when it moved or the request gave
     // coordinates: an unchanged column written from this snapshot could undo another admin's
     // edit made since it was read.
-    fieldChanges = suppliedFieldColumns(input, next);
-    if (zoneChanged || input.latitude !== undefined || input.longitude !== undefined) {
+    const fieldChanges = suppliedFieldColumns(input, next);
+    if (
+      nextTimeZone !== current.timeZone ||
+      input.latitude !== undefined ||
+      input.longitude !== undefined
+    ) {
       fieldChanges.time_zone = nextTimeZone;
     }
     if (Object.keys(fieldChanges).length === 0) return serviceOk({ fieldId });
-    const { error: fieldError } = await db
-      .from('playing_fields')
-      .update(fieldChanges)
-      .eq('id', fieldId);
-    if (errorCode(fieldError) === '23505')
-      return serviceError('conflict', 'A field with that name already exists.');
-    if (fieldError) throw fieldError;
-    fieldWritten = true;
 
-    for (const move of inWriteOrder(moved)) {
-      const leagueChanges: Record<string, unknown> = { venue_name: after.venue_name };
-      const gameChanges: Record<string, unknown> = { ...after };
-      if (zoneChanged) {
-        for (const changes of [leagueChanges, gameChanges]) {
-          changes.scheduled_at = move.newScheduledAt;
-          changes.time_zone = move.newTimeZone;
-        }
-      }
-      written.push(move);
-      const { error: leagueGameError } = await db
-        .from('league_games')
-        .update(leagueChanges)
-        .eq('id', move.game.id);
-      if (leagueGameError) throw leagueGameError;
-      const gameIds = teamGameIds(move.game);
-      if (gameIds.length > 0) {
-        const { error: gamesError } = await db.from('games').update(gameChanges).in('id', gameIds);
-        if (gamesError) throw gamesError;
-      }
+    // One transaction: the field, then its scheduled games' venue and (on a zone change) their
+    // start, kept at the same local clock time; refused whole when moved games would overlap.
+    const { error } = await db.rpc('update_playing_field', {
+      p_field_id: fieldId,
+      p_changes: fieldChanges,
+    });
+    const code = errorCode(error);
+    const hint = errorHint(error);
+    if (code === '23505') return serviceError('conflict', DUPLICATE_NAME);
+    if (code === '23P01' || hint === 'field_zone_change_overlap') {
+      return serviceError('conflict', OVERLAP_MESSAGE);
     }
+    if (hint === 'field_not_found') return serviceError('not_found', FIELD_NOT_FOUND);
+    if (error) throw error;
     return serviceOk({ fieldId });
   } catch (error) {
-    if (fieldWritten && previous && before)
-      await restoreField(db, fieldId, previous, fieldChanges, before, written, context);
-    if (errorCode(error) === '23P01') return serviceError('conflict', OVERLAP_MESSAGE);
     return failed('updatePlayingField', context, actorUserId, error);
   }
 }
