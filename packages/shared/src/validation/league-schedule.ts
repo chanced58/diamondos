@@ -12,6 +12,18 @@ function daysBetween(start: string, end: string): number {
   return (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / MS_PER_DAY;
 }
 
+/** True for a YYYY-MM-DD that is a real calendar day (no 2027-02-30, no month 13). */
+function isCalendarDate(value: string): boolean {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/** A schedule date: YYYY-MM-DD that exists. Only the schedule schemas use it. */
+const scheduleDateSchema = gameDateSchema.refine(isCalendarDate, 'That date does not exist.');
+
 const fieldWindowSchema = z
   .object({ day: dayOfWeek, opens: gameTimeSchema, closes: gameTimeSchema })
   .strict()
@@ -36,11 +48,32 @@ const matchupsSchema = z.discriminatedUnion('mode', [
     .strict(),
 ]);
 
+type FieldHours = { fieldId: string; windows: { day: number; opens: string; closes: string }[] };
+
+/** One issue per window that overlaps an earlier window of the same field on the same day. */
+function addOverlappingWindowIssues(fields: FieldHours[], ctx: z.RefinementCtx): void {
+  const seen = new Map<string, { opens: string; closes: string }[]>();
+  fields.forEach((field, fieldIndex) => {
+    field.windows.forEach((window, windowIndex) => {
+      const key = `${field.fieldId}|${window.day}`;
+      const earlier = seen.get(key) ?? [];
+      if (earlier.some((other) => window.opens < other.closes && other.opens < window.closes)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['fields', fieldIndex, 'windows', windowIndex],
+          message: 'Windows for one field on the same day cannot overlap.',
+        });
+      }
+      seen.set(key, [...earlier, window]);
+    });
+  });
+}
+
 export const scheduleSettingsSchema = z
   .object({
     season: z.string().trim().min(1).max(50),
-    startDate: gameDateSchema,
-    endDate: gameDateSchema,
+    startDate: scheduleDateSchema,
+    endDate: scheduleDateSchema,
     daysPlayed: z
       .array(dayOfWeek)
       .min(1)
@@ -53,7 +86,7 @@ export const scheduleSettingsSchema = z
       )
       .min(1),
     gameLengthMinutes: z.number().int().min(30).max(480),
-    datesOff: z.array(gameDateSchema),
+    datesOff: z.array(scheduleDateSchema),
     matchups: matchupsSchema,
     allowDoubleheaders: z.boolean(),
     maxGamesPerWeek: z.number().int().min(1).max(14).nullable(),
@@ -74,6 +107,7 @@ export const scheduleSettingsSchema = z
         message: 'A schedule can span at most 366 days.',
       });
     }
+    addOverlappingWindowIssues(settings.fields, ctx);
   });
 export type ScheduleSettings = z.infer<typeof scheduleSettingsSchema>;
 

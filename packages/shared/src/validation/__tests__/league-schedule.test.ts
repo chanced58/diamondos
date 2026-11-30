@@ -43,8 +43,65 @@ describe('scheduleSettingsSchema', () => {
     ],
     ['field with no windows', { fields: [{ fieldId: id(1), windows: [] }] }],
     ['game length under 30', { gameLengthMinutes: 20 }],
+    ['a start date that does not exist', { startDate: '2027-02-30' }],
+    ['an end date in month 13', { endDate: '2027-13-01' }],
+    ['a date off that does not exist', { datesOff: ['2027-04-31'] }],
+    [
+      'overlapping windows on one field and day',
+      {
+        fields: [
+          {
+            fieldId: id(1),
+            windows: [
+              { day: 6, opens: '09:00', closes: '13:00' },
+              { day: 6, opens: '12:00', closes: '17:00' },
+            ],
+          },
+        ],
+      },
+    ],
+    [
+      'overlapping windows for one field listed twice',
+      {
+        fields: [
+          { fieldId: id(1), windows: [{ day: 6, opens: '09:00', closes: '13:00' }] },
+          { fieldId: id(1), windows: [{ day: 6, opens: '10:00', closes: '11:00' }] },
+        ],
+      },
+    ],
   ])('should reject %s', (_name, patch) => {
     expect(scheduleSettingsSchema.safeParse({ ...settings, ...patch }).success).toBe(false);
+  });
+
+  it('should accept a leap day and windows that only touch or fall on other days or fields', () => {
+    const result = scheduleSettingsSchema.safeParse({
+      ...settings,
+      startDate: '2028-02-29',
+      endDate: '2028-05-30',
+      datesOff: ['2028-03-01'],
+      fields: [
+        {
+          fieldId: id(1),
+          windows: [
+            { day: 6, opens: '09:00', closes: '13:00' },
+            { day: 6, opens: '13:00', closes: '17:00' },
+            { day: 0, opens: '10:00', closes: '12:00' },
+          ],
+        },
+        { fieldId: id(2), windows: [{ day: 6, opens: '10:00', closes: '12:00' }] },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('should say which date does not exist', () => {
+    const result = scheduleSettingsSchema.safeParse({ ...settings, datesOff: ['2027-02-29'] });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues[0]).toMatchObject({
+      path: ['datesOff', 0],
+      message: 'That date does not exist.',
+    });
   });
 });
 
@@ -109,6 +166,27 @@ describe('updateLeagueGameInputSchema', () => {
       venueName: null,
     });
     expect(result.success).toBe(true);
+  });
+
+  it('should reject a field together with a typed venue, as create does', () => {
+    const result = updateLeagueGameInputSchema.safeParse({
+      leagueGameId: id(5),
+      fieldId: id(1),
+      venueName: 'Park',
+    });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues[0]).toMatchObject({
+      path: ['venueName'],
+      message: 'Pick a field or type a venue, not both.',
+    });
+  });
+
+  it('should accept a field with the venue cleared, or a venue with the field cleared', () => {
+    const fieldOnly = { leagueGameId: id(5), fieldId: id(1), venueName: null };
+    const venueOnly = { leagueGameId: id(5), fieldId: null, venueName: 'Park' };
+    expect(updateLeagueGameInputSchema.safeParse(fieldOnly).success).toBe(true);
+    expect(updateLeagueGameInputSchema.safeParse(venueOnly).success).toBe(true);
   });
 });
 

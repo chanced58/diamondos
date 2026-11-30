@@ -61,7 +61,11 @@ export const updateLeagueGameInputSchema = z
     fieldId: uuid.nullable().optional(),
     durationMinutes: durationMinutes.optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.fieldId || typeof input.venueName !== 'string', {
+    message: 'Pick a field or type a venue, not both.',
+    path: ['venueName'],
+  });
 export type UpdateLeagueGameInput = z.infer<typeof updateLeagueGameInputSchema>;
 
 export const leagueGameIdInputSchema = z.object({ leagueGameId: uuid }).strict();
