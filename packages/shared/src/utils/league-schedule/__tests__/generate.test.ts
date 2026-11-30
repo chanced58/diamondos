@@ -396,7 +396,9 @@ describe('generateLeagueSchedule', () => {
     },
   );
 
-  it('should place thirty teams that need doubleheaders in under a second', () => {
+  // Wall-clock guard against a runaway search, not a benchmark: about 150 ms locally, but a
+  // loaded CI runner has taken over a second, so the bound is generous.
+  it('should place thirty teams that need doubleheaders without a runaway search', () => {
     const teams = makeTeams(30);
     // Twelve weekends: 24 play days for 29 rounds, so some teams must double up.
     const settings = settingsFor({
@@ -414,7 +416,7 @@ describe('generateLeagueSchedule', () => {
       booked: [],
       seed: 30,
     });
-    expect(Date.now() - startedAt).toBeLessThan(1000);
+    expect(Date.now() - startedAt).toBeLessThan(5000);
 
     expect(result.unplaced).toEqual([]);
     expectHardRules(result, settings);
@@ -568,7 +570,7 @@ describe('generateLeagueSchedule', () => {
     expect(generateLeagueSchedule(input)).toEqual(generateLeagueSchedule(input));
   });
 
-  it('should schedule thirty teams over twenty weeks in under a second', () => {
+  it('should schedule thirty teams over twenty weeks without a runaway search', () => {
     const teams = makeTeams(30);
     const settings = settingsFor({
       fieldIds: [FIELD_1, FIELD_2, FIELD_3, FIELD_4],
@@ -585,7 +587,7 @@ describe('generateLeagueSchedule', () => {
       booked: [],
       seed: 30,
     });
-    expect(Date.now() - startedAt).toBeLessThan(1000);
+    expect(Date.now() - startedAt).toBeLessThan(5000);
 
     expect(result.unplaced).toEqual([]);
     expect(result.games).toHaveLength(435);
