@@ -639,6 +639,30 @@ describe('updateLeagueGame', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it('should not call the database for an untouched save of the edit form', async () => {
+    // The form sends the date, time and zone it showed: 19:00 Boise on Nov 10 is the stored start.
+    const shown = { date: '2026-11-10', time: '19:00', timeZone: 'America/Boise' };
+    const { db, rpc } = updateFixture(existing('scheduled'));
+    const untouched = { leagueGameId: LEAGUE_GAME, ...shown, durationMinutes: 120 };
+    expect(await updateLeagueGame(db, 'u1', untouched)).toEqual({
+      ok: true,
+      data: { leagueGameId: LEAGUE_GAME },
+    });
+    expect(rpc).not.toHaveBeenCalled();
+
+    const renamed = updateFixture(existing('scheduled'));
+    expect(
+      await updateLeagueGame(renamed.db, 'u1', {
+        leagueGameId: LEAGUE_GAME,
+        ...shown,
+        venueName: 'Field 2',
+      }),
+    ).toMatchObject({ ok: true });
+    const sent = sentEdit(renamed.rpc, renamed.calls);
+    expect(sent.p_changes).toEqual({ venue_name: 'Field 2' });
+    expect(sent.p_game_changes).toEqual({ venue_name: 'Field 2' });
+  });
+
   it("should refuse an edit when the field's zone changed after it was read", async () => {
     const { db } = updateFixture(existing('scheduled'), {}, refusal('field_changed'));
     expect(await updateLeagueGame(db, 'u1', { leagueGameId: LEAGUE_GAME, fieldId: FIELD })).toEqual(

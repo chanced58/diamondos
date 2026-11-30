@@ -431,10 +431,17 @@ export async function updateLeagueGame(
       } catch {
         return serviceError('invalid', 'That date and time is not valid.');
       }
-      Object.assign(leagueChanges, { scheduled_at: scheduledAt, time_zone: zone });
-      Object.assign(gameChanges, { scheduled_at: scheduledAt, time_zone: zone });
+      // The edit form always sends the date, time and zone it showed: only a different start or
+      // zone is a change.
+      const sameStart = Date.parse(scheduledAt) === Date.parse(row.scheduled_at);
+      if (!sameStart || zone !== row.time_zone) {
+        Object.assign(leagueChanges, { scheduled_at: scheduledAt, time_zone: zone });
+        Object.assign(gameChanges, { scheduled_at: scheduledAt, time_zone: zone });
+      }
     }
-    if (input.durationMinutes !== undefined) leagueChanges.duration_minutes = input.durationMinutes;
+    if (input.durationMinutes !== undefined && input.durationMinutes !== row.duration_minutes) {
+      leagueChanges.duration_minutes = input.durationMinutes;
+    }
 
     if (newField || (row.field_id !== null && venueChanged)) {
       // Onto a field, or off one: the field's venue columns, or the typed name and nothing else.
