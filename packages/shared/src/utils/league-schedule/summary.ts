@@ -15,7 +15,12 @@ export type TeamScheduleSummary = {
   required: number;
 };
 
-type CountedGame = { homeTeamId: string; awayTeamId: string; fieldId: string | null; startsAt: string };
+type CountedGame = {
+  homeTeamId: string;
+  awayTeamId: string;
+  fieldId: string | null;
+  startsAt: string;
+};
 
 function inSameDivision(a: ScheduleTeam | undefined, b: ScheduleTeam | undefined): boolean {
   return !!a && !!b && a.divisionId !== null && a.divisionId === b.divisionId;
@@ -25,15 +30,14 @@ function inSameDivision(a: ScheduleTeam | undefined, b: ScheduleTeam | undefined
  * The draft's team table: each team's games (draft games plus booked games
  * that count toward matchups), home and away, division split, days with two or
  * more games, and the number of games the matchup settings require. `fields`
- * gives the local day for doubleheaders; without it a game's field zone falls
- * back to UTC.
+ * gives each game's local day for doubleheaders.
  */
 export function summarizeSchedule(
   teams: ScheduleTeam[],
   settings: ScheduleSettings,
   games: PlannedGame[],
   booked: BookedGame[],
-  fields: ScheduleField[] = [],
+  fields: ScheduleField[],
 ): TeamScheduleSummary[] {
   const teamsById = new Map(teams.map((team) => [team.id, team]));
   const counted: CountedGame[] = [...games, ...booked.filter((game) => game.countsTowardMatchups)];

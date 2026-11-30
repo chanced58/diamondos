@@ -24,10 +24,17 @@ function formatTime(totalMinutes: number): string {
   return `${pad(Math.floor(totalMinutes / 60))}:${pad(totalMinutes % 60)}`;
 }
 
-function overlapsBooking(startMs: number, endMs: number, fieldId: string, booked: BookedGame[]): boolean {
+function overlapsBooking(
+  startMs: number,
+  endMs: number,
+  fieldId: string,
+  booked: BookedGame[],
+): boolean {
   return booked.some(
     (game) =>
-      game.fieldId === fieldId && startMs < Date.parse(game.endsAt) && Date.parse(game.startsAt) < endMs,
+      game.fieldId === fieldId &&
+      startMs < Date.parse(game.endsAt) &&
+      Date.parse(game.startsAt) < endMs,
   );
 }
 
@@ -76,5 +83,7 @@ export function buildScheduleSlots(
     }
   }
 
-  return slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.fieldId.localeCompare(b.fieldId));
+  return slots.sort(
+    (a, b) => a.startsAt.localeCompare(b.startsAt) || a.fieldId.localeCompare(b.fieldId),
+  );
 }

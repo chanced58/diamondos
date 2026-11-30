@@ -34,17 +34,29 @@ const SAT_9AM = '2027-04-03T14:00:00.000Z';
 const SAT_11AM = '2027-04-03T16:00:00.000Z';
 
 function game(overrides: Partial<PlannedGame> = {}): PlannedGame {
-  return { homeTeamId: 'a', awayTeamId: 'b', fieldId: FIELD_1, startsAt: SAT_9AM, durationMinutes: 120, ...overrides };
+  return {
+    homeTeamId: 'a',
+    awayTeamId: 'b',
+    fieldId: FIELD_1,
+    startsAt: SAT_9AM,
+    durationMinutes: 120,
+    ...overrides,
+  };
 }
 
 describe('checkPlannedGame', () => {
   it('should pass a game inside the settings with nothing else around', () => {
-    expect(checkPlannedGame(game(), [], [], settingsFor(), FIELDS)).toEqual({ blocking: null, flags: [] });
+    expect(checkPlannedGame(game(), [], [], settingsFor(), FIELDS)).toEqual({
+      blocking: null,
+      flags: [],
+    });
   });
 
   it('should block a game overlapping another on the same field', () => {
     const other = game({ homeTeamId: 'c', awayTeamId: 'd', startsAt: '2027-04-03T15:00:00.000Z' });
-    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).blocking).toBe('field_overlap');
+    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).blocking).toBe(
+      'field_overlap',
+    );
   });
 
   it('should block a game overlapping a booked game on the same field', () => {
@@ -56,17 +68,23 @@ describe('checkPlannedGame', () => {
       endsAt: SAT_11AM,
       countsTowardMatchups: false,
     };
-    expect(checkPlannedGame(game(), [], [booked], settingsFor(), FIELDS).blocking).toBe('field_overlap');
+    expect(checkPlannedGame(game(), [], [booked], settingsFor(), FIELDS).blocking).toBe(
+      'field_overlap',
+    );
   });
 
   it('should block a team playing overlapping games on different fields', () => {
     const other = game({ homeTeamId: 'c', awayTeamId: 'a', fieldId: FIELD_2 });
-    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).blocking).toBe('team_overlap');
+    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).blocking).toBe(
+      'team_overlap',
+    );
   });
 
   it('should report a field overlap before a team overlap', () => {
     const other = game({ homeTeamId: 'a', awayTeamId: 'c' });
-    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).blocking).toBe('field_overlap');
+    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).blocking).toBe(
+      'field_overlap',
+    );
   });
 
   it('should allow a back-to-back game on the same field', () => {
@@ -101,7 +119,9 @@ describe('checkPlannedGame', () => {
 
   it('should flag a second game in a day without doubleheaders', () => {
     const other = game({ homeTeamId: 'a', awayTeamId: 'c', startsAt: SAT_11AM });
-    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).flags).toEqual(['over_daily_limit']);
+    expect(checkPlannedGame(game(), [other], [], settingsFor(), FIELDS).flags).toEqual([
+      'over_daily_limit',
+    ]);
   });
 
   it('should allow a doubleheader against a different opponent but not the same one', () => {
@@ -110,7 +130,9 @@ describe('checkPlannedGame', () => {
     expect(checkPlannedGame(game(), [differentOpponent], [], settings, FIELDS).flags).toEqual([]);
 
     const sameOpponent = game({ homeTeamId: 'b', awayTeamId: 'a', startsAt: SAT_11AM });
-    expect(checkPlannedGame(game(), [sameOpponent], [], settings, FIELDS).flags).toEqual(['over_daily_limit']);
+    expect(checkPlannedGame(game(), [sameOpponent], [], settings, FIELDS).flags).toEqual([
+      'over_daily_limit',
+    ]);
   });
 
   it('should flag a third game in a day with doubleheaders', () => {
@@ -119,7 +141,9 @@ describe('checkPlannedGame', () => {
       game({ homeTeamId: 'a', awayTeamId: 'c', startsAt: SAT_11AM }),
       game({ homeTeamId: 'd', awayTeamId: 'a', startsAt: '2027-04-03T18:00:00.000Z' }),
     ];
-    expect(checkPlannedGame(game(), others, [], settings, FIELDS).flags).toEqual(['over_daily_limit']);
+    expect(checkPlannedGame(game(), others, [], settings, FIELDS).flags).toEqual([
+      'over_daily_limit',
+    ]);
   });
 
   it('should count booked games toward the weekly limit', () => {
@@ -132,6 +156,17 @@ describe('checkPlannedGame', () => {
       endsAt: '2027-04-01T01:00:00.000Z',
       countsTowardMatchups: true,
     };
-    expect(checkPlannedGame(game(), [], [booked], settings, FIELDS).flags).toEqual(['over_weekly_limit']);
+    expect(checkPlannedGame(game(), [], [booked], settings, FIELDS).flags).toEqual([
+      'over_weekly_limit',
+    ]);
+  });
+
+  it('should read a field with an unknown time zone in UTC', () => {
+    const fields: ScheduleField[] = [{ id: FIELD_1, timeZone: 'Not/AZone' }];
+    const utcMorning = game({ startsAt: '2027-04-03T09:00:00.000Z' });
+    expect(checkPlannedGame(utcMorning, [], [], settingsFor(), fields)).toEqual({
+      blocking: null,
+      flags: [],
+    });
   });
 });

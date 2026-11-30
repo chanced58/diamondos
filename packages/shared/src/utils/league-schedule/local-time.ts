@@ -1,4 +1,4 @@
-import { utcToZonedDateTime } from '../date';
+import { isValidTimeZone, utcToZonedDateTime } from '../date';
 import type { ScheduleField } from './types';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -18,10 +18,13 @@ export function dayNumberOf(localDate: string): number {
   return Math.round(Date.parse(`${localDate}T00:00:00Z`) / MS_PER_DAY);
 }
 
-/** A game's zone: its field's, else the first field's (games without a field), else UTC. */
+/**
+ * A game's zone: its field's, else the first field's (games without a field), else UTC. An
+ * unknown zone reads as UTC rather than the machine's zone, so results never depend on the host.
+ */
 export function zoneForField(fieldId: string | null, fields: ScheduleField[]): string {
   const field = fields.find((candidate) => candidate.id === fieldId) ?? fields[0];
-  return field?.timeZone ?? 'UTC';
+  return field && isValidTimeZone(field.timeZone) ? field.timeZone : 'UTC';
 }
 
 export type LocalMoment = { localDate: string; time: string; weekKey: string };

@@ -9,7 +9,10 @@ const FIELD_2 = '22222222-2222-4222-8222-222222222222';
 const FIELD_3 = '33333333-3333-4333-8333-333333333333';
 const FIELD_4 = '44444444-4444-4444-8444-444444444444';
 const ZONE = 'America/Chicago';
-const FIELDS: ScheduleField[] = [FIELD_1, FIELD_2, FIELD_3, FIELD_4].map((id) => ({ id, timeZone: ZONE }));
+const FIELDS: ScheduleField[] = [FIELD_1, FIELD_2, FIELD_3, FIELD_4].map((id) => ({
+  id,
+  timeZone: ZONE,
+}));
 const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
 
@@ -17,7 +20,9 @@ function makeTeams(count: number): ScheduleTeam[] {
   return Array.from({ length: count }, (_, index) => ({ id: `t${index + 1}`, divisionId: null }));
 }
 
-function settingsFor(overrides: Partial<ScheduleSettings> & { fieldIds?: string[]; opens?: string; closes?: string }) {
+function settingsFor(
+  overrides: Partial<ScheduleSettings> & { fieldIds?: string[]; opens?: string; closes?: string },
+) {
   const { fieldIds = [FIELD_1, FIELD_2], opens = '09:00', closes = '17:00', ...rest } = overrides;
   const daysPlayed = rest.daysPlayed ?? [6];
   return {
@@ -25,7 +30,10 @@ function settingsFor(overrides: Partial<ScheduleSettings> & { fieldIds?: string[
     startDate: '2027-04-03',
     endDate: '2027-06-19',
     daysPlayed,
-    fields: fieldIds.map((fieldId) => ({ fieldId, windows: daysPlayed.map((day) => ({ day, opens, closes })) })),
+    fields: fieldIds.map((fieldId) => ({
+      fieldId,
+      windows: daysPlayed.map((day) => ({ day, opens, closes })),
+    })),
     gameLengthMinutes: 120,
     datesOff: [],
     matchups: { mode: 'balanced', gamesPerOpponent: 2 },
@@ -35,12 +43,20 @@ function settingsFor(overrides: Partial<ScheduleSettings> & { fieldIds?: string[
   } as ScheduleSettings;
 }
 
-type TeamAppearance = { opponent: string; startMs: number; endMs: number; localDate: string; weekKey: string };
+type TeamAppearance = {
+  opponent: string;
+  startMs: number;
+  endMs: number;
+  localDate: string;
+  weekKey: string;
+};
 
 function localOf(startsAt: string) {
   const { date, time } = utcToZonedDateTime(startsAt, ZONE);
   const noon = Date.parse(`${date}T12:00:00Z`);
-  const weekKey = new Date(noon - ((new Date(noon).getUTCDay() + 6) % 7) * MS_PER_DAY).toISOString().slice(0, 10);
+  const weekKey = new Date(noon - ((new Date(noon).getUTCDay() + 6) % 7) * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
   return { date, time, weekday: new Date(noon).getUTCDay(), weekKey };
 }
 
@@ -48,12 +64,21 @@ function endOf(game: PlannedGame): number {
   return Date.parse(game.startsAt) + game.durationMinutes * MS_PER_MINUTE;
 }
 
-function appearancesByTeam(games: PlannedGame[], booked: BookedGame[]): Map<string, TeamAppearance[]> {
+function appearancesByTeam(
+  games: PlannedGame[],
+  booked: BookedGame[],
+): Map<string, TeamAppearance[]> {
   const byTeam = new Map<string, TeamAppearance[]>();
   const add = (team: string, opponent: string, startsAt: string, endMs: number) => {
     const local = localOf(startsAt);
     const list = byTeam.get(team) ?? [];
-    list.push({ opponent, startMs: Date.parse(startsAt), endMs, localDate: local.date, weekKey: local.weekKey });
+    list.push({
+      opponent,
+      startMs: Date.parse(startsAt),
+      endMs,
+      localDate: local.date,
+      weekKey: local.weekKey,
+    });
     byTeam.set(team, list);
   };
   for (const game of games) {
@@ -73,10 +98,18 @@ function minutesOf(time: string): number {
 }
 
 /** Every hard rule of the generator, checked independently of its implementation. */
-function expectHardRules(result: GenerateResult, settings: ScheduleSettings, booked: BookedGame[] = []) {
+function expectHardRules(
+  result: GenerateResult,
+  settings: ScheduleSettings,
+  booked: BookedGame[] = [],
+) {
   const violations: string[] = [];
   const intervals = [
-    ...result.games.map((game) => ({ fieldId: game.fieldId, startMs: Date.parse(game.startsAt), endMs: endOf(game) })),
+    ...result.games.map((game) => ({
+      fieldId: game.fieldId,
+      startMs: Date.parse(game.startsAt),
+      endMs: endOf(game),
+    })),
     ...booked.map((game) => ({
       fieldId: game.fieldId,
       startMs: Date.parse(game.startsAt),
@@ -97,7 +130,8 @@ function expectHardRules(result: GenerateResult, settings: ScheduleSettings, boo
     for (let i = 0; i < appearances.length; i += 1) {
       for (let j = i + 1; j < appearances.length; j += 1) {
         const [a, b] = [appearances[i], appearances[j]];
-        if (a.startMs < b.endMs && b.startMs < a.endMs) violations.push(`${team} plays overlapping games`);
+        if (a.startMs < b.endMs && b.startMs < a.endMs)
+          violations.push(`${team} plays overlapping games`);
         if (a.localDate === b.localDate && a.opponent === b.opponent) {
           violations.push(`${team} plays ${a.opponent} twice on ${a.localDate}`);
         }
@@ -122,10 +156,12 @@ function expectHardRules(result: GenerateResult, settings: ScheduleSettings, boo
   for (const game of result.games) {
     const label = `${game.homeTeamId}-${game.awayTeamId} at ${game.startsAt}`;
     if (game.homeTeamId === game.awayTeamId) violations.push(`${label} pits a team against itself`);
-    if (game.durationMinutes !== settings.gameLengthMinutes) violations.push(`${label} has the wrong length`);
+    if (game.durationMinutes !== settings.gameLengthMinutes)
+      violations.push(`${label} has the wrong length`);
     const start = localOf(game.startsAt);
     const end = utcToZonedDateTime(new Date(endOf(game)), ZONE);
-    if (!settings.daysPlayed.includes(start.weekday)) violations.push(`${label} is on a day not played`);
+    if (!settings.daysPlayed.includes(start.weekday))
+      violations.push(`${label} is on a day not played`);
     if (settings.datesOff.includes(start.date)) violations.push(`${label} is on a date off`);
     if (start.date < settings.startDate || start.date > settings.endDate)
       violations.push(`${label} is outside the season`);
@@ -144,7 +180,11 @@ function expectHardRules(result: GenerateResult, settings: ScheduleSettings, boo
   expect(violations).toEqual([]);
 }
 
-function expectAllMatchupsAccounted(result: GenerateResult, teams: ScheduleTeam[], settings: ScheduleSettings) {
+function expectAllMatchupsAccounted(
+  result: GenerateResult,
+  teams: ScheduleTeam[],
+  settings: ScheduleSettings,
+) {
   const matchupCount = buildMatchupRounds(teams, settings.matchups, [], 1).flat().length;
   expect(result.games.length + result.unplaced.length).toBe(matchupCount);
 }
@@ -158,17 +198,44 @@ function doubleheaderWeeks(games: PlannedGame[]): Map<string, string[]> {
     for (const appearance of appearances) {
       perDay.set(appearance.localDate, [...(perDay.get(appearance.localDate) ?? []), appearance]);
     }
-    const weeks = [...perDay.values()].filter((day) => day.length === 2).map((day) => day[0].weekKey);
+    const weeks = [...perDay.values()]
+      .filter((day) => day.length === 2)
+      .map((day) => day[0].weekKey);
     byTeam.set(team, weeks.sort());
   }
   return byTeam;
+}
+
+/** Even doubleheader counts, and no team doubling up in consecutive weeks while another had fewer. */
+function expectFairDoubleheaders(weeksByTeam: Map<string, string[]>) {
+  const counts = [...weeksByTeam.values()].map((weeks) => weeks.length);
+  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+  for (const [team, weeks] of weeksByTeam) {
+    for (let index = 1; index < weeks.length; index += 1) {
+      const consecutive =
+        Date.parse(weeks[index]) - Date.parse(weeks[index - 1]) === 7 * MS_PER_DAY;
+      if (!consecutive) continue;
+      const countBefore = index;
+      for (const [otherTeam, otherWeeks] of weeksByTeam) {
+        if (otherTeam === team) continue;
+        const otherCountBefore = otherWeeks.filter((week) => week < weeks[index]).length;
+        expect(otherCountBefore).toBeGreaterThanOrEqual(countBefore);
+      }
+    }
+  }
 }
 
 describe('generateLeagueSchedule', () => {
   it('should place a six-team double round robin on two fields with balanced homes and spaced rematches', () => {
     const teams = makeTeams(6);
     const settings = settingsFor({});
-    const result = generateLeagueSchedule({ teams, fields: FIELDS, settings, booked: [], seed: 42 });
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 42,
+    });
 
     expect(result.unplaced).toEqual([]);
     expect(result.games).toHaveLength(30);
@@ -191,13 +258,21 @@ describe('generateLeagueSchedule', () => {
       expect(pair).toHaveLength(2);
       const [first, second] = [...pair].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       expect(second.homeTeamId).toBe(first.awayTeamId);
-      expect(Date.parse(second.startsAt) - Date.parse(first.startsAt)).toBeGreaterThanOrEqual(21 * MS_PER_DAY);
+      expect(Date.parse(second.startsAt) - Date.parse(first.startsAt)).toBeGreaterThanOrEqual(
+        21 * MS_PER_DAY,
+      );
     }
   });
 
   it('should not use doubleheaders when the season has room without them', () => {
     const settings = settingsFor({});
-    const result = generateLeagueSchedule({ teams: makeTeams(6), fields: FIELDS, settings, booked: [], seed: 42 });
+    const result = generateLeagueSchedule({
+      teams: makeTeams(6),
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 42,
+    });
     for (const weeks of doubleheaderWeeks(result.games).values()) expect(weeks).toEqual([]);
   });
 
@@ -215,7 +290,13 @@ describe('generateLeagueSchedule', () => {
     const teams = makeTeams(5);
     // Seven Saturdays of three slots each: 21 slots for 20 games, so one team doubles up most weeks.
     const settings = settingsFor({ fieldIds: [FIELD_1], endDate: '2027-05-15', closes: '15:00' });
-    const result = generateLeagueSchedule({ teams, fields: FIELDS, settings, booked: [], seed: 11 });
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 11,
+    });
 
     expect(result.unplaced).toEqual([]);
     expect(result.games).toHaveLength(20);
@@ -224,19 +305,62 @@ describe('generateLeagueSchedule', () => {
     const weeksByTeam = doubleheaderWeeks(result.games);
     const counts = [...weeksByTeam.values()].map((weeks) => weeks.length);
     expect(counts.reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
-    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+    expectFairDoubleheaders(weeksByTeam);
+  });
 
-    for (const [team, weeks] of weeksByTeam) {
-      for (let index = 1; index < weeks.length; index += 1) {
-        const consecutive = Date.parse(weeks[index]) - Date.parse(weeks[index - 1]) === 7 * MS_PER_DAY;
-        if (!consecutive) continue;
-        const countBefore = index;
-        for (const [otherTeam, otherWeeks] of weeksByTeam) {
-          if (otherTeam === team) continue;
-          const otherCountBefore = otherWeeks.filter((week) => week < weeks[index]).length;
-          expect(otherCountBefore).toBeGreaterThanOrEqual(countBefore);
-        }
-      }
+  // Five teams, three slots per Saturday: a Saturday without doubleheaders holds two games, so
+  // 20 games over n Saturdays need at least 20 - 2n team doubleheader days.
+  it.each([
+    { saturdays: 8, endDate: '2027-05-22', seed: 11 },
+    { saturdays: 8, endDate: '2027-05-22', seed: 23 },
+    { saturdays: 9, endDate: '2027-05-29', seed: 11 },
+    { saturdays: 9, endDate: '2027-05-29', seed: 23 },
+  ])(
+    'should use only the doubleheaders needed over $saturdays Saturdays (seed $seed)',
+    ({ saturdays, endDate, seed }) => {
+      const teams = makeTeams(5);
+      const settings = settingsFor({ fieldIds: [FIELD_1], endDate, closes: '15:00' });
+      const result = generateLeagueSchedule({ teams, fields: FIELDS, settings, booked: [], seed });
+
+      expect(result.unplaced).toEqual([]);
+      expect(result.games).toHaveLength(20);
+      expectHardRules(result, settings);
+
+      const weeksByTeam = doubleheaderWeeks(result.games);
+      const total = [...weeksByTeam.values()].reduce((sum, weeks) => sum + weeks.length, 0);
+      expect(total).toBeLessThanOrEqual(20 - 2 * saturdays);
+      expectFairDoubleheaders(weeksByTeam);
+    },
+  );
+
+  it('should spread a short schedule across a long season', () => {
+    const teams = makeTeams(6);
+    // Thirty Saturdays, the last on 23 October 2027; ten rounds of three games.
+    const settings = settingsFor({ endDate: '2027-10-23' });
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 42,
+    });
+
+    expect(result.unplaced).toEqual([]);
+    expectHardRules(result, settings);
+
+    const lastStart = result.games[result.games.length - 1].startsAt;
+    expect(Date.parse('2027-10-24T00:00:00Z') - Date.parse(lastStart)).toBeLessThanOrEqual(
+      28 * MS_PER_DAY,
+    );
+
+    for (const team of teams) {
+      const starts = result.games
+        .filter((game) => game.homeTeamId === team.id || game.awayTeamId === team.id)
+        .map((game) => Date.parse(game.startsAt))
+        .sort((a, b) => a - b);
+      const gaps = starts.slice(1).map((start, index) => start - starts[index]);
+      const averageGap = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(2 * averageGap);
     }
   });
 
@@ -248,7 +372,13 @@ describe('generateLeagueSchedule', () => {
       closes: '15:00',
       allowDoubleheaders: false,
     });
-    const result = generateLeagueSchedule({ teams, fields: FIELDS, settings, booked: [], seed: 11 });
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 11,
+    });
 
     expectHardRules(result, settings);
     expectAllMatchupsAccounted(result, teams, settings);
@@ -276,11 +406,19 @@ describe('generateLeagueSchedule', () => {
       },
     ];
     const settings = settingsFor({});
-    const result = generateLeagueSchedule({ teams: makeTeams(6), fields: FIELDS, settings, booked, seed: 42 });
+    const result = generateLeagueSchedule({
+      teams: makeTeams(6),
+      fields: FIELDS,
+      settings,
+      booked,
+      seed: 42,
+    });
 
-    expect(result.games.some((game) => game.fieldId === FIELD_1 && game.startsAt === '2027-04-03T14:00:00.000Z')).toBe(
-      false,
-    );
+    expect(
+      result.games.some(
+        (game) => game.fieldId === FIELD_1 && game.startsAt === '2027-04-03T14:00:00.000Z',
+      ),
+    ).toBe(false);
     expectHardRules(result, settings, booked);
   });
 
@@ -301,7 +439,9 @@ describe('generateLeagueSchedule', () => {
 
     expectHardRules(result, settings, booked);
     expect(result.games.length + result.unplaced.length).toBe(29);
-    const t1t2 = result.games.filter((game) => pairOf(game.homeTeamId, game.awayTeamId) === 't1-t2');
+    const t1t2 = result.games.filter(
+      (game) => pairOf(game.homeTeamId, game.awayTeamId) === 't1-t2',
+    );
     expect(t1t2).toHaveLength(1);
     expect(t1t2[0].homeTeamId).toBe('t2');
   });
@@ -331,7 +471,9 @@ describe('generateLeagueSchedule', () => {
     expect(one.unplaced).toEqual([]);
     expect(one.warnings.length).toBeGreaterThan(0);
 
-    const weighted = settingsFor({ matchups: { mode: 'division_weighted', sameDivision: 2, otherDivision: 1 } });
+    const weighted = settingsFor({
+      matchups: { mode: 'division_weighted', sameDivision: 2, otherDivision: 1 },
+    });
     const result = generateLeagueSchedule({
       teams: makeTeams(4),
       fields: FIELDS,
@@ -344,7 +486,13 @@ describe('generateLeagueSchedule', () => {
   });
 
   it('should return the same schedule for the same input', () => {
-    const input = { teams: makeTeams(7), fields: FIELDS, settings: settingsFor({}), booked: [], seed: 77 };
+    const input = {
+      teams: makeTeams(7),
+      fields: FIELDS,
+      settings: settingsFor({}),
+      booked: [],
+      seed: 77,
+    };
     expect(generateLeagueSchedule(input)).toEqual(generateLeagueSchedule(input));
   });
 
@@ -358,7 +506,13 @@ describe('generateLeagueSchedule', () => {
       allowDoubleheaders: false,
     });
     const startedAt = Date.now();
-    const result = generateLeagueSchedule({ teams, fields: FIELDS, settings, booked: [], seed: 30 });
+    const result = generateLeagueSchedule({
+      teams,
+      fields: FIELDS,
+      settings,
+      booked: [],
+      seed: 30,
+    });
     expect(Date.now() - startedAt).toBeLessThan(1000);
 
     expect(result.unplaced).toEqual([]);

@@ -96,6 +96,8 @@ describe('summarizeSchedule', () => {
   it('should take required meetings from balanced mode', () => {
     const balanced = { ...SETTINGS, matchups: { mode: 'balanced' as const, gamesPerOpponent: 2 } };
     const summary = summarizeSchedule(TEAMS, balanced, [], [], FIELDS);
-    expect(summary.every((row) => row.required === 6 && row.games === 0 && row.doubleheaders === 0)).toBe(true);
+    expect(
+      summary.every((row) => row.required === 6 && row.games === 0 && row.doubleheaders === 0),
+    ).toBe(true);
   });
 });

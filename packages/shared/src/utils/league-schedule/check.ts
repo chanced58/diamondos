@@ -3,12 +3,23 @@ import type { PlannedGame } from './generate';
 import { localMomentOf, minutesOfTime, weekdayOf, zoneForField } from './local-time';
 import type { BookedGame, ScheduleField } from './types';
 
-export type DraftFlag = 'outside_window' | 'day_not_played' | 'date_off' | 'over_daily_limit' | 'over_weekly_limit';
+export type DraftFlag =
+  | 'outside_window'
+  | 'day_not_played'
+  | 'date_off'
+  | 'over_daily_limit'
+  | 'over_weekly_limit';
 export type DraftCheck = { blocking: 'field_overlap' | 'team_overlap' | null; flags: DraftFlag[] };
 
 const MS_PER_MINUTE = 60 * 1000;
 
-type OtherGame = { homeTeamId: string; awayTeamId: string; fieldId: string | null; startMs: number; endMs: number };
+type OtherGame = {
+  homeTeamId: string;
+  awayTeamId: string;
+  fieldId: string | null;
+  startMs: number;
+  endMs: number;
+};
 
 function toOtherGames(others: PlannedGame[], booked: BookedGame[]): OtherGame[] {
   return [
@@ -35,7 +46,11 @@ function opponentIn(game: OtherGame, team: string): string | null {
   return null;
 }
 
-function fitsWindow(game: PlannedGame, settings: ScheduleSettings, fields: ScheduleField[]): boolean {
+function fitsWindow(
+  game: PlannedGame,
+  settings: ScheduleSettings,
+  fields: ScheduleField[],
+): boolean {
   const settingsField = settings.fields.find((field) => field.fieldId === game.fieldId);
   if (!settingsField) return false;
   const zone = zoneForField(game.fieldId, fields);
@@ -77,7 +92,8 @@ function limitFlags(
       if (otherOpponent === opponent) overDaily = true;
     }
     if (sameDay + 1 > dailyLimit) overDaily = true;
-    if (settings.maxGamesPerWeek !== null && sameWeek + 1 > settings.maxGamesPerWeek) overWeekly = true;
+    if (settings.maxGamesPerWeek !== null && sameWeek + 1 > settings.maxGamesPerWeek)
+      overWeekly = true;
   }
   const flags: DraftFlag[] = [];
   if (overDaily) flags.push('over_daily_limit');
@@ -104,7 +120,11 @@ export function checkPlannedGame(
 
   let blocking: DraftCheck['blocking'] = null;
   if (overlapping.some((other) => other.fieldId === game.fieldId)) blocking = 'field_overlap';
-  else if (overlapping.some((other) => opponentIn(other, game.homeTeamId) || opponentIn(other, game.awayTeamId))) {
+  else if (
+    overlapping.some(
+      (other) => opponentIn(other, game.homeTeamId) || opponentIn(other, game.awayTeamId),
+    )
+  ) {
     blocking = 'team_overlap';
   }
 

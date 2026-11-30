@@ -15,7 +15,12 @@ function pairKey(teamA: string, teamB: string): string {
  * ties seeded. A repair pass then flips whole pairs (keeping each pair's
  * alternation) until every team's home and away are within one where possible.
  */
-export function assignHomeTeams(games: UnsidedGame[], booked: BookedGame[], teamIds: string[], seed: number): Sides[] {
+export function assignHomeTeams(
+  games: UnsidedGame[],
+  booked: BookedGame[],
+  teamIds: string[],
+  seed: number,
+): Sides[] {
   const teamSet = new Set(teamIds);
   const balance = new Map(teamIds.map((id) => [id, 0]));
   const homeCount = new Map(teamIds.map((id) => [id, 0]));
@@ -23,7 +28,10 @@ export function assignHomeTeams(games: UnsidedGame[], booked: BookedGame[], team
   const bookedPairs = new Set<string>();
 
   const countedBooked = booked
-    .filter((game) => game.countsTowardMatchups && teamSet.has(game.homeTeamId) && teamSet.has(game.awayTeamId))
+    .filter(
+      (game) =>
+        game.countsTowardMatchups && teamSet.has(game.homeTeamId) && teamSet.has(game.awayTeamId),
+    )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   for (const game of countedBooked) {
     const key = pairKey(game.homeTeamId, game.awayTeamId);
@@ -39,7 +47,9 @@ export function assignHomeTeams(games: UnsidedGame[], booked: BookedGame[], team
   const order = games
     .map((_, index) => index)
     .sort(
-      (a, b) => games[a].startsAt.localeCompare(games[b].startsAt) || games[a].fieldId.localeCompare(games[b].fieldId),
+      (a, b) =>
+        games[a].startsAt.localeCompare(games[b].startsAt) ||
+        games[a].fieldId.localeCompare(games[b].fieldId),
     );
   const gamesByPair = new Map<string, number[]>();
 
@@ -66,7 +76,9 @@ export function assignHomeTeams(games: UnsidedGame[], booked: BookedGame[], team
   }
 
   // Only pairs with no booked meeting and an odd number of placed games change a team's balance when flipped.
-  const flippable = [...gamesByPair].filter(([key, indexes]) => !bookedPairs.has(key) && indexes.length % 2 === 1);
+  const flippable = [...gamesByPair].filter(
+    ([key, indexes]) => !bookedPairs.has(key) && indexes.length % 2 === 1,
+  );
   repairBalance(sides, flippable, balance, teamIds);
   return sides;
 }
@@ -99,8 +111,14 @@ function repairBalance(
   const pairsByTeam = new Map<string, { other: string; indexes: number[] }[]>();
   for (const [, indexes] of flippable) {
     const { homeTeamId, awayTeamId } = sides[indexes[0]];
-    pairsByTeam.set(homeTeamId, [...(pairsByTeam.get(homeTeamId) ?? []), { other: awayTeamId, indexes }]);
-    pairsByTeam.set(awayTeamId, [...(pairsByTeam.get(awayTeamId) ?? []), { other: homeTeamId, indexes }]);
+    pairsByTeam.set(homeTeamId, [
+      ...(pairsByTeam.get(homeTeamId) ?? []),
+      { other: awayTeamId, indexes },
+    ]);
+    pairsByTeam.set(awayTeamId, [
+      ...(pairsByTeam.get(awayTeamId) ?? []),
+      { other: homeTeamId, indexes },
+    ]);
   }
 
   const sortedTeams = [...teamIds].sort();
@@ -138,7 +156,11 @@ function findPath(
       cameFrom.set(other, { team, indexes });
       if ((balance.get(other) ?? 0) * direction <= -1) {
         const path: number[][] = [];
-        for (let step = other; step !== source; step = (cameFrom.get(step) as { team: string }).team) {
+        for (
+          let step = other;
+          step !== source;
+          step = (cameFrom.get(step) as { team: string }).team
+        ) {
           path.push((cameFrom.get(step) as { indexes: number[] }).indexes);
         }
         return path;
