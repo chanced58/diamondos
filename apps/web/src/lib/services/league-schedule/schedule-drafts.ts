@@ -477,6 +477,28 @@ function busyTeamId(game: PlannedGame, others: PlannedGame[], booked: BookedGame
   return busy(game.homeTeamId) ? game.homeTeamId : game.awayTeamId;
 }
 
+/**
+ * The revision bump after a draft-game write: best effort, since the write is
+ * already in. A failure is reported and the save still succeeds; the bump
+ * before the write has already moved the revision.
+ */
+async function touchDraftAfterWrite(
+  db: SupabaseClient,
+  draftId: string,
+  action: string,
+  leagueId: string,
+  actorUserId: string,
+): Promise<void> {
+  try {
+    await touchDraft(db, draftId);
+  } catch (error) {
+    reportError(AREA, error, {
+      userId: actorUserId,
+      details: { action: `${action} revision`, leagueId, draftId },
+    });
+  }
+}
+
 async function writeDraftGame(
   db: SupabaseClient,
   draftId: string,
@@ -572,7 +594,7 @@ export async function saveDraftGame(
     };
     if (!(await touchDraft(db, draft.id))) return serviceError('conflict', DRAFT_CLOSED);
     const draftGameId = await writeDraftGame(db, draft.id, row, input.draftGameId);
-    await touchDraft(db, draft.id);
+    await touchDraftAfterWrite(db, draft.id, 'saveDraftGame', leagueId, actorUserId);
     return serviceOk({ draftGameId });
   } catch (error) {
     return failed('saveDraftGame', leagueId, actorUserId, error);
@@ -602,7 +624,7 @@ export async function removeDraftGame(
       .eq('draft_id', draftId)
       .select('id');
     if (error) throw error;
-    await touchDraft(db, draftId);
+    await touchDraftAfterWrite(db, draftId, 'removeDraftGame', leagueId, actorUserId);
     if (!data || (data as unknown[]).length === 0)
       return serviceError('not_found', 'Game not found.');
     return serviceOk(null);

@@ -31,7 +31,7 @@ const GAMES_PAGE = '/league/admin/games';
 async function run<T>(
   action: (db: SupabaseClient, userId: string) => Promise<ServiceResult<T>>,
   paths: string[],
-  revalidateOnFailure: ServiceErrorCode[] = [],
+  outcomeUnknownOn: ServiceErrorCode[] = [],
 ): Promise<ActionResult<T>> {
   const auth = createServerClient();
   const {
@@ -45,10 +45,12 @@ async function run<T>(
   );
   const result = await action(db, user.id);
   if (!result.ok) {
-    if (!revalidateOnFailure.includes(result.code)) {
+    // A failed draft action may still have moved the draft's revision (or, for a lost publish,
+    // created games), so the page is reloaded either way.
+    for (const path of paths) revalidatePath(path);
+    if (!outcomeUnknownOn.includes(result.code)) {
       return { ok: false, error: result.error, code: result.code };
     }
-    for (const path of paths) revalidatePath(path);
     return { ok: false, error: result.error, code: result.code, outcomeUnknown: true };
   }
 

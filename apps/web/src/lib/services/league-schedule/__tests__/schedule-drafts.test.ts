@@ -604,6 +604,40 @@ describe('removeDraftGame and discardScheduleDraft', () => {
     expect(loaded.ok && loaded.data.revision).toBe(store.draft?.updated_at);
   });
 
+  it('should report a written game as saved when the trailing revision bump fails', async () => {
+    let updates = 0;
+    const { db, store } = scheduleFixture({
+      draft: {},
+      overrides: {
+        'league_schedule_drafts.update': () => {
+          updates += 1;
+          return updates === 1
+            ? { data: [{ id: DRAFT }] }
+            : { data: null, error: { code: 'XX000', message: 'boom' } };
+        },
+      },
+    });
+    const saved = await saveDraftGame(db, 'u1', {
+      leagueId: LEAGUE,
+      homeTeamId: TEAM_A,
+      awayTeamId: TEAM_B,
+      fieldId: FIELD,
+      date: '2027-04-10',
+      time: '09:00',
+      durationMinutes: 120,
+    });
+    expect(saved.ok).toBe(true);
+    expect(store.games).toHaveLength(1);
+    expect(mockReportError).toHaveBeenCalled();
+
+    updates = 0;
+    const removed = await removeDraftGame(db, 'u1', {
+      leagueId: LEAGUE,
+      draftGameId: store.games[0].id,
+    });
+    expect(removed).toEqual({ ok: true, data: null });
+  });
+
   it('should refuse to save a game to a draft that closed meanwhile', async () => {
     const { db, store } = scheduleFixture({
       draft: {},
