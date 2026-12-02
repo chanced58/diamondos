@@ -177,7 +177,7 @@ describe('active batting order reducer', () => {
     expect(state.slots).toEqual(initialSlots);
   });
 
-  it('rejects removing the active batter, an active runner, or changing mid-plate appearance', () => {
+  it('allows dropping the due batter but not a runner, mid-plate appearance, or when the rules forbid it', () => {
     const settings = defaultLeagueScoringSettings();
     settings.lineup.allowMidGameContraction = true;
     const target = initialSlots[1];
@@ -185,24 +185,27 @@ describe('active batting order reducer', () => {
     expect(validateLineupContraction({
       slot: target,
       settings,
-      currentBatterId: 'p2',
       runnersOnBase: [],
       betweenPlateAppearances: true,
-    })).toMatch(/active batter/);
+    })).toBeNull();
     expect(validateLineupContraction({
       slot: target,
       settings,
-      currentBatterId: 'p1',
       runnersOnBase: ['p2'],
       betweenPlateAppearances: true,
     })).toMatch(/on base/);
     expect(validateLineupContraction({
       slot: target,
       settings,
-      currentBatterId: 'p1',
       runnersOnBase: [],
       betweenPlateAppearances: false,
     })).toMatch(/between plate appearances/);
+    expect(validateLineupContraction({
+      slot: target,
+      settings: defaultLeagueScoringSettings(),
+      runnersOnBase: [],
+      betweenPlateAppearances: true,
+    })).toMatch(/do not allow dropping/);
   });
 });
 

@@ -12,8 +12,10 @@ import {
   type ScorePayload,
   type DroppedThirdStrikePayload,
   PitchOutcome,
+  SubstitutionType,
 } from '../types/game-event';
 import { applyPlayToRunners, collectLinkedRunnerOutcomes, type Bases } from '../rules/play-runners';
+import { describeLineupTurn } from './format-event';
 import { hitRunnerOptions } from '../rules/hit-runner-outcomes';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -133,12 +135,14 @@ export function getEventCategory(eventType: EventType | string): EventCategory {
     case EventType.SACRIFICE_FLY:
     case EventType.BASERUNNER_OUT:
     case EventType.DROPPED_THIRD_STRIKE:
+    case EventType.AUTOMATIC_OUT:
       // Default to negative; buildGameHistoryTree overrides per-instance when
       // the D3K payload carries a 'reached_*' outcome (batter reaches base).
       return 'negative';
 
     case EventType.SUBSTITUTION:
     case EventType.PITCHING_CHANGE:
+    case EventType.BATTER_SKIPPED:
     case EventType.PICKOFF_ATTEMPT:
     case EventType.BALK:
     case EventType.INNING_CHANGE:
@@ -370,9 +374,16 @@ export function formatEventLabel(event: GameEvent, nameMap: Map<string, string>)
       const p = event.payload as SubstitutionPayload;
       const inName = playerName(p.inPlayerId, nameMap);
       const outName = playerName(p.outPlayerId, nameMap);
+      if (p.substitutionType === SubstitutionType.LINEUP_CONTRACTION) {
+        return `${outName} dropped from the batting order`;
+      }
       const subType = p.substitutionType ? ` (${capitalize(p.substitutionType)})` : '';
       return `${inName} replaces ${outName}${subType}`;
     }
+
+    case EventType.BATTER_SKIPPED:
+    case EventType.AUTOMATIC_OUT:
+      return describeLineupTurn(event, (id) => playerName(id, nameMap));
 
     case EventType.PITCHING_CHANGE: {
       const p = event.payload as PitchingChangePayload;

@@ -208,7 +208,17 @@ export type DueBatterResolution =
   | { kind: 'due'; playerId: string; battingOrder: number; index: number }
   /** The scorer must say who is up: add the next new batter, or go back to
    *  `topOfOrder` (null when the order is empty). */
-  | { kind: 'ask'; topOfOrder: BattingSlot | null };
+  | { kind: 'ask'; topOfOrder: BattingSlot | null }
+  /** An empty spot left by a dropped batter is up (0-based, after the last
+   *  active batter): the scorer accepts an automatic out or passes it. */
+  | { kind: 'vacancy'; index: number };
+
+export interface DueBatterVacancyOptions {
+  /** Empty spots after the last active batter (ActiveBattingOrderState.vacancyCount). */
+  vacancies?: number;
+  /** Set when the side's last turn was an empty spot (lastBattingTurn). */
+  lastVacancyIndex?: number | null;
+}
 
 /**
  * deriveDueBatter, plus the cases where the app must not guess who is up:
@@ -219,12 +229,28 @@ export type DueBatterResolution =
  *   batted. The next man up is either a new batter the scorer adds or the
  *   top of the order; only the scorer knows which. A complete order wraps to
  *   the top on its own.
+ *
+ * And the case where no one is up: dropped batters left empty spots after
+ * the last active batter, and one of them is due (`vacancy`). An order with
+ * empty spots is not being built, so it never asks; after its last empty
+ * spot it goes back to the top.
  */
 export function resolveDueBatter(
   slots: BattingSlot[],
   completedTeamPAs: number,
   lastBatterOrder?: number | null,
+  options: DueBatterVacancyOptions = {},
 ): DueBatterResolution {
+  const vacancies = Math.max(0, options.vacancies ?? 0);
+  const lastVacancyIndex = options.lastVacancyIndex;
+  if (lastVacancyIndex != null) {
+    if (lastVacancyIndex + 1 < vacancies) return { kind: 'vacancy', index: lastVacancyIndex + 1 };
+    const top = [...slots].sort((a, b) => a.battingOrder - b.battingOrder)[0];
+    return top
+      ? { kind: 'due', playerId: top.playerId, battingOrder: top.battingOrder, index: 0 }
+      : { kind: 'ask', topOfOrder: null };
+  }
+
   const due = deriveDueBatter(slots, completedTeamPAs, lastBatterOrder);
   if (!due) return { kind: 'ask', topOfOrder: null };
 
@@ -235,6 +261,7 @@ export function resolveDueBatter(
     lastBatterOrder == null
       ? due.index === 0 && completedTeamPAs > 0
       : !slots.some((s) => s.battingOrder > lastBatterOrder);
+  if (turnedOver && vacancies > 0) return { kind: 'vacancy', index: 0 };
   if (turnedOver && slots.length < COMPLETE_BATTING_ORDER_LENGTH) {
     return { kind: 'ask', topOfOrder: { playerId: due.playerId, battingOrder: due.battingOrder } };
   }
