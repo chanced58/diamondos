@@ -79,13 +79,6 @@ SELECT public.start_tournament_game(
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000001', true);
-SELECT throws_ok(
-  $$ INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
-     VALUES ('78000000-0000-4000-8000-000000000001', '77000000-0000-4000-8000-000000000001', 2, 'substitution', 1, false,
-       '{"substitutionType":"lineup_contraction","outPlayerId":"74000000-0000-4000-8000-000000000001","removedBattingOrderPosition":1}', now(), auth.uid(), 'test') $$,
-  '23514', 'The active batter cannot be removed from the lineup', 'the active leadoff slot cannot be contracted'
-);
-
 INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
 VALUES ('78000000-0000-4000-8000-000000000002', '77000000-0000-4000-8000-000000000001', 2, 'hit', 1, false,
   '{"batterId":"74000000-0000-4000-8000-000000000001","hitType":"single"}', now(), auth.uid(), 'test');
@@ -223,5 +216,20 @@ SELECT lives_ok(
  VALUES ('77000000-0000-4000-8000-000000000001', 13, 'substitution', 1, false,
  '{"substitutionType":"lineup_contraction","outPlayerId":"74000000-0000-4000-8000-000000000002","removedBattingOrderPosition":2}', now(), auth.uid(), 'test') $$,
  'a runner who scored through a linked advance can subsequently leave the lineup');
+-- A scorekeeper may drop a batter, including the batter due up.
+RESET ROLE;
+SELECT set_config('test.drop_due_batter_sql', format(
+  $$ INSERT INTO public.game_events (game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
+  VALUES ('77000000-0000-4000-8000-000000000001', 14, 'substitution', 1, false, %L::jsonb, now(), auth.uid(), 'test') $$,
+  jsonb_build_object(
+    'substitutionType', 'lineup_contraction',
+    'outPlayerId', state ->> 'nextBatterId',
+    'removedBattingOrderPosition', (state ->> 'nextBattingOrderPosition')::integer
+  )::text
+), true)
+FROM (SELECT public.tournament_lineup_state_before_event('77000000-0000-4000-8000-000000000001', false, 14) AS state) due;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000002', true);
+SELECT lives_ok(current_setting('test.drop_due_batter_sql'), 'a scorekeeper can drop the batter due up');
 SELECT * FROM finish();
 ROLLBACK;

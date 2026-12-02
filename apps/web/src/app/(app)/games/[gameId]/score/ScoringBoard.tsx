@@ -979,7 +979,6 @@ function ScoringBoardContent({
   const isBetweenPAs = isBetweenPlateAppearances(events);
   const adjustmentSlots = lineupAdjustmentSide === 'us' ? effectiveStarters : effectiveOpponentStarters;
   const adjustmentRoster = lineupAdjustmentSide === 'us' ? (teamRoster ?? []) : (opponentRoster ?? []);
-  const adjustmentOrder = lineupAdjustmentSide === 'us' ? activeTeamOrder : activeOpponentOrder;
   const adjustmentIsOpponent = lineupAdjustmentSide === 'opponent';
   const adjustmentActivePlayerIds = new Set(adjustmentSlots.map((slot) => slot.playerId));
   const adjustmentHistory = getLineupExtensionHistory(

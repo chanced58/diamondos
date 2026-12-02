@@ -124,6 +124,16 @@ export function LeagueScoringSettingsForm({
             }
           />
           <Toggle
+            label="Allow dropping batters mid-game (no sub needed; an order below 9 offers an automatic out for each empty spot)"
+            checked={settings.lineup.allowMidGameContraction}
+            onChange={(v) =>
+              setSettings({
+                ...settings,
+                lineup: { ...settings.lineup, allowMidGameContraction: v },
+              })
+            }
+          />
+          <Toggle
             label="Continuous batting order (every rostered player bats)"
             checked={settings.lineup.continuousBattingOrder}
             onChange={(v) =>

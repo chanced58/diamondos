@@ -492,6 +492,7 @@ const RELEVANT_EVENT_TYPES = [
   'field_error',
   'stolen_base',
   'caught_stealing',
+  'automatic_out',
   'baserunner_advance',
   'substitution',
   'game_reset',
