@@ -1,12 +1,6 @@
 import type { JSX } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import {
-  derivePitchingStats,
-  deriveBattingStats,
-  formatInningsPitched,
-  formatBattingRate,
-  formatBattingPct,
-} from '@baseball/shared';
+import { formatInningsPitched, formatBattingRate, formatBattingPct } from '@baseball/shared';
 import type { PitchingStats, BattingStats } from '@baseball/shared';
 import {
   getCareerEventsForUser,
@@ -14,6 +8,8 @@ import {
   getImportedPlayerStats,
   type ImportedPlayerSeasonStats,
 } from '@baseball/database';
+import { buildLineupsByGameId } from '@/lib/stats/lineups';
+import { careerStatsGames, computeCareerStats } from '@/lib/stats/career-stats';
 
 interface Props {
   userId: string;
@@ -22,10 +18,8 @@ interface Props {
 }
 
 /**
- * Combines events for every player_id this user owns by remapping each
- * event's player_id / pitcher_id to a single canonical id, then running
- * the shared stat derivations once. This gives aggregated career totals
- * without needing to hand-merge two stat objects.
+ * Career batting and pitching for every players.id this user owns, across all
+ * their teams (aggregation in `computeCareerStats`).
  */
 export async function CareerStats({ userId, firstName, lastName }: Props): Promise<JSX.Element> {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -56,9 +50,18 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
   }
 
   const playerIdSet = new Set(playerIds);
-  const importedStats = await getImportedPlayerStats(db, null, { playerIds });
+  const [importedStats, lineupsByGameId] = await Promise.all([
+    getImportedPlayerStats(db, null, { playerIds }),
+    buildLineupsByGameId(db, careerStatsGames(rows)),
+  ]);
 
-  const { career, seasons } = computeStats(rows, playerIdSet, firstName, lastName);
+  const { career, seasons } = computeCareerStats(
+    rows,
+    lineupsByGameId,
+    playerIdSet,
+    firstName,
+    lastName,
+  );
 
   return (
     <div className="space-y-8">
@@ -98,110 +101,6 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
       {importedStats.length > 0 && <ImportedStatsSection stats={importedStats} />}
     </div>
   );
-}
-
-// ---------------------------------------------------------------------------
-
-const CANONICAL_ID = '00000000-0000-0000-0000-000000000001';
-
-type CareerEventRow = {
-  event: Record<string, unknown>;
-  gameId: string;
-  seasonId: string | null;
-  seasonName: string | null;
-  teamId: string | null;
-  teamName: string | null;
-  gameDate: string | null;
-};
-
-function remapEvents(
-  events: Record<string, unknown>[],
-  playerIds: Set<string>,
-): Record<string, unknown>[] {
-  return events.map((e) => {
-    const out = { ...e };
-    const playerId = out.player_id as string | null | undefined;
-    const pitcherId = out.pitcher_id as string | null | undefined;
-    if (playerId && playerIds.has(playerId)) out.player_id = CANONICAL_ID;
-    if (pitcherId && playerIds.has(pitcherId)) out.pitcher_id = CANONICAL_ID;
-    return out;
-  });
-}
-
-function runDerivations(
-  events: Record<string, unknown>[],
-  firstName: string,
-  lastName: string,
-): { batting: BattingStats | null; pitching: PitchingStats | null } {
-  const list = [{ id: CANONICAL_ID, firstName, lastName }];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const batting = deriveBattingStats(events as any, list).get(CANONICAL_ID) ?? null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const pitching = derivePitchingStats(events as any, list).get(CANONICAL_ID) ?? null;
-
-  return {
-    batting: batting && batting.plateAppearances > 0 ? batting : null,
-    pitching: pitching && pitching.totalPAs > 0 ? pitching : null,
-  };
-}
-
-function computeStats(
-  rows: CareerEventRow[],
-  playerIds: Set<string>,
-  firstName: string,
-  lastName: string,
-) {
-  const remappedAll = remapEvents(
-    rows.map((r) => r.event),
-    playerIds,
-  );
-  const career = runDerivations(remappedAll, firstName, lastName);
-
-  const groupMap = new Map<
-    string,
-    {
-      key: string;
-      seasonName: string;
-      teamName: string;
-      events: Record<string, unknown>[];
-      latestGameDate: string | null;
-    }
-  >();
-  for (const r of rows) {
-    const key = `${r.seasonId ?? 'none'}::${r.teamId ?? 'none'}`;
-    const existing = groupMap.get(key);
-    if (!existing) {
-      groupMap.set(key, {
-        key,
-        seasonName: r.seasonName ?? 'Unlabeled season',
-        teamName: r.teamName ?? 'Unknown team',
-        events: [r.event],
-        latestGameDate: r.gameDate,
-      });
-    } else {
-      existing.events.push(r.event);
-      if (r.gameDate && (!existing.latestGameDate || r.gameDate > existing.latestGameDate)) {
-        existing.latestGameDate = r.gameDate;
-      }
-    }
-  }
-
-  const seasons = [...groupMap.values()]
-    .map((g) => {
-      const remapped = remapEvents(g.events, playerIds);
-      const stats = runDerivations(remapped, firstName, lastName);
-      return { ...g, ...stats };
-    })
-    .filter((g) => g.batting || g.pitching)
-    .sort((a, b) => {
-      // Most recent season first. Groups without a known date sort last.
-      if (!a.latestGameDate && !b.latestGameDate) return 0;
-      if (!a.latestGameDate) return 1;
-      if (!b.latestGameDate) return -1;
-      return b.latestGameDate.localeCompare(a.latestGameDate);
-    });
-
-  return { career, seasons };
 }
 
 // ---------------------------------------------------------------------------
