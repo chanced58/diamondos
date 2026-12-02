@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(29);
+SELECT plan(31);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES
@@ -231,5 +231,34 @@ FROM (SELECT public.tournament_lineup_state_before_event('77000000-0000-4000-800
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000002', true);
 SELECT lives_ok(current_setting('test.drop_due_batter_sql'), 'a scorekeeper can drop the batter due up');
+-- A scorekeeper can cancel a drop they recorded that never took effect, so a
+-- refused drop doesn't hold the game's later events; an added batter's
+-- cancellation stays coach-only.
+SELECT lives_ok(format(
+  $$ SELECT public.sync_cancelled_tournament_lineup_change(%L::jsonb, %L::jsonb) $$,
+  jsonb_build_object('id', '78000000-0000-4000-8000-000000000040', 'game_id', '77000000-0000-4000-8000-000000000001',
+    'sequence_number', 15, 'event_type', 'substitution', 'inning', 1, 'is_top_of_inning', false,
+    'payload', jsonb_build_object('substitutionType', 'lineup_contraction',
+      'outPlayerId', '74000000-0000-4000-8000-000000000008', 'removedBattingOrderPosition', 8),
+    'occurred_at', now(), 'created_by', '71000000-0000-4000-8000-000000000002', 'device_id', 'test')::text,
+  jsonb_build_object('id', '78000000-0000-4000-8000-000000000041', 'game_id', '77000000-0000-4000-8000-000000000001',
+    'sequence_number', 16, 'event_type', 'event_voided', 'inning', 1, 'is_top_of_inning', false,
+    'payload', jsonb_build_object('voidedEventId', '78000000-0000-4000-8000-000000000040',
+      'voidedSequenceNumber', 15, 'cancelledBeforeSync', true),
+    'occurred_at', now(), 'created_by', '71000000-0000-4000-8000-000000000002', 'device_id', 'test')::text
+), 'a scorekeeper can cancel a pending drop they recorded');
+SELECT throws_ok(format(
+  $$ SELECT public.sync_cancelled_tournament_lineup_change(%L::jsonb, %L::jsonb) $$,
+  jsonb_build_object('id', '78000000-0000-4000-8000-000000000042', 'game_id', '77000000-0000-4000-8000-000000000001',
+    'sequence_number', 17, 'event_type', 'substitution', 'inning', 1, 'is_top_of_inning', false,
+    'payload', jsonb_build_object('substitutionType', 'lineup_extension',
+      'inPlayerId', '74000000-0000-4000-8000-000000000012', 'battingOrderPosition', 13),
+    'occurred_at', now(), 'created_by', '71000000-0000-4000-8000-000000000002', 'device_id', 'test')::text,
+  jsonb_build_object('id', '78000000-0000-4000-8000-000000000043', 'game_id', '77000000-0000-4000-8000-000000000001',
+    'sequence_number', 18, 'event_type', 'event_voided', 'inning', 1, 'is_top_of_inning', false,
+    'payload', jsonb_build_object('voidedEventId', '78000000-0000-4000-8000-000000000042',
+      'voidedSequenceNumber', 17, 'cancelledBeforeSync', true),
+    'occurred_at', now(), 'created_by', '71000000-0000-4000-8000-000000000002', 'device_id', 'test')::text
+), '42501', NULL, 'a scorekeeper cannot cancel an added batter');
 SELECT * FROM finish();
 ROLLBACK;

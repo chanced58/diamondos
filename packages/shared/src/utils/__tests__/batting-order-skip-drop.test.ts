@@ -6,6 +6,7 @@ import {
 import {
   deriveActiveBattingOrder,
   lastBattingTurn,
+  resolveBattingTurn,
   validateBatterSkip,
   type ActiveBattingSlot,
 } from '../active-batting-order';
@@ -153,23 +154,60 @@ describe('dropping a batter', () => {
   });
 });
 
-describe('resolveDueBatter with empty spots', () => {
-  const eight = nine.filter((s) => s.battingOrder !== 4);
+describe('resolveBattingTurn', () => {
+  // The mobile scorer's resolution: replayed order once empty spots exist,
+  // else rotation from the last batter (or a skipped batter's) slot.
+  const turnFor = (events: GameEvent[], lastBatterOrder: number | null, completedPAs = 0) =>
+    resolveBattingTurn({
+      order: deriveActiveBattingOrder(nine, events, OPTS),
+      completedTeamPAs: completedPAs,
+      lastBatterOrder,
+      lastTurn: lastBattingTurn(events, OPTS),
+    });
 
   it('should put the empty spot up after the last active batter', () => {
-    expect(resolveDueBatter(eight, 8, 9, { vacancies: 1 })).toEqual({ kind: 'vacancy', index: 0 });
+    const events = [drop('p4', 4), ...Array.from({ length: 8 }, () => pa())];
+    expect(turnFor(events, 9, 8)).toEqual({ kind: 'vacancy', index: 0 });
   });
 
   it('should go back to the top after the last empty spot instead of asking', () => {
-    expect(resolveDueBatter(eight, 8, 9, { vacancies: 1, lastVacancyIndex: 0 })).toMatchObject({ kind: 'due', playerId: 'p1' });
+    const events = [drop('p4', 4), ...Array.from({ length: 8 }, () => pa()), passVacancy(0)];
+    expect(turnFor(events, 9, 8)).toMatchObject({ kind: 'due', playerId: 'p1' });
   });
 
-  it('should put the next empty spot up when more remain', () => {
-    expect(resolveDueBatter(eight, 8, 9, { vacancies: 2, lastVacancyIndex: 0 })).toEqual({ kind: 'vacancy', index: 1 });
+  it('should agree with the replayed order when the due batter is dropped after the last batter', () => {
+    // p9 has just batted, so p1 leads off; dropping him hands the turn to p2.
+    const events = [...Array.from({ length: 9 }, () => pa()), drop('p1', 1)];
+    const order = deriveActiveBattingOrder(nine, events, OPTS);
+    expect(order.nextBatterId).toBe('p2');
+    expect(order.vacancyCount).toBe(1);
+    expect(turnFor(events, 9, 9)).toMatchObject({ kind: 'due', playerId: 'p2' });
+  });
+
+  it('should make a batter added after a passed empty spot due', () => {
+    const events = [
+      drop('p4', 4),
+      drop('p5', 5),
+      ...Array.from({ length: 7 }, () => pa()),
+      passVacancy(0),
+      ev(EventType.SUBSTITUTION, { substitutionType: SubstitutionType.LINEUP_EXTENSION, inPlayerId: 'late', battingOrderPosition: 10 }),
+    ];
+    expect(turnFor(events, 9, 7)).toMatchObject({ kind: 'due', playerId: 'late' });
   });
 
   it('should rotate from a skipped batter the scorer anchors on', () => {
-    expect(resolveDueBatter(nine, 0, 1)).toMatchObject({ kind: 'due', playerId: 'p2' });
+    expect(turnFor([skip('p1', 1)], null)).toMatchObject({ kind: 'due', playerId: 'p2' });
+  });
+
+  it('should keep asking who is up when a short order turns over with no drops', () => {
+    expect(resolveDueBatter(nine.slice(0, 8), 8, 8)).toMatchObject({ kind: 'ask' });
+  });
+});
+
+describe('the replayed order', () => {
+  it('should rotate from whoever actually batted when he holds a slot', () => {
+    const state = deriveActiveBattingOrder(nine, [pa('p5')], OPTS);
+    expect(state.nextBatterId).toBe('p6');
   });
 });
 

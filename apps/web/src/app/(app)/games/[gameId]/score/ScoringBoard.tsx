@@ -1895,7 +1895,8 @@ function ScoringBoardContent({
   }
 
   async function handleSkipBatter() {
-    if (!dueBattingSlot || skipError) return;
+    // An in-play result being entered belongs to the batter now due.
+    if (!dueBattingSlot || skipError || inPlayPending) return;
     await recordEvent(EventType.BATTER_SKIPPED, {
       skippedPlayerId: dueBattingSlot.playerId,
       battingOrderPosition: dueBattingSlot.battingOrder,
@@ -1924,12 +1925,31 @@ function ScoringBoardContent({
   const lastPitchRow = [...effectiveEventRows].reverse().find(
     (r) => (r.event_type as string) === 'pitch_thrown',
   );
-  const canUndo = !!lastPitchRow;
+  // A skip or an automatic out recorded after the last pitch is undone on its
+  // own, by voiding it, so the pitch and its result before it stay.
+  const lastEffectiveRow = effectiveEventRows[effectiveEventRows.length - 1];
+  const lastTurnRow =
+    lastEffectiveRow &&
+    (lastEffectiveRow.event_type === EventType.AUTOMATIC_OUT ||
+      lastEffectiveRow.event_type === EventType.BATTER_SKIPPED)
+      ? lastEffectiveRow
+      : null;
+  const canUndo = !!lastPitchRow || !!lastTurnRow;
   const lastPitchOutcome = lastPitchRow
     ? ((lastPitchRow.payload as Record<string, unknown>)?.outcome as string | undefined)
     : null;
+  const undoTitle = lastTurnRow
+    ? lastTurnRow.event_type === EventType.AUTOMATIC_OUT ? 'Undo the automatic out' : 'Undo the skip'
+    : canUndo ? `Undo last pitch (${lastPitchOutcome ?? ''})` : 'Nothing to undo';
 
   async function handleUndo() {
+    if (lastTurnRow) {
+      await recordEvent(EventType.EVENT_VOIDED, {
+        voidedEventId: lastTurnRow.id,
+        voidedSequenceNumber: lastTurnRow.sequence_number,
+      });
+      return;
+    }
     if (!lastPitchRow) return;
     // Record a revert marker that tells effectiveEventRows to drop everything
     // after the pitch being undone. The marker is itself appended to eventRows
@@ -2129,7 +2149,7 @@ function ScoringBoardContent({
             <button
               onClick={handleUndo}
               disabled={!canUndo}
-              title={canUndo ? `Undo last pitch (${lastPitchOutcome ?? ''})` : 'Nothing to undo'}
+              title={undoTitle}
               className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
                 canUndo
                   ? 'border-gray-300 text-gray-600 hover:border-red-300 hover:bg-red-50 hover:text-red-600'
@@ -2271,7 +2291,7 @@ function ScoringBoardContent({
         )}
 
         {/* ── Skip the due batter (he stays in the order) ── */}
-        {isCoach && !isDemo && !vacancyDue && dueBattingSlot && isBetweenPAs && gameState.outs < 3 && !gameState.isFinal && (
+        {isCoach && !isDemo && !vacancyDue && !inPlayPending && dueBattingSlot && isBetweenPAs && gameState.outs < 3 && !gameState.isFinal && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
             <p className="text-xs text-gray-600">
               Due up: <span className="font-semibold text-gray-900">

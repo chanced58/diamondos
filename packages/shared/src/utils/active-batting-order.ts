@@ -1,5 +1,6 @@
 import type { LeagueScoringSettings } from '../types/league-scoring-settings';
 import { EventType, SubstitutionType, type GameEvent } from '../types/game-event';
+import { resolveDueBatter, type DueBatterResolution } from './due-batter';
 
 /**
  * A batting order shorter than this because batters were dropped has empty
@@ -327,11 +328,19 @@ export function createActiveBattingOrderReducer(
     }
 
     if (PA_COMPLETION_EVENTS.has(eventType)) {
-      // A plate appearance recorded while an empty spot was due (another
+      // Rotate from whoever actually batted when he holds a slot (a scorer
+      // can point the rotation at another batter), else from the cursor. A
+      // plate appearance recorded while an empty spot was due (another
       // device, before it saw the drop) belongs to the top of the order.
-      const currentIndex = dueVacancyIndex !== null
-        ? 0
-        : slots.findIndex((slot) => slot.battingOrder === nextBattingOrderPosition);
+      const batterId = typeof payload.batterId === 'string'
+        ? payload.batterId
+        : typeof payload.opponentBatterId === 'string' ? payload.opponentBatterId : null;
+      const batterIndex = batterId ? slots.findIndex((slot) => slot.playerId === batterId) : -1;
+      const currentIndex = batterIndex >= 0
+        ? batterIndex
+        : dueVacancyIndex !== null
+          ? 0
+          : slots.findIndex((slot) => slot.battingOrder === nextBattingOrderPosition);
       advanceFromSlot(currentIndex);
     }
   }
@@ -428,4 +437,31 @@ export function lastBattingTurn(
     }
   }
   return turn;
+}
+
+/**
+ * Who is up for one side, for a scorer that rotates from the last batter
+ * (resolveDueBatter) rather than replaying the order's cursor. Once a drop
+ * has left empty spots, or the side's last turn was one, the replayed order
+ * decides: it knows where the empty spots fall, whom a dropped due batter
+ * hands the turn to, and when a later batter filled a spot. Otherwise the
+ * rotation runs from the last batter's slot, or a skipped batter's, as before.
+ */
+export function resolveBattingTurn(input: {
+  order: ActiveBattingOrderState;
+  completedTeamPAs: number;
+  lastBatterOrder: number | null | undefined;
+  lastTurn: BattingTurn | null;
+}): DueBatterResolution {
+  const { order, lastTurn } = input;
+  if (order.vacancyCount > 0 || lastTurn?.kind === 'vacancy') {
+    if (order.dueVacancyIndex !== null) return { kind: 'vacancy', index: order.dueVacancyIndex };
+    const sorted = [...order.slots].sort((a, b) => a.battingOrder - b.battingOrder);
+    const index = sorted.findIndex((slot) => slot.playerId === order.nextBatterId);
+    if (index >= 0) {
+      return { kind: 'due', playerId: sorted[index].playerId, battingOrder: sorted[index].battingOrder, index };
+    }
+  }
+  const anchor = lastTurn?.kind === 'skip' ? lastTurn.battingOrder : input.lastBatterOrder;
+  return resolveDueBatter(order.slots, input.completedTeamPAs, anchor);
 }

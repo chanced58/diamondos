@@ -31,12 +31,12 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, resolveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useLeagueContext } from '../../../../../src/lib/league-settings';
 import { useGameScoringSettings } from '../../../../../src/lib/game-scoring-settings';
-import { initialBattingOrderSlots, lineupExtensionError, getLineupExtensionHistory, lastBattingTurn, validateBatterSkip } from '@baseball/shared';
+import { initialBattingOrderSlots, lineupExtensionError, getLineupExtensionHistory, lastBattingTurn, resolveBattingTurn, validateBatterSkip } from '@baseball/shared';
 import { database } from '../../../../../src/db';
 import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
@@ -291,17 +291,12 @@ function ScoringScreenContent() {
     () => lastBattingTurn(events, { batsOnTop: !isHome }),
     [events, isHome],
   );
-  const ourResolution = resolveDueBatter(
-    battingSlots,
-    ourTeamPAs,
-    ourLastTurn?.kind === 'skip'
-      ? ourLastTurn.battingOrder
-      : ourLastBatterId ? ourBattingOrderHistory.get(ourLastBatterId) : null,
-    {
-      vacancies: activeTeamOrder.vacancyCount,
-      lastVacancyIndex: ourLastTurn?.kind === 'vacancy' ? ourLastTurn.index : null,
-    },
-  );
+  const ourResolution = resolveBattingTurn({
+    order: activeTeamOrder,
+    completedTeamPAs: ourTeamPAs,
+    lastBatterOrder: ourLastBatterId ? ourBattingOrderHistory.get(ourLastBatterId) : null,
+    lastTurn: ourLastTurn,
+  });
   const dueBatter = ourResolution.kind === 'due' ? ourResolution : null;
   const betweenPlateAppearances = isBetweenPlateAppearances(events);
   const maxRecordedOrder = getLineupExtensionHistory(
@@ -328,6 +323,12 @@ function ScoringScreenContent() {
   useEffect(() => {
     setBatterOverrideId(null);
   }, [ourTeamPAs, ourLastTurn?.sequenceNumber]);
+  // A batter dropped from the order can't stay the one at the plate.
+  useEffect(() => {
+    if (batterOverrideId && !battingSlots.some((slot) => slot.playerId === batterOverrideId)) {
+      setBatterOverrideId(null);
+    }
+  }, [batterOverrideId, battingSlots]);
 
   const weBat = gameState ? (isHome ? !gameState.isTopOfInning : gameState.isTopOfInning) : false;
 
@@ -366,22 +367,22 @@ function ScoringScreenContent() {
     : gameScoringSettings.isTournament && activeOpponentOrder.nextBatterId
     ? { kind: 'due' as const, playerId: activeOpponentOrder.nextBatterId,
         battingOrder: activeOpponentOrder.nextBattingOrderPosition!, index: opponentBattingSlots.findIndex((slot) => slot.playerId === activeOpponentOrder.nextBatterId) }
-    : resolveDueBatter(
-    opponentBattingSlots,
-    opponentPAs,
-    opponentLastTurn?.kind === 'skip'
-      ? opponentLastTurn.battingOrder
-      : opponentLastBatterId ? opponentBattingOrderHistory.get(opponentLastBatterId) : null,
-    {
-      vacancies: activeOpponentOrder.vacancyCount,
-      lastVacancyIndex: opponentLastTurn?.kind === 'vacancy' ? opponentLastTurn.index : null,
-    },
-  );
+    : resolveBattingTurn({
+      order: activeOpponentOrder,
+      completedTeamPAs: opponentPAs,
+      lastBatterOrder: opponentLastBatterId ? opponentBattingOrderHistory.get(opponentLastBatterId) : null,
+      lastTurn: opponentLastTurn,
+    });
   const opponentDueBatter = opponentResolution.kind === 'due' ? opponentResolution : null;
   const [opponentBatterOverrideId, setOpponentBatterOverrideId] = useState<string | null>(null);
   useEffect(() => {
     setOpponentBatterOverrideId(null);
   }, [opponentPAs, opponentLastTurn?.sequenceNumber]);
+  useEffect(() => {
+    if (opponentBatterOverrideId && !opponentBattingSlots.some((slot) => slot.playerId === opponentBatterOverrideId)) {
+      setOpponentBatterOverrideId(null);
+    }
+  }, [opponentBatterOverrideId, opponentBattingSlots]);
   // Opponent batters can only be named when the game has an opponent team on
   // file; without one their half stays anonymous (engine state), as before.
   const canNameOpponentBatters = !!game?.opponentTeamId;
@@ -1735,7 +1736,10 @@ function ScoringScreenContent() {
   }
 
   async function handleContractBatter(slot: { playerId: string; battingOrder: number }, forOpponent = false) {
-    if (!gameState || !gameScoringSettings.settings || lineupChangeLockRef.current) return;
+    // A league game has no frozen tournament rules (settings stay null); it
+    // drops under the league's own setting once the game's rules are known.
+    if (!gameState || gameScoringSettings.status !== 'ready' || lineupChangeLockRef.current) return;
+    if (gameScoringSettings.isTournament && !gameScoringSettings.settings) return;
     const reason = validateLineupContraction({
       slot,
       settings: leagueSettings,
