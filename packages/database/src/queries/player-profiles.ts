@@ -404,7 +404,7 @@ const CAREER_GAME_COLUMNS =
 const PAGE_SIZE = 1000;
 /** Ids per `in.(…)` filter, keeping request URLs well under proxy limits. */
 const ID_CHUNK_SIZE = 100;
-/** PAGE_SIZE × MAX_PAGES rows per chunk before we refuse to return a partial read. */
+/** Pages per chunk before we refuse to return a partial read. */
 const MAX_PAGES = 50;
 
 type QueryError = { message: string } | null;
@@ -430,20 +430,23 @@ async function readAllForIds<T>(
 ): Promise<T[]> {
   const rows: T[] = [];
   for (const idChunk of chunk(ids, ID_CHUNK_SIZE)) {
+    // Step by the rows returned and stop on an empty page, so a server row cap
+    // below PAGE_SIZE neither skips nor drops rows.
+    let from = 0;
     for (let page = 0; ; page++) {
       if (page === MAX_PAGES) {
         throw new Error(
           `[career-stats] ${label} read hit ${MAX_PAGES} pages for ${idChunk.length} id(s); refusing to return partial data`,
         );
       }
-      const from = page * PAGE_SIZE;
       const { data, error } = await buildQuery(idChunk).range(from, from + PAGE_SIZE - 1);
       if (error) {
         throw new Error(`[career-stats] ${label} read failed at offset ${from}: ${error.message}`);
       }
       const pageRows = (data ?? []) as T[];
+      if (pageRows.length === 0) break;
       Array.prototype.push.apply(rows, pageRows);
-      if (pageRows.length < PAGE_SIZE) break;
+      from += pageRows.length;
     }
   }
   return rows;

@@ -52,7 +52,7 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
   const playerIdSet = new Set(playerIds);
   const [importedStats, lineupsByGameId] = await Promise.all([
     getImportedPlayerStats(db, null, { playerIds }),
-    buildLineupsByGameId(db, careerStatsGames(rows)),
+    buildLineupsByGameId(db, careerStatsGames(rows), { strict: true }),
   ]);
 
   const { career, seasons } = computeCareerStats(

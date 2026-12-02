@@ -231,6 +231,18 @@ describe('computeCareerStats', () => {
     expect(seasons[1].pitching).toBeNull();
   });
 
+  it("counts an automatic out toward the pitcher's innings", async () => {
+    const data = careerRows();
+    data.game_events.push(event('game-b', EventType.AUTOMATIC_OUT, { vacancyIndex: 0 }, false));
+    const { db } = fakeDb(data);
+    const rows = await getCareerEventsForUser(db as never, 'user-1');
+
+    const { career } = computeCareerStats(rows, new Map(), new Set(['alice-a', 'alice-b']), 'Alice', 'Ace');
+
+    expect(rows.some((r) => r.event.event_type === EventType.AUTOMATIC_OUT)).toBe(true);
+    expect(career.pitching?.inningsPitchedOuts).toBe(2);
+  });
+
   it('leaves out plays undone by a game reset', async () => {
     const data = careerRows();
     data.game_events.push(event('game-a', 'game_reset', {}, true));

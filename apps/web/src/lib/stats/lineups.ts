@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { weAreHome } from '@baseball/shared';
 import type { BattingLineupContext } from '@baseball/shared';
+import { IN_CHUNK_SIZE, inChunks } from '@/lib/services/chunked-in';
 
 type GameLike = {
   id: string;
@@ -17,11 +18,15 @@ export interface LineupRow {
   count_toward_stats: boolean | null;
 }
 
+/** Rows per `game_lineups` page: at most PostgREST's `max_rows` (1000), so a page is never cut short. */
+const LINEUP_PAGE_SIZE = 1000;
+
 /**
  * Build the per-game lineup context used by deriveBattingStats to recover
  * stub batter IDs during our team's half-inning. Reads game_lineups for the
- * given games, validates each row's player_id and batting_order, and pairs
- * the lineup with the home/away inference from each game's location.
+ * given games (chunked by game id and paged, so a long history isn't cut at
+ * the server's row cap), validates each row's player_id and batting_order,
+ * and pairs the lineup with the home/away inference from each game's location.
  *
  * On a Supabase read failure this logs the error and returns an empty Map —
  * batting stats still derive (without stub recovery) rather than 500ing the
@@ -33,24 +38,40 @@ export async function buildLineupsByGameId(
   games: GameLike[],
   options: { strict?: boolean } = {},
 ): Promise<Map<string, BattingLineupContext>> {
-  const lineupsByGameId = new Map<string, BattingLineupContext>();
-  if (games.length === 0) return lineupsByGameId;
+  if (games.length === 0) return new Map<string, BattingLineupContext>();
 
   const gameIds = games.map((g) => g.id);
-  const { data: lineupRows, error } = await db
-    .from('game_lineups')
-    .select('game_id, player_id, batting_order, is_guest, count_toward_stats')
-    .in('game_id', gameIds);
-
-  if (error) {
-    console.error(
-      `[stats/lineups] game_lineups query failed for ${gameIds.length} game(s): ${error.message}`,
-    );
-    if (options.strict) throw new Error(`game_lineups query failed: ${error.message}`);
-    return lineupsByGameId;
+  let lineupRows: LineupRow[];
+  try {
+    lineupRows = await inChunks(gameIds, IN_CHUNK_SIZE, (chunk) => readLineupRows(db, chunk));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[stats/lineups] game_lineups query failed for ${gameIds.length} game(s): ${message}`);
+    if (options.strict) throw new Error(`game_lineups query failed: ${message}`);
+    return new Map<string, BattingLineupContext>();
   }
 
-  return lineupContextsFromRows(games, (lineupRows ?? []) as LineupRow[]);
+  return lineupContextsFromRows(games, lineupRows);
+}
+
+/** Every `game_lineups` row of the given games, page by page in a stable order. */
+async function readLineupRows(db: SupabaseClient, gameIds: string[]): Promise<LineupRow[]> {
+  const rows: LineupRow[] = [];
+  // Step by the rows returned and stop on an empty page, so a server row cap
+  // below LINEUP_PAGE_SIZE neither skips nor drops rows.
+  for (let from = 0; ; ) {
+    const { data, error } = await db
+      .from('game_lineups')
+      .select('game_id, player_id, batting_order, is_guest, count_toward_stats')
+      .in('game_id', gameIds)
+      .order('id')
+      .range(from, from + LINEUP_PAGE_SIZE - 1);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as LineupRow[];
+    if (page.length === 0) return rows;
+    Array.prototype.push.apply(rows, page);
+    from += page.length;
+  }
 }
 
 /**
