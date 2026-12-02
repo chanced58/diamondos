@@ -34,6 +34,14 @@ export enum EventType {
   // Lineup changes
   SUBSTITUTION = 'substitution',
   PITCHING_CHANGE = 'pitching_change',
+  /** The batting side passes a turn in its order without a plate appearance:
+   *  a skipped batter (who stays in the order), or an empty spot left by a
+   *  dropped batter whose automatic out the scorer declined. */
+  BATTER_SKIPPED = 'batter_skipped',
+  /** An empty spot left by a dropped batter came up and the scorer accepted
+   *  the automatic out: an out for the defense, credited to the pitcher's
+   *  innings and as the catcher's putout. Not a plate appearance. */
+  AUTOMATIC_OUT = 'automatic_out',
 
   // Corrections
   PITCH_REVERTED = 'pitch_reverted',
@@ -228,6 +236,31 @@ export interface SubstitutionPayload {
   runnerBase?: 1 | 2 | 3;
 }
 
+/**
+ * BATTER_SKIPPED. Exactly one of `battingOrderPosition` (a skipped batter)
+ * or `vacancyIndex` (a passed empty spot) is set. The side is the one
+ * batting in the event's half-inning.
+ */
+export interface BatterSkippedPayload {
+  /** Stable batting slot of the skipped batter. */
+  battingOrderPosition?: number;
+  skippedPlayerId?: string;
+  /** 0-based empty spot (after the last active batter) that was passed. */
+  vacancyIndex?: number;
+}
+
+/** AUTOMATIC_OUT: the out recorded for an empty spot in the batting order. */
+export interface AutomaticOutPayload {
+  /** 0-based empty spot (after the last active batter) the out was for. */
+  vacancyIndex: number;
+  /** Our pitcher when we are fielding. */
+  pitcherId?: string;
+  /** Their pitcher when they are fielding. */
+  opponentPitcherId?: string;
+  /** Always [2]: the catcher records the putout. */
+  fieldingSequence: number[];
+}
+
 export interface PitchingChangePayload {
   newPitcherId: string;
   /** Optional: may be unset when replacing a not-yet-identified starter. */
@@ -328,6 +361,8 @@ export type GameEventPayload =
   | SacrificePayload
   | SubstitutionPayload
   | PitchingChangePayload
+  | BatterSkippedPayload
+  | AutomaticOutPayload
   | ScorePayload
   | BaserunnerMovePayload
   | PickoffPayload

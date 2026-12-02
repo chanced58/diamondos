@@ -258,6 +258,15 @@ export function deriveGameState(
         break;
       }
 
+      case EventType.AUTOMATIC_OUT: {
+        // An empty spot in the batting order: an out with no batter, so no
+        // plate appearance is counted and no runner moves.
+        state.outs = Math.min(state.outs + 1, OUTS_PER_INNING);
+        state.balls = 0;
+        state.strikes = 0;
+        break;
+      }
+
       case EventType.DROPPED_THIRD_STRIKE: {
         const p = event.payload as DroppedThirdStrikePayload;
         if (p.outcome === 'thrown_out') {

@@ -9,6 +9,8 @@ import {
   type SubstitutionPayload,
   type PitchingChangePayload,
   type ScorePayload,
+  type BatterSkippedPayload,
+  SubstitutionType,
 } from '../types/game-event';
 import { formatFieldingSequence } from '../constants/baseball';
 
@@ -66,6 +68,23 @@ function runnerName(resolve: PlayerNameResolver, p: { runnerId?: string }): stri
  * mobile play-by-play feed can reuse the same descriptions instead of a
  * second implementation; web now wraps this with its PlayerNameMap adapter.
  */
+/**
+ * A batting-order turn that was not a plate appearance: a skipped batter, a
+ * passed empty spot, or an empty spot's automatic out. `resolveName` may
+ * return '—' or 'Unknown' for a name it doesn't know.
+ */
+export function describeLineupTurn(
+  event: { eventType: EventType | string; payload?: unknown },
+  resolveName: (id: string | undefined) => string,
+): string {
+  const p = (event.payload ?? {}) as BatterSkippedPayload;
+  const spot = typeof p.vacancyIndex === 'number' ? 'Empty lineup spot' : null;
+  if (event.eventType === EventType.AUTOMATIC_OUT) return 'Automatic out — empty lineup spot (catcher putout)';
+  if (spot) return `${spot} passed — no automatic out`;
+  const who = p.skippedPlayerId ? resolveName(p.skippedPlayerId) : '—';
+  return who === '—' || who === 'Unknown' ? 'Batter skipped' : `${who} skipped`;
+}
+
 export function formatEventDescription(
   event: EventDescriptionInput,
   resolveName: PlayerNameResolver,
@@ -154,8 +173,15 @@ export function formatEventDescription(
         default: return null;
       }
     }
+    case EventType.BATTER_SKIPPED:
+    case EventType.AUTOMATIC_OUT:
+      return describeLineupTurn(event, resolveName);
     case EventType.SUBSTITUTION: {
       const p = payload as SubstitutionPayload;
+      if (p.substitutionType === SubstitutionType.LINEUP_CONTRACTION) {
+        const dropped = resolveName(p.outPlayerId);
+        return dropped === '—' ? 'Batter dropped from the order' : `${dropped} dropped from the order`;
+      }
       const incoming = resolveName(p.inPlayerId);
       return incoming === '—' ? 'Substitution' : `${incoming} subs in`;
     }

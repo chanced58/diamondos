@@ -191,6 +191,8 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
         else if (fromBase === 2 && second === runnerId) second = null;
         else if (fromBase === 3 && third === runnerId) third = null;
       }
+    } else if (etype === 'automatic_out') {
+      outs++;
     } else if (etype === 'caught_stealing') {
       outs++;
       const fromBase = payload.fromBase as number | undefined;

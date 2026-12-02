@@ -1,5 +1,13 @@
 import type { LeagueScoringSettings } from '../types/league-scoring-settings';
 import { EventType, SubstitutionType, type GameEvent } from '../types/game-event';
+import { resolveDueBatter, type DueBatterResolution } from './due-batter';
+
+/**
+ * A batting order shorter than this because batters were dropped has empty
+ * spots after its last active batter; each one, when it comes up, is offered
+ * to the scorer as an automatic out.
+ */
+export const FULL_BATTING_ORDER_LENGTH = 9;
 
 export interface ActiveBattingSlot {
   playerId: string;
@@ -63,8 +71,17 @@ export function initialBattingOrderSlots<T extends ActiveBattingSlot>(
 
 export interface ActiveBattingOrderState {
   slots: ActiveBattingSlot[];
+  /** Null while an empty spot is due (`dueVacancyIndex` is set). */
   nextBatterId: string | null;
   nextBattingOrderPosition: number | null;
+  /**
+   * Empty spots after the last active batter: one for each drop that took a
+   * full order (empty spots included) below FULL_BATTING_ORDER_LENGTH
+   * batters, minus batters added since.
+   */
+  vacancyCount: number;
+  /** The 0-based empty spot that is due up, or null when a batter is. */
+  dueVacancyIndex: number | null;
 }
 
 export interface ActiveBattingOrderOptions {
@@ -150,14 +167,57 @@ export function createActiveBattingOrderReducer(
     .filter((slot, index, sorted) => index === 0 || sorted[index - 1].battingOrder !== slot.battingOrder);
   let nextBattingOrderPosition: number | null = slots[0]?.battingOrder ?? null;
   let lastCompletedSlotPosition: number | null = null;
+  let vacancyCount = 0;
+  // Set while an empty spot is due; nextBattingOrderPosition is null then.
+  let dueVacancyIndex: number | null = null;
 
   function snapshot(): ActiveBattingOrderState {
-    const currentSlot = slots.find((slot) => slot.battingOrder === nextBattingOrderPosition) ?? null;
+    const currentSlot = dueVacancyIndex === null
+      ? slots.find((slot) => slot.battingOrder === nextBattingOrderPosition) ?? null
+      : null;
     return {
       slots: slots.map((slot) => ({ ...slot })),
       nextBatterId: currentSlot?.playerId ?? null,
       nextBattingOrderPosition: currentSlot?.battingOrder ?? null,
+      vacancyCount,
+      dueVacancyIndex,
     };
+  }
+
+  function dueAt(position: number | null): void {
+    nextBattingOrderPosition = position;
+    dueVacancyIndex = null;
+  }
+
+  /**
+   * The turn at slot `index` is over: the next slot, else the first empty
+   * spot, else the top. An unknown slot (-1) goes back to the top.
+   */
+  function advanceFromSlot(index: number): void {
+    if (index < 0) {
+      lastCompletedSlotPosition = null;
+      return dueAt(slots[0]?.battingOrder ?? null);
+    }
+    lastCompletedSlotPosition = slots[index]?.battingOrder ?? null;
+    const next = slots[index + 1];
+    if (next) return dueAt(next.battingOrder);
+    if (vacancyCount > 0) {
+      nextBattingOrderPosition = null;
+      dueVacancyIndex = 0;
+      return;
+    }
+    dueAt(slots[0]?.battingOrder ?? null);
+  }
+
+  /** An empty spot's turn is over (automatic out or passed): the next spot, else the top. */
+  function advanceFromVacancy(index: number): void {
+    lastCompletedSlotPosition = null;
+    if (index + 1 < vacancyCount) {
+      nextBattingOrderPosition = null;
+      dueVacancyIndex = index + 1;
+      return;
+    }
+    dueAt(slots[0]?.battingOrder ?? null);
   }
 
   function apply(event: GameEvent): void {
@@ -169,7 +229,7 @@ export function createActiveBattingOrderReducer(
         ? payload.awayLeadoffBatterId
         : payload.homeLeadoffBatterId;
       const leadoffSlot = slots.find((slot) => slot.playerId === leadoffId);
-      if (leadoffSlot) nextBattingOrderPosition = leadoffSlot.battingOrder;
+      if (leadoffSlot) dueAt(leadoffSlot.battingOrder);
       return;
     }
 
@@ -194,13 +254,16 @@ export function createActiveBattingOrderReducer(
         if (inPlayerId && position && !slots.some((slot) => slot.battingOrder === position)) {
           const previousMaxPosition = slots[slots.length - 1]?.battingOrder ?? null;
           const cursorWrappedAfterLastSlot =
+            dueVacancyIndex === null &&
             previousMaxPosition !== null &&
             nextBattingOrderPosition === slots[0]?.battingOrder &&
             lastCompletedSlotPosition === previousMaxPosition;
           slots.push({ playerId: inPlayerId, battingOrder: position });
           slots.sort((a, b) => a.battingOrder - b.battingOrder);
-          if (nextBattingOrderPosition === null || cursorWrappedAfterLastSlot) {
-            nextBattingOrderPosition = position;
+          // The new batter fills an empty spot; if that spot was due, he is.
+          vacancyCount = Math.min(vacancyCount, Math.max(0, FULL_BATTING_ORDER_LENGTH - slots.length));
+          if (nextBattingOrderPosition === null || dueVacancyIndex !== null || cursorWrappedAfterLastSlot) {
+            dueAt(position);
           }
         }
         return;
@@ -212,9 +275,22 @@ export function createActiveBattingOrderReducer(
           slot.battingOrder === removedPosition && (!outPlayerId || slot.playerId === outPlayerId),
         );
         if (index < 0) return;
+        // A drop that takes a full order (empty spots included) below
+        // FULL_BATTING_ORDER_LENGTH leaves an empty spot behind; an order that
+        // was already short just closes up.
+        const orderWasFull = slots.length + vacancyCount >= FULL_BATTING_ORDER_LENGTH;
         const [removed] = slots.splice(index, 1);
-        if (nextBattingOrderPosition === removed.battingOrder) {
-          nextBattingOrderPosition = slots[index]?.battingOrder ?? slots[0]?.battingOrder ?? null;
+        if (orderWasFull && slots.length < FULL_BATTING_ORDER_LENGTH) {
+          vacancyCount = Math.min(vacancyCount + 1, FULL_BATTING_ORDER_LENGTH - slots.length);
+        }
+        if (dueVacancyIndex === null && nextBattingOrderPosition === removed.battingOrder) {
+          // The dropped batter was due: whoever follows his spot is.
+          const following = slots[index];
+          if (following) dueAt(following.battingOrder);
+          else if (vacancyCount > 0) {
+            nextBattingOrderPosition = null;
+            dueVacancyIndex = 0;
+          } else dueAt(slots[0]?.battingOrder ?? null);
         }
         return;
       }
@@ -229,19 +305,52 @@ export function createActiveBattingOrderReducer(
       return;
     }
 
-    if (
-      PA_COMPLETION_EVENTS.has(eventType) &&
-      event.isTopOfInning === options.batsOnTop &&
-      slots.length > 0
-    ) {
-      const currentIndex = slots.findIndex((slot) => slot.battingOrder === nextBattingOrderPosition);
-      lastCompletedSlotPosition = currentIndex < 0 ? null : slots[currentIndex].battingOrder;
-      const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % slots.length;
-      nextBattingOrderPosition = slots[nextIndex].battingOrder;
+    if (event.isTopOfInning !== options.batsOnTop || slots.length === 0) return;
+
+    if (eventType === EventType.AUTOMATIC_OUT) {
+      advanceFromVacancy(dueVacancyIndex ?? vacancyIndexOf(payload) ?? 0);
+      return;
+    }
+
+    if (eventType === EventType.BATTER_SKIPPED) {
+      const vacancyIndex = vacancyIndexOf(payload);
+      if (vacancyIndex !== null) {
+        advanceFromVacancy(dueVacancyIndex ?? vacancyIndex);
+        return;
+      }
+      // A skipped batter's turn passes as if he had batted; he keeps his slot.
+      const skippedIndex = slots.findIndex((slot) => slot.battingOrder === payload.battingOrderPosition);
+      const currentIndex = skippedIndex >= 0
+        ? skippedIndex
+        : slots.findIndex((slot) => slot.battingOrder === nextBattingOrderPosition);
+      advanceFromSlot(currentIndex);
+      return;
+    }
+
+    if (PA_COMPLETION_EVENTS.has(eventType)) {
+      // Rotate from whoever actually batted when he holds a slot (a scorer
+      // can point the rotation at another batter), else from the cursor. A
+      // plate appearance recorded while an empty spot was due (another
+      // device, before it saw the drop) belongs to the top of the order.
+      const batterId = typeof payload.batterId === 'string'
+        ? payload.batterId
+        : typeof payload.opponentBatterId === 'string' ? payload.opponentBatterId : null;
+      const batterIndex = batterId ? slots.findIndex((slot) => slot.playerId === batterId) : -1;
+      const currentIndex = batterIndex >= 0
+        ? batterIndex
+        : dueVacancyIndex !== null
+          ? 0
+          : slots.findIndex((slot) => slot.battingOrder === nextBattingOrderPosition);
+      advanceFromSlot(currentIndex);
     }
   }
 
   return { apply, snapshot };
+}
+
+function vacancyIndexOf(payload: Record<string, unknown>): number | null {
+  const index = payload.vacancyIndex;
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index : null;
 }
 
 export function deriveActiveBattingOrder(
@@ -254,24 +363,105 @@ export function deriveActiveBattingOrder(
   return reducer.snapshot();
 }
 
+/**
+ * Why a batter cannot be dropped right now, or null. A drop takes the batter
+ * out of the order for the rest of the game with no replacement; the due
+ * batter may be dropped (whoever follows him is then due), a runner may not
+ * (put a pinch runner in first).
+ */
 export function validateLineupContraction(input: {
   slot: ActiveBattingSlot;
   settings: LeagueScoringSettings;
-  currentBatterId: string | null;
   runnersOnBase: readonly string[];
   betweenPlateAppearances: boolean;
 }): string | null {
   if (!input.settings.lineup.allowMidGameContraction) {
-    return 'Tournament rules do not allow lineup contraction.';
+    return 'This game\'s rules do not allow dropping batters.';
   }
   if (!input.betweenPlateAppearances) {
-    return 'Lineup slots can only be removed between plate appearances.';
-  }
-  if (input.slot.playerId === input.currentBatterId) {
-    return 'The active batter cannot be removed from the lineup.';
+    return 'Batters can only be dropped between plate appearances.';
   }
   if (input.runnersOnBase.includes(input.slot.playerId)) {
-    return 'A player on base cannot be removed from the lineup.';
+    return 'A player on base cannot be dropped. Put in a pinch runner first.';
   }
   return null;
+}
+
+/**
+ * Why the batting side's due turn cannot be skipped right now, or null.
+ * Skipping passes the due batter (or empty spot) with no plate appearance.
+ */
+export function validateBatterSkip(input: {
+  betweenPlateAppearances: boolean;
+  outs: number;
+  hasDueTurn: boolean;
+}): string | null {
+  if (!input.betweenPlateAppearances) return 'Finish the current plate appearance before skipping.';
+  if (input.outs >= 3) return 'The half-inning is over.';
+  if (!input.hasDueTurn) return 'No batter is due.';
+  return null;
+}
+
+export type BattingTurn =
+  | { kind: 'plate_appearance'; sequenceNumber: number }
+  | { kind: 'skip'; battingOrder: number; sequenceNumber: number }
+  | { kind: 'vacancy'; index: number; sequenceNumber: number };
+
+/**
+ * The batting side's most recent turn in its order: a completed plate
+ * appearance, a skipped batter, or an empty spot (automatic out or passed).
+ * Callers that rotate from the last batter's slot (resolveDueBatter) anchor
+ * on a skip's slot, and continue past an empty spot, instead of the last
+ * batter who actually batted. Events must be void/revert-filtered.
+ */
+export function lastBattingTurn(
+  events: readonly GameEvent[],
+  options: { batsOnTop: boolean },
+): BattingTurn | null {
+  let turn: BattingTurn | null = null;
+  for (const event of events) {
+    if (event.isTopOfInning !== options.batsOnTop) continue;
+    const eventType = eventTypeOf(event);
+    const payload = payloadOf(event);
+    const sequenceNumber = event.sequenceNumber;
+    if (PA_COMPLETION_EVENTS.has(eventType)) {
+      turn = { kind: 'plate_appearance', sequenceNumber };
+    } else if (eventType === EventType.AUTOMATIC_OUT) {
+      turn = { kind: 'vacancy', index: vacancyIndexOf(payload) ?? 0, sequenceNumber };
+    } else if (eventType === EventType.BATTER_SKIPPED) {
+      const vacancyIndex = vacancyIndexOf(payload);
+      if (vacancyIndex !== null) turn = { kind: 'vacancy', index: vacancyIndex, sequenceNumber };
+      else if (typeof payload.battingOrderPosition === 'number') {
+        turn = { kind: 'skip', battingOrder: payload.battingOrderPosition, sequenceNumber };
+      }
+    }
+  }
+  return turn;
+}
+
+/**
+ * Who is up for one side, for a scorer that rotates from the last batter
+ * (resolveDueBatter) rather than replaying the order's cursor. Once a drop
+ * has left empty spots, or the side's last turn was one, the replayed order
+ * decides: it knows where the empty spots fall, whom a dropped due batter
+ * hands the turn to, and when a later batter filled a spot. Otherwise the
+ * rotation runs from the last batter's slot, or a skipped batter's, as before.
+ */
+export function resolveBattingTurn(input: {
+  order: ActiveBattingOrderState;
+  completedTeamPAs: number;
+  lastBatterOrder: number | null | undefined;
+  lastTurn: BattingTurn | null;
+}): DueBatterResolution {
+  const { order, lastTurn } = input;
+  if (order.vacancyCount > 0 || lastTurn?.kind === 'vacancy') {
+    if (order.dueVacancyIndex !== null) return { kind: 'vacancy', index: order.dueVacancyIndex };
+    const sorted = [...order.slots].sort((a, b) => a.battingOrder - b.battingOrder);
+    const index = sorted.findIndex((slot) => slot.playerId === order.nextBatterId);
+    if (index >= 0) {
+      return { kind: 'due', playerId: sorted[index].playerId, battingOrder: sorted[index].battingOrder, index };
+    }
+  }
+  const anchor = lastTurn?.kind === 'skip' ? lastTurn.battingOrder : input.lastBatterOrder;
+  return resolveDueBatter(order.slots, input.completedTeamPAs, anchor);
 }

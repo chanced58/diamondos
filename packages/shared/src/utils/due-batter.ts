@@ -208,7 +208,10 @@ export type DueBatterResolution =
   | { kind: 'due'; playerId: string; battingOrder: number; index: number }
   /** The scorer must say who is up: add the next new batter, or go back to
    *  `topOfOrder` (null when the order is empty). */
-  | { kind: 'ask'; topOfOrder: BattingSlot | null };
+  | { kind: 'ask'; topOfOrder: BattingSlot | null }
+  /** An empty spot left by a dropped batter is up (0-based, after the last
+   *  active batter): the scorer accepts an automatic out or passes it. */
+  | { kind: 'vacancy'; index: number };
 
 /**
  * deriveDueBatter, plus the cases where the app must not guess who is up:
@@ -219,6 +222,9 @@ export type DueBatterResolution =
  *   batted. The next man up is either a new batter the scorer adds or the
  *   top of the order; only the scorer knows which. A complete order wraps to
  *   the top on its own.
+ *
+ * Never returns `vacancy`: an order with empty spots left by dropped batters
+ * is resolved from the replayed order (resolveBattingTurn).
  */
 export function resolveDueBatter(
   slots: BattingSlot[],
