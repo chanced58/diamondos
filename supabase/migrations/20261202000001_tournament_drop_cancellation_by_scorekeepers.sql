@@ -8,7 +8,9 @@
 -- cancels, so it admits scorekeepers too: a cancellation neutralizes only a
 -- change by the same user (guard_tournament_lineup_event), and the lineup
 -- guard checks the role before honouring one, so a scorekeeper still cannot
--- add a batter.
+-- add a batter. The function no longer locks the game itself (a scorekeeper
+-- can't lock a row only coaches may update); the trigger on its first insert
+-- does.
 
 CREATE OR REPLACE FUNCTION public.guard_tournament_pending_cancellation()
 RETURNS trigger
@@ -52,8 +54,13 @@ DECLARE
   v_position jsonb;
   v_player_id text;
 BEGIN
+  -- No FOR UPDATE here: this function runs as the caller, and only coaches
+  -- may update games, so a lock would hide the game from a scorekeeper. The
+  -- pending-cancellation trigger on the first insert below locks the game
+  -- (as definer) for the rest of the transaction; nothing before it reads
+  -- game state.
   SELECT g.team_id INTO v_team_id FROM public.games g
-  WHERE g.id = v_game_id AND g.tournament_id IS NOT NULL FOR UPDATE;
+  WHERE g.id = v_game_id AND g.tournament_id IS NOT NULL;
   IF NOT FOUND OR auth.uid() IS NULL
      OR p_change ->> 'created_by' IS DISTINCT FROM auth.uid()::text
      OR p_void ->> 'created_by' IS DISTINCT FROM auth.uid()::text
