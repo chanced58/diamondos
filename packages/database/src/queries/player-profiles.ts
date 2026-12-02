@@ -7,6 +7,7 @@ import type {
   PlayerProfileVisibility,
   PlayerProfileFieldVisibility,
 } from '@baseball/shared';
+import { EventType } from '@baseball/shared';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = SupabaseClient<any>;
@@ -367,28 +368,205 @@ export async function getPlayerIdsForUser(
   return (data ?? []).map((r: { id: string }) => r.id);
 }
 
-/**
- * Columns we read from game_events for stat derivations. Listed explicitly so
- * schema changes surface at the query boundary rather than silently flowing
- * into `event as any` at the call site.
- */
-const GAME_EVENT_COLUMNS = [
-  'id',
-  'game_id',
-  'sequence_number',
-  'event_type',
-  'player_id',
-  'pitcher_id',
-  'batter_id',
-  'event_data',
-  'timestamp',
-].join(', ');
+/** Status of a game whose book can hold stats: scored or being scored. */
+const CAREER_GAME_STATUSES = ['completed', 'in_progress'];
 
 /**
- * Relevant game_events for all of a user's player rows across every team.
- * Filters events server-side by player_id/pitcher_id and event_type, then
- * loads only the games those events touched so this scales with one user's
- * activity rather than the whole database.
+ * Every event type the stat derivers read, plus the 'game_reset' correction
+ * marker (mirrors the web stats pages' RELEVANT_EVENT_TYPES). Built from the
+ * enum so a new event type never silently drops out of career totals.
+ */
+const CAREER_EVENT_TYPES: string[] = [...Object.values(EventType), 'game_reset'];
+
+/**
+ * Events through which a player can enter a game without a `game_lineups` row
+ * of their own: the starting pitcher named at the start, a substitute off the
+ * bench, a reliever.
+ */
+const ENTRY_EVENT_TYPES: string[] = [
+  EventType.GAME_START,
+  EventType.SUBSTITUTION,
+  EventType.PITCHING_CHANGE,
+];
+
+/**
+ * The game_events columns the stat derivers read. Player identity lives in
+ * `payload` (`batterId`, `pitcherId`, `runnerId`, …); there are no player
+ * columns on the table.
+ */
+const GAME_EVENT_COLUMNS =
+  'id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at';
+
+const CAREER_GAME_COLUMNS =
+  'id, season_id, team_id, scheduled_at, location_type, neutral_home_team, teams(id, name), seasons(id, name)';
+
+/** ≤ PostgREST's `db-max-rows` (1000 on Supabase Cloud), so a page is never cut short. */
+const PAGE_SIZE = 1000;
+/** Ids per `in.(…)` filter, keeping request URLs well under proxy limits. */
+const ID_CHUNK_SIZE = 100;
+/** Pages per chunk before we refuse to return a partial read. */
+const MAX_PAGES = 50;
+
+type QueryError = { message: string } | null;
+type RangedQuery = {
+  range(from: number, to: number): PromiseLike<{ data: unknown[] | null; error: QueryError }>;
+};
+
+function chunk<T>(list: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < list.length; i += size) chunks.push(list.slice(i, i + size));
+  return chunks;
+}
+
+/**
+ * Read every row of a query whose `in.(…)` filter takes `ids`, chunking the ids
+ * and paging each chunk. The query must be ordered so pages are stable. Throws
+ * on any error, and rather than return a silently truncated read.
+ */
+async function readAllForIds<T>(
+  ids: string[],
+  buildQuery: (idChunk: string[]) => RangedQuery,
+  label: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (const idChunk of chunk(ids, ID_CHUNK_SIZE)) {
+    // Step by the rows returned and stop on an empty page, so a server row cap
+    // below PAGE_SIZE neither skips nor drops rows.
+    let from = 0;
+    for (let page = 0; ; page++) {
+      if (page === MAX_PAGES) {
+        throw new Error(
+          `[career-stats] ${label} read hit ${MAX_PAGES} pages for ${idChunk.length} id(s); refusing to return partial data`,
+        );
+      }
+      const { data, error } = await buildQuery(idChunk).range(from, from + PAGE_SIZE - 1);
+      if (error) {
+        throw new Error(`[career-stats] ${label} read failed at offset ${from}: ${error.message}`);
+      }
+      const pageRows = (data ?? []) as T[];
+      if (pageRows.length === 0) break;
+      Array.prototype.push.apply(rows, pageRows);
+      from += pageRows.length;
+    }
+  }
+  return rows;
+}
+
+function payloadNamesPlayer(payload: unknown, playerIds: ReadonlySet<string>): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  return Object.values(payload as Record<string, unknown>).some(
+    (value) => typeof value === 'string' && playerIds.has(value),
+  );
+}
+
+/** The teams these player rows are, or were, rostered on. */
+async function loadTeamIdsForPlayers(client: AnyClient, playerIds: string[]): Promise<string[]> {
+  const [players, memberships] = await Promise.all([
+    readAllForIds<{ team_id: string | null }>(
+      playerIds,
+      (ids) => client.from('players').select('team_id').in('id', ids).order('id'),
+      'players',
+    ),
+    readAllForIds<{ team_id: string }>(
+      playerIds,
+      (ids) =>
+        client.from('player_team_memberships').select('team_id').in('player_id', ids).order('id'),
+      'player_team_memberships',
+    ),
+  ]);
+  const teamIds = new Set<string>();
+  for (const row of [...players, ...memberships]) if (row.team_id) teamIds.add(row.team_id);
+  return [...teamIds];
+}
+
+/**
+ * Ids of the games these players appeared in: every game with one of them in
+ * its lineup, plus their teams' games in which a game start, substitution or
+ * pitching change names one of them (a pinch hitter or reliever off the bench
+ * has no lineup row). Only game ids are returned; callers filter by status.
+ */
+async function findCareerGameIds(client: AnyClient, playerIds: string[]): Promise<string[]> {
+  const playerIdSet = new Set(playerIds);
+
+  const [lineupRows, teamIds] = await Promise.all([
+    readAllForIds<{ game_id: string }>(
+      playerIds,
+      (ids) => client.from('game_lineups').select('game_id').in('player_id', ids).order('id'),
+      'game_lineups',
+    ),
+    loadTeamIdsForPlayers(client, playerIds),
+  ]);
+  const gameIds = new Set(lineupRows.map((row) => row.game_id));
+
+  const teamGames = await readAllForIds<{ id: string }>(
+    teamIds,
+    (ids) =>
+      client
+        .from('games')
+        .select('id')
+        .in('team_id', ids)
+        .in('status', CAREER_GAME_STATUSES)
+        .order('id'),
+    'team games',
+  );
+  const benchCandidates = teamGames.map((g) => g.id).filter((id) => !gameIds.has(id));
+
+  const entryEvents = await readAllForIds<{ game_id: string; payload: unknown }>(
+    benchCandidates,
+    (ids) =>
+      client
+        .from('game_events')
+        .select('game_id, payload')
+        .in('game_id', ids)
+        .in('event_type', ENTRY_EVENT_TYPES)
+        .order('game_id')
+        .order('sequence_number'),
+    'entry events',
+  );
+  for (const event of entryEvents) {
+    if (payloadNamesPlayer(event.payload, playerIdSet)) gameIds.add(event.game_id);
+  }
+
+  return [...gameIds];
+}
+
+type GameJoinRow = {
+  id: string;
+  season_id: string | null;
+  team_id: string | null;
+  scheduled_at: string | null;
+  location_type: string | null;
+  neutral_home_team: string | null;
+  teams: { id: string; name: string } | { id: string; name: string }[] | null;
+  seasons: { id: string; name: string } | { id: string; name: string }[] | null;
+};
+
+type CareerGameMeta = Omit<CareerEventRow, 'event' | 'gameId'>;
+
+function toGameMeta(row: GameJoinRow): CareerGameMeta {
+  const team = Array.isArray(row.teams) ? row.teams[0] : row.teams;
+  const season = Array.isArray(row.seasons) ? row.seasons[0] : row.seasons;
+  return {
+    seasonId: row.season_id,
+    seasonName: season?.name ?? null,
+    teamId: row.team_id,
+    teamName: team?.name ?? null,
+    gameDate: row.scheduled_at,
+    locationType: row.location_type,
+    neutralHomeTeam: row.neutral_home_team,
+  };
+}
+
+/**
+ * Every event of every scored game a user's player rows appeared in, across
+ * all their teams, each tagged with its game's team, season and home/away
+ * facts.
+ *
+ * Whole games are returned, not only the events naming the player: pitching
+ * and batting replay need each game's full context (inning changes, runners
+ * on base, the active batting order). Rows are ordered by
+ * (game_id, sequence_number). Uses a service-role client in practice, since
+ * the games span teams the caller's RLS may not reach.
  */
 export async function getCareerEventsForUser(
   client: AnyClient,
@@ -397,104 +575,59 @@ export async function getCareerEventsForUser(
   const playerIds = await getPlayerIdsForUser(client, userId);
   if (playerIds.length === 0) return [];
 
-  const playerIdsCsv = playerIds.join(',');
-  const { data: events, error: eventsErr } = await client
-    .from('game_events')
-    .select(GAME_EVENT_COLUMNS)
-    .in('event_type', RELEVANT_EVENT_TYPES as unknown as string[])
-    .or(`player_id.in.(${playerIdsCsv}),pitcher_id.in.(${playerIdsCsv})`)
-    .order('game_id', { ascending: true })
-    .order('sequence_number', { ascending: true });
-  if (eventsErr) throw eventsErr;
+  const candidateGameIds = await findCareerGameIds(client, playerIds);
+  if (candidateGameIds.length === 0) return [];
 
-  type RawEvent = Record<string, unknown> & { game_id: string };
-  const eventRows = ((events as unknown) as RawEvent[] | null) ?? [];
-  if (eventRows.length === 0) return [];
+  const games = await readAllForIds<GameJoinRow>(
+    candidateGameIds,
+    (ids) =>
+      client
+        .from('games')
+        .select(CAREER_GAME_COLUMNS)
+        .in('id', ids)
+        .in('status', CAREER_GAME_STATUSES)
+        .order('id'),
+    'games',
+  );
+  const gameIndex = new Map(games.map((g) => [g.id, toGameMeta(g)]));
+  if (gameIndex.size === 0) return [];
 
-  const gameIds = [...new Set(eventRows.map((e) => e.game_id))];
-  const { data: games, error: gamesErr } = await client
-    .from('games')
-    .select('id, season_id, team_id, game_date, teams(id, name), seasons(id, name)')
-    .in('id', gameIds);
-  if (gamesErr) throw gamesErr;
-
-  type GameJoinRow = {
-    id: string;
-    season_id: string | null;
-    team_id: string | null;
-    game_date: string | null;
-    teams: { id: string; name: string } | { id: string; name: string }[] | null;
-    seasons: { id: string; name: string } | { id: string; name: string }[] | null;
-  };
-  const gameIndex = new Map<
-    string,
-    {
-      seasonId: string | null;
-      seasonName: string | null;
-      teamId: string | null;
-      teamName: string | null;
-      gameDate: string | null;
-    }
-  >();
-  for (const g of (games as GameJoinRow[] | null) ?? []) {
-    const team = Array.isArray(g.teams) ? g.teams[0] : g.teams;
-    const season = Array.isArray(g.seasons) ? g.seasons[0] : g.seasons;
-    gameIndex.set(g.id, {
-      seasonId: g.season_id,
-      seasonName: season?.name ?? null,
-      teamId: g.team_id,
-      teamName: team?.name ?? null,
-      gameDate: g.game_date,
-    });
-  }
+  const events = await readAllForIds<Record<string, unknown> & { game_id: string }>(
+    [...gameIndex.keys()].sort(),
+    (ids) =>
+      client
+        .from('game_events')
+        .select(GAME_EVENT_COLUMNS)
+        .in('game_id', ids)
+        .in('event_type', CAREER_EVENT_TYPES)
+        .order('game_id')
+        .order('sequence_number'),
+    'game_events',
+  );
 
   const result: CareerEventRow[] = [];
-  for (const e of eventRows) {
-    const meta = gameIndex.get(e.game_id);
+  for (const event of events) {
+    const meta = gameIndex.get(event.game_id);
     if (!meta) continue;
-    result.push({
-      event: e,
-      gameId: e.game_id,
-      seasonId: meta.seasonId,
-      seasonName: meta.seasonName,
-      teamId: meta.teamId,
-      teamName: meta.teamName,
-      gameDate: meta.gameDate,
-    });
+    result.push({ event, gameId: event.game_id, ...meta });
   }
   return result;
 }
 
 export type CareerEventRow = {
+  /**
+   * The raw `game_events` row (`GAME_EVENT_COLUMNS`, snake_case), as the
+   * shared stat derivers and `filterResetAndReverted` read it.
+   */
   event: Record<string, unknown>;
   gameId: string;
   seasonId: string | null;
   seasonName: string | null;
   teamId: string | null;
   teamName: string | null;
+  /** The game's scheduled start (`games.scheduled_at`, ISO timestamp). */
   gameDate: string | null;
+  /** `games.location_type`, for the home/away inference of lineup context. */
+  locationType: string | null;
+  neutralHomeTeam: string | null;
 };
-
-const RELEVANT_EVENT_TYPES = [
-  'pitch_thrown',
-  'hit',
-  'out',
-  'strikeout',
-  'walk',
-  'hit_by_pitch',
-  'score',
-  'pitching_change',
-  'inning_change',
-  'game_start',
-  'double_play',
-  'sacrifice_bunt',
-  'sacrifice_fly',
-  'field_error',
-  'stolen_base',
-  'caught_stealing',
-  'automatic_out',
-  'baserunner_advance',
-  'substitution',
-  'game_reset',
-  'pitch_reverted',
-] as const;
