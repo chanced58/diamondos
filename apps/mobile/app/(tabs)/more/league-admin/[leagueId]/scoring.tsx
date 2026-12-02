@@ -108,6 +108,7 @@ export default function LeagueScoringSettingsScreen() {
             <SettingSwitch label="Add batters mid-game" value={lineup.allowMidGameExtension} disabled={locked} onChange={(allowMidGameExtension) => patch('lineup', { allowMidGameExtension })} />
           </>
         )}
+        <SettingSwitch label="Drop batters mid-game (an order below 9 offers automatic outs)" value={lineup.allowMidGameContraction} disabled={locked} onChange={(allowMidGameContraction) => patch('lineup', { allowMidGameContraction })} />
         <SettingSwitch label="Continuous batting order (every rostered player bats)" value={lineup.continuousBattingOrder} disabled={locked} onChange={(continuousBattingOrder) => patch('lineup', { continuousBattingOrder })} />
       </SettingSection>
 

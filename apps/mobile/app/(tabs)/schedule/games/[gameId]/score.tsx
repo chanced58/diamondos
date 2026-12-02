@@ -31,12 +31,12 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, resolveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
-import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useLeagueContext } from '../../../../../src/lib/league-settings';
 import { useGameScoringSettings } from '../../../../../src/lib/game-scoring-settings';
-import { initialBattingOrderSlots, lineupExtensionError, getLineupExtensionHistory } from '@baseball/shared';
+import { initialBattingOrderSlots, lineupExtensionError, getLineupExtensionHistory, lastBattingTurn, resolveBattingTurn, validateBatterSkip } from '@baseball/shared';
 import { database } from '../../../../../src/db';
 import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
@@ -284,11 +284,19 @@ function ScoringScreenContent() {
     : null;
   // 'ask' when no one is entered yet, or a partial order's last batter has
   // just batted — the scorer says who is up rather than the app guessing.
-  const ourResolution = resolveDueBatter(
-    battingSlots,
-    ourTeamPAs,
-    ourLastBatterId ? ourBattingOrderHistory.get(ourLastBatterId) : null,
+  // A skip or an empty spot is a turn in the order too: rotate from a
+  // skipped batter's slot, and past an empty spot, not from whoever last
+  // batted.
+  const ourLastTurn = useMemo(
+    () => lastBattingTurn(events, { batsOnTop: !isHome }),
+    [events, isHome],
   );
+  const ourResolution = resolveBattingTurn({
+    order: activeTeamOrder,
+    completedTeamPAs: ourTeamPAs,
+    lastBatterOrder: ourLastBatterId ? ourBattingOrderHistory.get(ourLastBatterId) : null,
+    lastTurn: ourLastTurn,
+  });
   const dueBatter = ourResolution.kind === 'due' ? ourResolution : null;
   const betweenPlateAppearances = isBetweenPlateAppearances(events);
   const maxRecordedOrder = getLineupExtensionHistory(
@@ -314,7 +322,13 @@ function ScoringScreenContent() {
   const [batterOverrideId, setBatterOverrideId] = useState<string | null>(null);
   useEffect(() => {
     setBatterOverrideId(null);
-  }, [ourTeamPAs]);
+  }, [ourTeamPAs, ourLastTurn?.sequenceNumber]);
+  // A batter dropped from the order can't stay the one at the plate.
+  useEffect(() => {
+    if (batterOverrideId && !battingSlots.some((slot) => slot.playerId === batterOverrideId)) {
+      setBatterOverrideId(null);
+    }
+  }, [batterOverrideId, battingSlots]);
 
   const weBat = gameState ? (isHome ? !gameState.isTopOfInning : gameState.isTopOfInning) : false;
 
@@ -344,19 +358,31 @@ function ScoringScreenContent() {
   const opponentLastBatterId = gameState
     ? (isHome ? gameState.lastCompletedTopHalfBatterId : gameState.lastCompletedBottomHalfBatterId)
     : null;
-  const opponentResolution = gameScoringSettings.isTournament && activeOpponentOrder.nextBatterId
+  const opponentLastTurn = useMemo(
+    () => lastBattingTurn(events, { batsOnTop: isHome }),
+    [events, isHome],
+  );
+  const opponentResolution: DueBatterResolution = gameScoringSettings.isTournament && activeOpponentOrder.dueVacancyIndex !== null
+    ? { kind: 'vacancy', index: activeOpponentOrder.dueVacancyIndex }
+    : gameScoringSettings.isTournament && activeOpponentOrder.nextBatterId
     ? { kind: 'due' as const, playerId: activeOpponentOrder.nextBatterId,
         battingOrder: activeOpponentOrder.nextBattingOrderPosition!, index: opponentBattingSlots.findIndex((slot) => slot.playerId === activeOpponentOrder.nextBatterId) }
-    : resolveDueBatter(
-    opponentBattingSlots,
-    opponentPAs,
-    opponentLastBatterId ? opponentBattingOrderHistory.get(opponentLastBatterId) : null,
-  );
+    : resolveBattingTurn({
+      order: activeOpponentOrder,
+      completedTeamPAs: opponentPAs,
+      lastBatterOrder: opponentLastBatterId ? opponentBattingOrderHistory.get(opponentLastBatterId) : null,
+      lastTurn: opponentLastTurn,
+    });
   const opponentDueBatter = opponentResolution.kind === 'due' ? opponentResolution : null;
   const [opponentBatterOverrideId, setOpponentBatterOverrideId] = useState<string | null>(null);
   useEffect(() => {
     setOpponentBatterOverrideId(null);
-  }, [opponentPAs]);
+  }, [opponentPAs, opponentLastTurn?.sequenceNumber]);
+  useEffect(() => {
+    if (opponentBatterOverrideId && !opponentBattingSlots.some((slot) => slot.playerId === opponentBatterOverrideId)) {
+      setOpponentBatterOverrideId(null);
+    }
+  }, [opponentBatterOverrideId, opponentBattingSlots]);
   // Opponent batters can only be named when the game has an opponent team on
   // file; without one their half stays anonymous (engine state), as before.
   const canNameOpponentBatters = !!game?.opponentTeamId;
@@ -519,10 +545,14 @@ function ScoringScreenContent() {
       : -1;
     const currentIndex = overrideIndex >= 0 ? overrideIndex : current?.index ?? -1;
     if (currentIndex < 0) return null;
+    // After the last batter an empty spot (a dropped batter's) is next.
+    const vacancies = weBat ? activeTeamOrder.vacancyCount : activeOpponentOrder.vacancyCount;
+    if (currentIndex + 1 >= slots.length && vacancies > 0) return null;
     return deriveDueBatter(slots, currentIndex + 1);
   }, [
     weBat, battingSlots, opponentBattingSlots, batterOverrideId,
     opponentBatterOverrideId, dueBatter, opponentDueBatter,
+    activeTeamOrder.vacancyCount, activeOpponentOrder.vacancyCount,
   ]);
   /**
    * Name for a next-up slot. The id came from whichever order is batting, so
@@ -755,6 +785,31 @@ function ScoringScreenContent() {
   // batter just batted): the pad is replaced by "Who's up?" and the prompt
   // opens on its own, once per plate appearance — never over the "3 outs"
   // screen, where no one is coming up until the half changes.
+  // An empty spot left by a dropped batter is up for the batting side (a
+  // batter the scorer picks with Change bats instead). Its automatic out is
+  // offered in place of the pad.
+  const sideResolution = weBat ? ourResolution : opponentResolution;
+  const sideDueVacancyIndex =
+    gameStarted &&
+    !gameState?.isFinal &&
+    (gameState?.outs ?? 0) < OUTS_PER_INNING &&
+    sideResolution.kind === 'vacancy' &&
+    !(weBat ? batterOverrideId : opponentBatterOverrideId)
+      ? sideResolution.index
+      : null;
+  const sideDueVacancySpot = sideDueVacancyIndex === null
+    ? null
+    : (weBat ? battingSlots : opponentBattingSlots).length + sideDueVacancyIndex + 1;
+  // The slot of whoever is at the plate, for Skip.
+  const plateBatterSlot = currentPlateBatterId
+    ? (weBat ? battingSlots : opponentBattingSlots).find((slot) => slot.playerId === currentPlateBatterId) ?? null
+    : null;
+  const skipError = validateBatterSkip({
+    betweenPlateAppearances,
+    outs: gameState?.outs ?? 0,
+    hasDueTurn: !!plateBatterSlot && sideDueVacancyIndex === null,
+  });
+
   const sideNeedsBatter =
     gameStarted &&
     !gameState?.isFinal &&
@@ -1681,11 +1736,13 @@ function ScoringScreenContent() {
   }
 
   async function handleContractBatter(slot: { playerId: string; battingOrder: number }, forOpponent = false) {
-    if (!gameState || !gameScoringSettings.settings || lineupChangeLockRef.current) return;
+    // A league game has no frozen tournament rules (settings stay null); it
+    // drops under the league's own setting once the game's rules are known.
+    if (!gameState || gameScoringSettings.status !== 'ready' || lineupChangeLockRef.current) return;
+    if (gameScoringSettings.isTournament && !gameScoringSettings.settings) return;
     const reason = validateLineupContraction({
       slot,
       settings: leagueSettings,
-      currentBatterId: forOpponent ? activeOpponentOrder.nextBatterId : activeTeamOrder.nextBatterId,
       runnersOnBase: gameState
         ? Object.values(gameState.runnersOnBase).filter((id): id is string => id !== null)
         : [],
@@ -1703,6 +1760,44 @@ function ScoringScreenContent() {
         isOpponentSubstitution: forOpponent,
       });
       setShowRemoveBatter(false);
+    } finally {
+      lineupChangeLockRef.current = false;
+    }
+  }
+
+  /** Pass the batter at the plate with no plate appearance; he keeps his slot. */
+  async function handleSkipBatter() {
+    if (!gameState || !plateBatterSlot || skipError || lineupChangeLockRef.current) return;
+    lineupChangeLockRef.current = true;
+    try {
+      await recordEvent(EventType.BATTER_SKIPPED, gameState.inning, gameState.isTopOfInning, {
+        skippedPlayerId: plateBatterSlot.playerId,
+        battingOrderPosition: plateBatterSlot.battingOrder,
+      });
+    } finally {
+      lineupChangeLockRef.current = false;
+    }
+  }
+
+  /**
+   * The due empty spot: accept the automatic out (an out for the defense,
+   * the catcher's putout, on the pitcher's innings) or pass the spot.
+   */
+  async function handleEmptySpot(acceptOut: boolean) {
+    if (!gameState || sideDueVacancyIndex === null || !betweenPlateAppearances || lineupChangeLockRef.current) return;
+    lineupChangeLockRef.current = true;
+    try {
+      if (acceptOut) {
+        await recordEvent(EventType.AUTOMATIC_OUT, gameState.inning, gameState.isTopOfInning, {
+          vacancyIndex: sideDueVacancyIndex,
+          ...pitcherAttribution,
+          fieldingSequence: [2],
+        });
+      } else {
+        await recordEvent(EventType.BATTER_SKIPPED, gameState.inning, gameState.isTopOfInning, {
+          vacancyIndex: sideDueVacancyIndex,
+        });
+      }
     } finally {
       lineupChangeLockRef.current = false;
     }
@@ -2324,6 +2419,24 @@ function ScoringScreenContent() {
                   <Text className="text-score-xs font-semibold text-white">Change</Text>
                 </TouchableOpacity>
               )}
+              {!skipError && (
+                <TouchableOpacity
+                  onPress={() => {
+                    handleSkipBatter().catch((err: unknown) => {
+                      console.warn(`[score] skip batter failed game=${gameId}:`, err);
+                      Alert.alert('Batter not skipped', 'The skip could not be saved. Please try again.');
+                    });
+                  }}
+                  accessibilityLabel="Skip the batter at the plate"
+                  className={`px-3 py-1 rounded-full ${weBat ? 'bg-emerald-100' : 'bg-slate-200'}`}
+                >
+                  <Text
+                    className={`text-score-xs font-semibold ${weBat ? 'text-emerald-800' : 'text-slate-700'}`}
+                  >
+                    Skip
+                  </Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 onPress={() =>
                   weBat ? setShowAddOurBatter(true) : setShowAddOpponentBatter(true)
@@ -2348,7 +2461,7 @@ function ScoringScreenContent() {
                     <Text
                       className={`text-score-xs font-semibold ${weBat ? 'text-emerald-800' : 'text-slate-700'}`}
                     >
-                      − Batter
+                      Drop
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -2373,7 +2486,6 @@ function ScoringScreenContent() {
               : validateLineupContraction({
                   slot,
                   settings: leagueSettings,
-                  currentBatterId: contractionOrder.nextBatterId,
                   runnersOnBase: gameState
                     ? Object.values(gameState.runnersOnBase).filter(
                         (id): id is string => id !== null,
@@ -2394,7 +2506,7 @@ function ScoringScreenContent() {
                 `[score] remove batter failed game=${gameId} player=${slot.playerId} slot=${slot.battingOrder}:`,
                 err,
               );
-              Alert.alert('Batter not removed', 'The lineup change could not be saved. Please try again.');
+              Alert.alert('Batter not dropped', 'The lineup change could not be saved. Please try again.');
             })
             .finally(() => setRemovingBatter(false));
         }}
@@ -2643,6 +2755,36 @@ function ScoringScreenContent() {
               </TouchableOpacity>
             </>
           )}
+          <TouchableOpacity onPress={() => { handleUndo().catch(console.warn); }} className="mt-2 px-4 py-2">
+            <Text className="text-gray-500 text-score-sm">Undo last event</Text>
+          </TouchableOpacity>
+        </View>
+      ) : sideDueVacancyIndex !== null ? (
+        <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
+          <Text className="text-score-2xl font-bold text-gray-900 mb-1">Empty lineup spot</Text>
+          <Text className="text-score-sm text-gray-500 mb-5 text-center">
+            {weBat ? teamName : opponentName}
+            {sideDueVacancySpot !== null ? ` spot #${sideDueVacancySpot}` : ''} is empty after a dropped batter.
+            Take an automatic out? It is an out for the defense, with the putout to the catcher.
+          </Text>
+          <TouchableOpacity
+            onPress={() => { handleEmptySpot(true).catch((err: unknown) => {
+              console.warn(`[score] automatic out failed game=${gameId}:`, err);
+              Alert.alert('Not saved', 'The automatic out could not be saved. Please try again.');
+            }); }}
+            className="w-full bg-red-600 rounded-2xl py-4 items-center"
+          >
+            <Text className="text-white text-score-lg font-bold">Yes, automatic out</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => { handleEmptySpot(false).catch((err: unknown) => {
+              console.warn(`[score] pass empty spot failed game=${gameId}:`, err);
+              Alert.alert('Not saved', 'Skipping the empty spot could not be saved. Please try again.');
+            }); }}
+            className="w-full bg-gray-100 rounded-2xl py-4 items-center mt-3"
+          >
+            <Text className="text-gray-800 text-score-lg font-bold">No, skip the spot</Text>
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => { handleUndo().catch(console.warn); }} className="mt-2 px-4 py-2">
             <Text className="text-gray-500 text-score-sm">Undo last event</Text>
           </TouchableOpacity>
@@ -3410,11 +3552,11 @@ function OpponentBatterPickerModal({
 }
 
 /**
- * Remove a batting slot mid-game (tournament lineup contraction) — either
- * side's. Kept behind the lineup header's "− Batter" control rather than
- * always on screen, so a scroll past the lineup can't remove someone. Each
- * row carries the reason it is disabled (due up, on base, last batter,
- * mid plate appearance); the sheet closes once a removal is recorded.
+ * Drop a batter for the rest of the game (lineup contraction) — either
+ * side's, no sub needed. Kept behind the lineup header's "Drop" control
+ * rather than always on screen, so a scroll past the lineup can't drop
+ * someone. Each row carries the reason it is disabled (on base, last batter,
+ * mid plate appearance); the sheet closes once a drop is recorded.
  */
 function RemoveBatterModal({
   visible,
@@ -3439,10 +3581,10 @@ function RemoveBatterModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5" style={{ maxHeight: '75%' }}>
-          <Text className="text-score-lg font-bold text-gray-900 mb-1">Remove a batter</Text>
+          <Text className="text-score-lg font-bold text-gray-900 mb-1">Drop a batter</Text>
           <Text className="text-score-sm text-gray-500 mb-4">
             {betweenPlateAppearances
-              ? 'The order closes up around the removed slot. Their earlier plate appearances stay in the game record.'
+              ? 'They are out of the order for the rest of the game; no sub is needed. If the order falls below 9, their spot comes up after the last batter and you choose whether to take an automatic out.'
               : 'Finish the current plate appearance before changing the batting order.'}
           </Text>
           <View className="flex-row mb-3 rounded-xl bg-gray-100 p-1">
@@ -3474,7 +3616,7 @@ function RemoveBatterModal({
                     {name}
                   </Text>
                   <Text className={`text-score-xs font-semibold ${reason ? 'text-gray-400' : 'text-red-600'}`}>
-                    {reason ?? 'Remove'}
+                    {reason ?? 'Drop'}
                   </Text>
                 </TouchableOpacity>
               ))}

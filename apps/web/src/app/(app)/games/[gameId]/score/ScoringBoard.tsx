@@ -26,6 +26,7 @@ import {
   ghostRunnerBaseForHalf,
   defaultLeagueScoringSettings,
   validateLineupContraction,
+  validateBatterSkip,
   SubstitutionType,
   sacrificeEligibility,
   hitRunnerOptions,
@@ -978,7 +979,6 @@ function ScoringBoardContent({
   const isBetweenPAs = isBetweenPlateAppearances(events);
   const adjustmentSlots = lineupAdjustmentSide === 'us' ? effectiveStarters : effectiveOpponentStarters;
   const adjustmentRoster = lineupAdjustmentSide === 'us' ? (teamRoster ?? []) : (opponentRoster ?? []);
-  const adjustmentOrder = lineupAdjustmentSide === 'us' ? activeTeamOrder : activeOpponentOrder;
   const adjustmentIsOpponent = lineupAdjustmentSide === 'opponent';
   const adjustmentActivePlayerIds = new Set(adjustmentSlots.map((slot) => slot.playerId));
   const adjustmentHistory = getLineupExtensionHistory(
@@ -1014,11 +1014,25 @@ function ScoringBoardContent({
       : validateLineupContraction({
           slot: selectedRemovalSlot,
           settings,
-          currentBatterId: adjustmentOrder.nextBatterId,
           runnersOnBase: Object.values(gameState.runnersOnBase).filter((id): id is string => id !== null),
           betweenPlateAppearances: isBetweenPAs,
         })
     : 'Choose an active batting slot.';
+
+  // The batting side's turn: a batter, or an empty spot a drop left behind.
+  const battingSideOrder = isOpponentBatting ? activeOpponentOrder : activeTeamOrder;
+  const battingSideSlots = isOpponentBatting ? effectiveOpponentStarters : effectiveStarters;
+  const dueVacancyIndex =
+    gameState.outs < 3 && !gameState.isFinal ? battingSideOrder.dueVacancyIndex : null;
+  const vacancyDue = dueVacancyIndex !== null;
+  // The empty spot's place in the order: after the last active batter.
+  const dueVacancySpot = dueVacancyIndex === null ? null : battingSideOrder.slots.length + dueVacancyIndex + 1;
+  const dueBattingSlot = battingSideSlots.find((slot) => slot.playerId === battingSideOrder.nextBatterId) ?? null;
+  const skipError = validateBatterSkip({
+    betweenPlateAppearances: isBetweenPAs,
+    outs: gameState.outs,
+    hasDueTurn: !!dueBattingSlot,
+  });
 
   // Record the current opponent PA without a named batter (per-PA only).
   function skipOpponentSlot() {
@@ -1098,7 +1112,9 @@ function ScoringBoardContent({
   // The opponent side may be unattributed when the opponent is untracked
   // (games started on mobile usually are), so a coach can take such a game
   // over here — see canRecordPlay.
-  const canRecord = canRecordPlay({
+  // An empty spot that is due must be settled (automatic out or passed)
+  // before anyone bats.
+  const canRecord = !vacancyDue && canRecordPlay({
     isOpponentBatting,
     activeBatterId,
     activePitcherId,
@@ -1878,17 +1894,62 @@ function ScoringBoardContent({
     setLineupSlotToRemove('');
   }
 
+  async function handleSkipBatter() {
+    // An in-play result being entered belongs to the batter now due.
+    if (!dueBattingSlot || skipError || inPlayPending) return;
+    await recordEvent(EventType.BATTER_SKIPPED, {
+      skippedPlayerId: dueBattingSlot.playerId,
+      battingOrderPosition: dueBattingSlot.battingOrder,
+    });
+  }
+
+  /** The due empty spot: accept the automatic out, or pass it. */
+  async function handleEmptySpot(acceptOut: boolean) {
+    if (dueVacancyIndex === null || !isBetweenPAs) return;
+    if (!acceptOut) {
+      await recordEvent(EventType.BATTER_SKIPPED, { vacancyIndex: dueVacancyIndex });
+      return;
+    }
+    await recordEvent(EventType.AUTOMATIC_OUT, {
+      vacancyIndex: dueVacancyIndex,
+      // The fielding side's pitcher: ours while the opponent bats.
+      ...(activePitcherId
+        ? isOpponentBatting ? { pitcherId: activePitcherId } : { opponentPitcherId: activePitcherId }
+        : {}),
+      fieldingSequence: [2],
+    });
+  }
+
   // ── Undo (pitch revert) ───────────────────────────────────────────────────
   // Find the last pitch_thrown in the effective event list (reverts already applied).
   const lastPitchRow = [...effectiveEventRows].reverse().find(
     (r) => (r.event_type as string) === 'pitch_thrown',
   );
-  const canUndo = !!lastPitchRow;
+  // A skip or an automatic out recorded after the last pitch is undone on its
+  // own, by voiding it, so the pitch and its result before it stay.
+  const lastEffectiveRow = effectiveEventRows[effectiveEventRows.length - 1];
+  const lastTurnRow =
+    lastEffectiveRow &&
+    (lastEffectiveRow.event_type === EventType.AUTOMATIC_OUT ||
+      lastEffectiveRow.event_type === EventType.BATTER_SKIPPED)
+      ? lastEffectiveRow
+      : null;
+  const canUndo = !!lastPitchRow || !!lastTurnRow;
   const lastPitchOutcome = lastPitchRow
     ? ((lastPitchRow.payload as Record<string, unknown>)?.outcome as string | undefined)
     : null;
+  const undoTitle = lastTurnRow
+    ? lastTurnRow.event_type === EventType.AUTOMATIC_OUT ? 'Undo the automatic out' : 'Undo the skip'
+    : canUndo ? `Undo last pitch (${lastPitchOutcome ?? ''})` : 'Nothing to undo';
 
   async function handleUndo() {
+    if (lastTurnRow) {
+      await recordEvent(EventType.EVENT_VOIDED, {
+        voidedEventId: lastTurnRow.id,
+        voidedSequenceNumber: lastTurnRow.sequence_number,
+      });
+      return;
+    }
     if (!lastPitchRow) return;
     // Record a revert marker that tells effectiveEventRows to drop everything
     // after the pitch being undone. The marker is itself appended to eventRows
@@ -2088,7 +2149,7 @@ function ScoringBoardContent({
             <button
               onClick={handleUndo}
               disabled={!canUndo}
-              title={canUndo ? `Undo last pitch (${lastPitchOutcome ?? ''})` : 'Nothing to undo'}
+              title={undoTitle}
               className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
                 canUndo
                   ? 'border-gray-300 text-gray-600 hover:border-red-300 hover:bg-red-50 hover:text-red-600'
@@ -2196,8 +2257,61 @@ function ScoringBoardContent({
           </div>
         )}
 
+        {/* ── Empty lineup spot: automatic out? ── */}
+        {isCoach && vacancyDue && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-3">
+            <div>
+              <p className="text-sm font-semibold text-red-900">
+                Empty lineup spot{dueVacancySpot !== null ? ` (#${dueVacancySpot})` : ''} is up
+              </p>
+              <p className="mt-1 text-xs text-red-800">
+                {isOpponentBatting ? game.opponentName : 'Our'} batting order is short after a dropped batter.
+                Record an automatic out? It counts as an out for the defense, with the putout to the catcher.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => handleEmptySpot(true).catch(() => {})}
+                disabled={isDemo || !isBetweenPAs}
+                className="flex-1 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+              >
+                Yes, automatic out
+              </button>
+              <button
+                type="button"
+                onClick={() => handleEmptySpot(false).catch(() => {})}
+                disabled={isDemo || !isBetweenPAs}
+                className="flex-1 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-900 hover:bg-red-100 disabled:opacity-40"
+              >
+                No, skip the spot
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Skip the due batter (he stays in the order) ── */}
+        {isCoach && !isDemo && !vacancyDue && !inPlayPending && dueBattingSlot && isBetweenPAs && gameState.outs < 3 && !gameState.isFinal && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
+            <p className="text-xs text-gray-600">
+              Due up: <span className="font-semibold text-gray-900">
+                {dueBattingSlot.player.firstName} {dueBattingSlot.player.lastName}
+              </span> · slot {dueBattingSlot.battingOrder}
+            </p>
+            <button
+              type="button"
+              onClick={() => handleSkipBatter().catch(() => {})}
+              disabled={!!skipError}
+              title={skipError ?? 'Pass this batter without a plate appearance. He stays in the order.'}
+              className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+            >
+              Skip batter
+            </button>
+          </div>
+        )}
+
         {/* ── Inline Batter Assignment (opponent batting, slot not filled) ── */}
-        {isCoach && isOpponentBatting && !currentOpponentBatter &&
+        {isCoach && isOpponentBatting && !currentOpponentBatter && !vacancyDue &&
          (opponentRoster ?? []).length > 0 &&
          !skippedSlots.has(expectedOpponentSlot) && (() => {
           const assignedIds = new Set(localOpponentLineup.map((l) => l.playerId));
@@ -2783,7 +2897,7 @@ function ScoringBoardContent({
               </div>
             ) : (
               <>
-                {!canRecord && (
+                {!canRecord && !vacancyDue && (
                   <div
                     role="alert"
                     aria-live="assertive"
@@ -3346,7 +3460,7 @@ function ScoringBoardContent({
                 const position = Number(payload.removedBattingOrderPosition ?? payload.battingOrderPosition);
                 const description = payload.substitutionType === SubstitutionType.LINEUP_EXTENSION
                   ? `Added ${name} to slot ${position}`
-                  : `Removed ${name} from slot ${position}`;
+                  : `Dropped ${name} from slot ${position}`;
                 return (
                   <p key={String(row.id)} className="text-xs text-emerald-900">
                     {isOpponent ? 'Opponent' : 'Our team'}: {description}
@@ -3402,12 +3516,12 @@ function ScoringBoardContent({
             {settings.lineup.allowMidGameContraction && (
               <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
                 <select
-                  aria-label="Batting slot to remove"
+                  aria-label="Batter to drop from the order"
                   value={lineupSlotToRemove}
                   onChange={(event) => setLineupSlotToRemove(event.target.value)}
                   className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm text-gray-900"
                 >
-                  <option value="">Choose a slot to remove…</option>
+                  <option value="">Choose a batter to drop…</option>
                   {adjustmentSlots.map((slot) => {
                     const runnerIds = Object.values(gameState.runnersOnBase).filter((id): id is string => id !== null);
                     const reason = adjustmentSlots.length <= 1
@@ -3415,7 +3529,6 @@ function ScoringBoardContent({
                       : validateLineupContraction({
                           slot,
                           settings,
-                          currentBatterId: adjustmentOrder.nextBatterId,
                           runnersOnBase: runnerIds,
                           betweenPlateAppearances: isBetweenPAs,
                         });
@@ -3432,10 +3545,13 @@ function ScoringBoardContent({
                   disabled={!selectedRemovalSlot || !!selectedRemovalError}
                   className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Remove slot
+                  Drop batter
                 </button>
                 {selectedRemovalSlot && selectedRemovalError && <p className="text-xs text-amber-800 sm:col-span-2">{selectedRemovalError}</p>}
                 {adjustmentSlots.length <= 1 && <p className="text-xs text-amber-800 sm:col-span-2">At least one batter must remain in the lineup.</p>}
+                <p className="text-xs text-emerald-800 sm:col-span-2">
+                  A dropped batter is out of the order for the rest of the game; no sub is needed. If the order falls below 9, his spot comes up after the last batter and you choose whether to take an automatic out.
+                </p>
               </div>
             )}
           </section>

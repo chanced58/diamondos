@@ -785,6 +785,20 @@ export function derivePitchingStats(
         }
       }
 
+      // ── AUTOMATIC_OUT → an empty lineup spot's out, on the pitcher's IP ─
+      // No batter and no pitch: only the out is credited.
+      if (etype === EventType.AUTOMATIC_OUT) {
+        const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
+        if (pitcherId) {
+          if (!appearedThisGame.has(pitcherId)) {
+            appearedThisGame.add(pitcherId);
+            getStats(pitcherId).gamesAppeared += 1;
+          }
+          getStats(pitcherId).inningsPitchedOuts += 1;
+        }
+        outsThisInning += 1;
+      }
+
       // ── CAUGHT_STEALING → remove runner ────────────────────────────────
       if (etype === 'caught_stealing') {
         const fromBase: number | undefined = payload?.fromBase;

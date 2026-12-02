@@ -335,6 +335,13 @@ export function deriveFieldingStats(
         continue;
       }
 
+      // An empty lineup spot's automatic out is the catcher's putout, as
+      // for a batter called out for batting out of turn (OBR 9.09(a)(2)).
+      if (etype === EventType.AUTOMATIC_OUT) {
+        creditPO(2);
+        continue;
+      }
+
       // Sacrifice outs: fielding credit comes from the sequence just like a
       // regular OUT (one out recorded). If no sequence is provided, no one
       // gets credit — that's a scorer data-quality concern.
