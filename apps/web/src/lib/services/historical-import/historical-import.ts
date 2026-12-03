@@ -80,11 +80,16 @@ export interface PlayerPreview {
     reasons: string[];
     /** `auto` is matched by default; `suggest` needs the admin's say-so. */
     classification: 'auto' | 'suggest';
+    /**
+     * Other league players who match exactly as well (same name and number),
+     * each labeled so the admin can tell them apart. Empty for a unique match.
+     */
+    alternatives: { playerId: string; playerName: string }[];
   } | null;
 }
 
 export interface PreviewResult {
-  /** Stat lines earlier imports already put in this league for the same season. */
+  /** Player and team stat lines earlier imports already put in this league for the same season. */
   alreadyImportedLines: number;
   sourceTeams: SourceTeamPreview[];
   players: PlayerPreview[];
@@ -338,6 +343,13 @@ function candidateName(candidate: MatchCandidate): string {
   return `${candidate.firstName} ${candidate.lastName}`.trim();
 }
 
+/** A tied candidate's name, number and birth date, which tell namesakes apart. */
+function tiedCandidateLabel(candidate: MatchCandidate): string {
+  const number = candidate.jerseyNumber === null ? '' : ` #${candidate.jerseyNumber}`;
+  const born = candidate.dateOfBirth ? `born ${candidate.dateOfBirth}` : 'no birth date';
+  return `${candidateName(candidate)}${number}, ${born}`;
+}
+
 async function previewPlayers(
   db: SupabaseClient,
   batch: BatchRow,
@@ -383,6 +395,7 @@ async function previewPlayers(
         playerName: candidateName(linked),
         reasons: ['matched in an earlier import'],
         classification: 'auto',
+        alternatives: [],
       };
       continue;
     }
@@ -391,17 +404,45 @@ async function previewPlayers(
     const source = { firstName: line.firstName, lastName: line.lastName, jerseyNumber: line.jerseyNumber };
     const match = bestMatch(source, candidates);
     if (!match || match.classification === 'none') continue;
-    // Two league players scoring the same (same name and number) can't be told
-    // apart here: suggest, never match by default.
-    const tied = candidates.filter((c) => scoreMatch(source, c).score === match.score).length > 1;
+    const tied = candidates.filter((c) => scoreMatch(source, c).score === match.score);
+    if (tied.length < 2) {
+      preview.suggestion = {
+        playerId: match.candidate.playerId,
+        playerName: candidateName(match.candidate),
+        reasons: match.reasons,
+        classification: match.classification,
+        alternatives: [],
+      };
+      continue;
+    }
+    // League players who match equally well (same name and number) are all
+    // offered, never matched by default, labeled by birth date so the admin
+    // can tell them apart. When even that can't, none is offered.
+    const labels = tied.map(tiedCandidateLabel);
+    if (new Set(labels).size < labels.length) continue;
+    const others = tied.filter((c) => c.playerId !== match.candidate.playerId);
     preview.suggestion = {
       playerId: match.candidate.playerId,
-      playerName: candidateName(match.candidate),
-      reasons: tied ? [...match.reasons, 'another league player matches as well'] : match.reasons,
-      classification: tied ? 'suggest' : match.classification,
+      playerName: tiedCandidateLabel(match.candidate),
+      reasons: [...match.reasons, 'another league player matches as well'],
+      classification: 'suggest',
+      alternatives: others.map((c) => ({ playerId: c.playerId, playerName: tiedCandidateLabel(c) })),
     };
   }
   return serviceOk(Array.from(seen.values()));
+}
+
+const COMMIT_OUTCOME_UNKNOWN_MESSAGE =
+  'This import may have gone through even though the reply was lost. Check Import history before importing again.';
+
+/** A batch's status as stored now, or null when it can't be read. */
+async function readBatchStatus(db: SupabaseClient, batchId: string): Promise<string | null> {
+  const { data, error } = await db.from('import_batches').select('status').eq('id', batchId).maybeSingle();
+  if (error) {
+    console.error(`[historical-import] batch status read failed batch=${batchId}:`, error);
+    return null;
+  }
+  return (data as { status?: string } | null)?.status ?? null;
 }
 
 function pgErrorResult<T>(message: string): ServiceResult<T> {
@@ -490,28 +531,36 @@ export interface ImportLeagueOption {
   setupComplete: boolean;
 }
 
+/** Leagues read per request; under the API's row cap. */
+const LEAGUE_PAGE_SIZE = 500;
+
 /**
  * The leagues the actor may import into, for the wizard's league choice:
  * every league for a platform admin, else the leagues they hold an active
- * league admin seat in.
+ * league admin seat in. `seatsOnly` keeps to the seat leagues even for a
+ * platform admin, for the league admin route, which opens only those.
  */
 export async function listImportLeagues(
   db: SupabaseClient,
   actorUserId: string,
+  options: { seatsOnly?: boolean } = {},
 ): Promise<ServiceResult<ImportLeagueOption[]>> {
-  const { data: profile, error: profileError } = await db
-    .from('user_profiles')
-    .select('is_platform_admin')
-    .eq('id', actorUserId)
-    .maybeSingle();
-  if (profileError) {
-    console.error(`[historical-import] profile read failed actor=${actorUserId}:`, profileError);
-    return serviceError('failed', GENERIC_FAILURE);
+  let everyLeague = false;
+  if (!options.seatsOnly) {
+    const { data: profile, error: profileError } = await db
+      .from('user_profiles')
+      .select('is_platform_admin')
+      .eq('id', actorUserId)
+      .maybeSingle();
+    if (profileError) {
+      console.error(`[historical-import] profile read failed actor=${actorUserId}:`, profileError);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    everyLeague = (profile as { is_platform_admin?: boolean } | null)?.is_platform_admin === true;
   }
-  const isPlatformAdmin = (profile as { is_platform_admin?: boolean } | null)?.is_platform_admin === true;
 
-  let query = db.from('leagues').select('id, name, setup_completed_at').order('name');
-  if (!isPlatformAdmin) {
+  let leagueIds: string[] | null = null;
+  if (!everyLeague) {
     const { data: seats, error: seatError } = await db
       .from('league_staff')
       .select('league_id')
@@ -522,23 +571,29 @@ export async function listImportLeagues(
       console.error(`[historical-import] seats read failed actor=${actorUserId}:`, seatError);
       return serviceError('failed', GENERIC_FAILURE);
     }
-    const leagueIds = Array.from(new Set(((seats ?? []) as { league_id: string }[]).map((r) => r.league_id)));
+    leagueIds = Array.from(new Set(((seats ?? []) as { league_id: string }[]).map((r) => r.league_id)));
     if (leagueIds.length === 0) return serviceOk([]);
-    query = query.in('id', leagueIds);
   }
 
-  const { data, error } = await query;
-  if (error) {
-    console.error(`[historical-import] leagues read failed actor=${actorUserId}:`, error);
-    return serviceError('failed', GENERIC_FAILURE);
+  // Paged in a stable order (name, then id for leagues with the same name),
+  // so a platform with more leagues than one response holds lists them all.
+  type LeagueRow = { id: string; name: string; setup_completed_at: string | null };
+  const leagues: ImportLeagueOption[] = [];
+  for (let from = 0; ; from += LEAGUE_PAGE_SIZE) {
+    let query = db.from('leagues').select('id, name, setup_completed_at').order('name').order('id');
+    if (leagueIds) query = query.in('id', leagueIds);
+    const { data, error } = await query.range(from, from + LEAGUE_PAGE_SIZE - 1);
+    if (error) {
+      console.error(`[historical-import] leagues read failed actor=${actorUserId} from=${from}:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    const page = (data ?? []) as LeagueRow[];
+    for (const league of page) {
+      leagues.push({ id: league.id, name: league.name, setupComplete: league.setup_completed_at !== null });
+    }
+    if (page.length < LEAGUE_PAGE_SIZE) break;
   }
-  return serviceOk(
-    ((data ?? []) as { id: string; name: string; setup_completed_at: string | null }[]).map((league) => ({
-      id: league.id,
-      name: league.name,
-      setupComplete: league.setup_completed_at !== null,
-    })),
-  );
+  return serviceOk(leagues);
 }
 
 /**
@@ -598,6 +653,10 @@ export async function analyzeHistoricalImport(
     })
     .select('id')
     .single();
+  // The league's setup was cleared after the check above: the trigger refuses.
+  if (batchError?.message?.startsWith('LEAGUE_NOT_SET_UP')) {
+    return serviceError('conflict', LEAGUE_NOT_SET_UP_MESSAGE);
+  }
   if (batchError || !batch) {
     reportError('service.failed', batchError ?? new Error('no batch row'), {
       userId: actorUserId,
@@ -700,27 +759,32 @@ export async function previewHistoricalImport(
   if (!buildResult.ok) return buildResult;
   const build = buildResult.data;
 
-  const [teamsResult, playersResult, earlierResult] = await Promise.all([
-    loadLeagueTeams(db, input.leagueId),
-    previewPlayers(db, batch, build),
+  // Lines earlier imports wrote for this league and season, player or team.
+  const countEarlier = (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
     db
-      .from('historical_player_game_stats')
+      .from(table)
       .select('id', { count: 'exact', head: true })
       .eq('league_id', input.leagueId)
       .eq('season_year', input.seasonContext.seasonYear)
       .eq('season_label', input.seasonContext.seasonLabel)
-      .neq('batch_id', batch.id),
+      .neq('batch_id', batch.id);
+  const [teamsResult, playersResult, earlierPlayers, earlierTeams] = await Promise.all([
+    loadLeagueTeams(db, input.leagueId),
+    previewPlayers(db, batch, build),
+    countEarlier('historical_player_game_stats'),
+    countEarlier('historical_team_game_stats'),
   ]);
   if (!teamsResult.ok) return teamsResult;
   if (!playersResult.ok) return playersResult;
-  if (earlierResult.error) {
-    console.error(`[historical-import] earlier season read failed batch=${batch.id}:`, earlierResult.error);
+  const earlierError = earlierPlayers.error ?? earlierTeams.error;
+  if (earlierError) {
+    console.error(`[historical-import] earlier season read failed batch=${batch.id}:`, earlierError);
     return serviceError('failed', GENERIC_FAILURE);
   }
 
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
-    alreadyImportedLines: earlierResult.count ?? 0,
+    alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0),
     sourceTeams: build.sourceTeams.map((team) => ({
       ...team,
       suggestion: suggestTeam(team, teamsResult.data.teams, teamsResult.data.historicalTeams),
@@ -923,6 +987,12 @@ export async function commitHistoricalImport(
         userId: actorUserId,
         details: { area: 'historical-import.commit', batchId: batch.id, leagueId: input.leagueId },
       });
+      // An error the database didn't name may be a lost reply to a commit
+      // that went through: the batch says which. A completed batch keeps its
+      // files and isn't reported as this request's success.
+      if ((await readBatchStatus(db, batch.id)) === 'completed') {
+        return serviceError('conflict', COMMIT_OUTCOME_UNKNOWN_MESSAGE);
+      }
     }
     // Nothing was written; note why on a batch that is still open (never on
     // one a concurrent commit completed).

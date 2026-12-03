@@ -165,6 +165,18 @@ describe('analyzeHistoricalImport', () => {
     ).resolves.toMatchObject({ ok: false, code: 'invalid' });
   });
 
+  it("names the league's setup when the database refuses the batch because setup was cleared meanwhile", async () => {
+    const { db, uploads } = importDb({
+      ...accessResults('platform'),
+      'import_batches.insert': { error: { message: 'LEAGUE_NOT_SET_UP' } },
+    });
+
+    await expect(
+      analyzeHistoricalImport(db, ACTOR, { leagueId: LEAGUE_ID, sourcePlatform: 'home_team', files }),
+    ).resolves.toEqual({ ok: false, code: 'conflict', error: 'Finish setting up this league before importing its history.' });
+    expect(uploads).toEqual([]);
+  });
+
   it('removes the uploaded files and fails the batch when it cannot record them', async () => {
     const { db, uploads, removed, calls } = importDb({
       ...accessResults('platform'),
@@ -285,60 +297,103 @@ describe('previewHistoricalImport', () => {
     expect(result.data.issues.filter((i) => i.severity === 'warning')).toEqual([]);
   });
 
-  it('counts the stat lines earlier imports put in this league for the same season', async () => {
-    const { db, calls } = importDb({ ...leagueResults(), 'historical_player_game_stats.select': { count: 77 } });
-
-    const result = await previewHistoricalImport(db, ACTOR, {
-      batchId: BATCH_ID,
-      leagueId: LEAGUE_ID,
-      ...MAPPED,
-      mappings: mappingsFor(),
-      seasonContext: SEASON,
-    });
-
-    expect(result.ok && result.data.alreadyImportedLines).toBe(77);
-    expect(calls.find((c) => c.table === 'historical_player_game_stats')?.filters).toEqual({
-      league_id: LEAGUE_ID,
-      season_year: 2009,
-      season_label: 'Summer 2009',
-      'batch_id!=': BATCH_ID,
-    });
-  });
-
-  it('only suggests a match when two league players fit equally well', async () => {
-    const twin = { player_id: OTHER_PLAYER_ID, players: { id: OTHER_PLAYER_ID, first_name: 'Ada', last_name: 'Lovelace', jersey_number: 5, date_of_birth: null } };
-    const base = leagueResults();
-    const { db } = importDb({
-      ...base,
-      'league_players.select': { data: [...(base['league_players.select'].data as unknown[]), twin] },
-    });
-
-    const result = await previewHistoricalImport(db, ACTOR, {
-      batchId: BATCH_ID,
-      leagueId: LEAGUE_ID,
-      ...MAPPED,
-      mappings: mappingsFor(),
-      seasonContext: SEASON,
-    });
-
-    expect(result.ok && result.data.players[0].suggestion).toMatchObject({
-      classification: 'suggest',
-      reasons: expect.arrayContaining(['another league player matches as well']),
-    });
-  });
-
-  it('reads the league players page by page', async () => {
-    const page = (from: number, count: number) =>
-      Array.from({ length: count }, (_, i) => ({
-        player_id: `p-${from + i}`,
-        players: { id: `p-${from + i}`, first_name: 'Someone', last_name: `Else${from + i}`, jersey_number: null, date_of_birth: null },
-      }));
+  it('counts the player and team stat lines earlier imports put in this league for the same season', async () => {
     const { db, calls } = importDb({
       ...leagueResults(),
-      'league_players.select': [{ data: page(0, 500) }, { data: page(500, 3) }],
+      'historical_player_game_stats.select': { count: 77 },
+      'historical_team_game_stats.select': { count: 6 },
     });
 
-    await previewHistoricalImport(db, ACTOR, {
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok && result.data.alreadyImportedLines).toBe(83);
+    for (const table of ['historical_player_game_stats', 'historical_team_game_stats']) {
+      expect(calls.find((c) => c.table === table)?.filters).toEqual({
+        league_id: LEAGUE_ID,
+        season_year: 2009,
+        season_label: 'Summer 2009',
+        'batch_id!=': BATCH_ID,
+      });
+    }
+  });
+
+  function withLeaguePlayers(players: { id: string; dob: string | null }[]) {
+    return {
+      ...leagueResults(),
+      'league_players.select': {
+        data: players.map((p) => ({
+          player_id: p.id,
+          players: { id: p.id, first_name: 'Ada', last_name: 'Lovelace', jersey_number: 5, date_of_birth: p.dob },
+        })),
+      },
+    };
+  }
+
+  it('offers every league player who fits equally well, told apart by birth date, and matches none by default', async () => {
+    const { db } = importDb(
+      withLeaguePlayers([
+        { id: PLAYER_ID, dob: '1990-04-02' },
+        { id: OTHER_PLAYER_ID, dob: '1992-11-30' },
+      ]),
+    );
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok && result.data.players[0].suggestion).toEqual({
+      playerId: PLAYER_ID,
+      playerName: 'Ada Lovelace #5, born 1990-04-02',
+      reasons: expect.arrayContaining(['another league player matches as well']),
+      classification: 'suggest',
+      alternatives: [{ playerId: OTHER_PLAYER_ID, playerName: 'Ada Lovelace #5, born 1992-11-30' }],
+    });
+  });
+
+  it('offers no match when the equally good league players cannot be told apart', async () => {
+    const { db } = importDb(
+      withLeaguePlayers([
+        { id: PLAYER_ID, dob: null },
+        { id: OTHER_PLAYER_ID, dob: null },
+      ]),
+    );
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok && result.data.players[0].suggestion).toBeNull();
+  });
+
+  it('reads the league players page by page and matches a player from a later page', async () => {
+    const others = Array.from({ length: 502 }, (_, i) => ({
+      player_id: `p-${i}`,
+      players: { id: `p-${i}`, first_name: 'Someone', last_name: `Else${i}`, jersey_number: null, date_of_birth: null },
+    }));
+    const ada = {
+      player_id: PLAYER_ID,
+      players: { id: PLAYER_ID, first_name: 'Ada', last_name: 'Lovelace', jersey_number: 5, date_of_birth: null },
+    };
+    const { db, calls } = importDb({
+      ...leagueResults(),
+      'league_players.select': { data: [...others, ada] },
+    });
+
+    const result = await previewHistoricalImport(db, ACTOR, {
       batchId: BATCH_ID,
       leagueId: LEAGUE_ID,
       ...MAPPED,
@@ -350,6 +405,7 @@ describe('previewHistoricalImport', () => {
       [0, 499],
       [500, 999],
     ]);
+    expect(result.ok && result.data.players[0].suggestion).toMatchObject({ playerId: PLAYER_ID, classification: 'auto' });
   });
 
   it('treats a player an earlier import matched as a sure match', async () => {
@@ -371,6 +427,7 @@ describe('previewHistoricalImport', () => {
       playerName: 'Ada Lovelace',
       reasons: ['matched in an earlier import'],
       classification: 'auto',
+      alternatives: [],
     });
   });
 });
@@ -499,6 +556,38 @@ describe('commitHistoricalImport', () => {
     const note = calls.find((c) => c.table === 'import_batches' && c.op === 'update');
     expect(note?.filters).toMatchObject({ id: BATCH_ID, status: ['previewed', 'failed'] });
     expect(removed).toEqual([]);
+  });
+
+  it('checks the batch after an unexplained error, and points to the history when the commit went through', async () => {
+    const { db, removed } = importDb(
+      { ...leagueResults(), 'import_batches.select': [{ data: BATCH }, { data: { status: 'completed' } }] },
+      {
+        fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+        fn_commit_historical_import: { error: { message: 'Failed to fetch' } },
+      },
+    );
+
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
+      ok: false,
+      code: 'conflict',
+      error: expect.stringContaining('Check Import history before importing again'),
+    });
+    expect(removed).toEqual([]);
+  });
+
+  it('reports a plain failure when the batch shows the commit did not go through', async () => {
+    const { db, calls } = importDb(
+      { ...leagueResults(), 'import_batches.select': [{ data: BATCH }, { data: { status: 'previewed' } }] },
+      {
+        fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+        fn_commit_historical_import: { error: { message: 'Failed to fetch' } },
+      },
+    );
+
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toMatchObject({ ok: false, code: 'failed' });
+    expect(calls.find((c) => c.table === 'import_batches' && c.op === 'update')?.payload).toMatchObject({
+      status: 'failed',
+    });
   });
 
   it("maps the database's refusals to messages and notes the failure on the batch", async () => {
@@ -645,6 +734,37 @@ describe('listImportLeagues', () => {
       role: 'league_admin',
     });
     expect(calls.find((c) => c.table === 'leagues')?.filters).toEqual({ id: [LEAGUE_ID] });
+  });
+
+  it('keeps a platform admin to their seat leagues when asked, for the league admin route', async () => {
+    const { db, calls } = importDb({
+      'user_profiles.select': { data: { is_platform_admin: true } },
+      'league_staff.select': { data: [{ league_id: LEAGUE_ID }] },
+      'leagues.select': { data: [leagueRows[0]] },
+    });
+    await expect(listImportLeagues(db, ACTOR, { seatsOnly: true })).resolves.toMatchObject({
+      ok: true,
+      data: [{ id: LEAGUE_ID }],
+    });
+    expect(calls.find((c) => c.table === 'leagues')?.filters).toEqual({ id: [LEAGUE_ID] });
+  });
+
+  it('reads every league page by page', async () => {
+    const many = Array.from({ length: 503 }, (_, i) => ({
+      id: `league-${String(i).padStart(4, '0')}`,
+      name: `League ${i}`,
+      setup_completed_at: null,
+    }));
+    const { db, calls } = importDb({
+      'user_profiles.select': { data: { is_platform_admin: true } },
+      'leagues.select': { data: many },
+    });
+    const result = await listImportLeagues(db, ACTOR);
+    expect(result.ok && result.data).toHaveLength(503);
+    expect(calls.filter((c) => c.table === 'leagues').map((c) => c.range)).toEqual([
+      [0, 499],
+      [500, 999],
+    ]);
   });
 
   it('gives someone with no admin seat no leagues', async () => {

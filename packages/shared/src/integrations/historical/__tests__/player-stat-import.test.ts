@@ -290,6 +290,26 @@ describe('buildHistoricalImport identity and merge rules', () => {
     ]);
   });
 
+  it('tells same-named players apart by jersey across games, not only within one game', () => {
+    const csv = [
+      'Number,Last,First,Team,Date,Opponent,GP,AB,H',
+      '5,Smith,John,Comets,2026-05-01,Rockets,1,4,2',
+      '7,Smith,John,Comets,2026-05-02,Rockets,1,3,1',
+      ',Smith,John,Comets,2026-05-03,Rockets,1,2,0',
+    ].join('\n');
+    const { playerLines, issues } = build([{ name: 'games.csv', csv }]);
+    expect(playerLines.map((l) => [l.externalPlayerId, l.gameDate, l.jerseyNumber])).toEqual([
+      ['syn:john smith@comets#5', '2026-05-01', 5],
+      ['syn:john smith@comets#5', '2026-05-03', 5],
+      ['syn:john smith@comets#7', '2026-05-02', 7],
+    ]);
+    expect(issues).toEqual([
+      expect.objectContaining({
+        message: '2 players named John Smith on Comets have different jersey numbers (#5, #7) and are imported as different players.',
+      }),
+    ]);
+  });
+
   it('keeps one line per team for a source player id that played for two teams', () => {
     const csv = ['PlayerID,Name,Team,G,AB,H', 'p42,"Lovelace, Ada",Comets,5,9,3', 'p42,"Lovelace, Ada",Rockets,4,8,2'].join(
       '\n',

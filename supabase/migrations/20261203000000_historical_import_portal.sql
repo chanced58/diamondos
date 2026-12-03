@@ -52,19 +52,24 @@ comment on function public.can_manage_league_import(uuid, uuid) is
 revoke execute on function public.can_manage_league_import(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.can_manage_league_import(uuid, uuid) to service_role;
 
--- History goes only into a league that has finished setup.
+-- History goes only into a league that has finished setup. The check holds
+-- the league row (FOR SHARE) until the calling transaction ends, so a setup
+-- reset waits for an import in progress, and an import that waited on a reset
+-- sees the cleared setup and is refused. Volatile, as row locks require.
 create or replace function public.historical_import_check_league_ready(p_league_id uuid)
 returns void
 language plpgsql
-stable
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  v_setup_completed_at timestamptz;
 begin
-  if not exists (
-    select 1 from public.leagues
-    where id = p_league_id and setup_completed_at is not null
-  ) then
+  select setup_completed_at into v_setup_completed_at
+  from public.leagues
+  where id = p_league_id
+  for share;
+  if v_setup_completed_at is null then
     raise exception 'LEAGUE_NOT_SET_UP'
       using errcode = '55000',
             hint = 'league_not_set_up',

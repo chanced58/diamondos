@@ -31,7 +31,7 @@ export default async function LeagueImportPage({
 
   const [portal, leagues] = await Promise.all([
     loadImportPortal(db, user.id, league.id),
-    listImportLeagues(db, user.id),
+    listImportLeagues(db, user.id, { seatsOnly: true }),
   ]);
   if (!portal.ok) {
     if (portal.code === 'failed') throw new Error('Unable to load the import page. Please try again.');

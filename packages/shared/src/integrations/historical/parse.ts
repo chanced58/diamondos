@@ -41,9 +41,10 @@ export function parseCSVWithLines(
   let isHeader = true;
   let headers: string[] = [];
 
+  // Count the line breaks in [rowStart, offset): \n, \r\n (once) and a lone \r.
   const advanceTo = (offset: number) => {
     for (let i = rowStart; i < offset && i < text.length; i += 1) {
-      if (text[i] === '\n') lineAtRowStart += 1;
+      if (text[i] === '\n' || (text[i] === '\r' && text[i + 1] !== '\n')) lineAtRowStart += 1;
     }
     rowStart = offset;
   };
@@ -53,10 +54,9 @@ export function parseCSVWithLines(
     skipEmptyLines: false,
     step: (result) => {
       const cells = result.data;
-      // Skip the line break(s) between the previous row and this one.
-      while (rowStart < text.length && (text[rowStart] === '\n' || text[rowStart] === '\r')) {
-        advanceTo(rowStart + 1);
-      }
+      // Papa's cursor sits just past the record's own line break, and it
+      // reports every blank line as a record of its own, so the line a record
+      // starts on is the number of breaks before the previous cursor, plus one.
       const line = lineAtRowStart;
       advanceTo(result.meta.cursor);
       if (isHeader) {

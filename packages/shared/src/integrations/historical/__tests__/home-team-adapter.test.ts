@@ -252,4 +252,21 @@ describe('parseCSVWithLines', () => {
     ]);
     expect(lines).toEqual([2, 4, 6]);
   });
+
+  it('counts each of several blank lines once', () => {
+    const { rows, lines } = parseCSVWithLines('Name,AB,H\n\n\nAda,1,2\n\nGrace,1,2');
+    expect(rows.map((r) => r.Name)).toEqual(['Ada', 'Grace']);
+    expect(lines).toEqual([4, 6]);
+  });
+
+  it('counts line breaks made of a carriage return alone', () => {
+    const { rows, lines } = parseCSVWithLines('Name,AB,H\rAda,1,2\rGrace,1,2');
+    expect(rows.map((r) => r.Name)).toEqual(['Ada', 'Grace']);
+    expect(lines).toEqual([2, 3]);
+  });
+
+  it('keeps a quoted line break inside one row with plain newlines', () => {
+    const { lines } = parseCSVWithLines('Name,Note\n"Alan","two\nlines"\n\nGrace,three');
+    expect(lines).toEqual([2, 5]);
+  });
 });

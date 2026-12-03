@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(32);
 
 -- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
 -- 4 league manager of L.
@@ -257,6 +257,13 @@ SELECT lives_ok(
   $$ SELECT public.fn_rollback_import_batch('d6000000-0000-4000-8000-000000000004',
        'd1000000-0000-4000-8000-000000000002') $$,
   'undo still works on a league that is not set up');
+
+-- The check locks the league row until the import's transaction ends, so a
+-- setup reset can't slip in between the check and the commit.
+SELECT is(
+  (SELECT provolatile::text FROM pg_proc WHERE oid = 'public.historical_import_check_league_ready(uuid)'::regprocedure),
+  'v',
+  'the readiness check is volatile, so it can hold the league row (FOR SHARE)');
 
 -- ── Rollback ────────────────────────────────────────────────────────────────
 SELECT lives_ok(

@@ -111,8 +111,8 @@ function renderWizard(overrides: Partial<React.ComponentProps<typeof ImportWizar
   );
 }
 
-function chooseFiles() {
-  const file = new File(['Name,Team,AB,H\n'], 'MSBL_Summer_2009_Batting_Stats.csv', { type: 'text/csv' });
+function chooseFiles(name = 'MSBL_Summer_2009_Batting_Stats.csv') {
+  const file = new File(['Name,Team,AB,H\n'], name, { type: 'text/csv' });
   fireEvent.change(screen.getByLabelText('Files'), { target: { files: [file] } });
 }
 
@@ -160,10 +160,60 @@ describe('ImportWizardClient league and season', () => {
     expect(analyzeImportAction).not.toHaveBeenCalled();
   });
 
+  it('follows new files with its guess, but keeps what the admin typed', () => {
+    renderWizard();
+    chooseFiles();
+    chooseFiles('MSBL_Summer_2010_Batting_Stats.csv');
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2010');
+    expect((screen.getByLabelText('Season name') as HTMLInputElement).value).toBe('Summer 2010');
+
+    fireEvent.change(screen.getByLabelText('Season name'), { target: { value: 'Summer league' } });
+    chooseFiles('MSBL_Fall_2011_Batting_Stats.csv');
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2011');
+    expect((screen.getByLabelText('Season name') as HTMLInputElement).value).toBe('Summer league');
+  });
+
   it('shows the league and season on every later step', async () => {
     await reachTeams();
     expect(screen.getByText('League:').parentElement?.textContent).toBe('League: Valley MSBL');
     expect(screen.getByText('Season:').parentElement?.textContent).toBe('Season: Summer 2009 (2009)');
+  });
+});
+
+describe('ImportWizardClient players', () => {
+  it('lets the admin pick either of two league players who match equally well', async () => {
+    const OTHER = '77777777-7777-4777-8777-777777777777';
+    const tied = preview();
+    tied.players[0].suggestion = {
+      playerId: TEAM_ID,
+      playerName: 'Ada Lovelace #5, born 1990-04-02',
+      reasons: ['same name', 'another league player matches as well'],
+      classification: 'suggest',
+      alternatives: [{ playerId: OTHER, playerName: 'Ada Lovelace #5, born 1992-11-30' }],
+    };
+    jest.mocked(commitImportAction).mockResolvedValue({
+      ok: true,
+      data: { playerLines: 1, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1 },
+    });
+    await reachTeams(tied);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const select = (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
+    expect(select.value).toBe('history_only');
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      'Match Ada Lovelace #5, born 1990-04-02 (same name, another league player matches as well)',
+      'Match Ada Lovelace #5, born 1992-11-30 (same name, another league player matches as well)',
+      'History only',
+    ]);
+    fireEvent.change(select, { target: { value: OTHER } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+
+    await waitFor(() => expect(commitImportAction).toHaveBeenCalled());
+    expect(jest.mocked(commitImportAction).mock.calls[0][0].reconciliation).toEqual([
+      { action: 'match', externalPlayerId: 'syn:ada lovelace@comets', playerId: OTHER },
+    ]);
   });
 });
 

@@ -57,7 +57,9 @@ type Props = {
 type TeamStatus = 'league_team' | 'historical_team' | 'new_team';
 
 type Step = 'upload' | 'columns' | 'teams' | 'players' | 'review' | 'done';
-type PlayerAction = 'match' | 'history_only';
+/** A player's decision: the league player id they are matched to, or history only. */
+type PlayerDecision = string;
+const HISTORY_ONLY = 'history_only';
 
 /** Under the server action body limit; matches MAX_IMPORT_BYTES on the server. */
 const MAX_UPLOAD_BYTES = 900_000;
@@ -187,12 +189,14 @@ export function ImportWizardClient(props: Props): JSX.Element {
   const [mappings, setMappings] = useState<Record<string, ColumnMapping>>({});
   const [seasonYear, setSeasonYear] = useState('');
   const [seasonLabel, setSeasonLabel] = useState('');
+  /** Whether the admin typed the year or name; untouched ones follow the file names. */
+  const [seasonEdited, setSeasonEdited] = useState({ year: false, label: false });
 
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [teamTargets, setTeamTargets] = useState<Record<string, SubjectTeam>>({});
   /** Teams whose name and destination the admin has confirmed. */
   const [teamConfirmed, setTeamConfirmed] = useState<Record<string, boolean>>({});
-  const [decisions, setDecisions] = useState<Record<string, PlayerAction>>({});
+  const [decisions, setDecisions] = useState<Record<string, PlayerDecision>>({});
   const [result, setResult] = useState<CommitResult | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** What the shown preview was built from; commit sends exactly this. */
@@ -211,10 +215,11 @@ export function ImportWizardClient(props: Props): JSX.Element {
 
   function chooseFiles(chosen: File[]) {
     setFiles(chosen);
-    // Fill the season from names like "MSBL_Summer_2009_Batting.csv", never over what the admin typed.
+    // Fill the season from names like "MSBL_Summer_2009_Batting.csv", never over
+    // what the admin typed; a guess from earlier files gives way to the new one.
     const guess = guessSeasonFromFileNames(chosen.map((f) => f.name));
-    if (!seasonYear.trim() && guess.seasonYear) setSeasonYear(String(guess.seasonYear));
-    if (!seasonLabel.trim() && guess.seasonLabel) setSeasonLabel(guess.seasonLabel);
+    if (!seasonEdited.year) setSeasonYear(guess.seasonYear ? String(guess.seasonYear) : '');
+    if (!seasonEdited.label) setSeasonLabel(guess.seasonLabel ?? '');
   }
 
   function chooseLeague(id: string) {
@@ -309,7 +314,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
       Object.fromEntries(
         res.data.players.map((p) => [
           p.externalPlayerId,
-          p.suggestion?.classification === 'auto' ? 'match' : 'history_only',
+          p.suggestion?.classification === 'auto' ? p.suggestion.playerId : HISTORY_ONLY,
         ]),
       ),
     );
@@ -318,11 +323,12 @@ export function ImportWizardClient(props: Props): JSX.Element {
 
   function reconciliation(): ReconcileDecision[] {
     if (!preview) return [];
-    return preview.players.map((p): ReconcileDecision =>
-      decisions[p.externalPlayerId] === 'match' && p.suggestion
-        ? { action: 'match', externalPlayerId: p.externalPlayerId, playerId: p.suggestion.playerId }
-        : { action: 'history_only', externalPlayerId: p.externalPlayerId },
-    );
+    return preview.players.map((p): ReconcileDecision => {
+      const playerId = decisions[p.externalPlayerId];
+      return playerId && playerId !== HISTORY_ONLY && matchOptions(p).some((o) => o.playerId === playerId)
+        ? { action: 'match', externalPlayerId: p.externalPlayerId, playerId }
+        : { action: 'history_only', externalPlayerId: p.externalPlayerId };
+    });
   }
 
   async function commit() {
@@ -392,6 +398,9 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setResult(null);
     setError(null);
     setNotice(null);
+    // Guesses came from the files just cleared; what the admin typed stays.
+    if (!seasonEdited.year) setSeasonYear('');
+    if (!seasonEdited.label) setSeasonLabel('');
   }
 
   return (
@@ -438,8 +447,14 @@ export function ImportWizardClient(props: Props): JSX.Element {
           onLeague={chooseLeague}
           seasonYear={seasonYear}
           seasonLabel={seasonLabel}
-          onSeasonYear={setSeasonYear}
-          onSeasonLabel={setSeasonLabel}
+          onSeasonYear={(value) => {
+            setSeasonYear(value);
+            setSeasonEdited((prev) => ({ ...prev, year: value.trim() !== '' }));
+          }}
+          onSeasonLabel={(value) => {
+            setSeasonLabel(value);
+            setSeasonEdited((prev) => ({ ...prev, label: value.trim() !== '' }));
+          }}
           platform={platform}
           onPlatform={setPlatform}
           onFiles={chooseFiles}
@@ -523,7 +538,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
           teams={props.teams}
           historicalTeams={props.historicalTeams}
           fileCount={previewRequest?.includedFiles.length ?? 0}
-          matched={Object.values(decisions).filter((d) => d === 'match').length}
+          matched={reconciliation().filter((d) => d.action === 'match').length}
           newTeams={Object.values(teamTargets).filter((t) => t.kind === 'new_historical').length}
           busy={busy}
           onBack={() => setStep('players')}
@@ -1060,10 +1075,19 @@ function TeamsStep(props: {
   );
 }
 
+/** The league players a source player may be matched to: the suggestion and any equally good ones. */
+function matchOptions(player: PlayerPreview): { playerId: string; playerName: string }[] {
+  if (!player.suggestion) return [];
+  return [
+    { playerId: player.suggestion.playerId, playerName: player.suggestion.playerName },
+    ...player.suggestion.alternatives,
+  ];
+}
+
 function PlayersStep(props: {
   players: PlayerPreview[];
-  decisions: Record<string, PlayerAction>;
-  onDecision: (externalPlayerId: string, action: PlayerAction) => void;
+  decisions: Record<string, PlayerDecision>;
+  onDecision: (externalPlayerId: string, decision: PlayerDecision) => void;
   onBack: () => void;
   onNext: () => void;
 }): JSX.Element {
@@ -1102,7 +1126,7 @@ function PlayersStep(props: {
             </thead>
             <tbody>
               {sorted.map((p) => {
-                const decision = props.decisions[p.externalPlayerId] ?? 'history_only';
+                const decision = props.decisions[p.externalPlayerId] ?? HISTORY_ONLY;
                 return (
                   <tr key={p.externalPlayerId} className="border-b border-gray-100 align-top">
                     <td className="py-2 pr-3 text-gray-900">
@@ -1118,13 +1142,15 @@ function PlayersStep(props: {
                         <select
                           aria-label={`What to do with ${p.playerName}`}
                           value={decision}
-                          onChange={(e) => props.onDecision(p.externalPlayerId, e.target.value as PlayerAction)}
+                          onChange={(e) => props.onDecision(p.externalPlayerId, e.target.value)}
                           className="border border-gray-300 rounded px-2 py-1 bg-white"
                         >
-                          <option value="match">
-                            Match {p.suggestion.playerName} ({p.suggestion.reasons.join(', ')})
-                          </option>
-                          <option value="history_only">History only</option>
+                          {matchOptions(p).map((option) => (
+                            <option key={option.playerId} value={option.playerId}>
+                              Match {option.playerName} ({p.suggestion?.reasons.join(', ')})
+                            </option>
+                          ))}
+                          <option value={HISTORY_ONLY}>History only</option>
                         </select>
                       ) : (
                         <span className="text-gray-500">History only</span>
