@@ -28,8 +28,6 @@ const EXCLUDED_DIRS = [
  * slashes). Every entry needs a concrete reason.
  */
 export const RAW_COLOR_ALLOWLIST: Record<string, string> = {
-  'components/auth/LoginForm.tsx':
-    'Google "G" logo: third-party brand colors that must not change with the theme.',
   'app/(app)/admin/branding/BrandingEditor.tsx':
     'Default colors for the public home page branding editor; they describe the always-Light public landing page and are editable user data, not UI styling.',
   'app/(app)/teams/[teamId]/admin/TeamBrandingForm.tsx':

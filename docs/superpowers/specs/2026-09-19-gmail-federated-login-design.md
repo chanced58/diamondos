@@ -1,7 +1,13 @@
 # Gmail Federated Login — Design
 
 **Date:** 2026-09-19
-**Status:** Approved (pending written-spec review)
+**Status:** Paused (2026-12-03). The sign-in buttons were removed from web and
+mobile; the trigger, callback error handling and `GOOGLE_NOT_INVITED_MESSAGE`
+remain. Before re-enabling: complete **External setup** below (publish the
+Google consent screen; the mobile redirect URL is `baseballcoaches://auth-callback`,
+not `auth/callback`), decide on Sign in with Apple (App Store guideline 4.8),
+carry the login page's `redirectTo` through the Google flow, and test an invitee
+who has not yet accepted their emailed invite.
 
 ## Goal
 

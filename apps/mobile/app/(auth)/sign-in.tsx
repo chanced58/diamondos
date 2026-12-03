@@ -8,10 +8,8 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import * as WebBrowser from 'expo-web-browser';
-import * as Linking from 'expo-linking';
 import { getSupabaseClient } from '../../src/lib/supabase';
-import { AUTH_CALLBACK_URL, GOOGLE_NOT_INVITED_MESSAGE } from '../../src/features/auth/auth-callback';
+import { AUTH_CALLBACK_URL } from '../../src/features/auth/auth-callback';
 
 /**
  * Input validation at the boundary, before either Supabase call.
@@ -23,9 +21,6 @@ import { AUTH_CALLBACK_URL, GOOGLE_NOT_INVITED_MESSAGE } from '../../src/feature
  */
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_PATTERN = /^\d+$/;
-
-const GOOGLE_REDIRECT_URI = AUTH_CALLBACK_URL;
-const GOOGLE_SIGNIN_FAILED_MESSAGE = 'Google sign-in failed. Please try again.';
 
 /**
  * Shared by both branches of this screen so the form stays vertically
@@ -47,7 +42,6 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,47 +71,6 @@ export default function SignInScreen() {
       setSent(true);
     }
     setLoading(false);
-  }
-
-  async function handleGoogleSignIn() {
-    setGoogleLoading(true);
-    setError(null);
-
-    const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: GOOGLE_REDIRECT_URI, skipBrowserRedirect: true },
-    });
-
-    if (oauthError || !data?.url) {
-      setError(oauthError?.message ?? 'Unable to start Google sign-in.');
-      setGoogleLoading(false);
-      return;
-    }
-
-    const result = await WebBrowser.openAuthSessionAsync(data.url, GOOGLE_REDIRECT_URI);
-
-    if (result.type !== 'success') {
-      // User cancelled or dismissed the browser — not an error.
-      setGoogleLoading(false);
-      return;
-    }
-
-    const { queryParams } = Linking.parse(result.url);
-
-    if (queryParams?.error) {
-      setError(queryParams.error === 'server_error' ? GOOGLE_NOT_INVITED_MESSAGE : GOOGLE_SIGNIN_FAILED_MESSAGE);
-      setGoogleLoading(false);
-      return;
-    }
-
-    const oauthCode = queryParams?.code;
-    if (typeof oauthCode === 'string') {
-      const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(oauthCode);
-      if (exchangeError) setError(exchangeError.message);
-    } else {
-      setError('Something went wrong signing in with Google. Please try again.');
-    }
-    setGoogleLoading(false);
   }
 
   async function handleVerifyCode() {
@@ -230,20 +183,6 @@ export default function SignInScreen() {
       >
         <Text className="text-white text-3xl font-bold mb-2">DiamondOS</Text>
         <Text className="text-blue-300 mb-10">Sign in to your account</Text>
-
-        <TouchableOpacity
-          className={`w-full bg-white rounded-xl py-3.5 items-center mb-4 ${
-            googleLoading ? 'opacity-50' : ''
-          }`}
-          onPress={handleGoogleSignIn}
-          disabled={googleLoading}
-        >
-          <Text className="text-brand-700 font-bold text-base">
-            {googleLoading ? 'Opening Google…' : 'Continue with Google'}
-          </Text>
-        </TouchableOpacity>
-
-        <Text className="text-blue-400 text-xs mb-6">or sign in with email</Text>
 
         <View className="w-full mb-4">
           <Text className="text-blue-200 text-sm font-medium mb-1">Email address</Text>
