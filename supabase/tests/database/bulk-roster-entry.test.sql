@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(47);
+SELECT plan(51);
 
 -- Email-provider signups pass enforce_invite_only_signup.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -170,6 +170,12 @@ SELECT is(
 SELECT is(
   pg_temp.error_of('SELECT pg_temp.add(1, pg_temp.player(2) || ''{"last_name":"Other"}''::jsonb)'),
   'P0001/save_id_conflict/', 'an existing id with another name is refused');
+SELECT is(
+  pg_temp.error_of('SELECT pg_temp.add(1, pg_temp.player(2) || ''{"primary_position":"catcher"}''::jsonb)'),
+  'P0001/save_id_conflict/', 'a retry with another position is refused, not reported as saved');
+SELECT is(
+  pg_temp.error_of('SELECT pg_temp.add(1, pg_temp.player(2) || ''{"graduation_year":2034}''::jsonb)'),
+  'P0001/save_id_conflict/', 'a retry with another graduation year is refused');
 SELECT is(pg_temp.row_counts(), '3/3/6/6', 'a refused save adds nothing');
 
 SELECT is(pg_temp.add(2, pg_temp.player(10, '7')), 1, 'another team may use the same jersey');
@@ -225,6 +231,12 @@ SELECT is(
 SELECT is(pg_temp.add_opp(1, pg_temp.player(21, '00'), pg_temp.player(22, '00')), 2,
   'an opponent retry returns the count');
 SELECT is(pg_temp.opp_count(), 2, 'an opponent retry adds nothing');
+SELECT is(
+  pg_temp.error_of('SELECT pg_temp.add_opp(1, pg_temp.player(21, ''00'') || ''{"throws":"left"}''::jsonb)'),
+  'P0001/save_id_conflict/', 'an opponent retry with another throwing hand is refused');
+SELECT is(
+  pg_temp.error_of('SELECT pg_temp.add_opp(1, pg_temp.player(21, ''00'') || ''{"primary_position":"catcher"}''::jsonb)'),
+  'P0001/save_id_conflict/', 'an opponent retry with another position is refused');
 SELECT is(pg_temp.error_of('SELECT pg_temp.add_opp(6, pg_temp.player(21, ''00''))'),
   'P0001/save_id_conflict/', 'ids on another opponent team are refused');
 SELECT is(pg_temp.error_of('SELECT pg_temp.add_opp(1, pg_temp.player(1, ''7''))'),

@@ -3,10 +3,10 @@
 --   add_opponent_roster_players  a league-owned opponent team's roster
 --
 -- Player ids come from the browser, so sending a save again is safe: when every
--- id is already on the team with the same name and jersey, nothing is written
+-- id is already on the team with every saved field the same, nothing is written
 -- and the count is returned. Both functions lock the team row before they look,
 -- so two requests with the same ids run one after the other.
--- A retry is recognized by team, name and jersey only; other fields are not compared.
+-- Anything else with an existing id is refused, so a changed retry never looks saved.
 --
 -- Service role only: the calling service authorizes the actor first.
 
@@ -99,10 +99,16 @@ begin
            where p.team_id = p_team_id
              and p.first_name = x.first_name
              and p.last_name = x.last_name
-             and p.jersey_number is not distinct from x.jersey_number)
+             and p.jersey_number is not distinct from x.jersey_number
+             and p.primary_position is not distinct from x.primary_position
+             and p.bats is not distinct from x.bats
+             and p.throws is not distinct from x.throws
+             and p.graduation_year is not distinct from x.graduation_year)
   into v_existing, v_same
   from jsonb_to_recordset(p_players) as x(
-    id uuid, first_name text, last_name text, jersey_number smallint)
+    id uuid, first_name text, last_name text, jersey_number smallint,
+    primary_position public.player_position, bats public.bats_throws,
+    throws public.bats_throws, graduation_year smallint)
   join public.players p on p.id = x.id;
 
   if v_same = v_count then
@@ -144,16 +150,19 @@ begin
       insert into public.player_team_memberships (player_id, team_id, jersey_number, is_active)
       values (v_player.id, p_team_id, v_player.jersey_number, true);
 
-      insert into public.league_players (league_id, player_id, registered_by)
-      select lm.league_id, v_player.id, p_actor
-      from public.league_members lm
-      where lm.team_id = p_team_id and lm.is_active;
-
+      -- One statement, so both rows come from the same set of active leagues.
+      with registered as (
+        insert into public.league_players (league_id, player_id, registered_by)
+        select lm.league_id, v_player.id, p_actor
+        from public.league_members lm
+        where lm.team_id = p_team_id and lm.is_active
+        returning league_id
+      )
       insert into public.player_transfers (
         player_id, from_team_id, to_team_id, initiated_by, league_id, transfer_type)
-      select v_player.id, null, p_team_id, p_actor, lm.league_id, 'initial_assignment'
-      from public.league_members lm
-      where lm.team_id = p_team_id and lm.is_active;
+      select v_player.id, null::uuid, p_team_id, p_actor, r.league_id,
+             'initial_assignment'::public.transfer_type
+      from registered r;
     end loop;
   exception when unique_violation then
     get stacked diagnostics v_constraint = constraint_name;
@@ -221,10 +230,14 @@ begin
            where op.opponent_team_id = p_opponent_team_id
              and op.first_name = x.first_name
              and op.last_name = x.last_name
-             and op.jersey_number is not distinct from x.jersey_number)
+             and op.jersey_number is not distinct from x.jersey_number
+             and op.primary_position is not distinct from x.primary_position
+             and op.bats is not distinct from x.bats
+             and op.throws is not distinct from x.throws)
   into v_existing, v_same
   from jsonb_to_recordset(p_players) as x(
-    id uuid, first_name text, last_name text, jersey_number text)
+    id uuid, first_name text, last_name text, jersey_number text,
+    primary_position public.player_position, bats text, throws text)
   join public.opponent_players op on op.id = x.id;
 
   if v_same = v_count then

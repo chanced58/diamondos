@@ -1,7 +1,7 @@
 'use client';
 
 import type { JSX } from 'react';
-import { POSITION_ABBREVIATIONS, PlayerPosition, type RosterEntryKind, type RosterEntryRow, type RowIssue } from '@baseball/shared';
+import { POSITION_ABBREVIATIONS, PlayerPosition, isBlankRosterRow, type RosterEntryKind, type RosterEntryRow, type RowIssue } from '@baseball/shared';
 
 type CellField = Exclude<keyof RosterEntryRow, 'id'>;
 
@@ -36,12 +36,14 @@ export function RosterEntryRowFields(props: Props): JSX.Element {
   const issuesId = `${idPrefix}-issues`;
   const invalid = serverMessage !== null || issues.some((issue) => issue.level === 'error');
   const describedBy = issues.length > 0 || serverMessage ? issuesId : undefined;
+  const nameRequired = !isBlankRosterRow(row);
   const hasNameClash = issues.some((issue) => issue.level === 'duplicate_name');
 
   const text = (field: CellField, label: string, inputMode?: 'numeric') => (
     <input
       aria-label={`${label}, row ${number}`}
       aria-invalid={invalid || undefined}
+      aria-required={(nameRequired && (field === 'firstName' || field === 'lastName')) || undefined}
       aria-describedby={describedBy}
       className={INPUT}
       value={row[field]}

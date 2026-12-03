@@ -14,6 +14,7 @@ import {
   type RosterEntryRow,
 } from '@baseball/shared';
 import { RosterEntryRowFields } from './RosterEntryRowFields';
+import { useUnsavedGuard } from './use-unsaved-guard';
 
 export type RosterSaveResult = { ok: true } | { ok: false; error: string; playerId?: string };
 
@@ -67,6 +68,8 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reading, setReading] = useState(false);
+  /** A save with no answer may have gone through, so its rows stay as sent until a retry settles it. */
+  const [unanswered, setUnanswered] = useState(false);
   const saveInFlight = useRef(false);
   const readInFlight = useRef(false);
   const mounted = useRef(true);
@@ -88,15 +91,7 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   const blocked = hasErrors || needsAddAnyway;
   const unsaved = !saved && filled.length > 0;
 
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+  useUnsavedGuard(unsaved, LEAVE_MESSAGE);
 
   const forgetRowMarks = (rowId: string, includeAddAnyway: boolean) => {
     setServerMark((mark) => (mark?.rowId === rowId ? null : mark));
@@ -119,6 +114,10 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
     const parsed = parseRosterText(text, kind);
     const typed = rowsRef.current.filter((row) => !isBlankRosterRow(row));
     setInputError(null);
+    if (parsed.error) {
+      setInputError(parsed.error);
+      return;
+    }
     const added = parsed.rows
       .map((row) => ({ ...row, id: crypto.randomUUID() }))
       .map((row, index) => ({ row, index }))
@@ -185,6 +184,7 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
     setServerMark(null);
     try {
       const result = await onSave(filled);
+      setUnanswered(false);
       if (result.ok) {
         setSaved(true);
         router.push(doneHref);
@@ -196,6 +196,7 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
         setFormError(result.error);
       }
     } catch {
+      setUnanswered(true);
       setFormError(SAVE_FAILED_MESSAGE);
     }
     saveInFlight.current = false;
@@ -208,7 +209,8 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   };
 
   const label = filled.length === 1 ? 'Save 1 player' : `Save ${filled.length} players`;
-  const disabled = saving || saved || reading;
+  const busy = saving || saved || reading;
+  const disabled = busy || unanswered;
   const visibleWarnings = (notice?.warnings ?? []).flatMap((warning) => {
     const index = rows.findIndex((row) => row.id === warning.rowId);
     return index < 0 ? [] : [`Row ${index + 1}: ${warning.message}`];
@@ -308,7 +310,7 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
         <button
           type="button"
           className="text-sm font-medium px-3 py-1.5 rounded-md bg-brand-700 text-white hover:bg-brand-600 disabled:opacity-50"
-          disabled={disabled || blocked || filled.length === 0}
+          disabled={busy || blocked || filled.length === 0}
           onClick={save}
         >
           {label}
@@ -319,6 +321,9 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
         {hasErrors && <span className="text-xs text-red-600">Fix the errors above to save.</span>}
         {!hasErrors && needsAddAnyway && (
           <span className="text-xs text-red-600">Tick &quot;Add anyway&quot; for repeated names to save.</span>
+        )}
+        {unanswered && !saving && (
+          <span className="text-xs text-gray-500">Your players can&apos;t be changed until the save is tried again.</span>
         )}
         {reading && <span className="text-xs text-gray-500">Reading file…</span>}
       </div>

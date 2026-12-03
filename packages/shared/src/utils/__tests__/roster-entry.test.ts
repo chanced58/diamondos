@@ -177,6 +177,22 @@ describe('parseRosterText', () => {
   });
 });
 
+describe('parseRosterText with text it cannot trust', () => {
+  it('should leave a position or hand named like an object property blank with a warning', () => {
+    const parsed = parseRosterText('First,Last,Pos,Bats,constructor\nSam,Lee,constructor,constructor,x', 'team');
+    expect(parsed.rows[0]).toMatchObject({ firstName: 'Sam', lastName: 'Lee', position: '', bats: '' });
+    expect(parsed.warnings).toHaveLength(2);
+    expect(parsed.ignoredColumns).toEqual(['constructor']);
+  });
+
+  it('should refuse text with a missing quotation mark instead of merging players', () => {
+    const parsed = parseRosterText('First,Last\nSam,"Lee\nAl,Ng', 'team');
+    expect(parsed.rows).toEqual([]);
+    expect(parsed.error).toBe('A quotation mark is missing or misplaced. Fix it and try again.');
+    expect(parseRosterText('First,Last\nSam,"O\'Neil, Jr."', 'team').error).toBeUndefined();
+  });
+});
+
 describe('isBlankRosterRow', () => {
   it('should treat a row of whitespace as blank', () => {
     expect(isBlankRosterRow(row({ firstName: ' ', lastName: '' }))).toBe(true);
@@ -293,6 +309,12 @@ describe('add players schemas', () => {
   it('should refuse an id that is not a uuid', () => {
     expect(addRosterPlayersInputSchema.safeParse({ teamId: TEAM, players: [player(1, { id: 'p1' })] }).success).toBe(false);
     expect(addOpponentRosterPlayersInputSchema.safeParse({ opponentTeamId: TEAM, players: [{ id: 'o1', firstName: 'A', lastName: 'B', jerseyNumber: null, primaryPosition: null, bats: null, throws: null }] }).success).toBe(false);
+  });
+
+  it('should refuse names made only of digits', () => {
+    expect(addRosterPlayersInputSchema.safeParse({ teamId: TEAM, players: [player(1, { firstName: '123' })] }).success).toBe(false);
+    const opponent = { id: uid(1, 'b'), firstName: 'A', lastName: ' 7 ', jerseyNumber: null, primaryPosition: null, bats: null, throws: null };
+    expect(addOpponentRosterPlayersInputSchema.safeParse({ opponentTeamId: TEAM, players: [opponent] }).success).toBe(false);
   });
 
   it('should reuse the single-player field rules', () => {

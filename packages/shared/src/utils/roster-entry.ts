@@ -26,6 +26,8 @@ export type ParsedRosterText = {
   ignoredColumns: string[];
   /** `row` counts player rows from 1, blank rows not counted. */
   warnings: { row: number; message: string }[];
+  /** The text can't be read reliably, so no rows come back. */
+  error?: string;
 };
 
 export type RowIssue = { rowId: string; level: 'error' | 'warning' | 'duplicate_name'; message: string };
@@ -73,20 +75,30 @@ const NAME_MAX_LENGTH = 50;
 const GRADUATION_YEAR_MIN = 2000;
 const GRADUATION_YEAR_MAX = 2100;
 
+/** Own entries only, so text like "constructor" finds nothing. */
+function lookUp<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
+/** A jersey number in a name cell, say. */
+export function isDigitsOnlyName(name: string): boolean {
+  return /^\d+$/.test(name.trim());
+}
+
 function headerKey(cell: string): string {
   return cell.toLowerCase().replace(/[^a-z#]/g, '');
 }
 
 function headerField(cell: string): Field | undefined {
-  return HEADER_ALIASES[headerKey(cell)];
+  return lookUp(HEADER_ALIASES, headerKey(cell));
 }
 
 function parsePositionText(text: string): PlayerPosition | undefined {
-  return POSITION_BY_TEXT[text.trim().toLowerCase().replace(/[\s-]+/g, '_')];
+  return lookUp(POSITION_BY_TEXT, text.trim().toLowerCase().replace(/[\s-]+/g, '_'));
 }
 
 function parseHandText(text: string): BatsThrows | undefined {
-  return HAND_BY_TEXT[text.trim().toLowerCase()];
+  return lookUp(HAND_BY_TEXT, text.trim().toLowerCase());
 }
 
 function splitFullName(full: string): { firstName: string; lastName: string } {
@@ -104,7 +116,7 @@ function isBlankCells(cells: string[]): boolean {
   return cells.every((cell) => cell.trim() === '');
 }
 
-function rowCells(text: string): { table: string[][]; hasTabs: boolean } {
+function rowCells(text: string): { table: string[][]; hasTabs: boolean; badQuotes: boolean } {
   const withoutBom = text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
   const firstLine = withoutBom.split(/\r?\n/, 1)[0] ?? '';
   const hasTabs = firstLine.includes('\t');
@@ -112,7 +124,7 @@ function rowCells(text: string): { table: string[][]; hasTabs: boolean } {
     delimiter: hasTabs ? '\t' : ',',
     skipEmptyLines: 'greedy',
   });
-  return { table: result.data, hasTabs };
+  return { table: result.data, hasTabs, badQuotes: result.errors.some((error) => error.type === 'Quotes') };
 }
 
 const NAME_FIELDS: Field[] = ['name', 'firstName', 'lastName'];
@@ -135,10 +147,13 @@ function looksLikeNameLine(cells: string[]): boolean {
   return /^[^,]*(,\s[^,]*)?$/.test(nameLine(cells));
 }
 
-/** Parse typed, pasted or CSV text into rows. Never throws; problems come back as warnings. */
+/** Parse typed, pasted or CSV text into rows. Never throws; problems come back as warnings or an error. */
 export function parseRosterText(text: string, kind: RosterEntryKind): ParsedRosterText {
-  const { table, hasTabs } = rowCells(text);
+  const { table, hasTabs, badQuotes } = rowCells(text);
   const result: ParsedRosterText = { rows: [], ignoredColumns: [], warnings: [] };
+  if (badQuotes) {
+    return { ...result, error: 'A quotation mark is missing or misplaced. Fix it and try again.' };
+  }
   if (table.length === 0) return result;
 
   const firstFields = table[0].map(headerField);
@@ -243,7 +258,7 @@ function valueIssues(row: RosterEntryRow, kind: RosterEntryKind): string[] {
   if ([row.firstName, row.lastName].some((name) => name.trim().length > NAME_MAX_LENGTH)) {
     problems.push(`Names can be up to ${NAME_MAX_LENGTH} characters.`);
   }
-  if ([row.firstName, row.lastName].some((name) => /^\d+$/.test(name.trim()))) {
+  if ([row.firstName, row.lastName].some(isDigitsOnlyName)) {
     problems.push('Names need at least one letter, not just numbers.');
   }
   if (kind === 'team' && row.jersey.trim() !== '' && teamJerseyNumber(row.jersey) === undefined) {

@@ -249,6 +249,91 @@ describe('RosterEntryTable', () => {
     expect((saveButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('locks the rows after a save with no answer, resends them unchanged, and unlocks on a refusal', async () => {
+    onSave.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: false, error: 'Refused.' });
+    setup();
+    type('First name, row 1', 'Sam');
+    type('Last name, row 1', 'Lee');
+    fireEvent.click(saveButton());
+    await screen.findByText(/can't be changed until the save is tried again/);
+    const first = () => screen.getByLabelText('First name, row 1') as HTMLInputElement;
+    expect(first().disabled).toBe(true);
+    fireEvent.click(saveButton());
+    await screen.findByText('Refused.');
+    expect(onSave.mock.calls[1][0]).toEqual(onSave.mock.calls[0][0]);
+    expect(first().disabled).toBe(false);
+  });
+
+  it('marks names as required only on rows in use', () => {
+    setup();
+    const first = () => screen.getByLabelText('First name, row 1').getAttribute('aria-required');
+    expect(first()).toBeNull();
+    type('Last name, row 1', 'Lee');
+    expect(first()).toBe('true');
+  });
+
+  it('shows a message and changes nothing when text has a missing quotation mark', () => {
+    setup();
+    paste('First name, row 1', 'First,Last\nSam,"Lee\nAl,Ng');
+    expect(screen.getByRole('alert').textContent).toMatch(/quotation mark/);
+    expect(screen.getAllByLabelText(/^First name, row/)).toHaveLength(1);
+  });
+
+  describe('leaving through the app with unsaved rows', () => {
+    const onLink = jest.fn((event: Event) => event.preventDefault());
+    let link: HTMLAnchorElement;
+    beforeEach(() => {
+      link = document.createElement('a');
+      link.href = '/dashboard';
+      link.addEventListener('click', onLink);
+      document.body.appendChild(link);
+    });
+    afterEach(() => link.remove());
+
+    it('asks before following a link, and stays when declined', () => {
+      setup();
+      fireEvent.click(link);
+      expect(window.confirm).not.toHaveBeenCalled();
+      type('First name, row 1', 'Sam');
+      onLink.mockClear();
+      (window.confirm as jest.Mock).mockReturnValue(false);
+      fireEvent.click(link);
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(onLink).not.toHaveBeenCalled();
+      (window.confirm as jest.Mock).mockReturnValue(true);
+      fireEvent.click(link);
+      expect(onLink).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks on Back, stays when declined and goes back when accepted', () => {
+      const pushState = jest.spyOn(window.history, 'pushState');
+      const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+      setup();
+      type('First name, row 1', 'Sam');
+      expect(pushState).toHaveBeenCalledTimes(1);
+      (window.confirm as jest.Mock).mockReturnValue(false);
+      fireEvent.popState(window);
+      expect(pushState).toHaveBeenCalledTimes(2);
+      expect(back).not.toHaveBeenCalled();
+      (window.confirm as jest.Mock).mockReturnValue(true);
+      fireEvent.popState(window);
+      expect(back).toHaveBeenCalledTimes(1);
+      pushState.mockRestore();
+      back.mockRestore();
+    });
+
+    it('does not ask after a successful save', async () => {
+      setup();
+      type('First name, row 1', 'Sam');
+      type('Last name, row 1', 'Lee');
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(push).toHaveBeenCalled());
+      fireEvent.click(link);
+      fireEvent.popState(window);
+      expect(window.confirm).not.toHaveBeenCalled();
+    });
+  });
+
   it('shows Step 2 of 2 and Skip for now for a new team, Cancel otherwise', () => {
     const { unmount } = setup();
     expect(screen.getByText('Step 2 of 2')).toBeTruthy();

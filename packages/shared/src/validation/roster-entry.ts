@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { BatsThrows } from '../types/player';
-import { MAX_ROSTER_ENTRY_ROWS } from '../utils/roster-entry';
+import { MAX_ROSTER_ENTRY_ROWS, isDigitsOnlyName } from '../utils/roster-entry';
 import { rosterPlayerFieldsSchema } from './roster-admin';
-
 
 const entryId = z.string().uuid();
 const blankToNull = (value: unknown) => (value === '' || value === undefined ? null : value);
+
+const notDigitsOnly = (name: string) => !isDigitsOnlyName(name);
+const DIGITS_MESSAGE = 'Names need at least one letter, not just numbers.';
+const entryNames = {
+  firstName: rosterPlayerFieldsSchema.shape.firstName.refine(notDigitsOnly, DIGITS_MESSAGE),
+  lastName: rosterPlayerFieldsSchema.shape.lastName.refine(notDigitsOnly, DIGITS_MESSAGE),
+};
 
 const teamPlayerEntrySchema = rosterPlayerFieldsSchema
   .pick({
@@ -17,7 +23,7 @@ const teamPlayerEntrySchema = rosterPlayerFieldsSchema
     throws: true,
     graduationYear: true,
   })
-  .extend({ id: entryId });
+  .extend({ id: entryId, ...entryNames });
 
 /** Add many players to a real team at once (the web add-players screen). */
 export const addRosterPlayersInputSchema = z
@@ -52,6 +58,7 @@ const opponentPlayerEntrySchema = rosterPlayerFieldsSchema
   .pick({ firstName: true, lastName: true, primaryPosition: true, bats: true })
   .extend({
     id: entryId,
+    ...entryNames,
     jerseyNumber: z.preprocess(
       (value) => (typeof value === 'string' ? blankToNull(value.trim()) : blankToNull(value)),
       z.string().nullable(),
