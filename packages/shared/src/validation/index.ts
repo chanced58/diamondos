@@ -51,3 +51,4 @@ export * from './client-errors';
 export * from './organization';
 export * from './playing-fields';
 export * from './league-schedule';
+export * from './roster-entry';

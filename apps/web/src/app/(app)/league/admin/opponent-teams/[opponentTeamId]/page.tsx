@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
+import { canAddOpponentPlayers } from '@/lib/roster/roster-entry-pages';
 import { OpponentTeamRosterClient } from './OpponentTeamRosterClient';
 
 export const metadata: Metadata = { title: 'Manage Opponent Team' };
@@ -34,7 +35,7 @@ export default async function OpponentTeamPage({
   // Fetch opponent team — must belong to this league
   const { data: team } = await db
     .from('opponent_teams')
-    .select('id, name, abbreviation, city, state_code, stats_visible, league_id')
+    .select('id, name, abbreviation, city, state_code, stats_visible, league_id, team_id, linked_team_id, is_historical')
     .eq('id', opponentTeamId)
     .single();
 
@@ -69,6 +70,14 @@ export default async function OpponentTeamPage({
           Opponent team roster management
           {team.city && <> &middot; {team.city}{team.state_code ? `, ${team.state_code}` : ''}</>}
         </p>
+        {canAddOpponentPlayers(team) && (
+          <Link
+            href={`/league/admin/opponent-teams/${team.id}/add?leagueId=${encodeURIComponent(league.id)}`}
+            className="inline-block mt-2 text-sm font-medium text-brand-700 hover:underline"
+          >
+            Add players
+          </Link>
+        )}
       </div>
 
       <OpponentTeamRosterClient

@@ -16,14 +16,15 @@ export type ServiceErrorCode = 'invalid' | 'forbidden' | 'not_found' | 'conflict
 
 export type ServiceResult<T> =
   | { ok: true; data: T }
-  | { ok: false; code: ServiceErrorCode; error: string };
+  | { ok: false; code: ServiceErrorCode; error: string; playerId?: string };
 
 export function serviceOk<T>(data: T): ServiceResult<T> {
   return { ok: true, data };
 }
 
-export function serviceError<T = never>(code: ServiceErrorCode, error: string): ServiceResult<T> {
-  return { ok: false, code, error };
+/** `playerId` names the row of a bulk save that caused the refusal, when one did. */
+export function serviceError<T = never>(code: ServiceErrorCode, error: string, playerId?: string): ServiceResult<T> {
+  return playerId === undefined ? { ok: false, code, error } : { ok: false, code, error, playerId };
 }
 
 /** The first validation issue as a user-facing message. */

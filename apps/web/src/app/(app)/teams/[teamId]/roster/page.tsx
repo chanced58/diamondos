@@ -462,14 +462,24 @@ export default async function RosterPage({ params }: { params: { teamId: string 
               {players.length}
             </span>
           </div>
-          {isCoach && (
-            <Link
-              href={`/teams/${params.teamId}/roster/new`}
-              className="text-xs text-brand-700 hover:underline font-medium"
-            >
-              + Add player
-            </Link>
-          )}
+          <div className="flex items-center gap-4">
+            {rosterAccess.canManage && (
+              <Link
+                href={`/teams/${params.teamId}/roster/add`}
+                className="text-xs text-brand-700 hover:underline font-medium"
+              >
+                + Add several players
+              </Link>
+            )}
+            {isCoach && (
+              <Link
+                href={`/teams/${params.teamId}/roster/new`}
+                className="text-xs text-brand-700 hover:underline font-medium"
+              >
+                + Add player
+              </Link>
+            )}
+          </div>
         </div>
 
         {players.length === 0 ? (
