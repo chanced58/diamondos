@@ -541,9 +541,23 @@ describe('commitHistoricalImport', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('refuses a batch that was already committed', async () => {
-    const { db } = importDb(leagueResults({ ...BATCH, status: 'completed' }));
-    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toMatchObject({ ok: false, code: 'conflict' });
+  it('points a retry to the history when the first try completed the batch before the retry read it', async () => {
+    const { db, rpc } = importDb(leagueResults({ ...BATCH, status: 'completed' }));
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This import already went through. Check Import history before importing again.',
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('asks for a new import when the batch was undone', async () => {
+    const { db } = importDb(leagueResults({ ...BATCH, status: 'rolled_back' }));
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This import was undone or can no longer be committed. Start a new one.',
+    });
   });
 
   it('answers conflict when another commit completed the batch first, and leaves it alone', async () => {

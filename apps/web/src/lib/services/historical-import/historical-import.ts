@@ -432,19 +432,17 @@ async function previewPlayers(
   return serviceOk(Array.from(seen.values()));
 }
 
+const ALREADY_COMMITTED_MESSAGE = 'This import already went through. Check Import history before importing again.';
+const NOT_COMMITTABLE_MESSAGE = 'This import was undone or can no longer be committed. Start a new one.';
 const COMMIT_OUTCOME_UNKNOWN_MESSAGE =
   'This import may have gone through even though the reply was lost. Check Import history before importing again.';
 
 function pgErrorResult<T>(message: string): ServiceResult<T> {
   if (message.startsWith('FORBIDDEN')) return serviceError('forbidden', 'You cannot import data for this league.');
   if (message.startsWith('LEAGUE_NOT_SET_UP')) return serviceError('conflict', LEAGUE_NOT_SET_UP_MESSAGE);
-  if (message.startsWith('BATCH_NOT_COMMITTABLE:completed')) {
-    // A retry after a reply that was lost: the first try went through.
-    return serviceError('conflict', 'This import already went through. Check Import history before importing again.');
-  }
-  if (message.startsWith('BATCH_NOT_COMMITTABLE')) {
-    return serviceError('conflict', 'This import was undone or can no longer be committed. Start a new one.');
-  }
+  // A retry after a lost reply finds the batch completed: the first try went through.
+  if (message.startsWith('BATCH_NOT_COMMITTABLE:completed')) return serviceError('conflict', ALREADY_COMMITTED_MESSAGE);
+  if (message.startsWith('BATCH_NOT_COMMITTABLE')) return serviceError('conflict', NOT_COMMITTABLE_MESSAGE);
   if (message.startsWith('TEAM_NOT_IN_LEAGUE')) return serviceError('invalid', "A chosen team isn't in this league.");
   if (message.startsWith('TEAM_NOT_MAPPED')) return serviceError('invalid', 'Choose a team for every team in the files.');
   if (message.startsWith('PLAYER_NOT_IN_LEAGUE')) return serviceError('invalid', "A matched player isn't in this league.");
@@ -878,8 +876,9 @@ export async function commitHistoricalImport(
   const batchResult = await loadBatch(db, input.batchId, input.leagueId);
   if (!batchResult.ok) return batchResult;
   const batch = batchResult.data;
+  if (batch.status === 'completed') return serviceError('conflict', ALREADY_COMMITTED_MESSAGE);
   if (batch.status !== 'previewed' && batch.status !== 'failed') {
-    return serviceError('conflict', 'This import was already committed or undone. Start a new one.');
+    return serviceError('conflict', NOT_COMMITTABLE_MESSAGE);
   }
 
   const buildResult = await buildFromBatch(db, batch, input.includedFiles, input.mappings, input.seasonContext);
