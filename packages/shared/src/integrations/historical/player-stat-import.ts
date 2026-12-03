@@ -74,6 +74,8 @@ export interface HistoricalImportBuild {
   teamLines: ImportedTeamLine[];
   sourceTeams: SourceTeamSummary[];
   issues: ImportIssue[];
+  /** Which league totals every contributing file maps a column for. */
+  coverage: ImportCoverage;
 }
 
 /**
@@ -374,13 +376,52 @@ export function buildHistoricalImport(
   }
 
   const sourceTeams = Array.from(teams.values()).sort((a, b) => a.name.localeCompare(b.name));
-  return { playerLines, teamLines, sourceTeams, issues };
+  return { playerLines, teamLines, sourceTeams, issues, coverage: importCoverage(files, mappings) };
 }
 
 const BATTING_TOTAL_KEYS = ['ab', 'h', 'r', 'hr', 'bb', 'so'] as const;
 const PITCHING_TOTAL_KEYS = ['outs', 'h', 'r', 'hr', 'bb', 'so', 'w', 'l'] as const;
 type BattingTotalKey = (typeof BATTING_TOTAL_KEYS)[number];
 type PitchingTotalKey = (typeof PITCHING_TOTAL_KEYS)[number];
+
+/** For each league total, whether every file on that side maps its column. */
+export interface ImportCoverage {
+  batting: Record<BattingTotalKey, boolean>;
+  pitching: Record<PitchingTotalKey, boolean>;
+}
+
+function battingField(key: BattingTotalKey): string {
+  return `bat_${key}`;
+}
+
+function pitchingField(key: PitchingTotalKey): string {
+  return key === 'outs' ? 'pit_ip' : `pit_${key}`;
+}
+
+/**
+ * A total is covered when every player-stats file on its side (batting or
+ * pitching) maps its column. A total from only some files is partial, so it
+ * isn't shown or compared; a blank cell in a mapped column is just a blank.
+ */
+export function importCoverage(
+  files: ParsedImportFile[],
+  mappings: Record<string, ColumnMapping>,
+): ImportCoverage {
+  const statFiles = files.filter((f) => f.category === 'player_stats');
+  const fieldsOf = (file: ParsedImportFile) => new Set(Object.values(mappings[file.fileName] ?? {}));
+  const battingFiles = statFiles.filter((f) => f.statKind === 'batting' || f.statKind === 'mixed').map(fieldsOf);
+  const pitchingFiles = statFiles.filter((f) => f.statKind === 'pitching' || f.statKind === 'mixed').map(fieldsOf);
+  const covered = (sideFiles: Set<string>[], field: string) =>
+    sideFiles.length > 0 && sideFiles.every((fields) => fields.has(field));
+  return {
+    batting: Object.fromEntries(
+      BATTING_TOTAL_KEYS.map((key) => [key, covered(battingFiles, battingField(key))]),
+    ) as Record<BattingTotalKey, boolean>,
+    pitching: Object.fromEntries(
+      PITCHING_TOTAL_KEYS.map((key) => [key, covered(pitchingFiles, pitchingField(key))]),
+    ) as Record<PitchingTotalKey, boolean>,
+  };
+}
 
 /**
  * League-wide sums of the merged lines, batters' and pitchers' sides. A
@@ -400,7 +441,11 @@ function addTo<K extends string>(totals: Record<K, number | null>, key: K, value
   totals[key] = (totals[key] ?? 0) + value;
 }
 
-export function summarizeImportTotals(lines: ImportedPlayerLine[]): ImportTotals {
+/**
+ * @param coverage from the build: a total that not every file on its side
+ *                 maps comes back null (partial), not as a misleading sum.
+ */
+export function summarizeImportTotals(lines: ImportedPlayerLine[], coverage?: ImportCoverage): ImportTotals {
   const totals: ImportTotals = {
     players: lines.length,
     batters: 0,
@@ -420,6 +465,10 @@ export function summarizeImportTotals(lines: ImportedPlayerLine[]): ImportTotals
       addTo(totals.pitching, 'outs', p.ipOuts);
       for (const key of PITCHING_TOTAL_KEYS) if (key !== 'outs') addTo(totals.pitching, key, p[key]);
     }
+  }
+  if (coverage) {
+    for (const key of BATTING_TOTAL_KEYS) if (!coverage.batting[key]) totals.batting[key] = null;
+    for (const key of PITCHING_TOTAL_KEYS) if (!coverage.pitching[key]) totals.pitching[key] = null;
   }
   return totals;
 }

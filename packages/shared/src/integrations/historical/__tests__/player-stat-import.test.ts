@@ -363,6 +363,22 @@ describe('checkPlayerStatRow with missing columns', () => {
 });
 
 describe('totals coverage', () => {
+  it('treats a total as partial when one of two pitching files has no column for it', () => {
+    const withWalks = ['No,Name,Team,G,INN,H,R,BB,SO', '5,"Lovelace, Ada",Rockets,3,6.1,6,8,6,3'].join('\n');
+    const withoutWalks = ['No,Name,Team,G,INN,H,R,SO', '9,"Babbage, Charles",Comets,2,4.0,24,17,14'].join('\n');
+    const result = build([
+      { name: 'batting.csv', csv: HTO_BATTING_CSV },
+      { name: 'pitching-a.csv', csv: withWalks },
+      { name: 'pitching-b.csv', csv: withoutWalks },
+    ]);
+    expect(result.coverage.pitching).toMatchObject({ bb: false, h: true, outs: true });
+    const totals = summarizeImportTotals(result.playerLines, result.coverage);
+    expect(totals.pitching.bb).toBeNull();
+    expect(totals.pitching.h).toBe(30);
+    expect(totalsBalanceWarnings(totals).some((w) => w.includes('walks'))).toBe(false);
+  });
+
+
   it('compares only the metrics both sides report', () => {
     const pitchingNoWalks = ['No,Name,Team,G,INN,H,R,SO', '5,"Lovelace, Ada",Rockets,3,6.1,24,25,17'].join('\n');
     const totals = summarizeImportTotals(

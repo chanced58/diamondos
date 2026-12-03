@@ -654,7 +654,7 @@ export async function previewHistoricalImport(
   if (!teamsResult.ok) return teamsResult;
   if (!playersResult.ok) return playersResult;
 
-  const totals = summarizeImportTotals(build.playerLines);
+  const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
     sourceTeams: build.sourceTeams.map((team) => ({
       ...team,
