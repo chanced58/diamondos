@@ -413,6 +413,23 @@ function pgErrorResult<T>(message: string): ServiceResult<T> {
   return serviceError('failed', GENERIC_FAILURE);
 }
 
+/**
+ * Whether a manifest write that answered with an error landed anyway (the
+ * response, not the write, may have been lost): re-read the batch.
+ */
+async function manifestWriteOutcome(
+  db: SupabaseClient,
+  batchId: string,
+  manifest: string,
+): Promise<'written' | 'unwritten' | 'unknown'> {
+  const { data, error } = await db.from('import_batches').select('storage_path').eq('id', batchId).maybeSingle();
+  if (error) {
+    console.error(`[historical-import] manifest check failed batch=${batchId}:`, error);
+    return 'unknown';
+  }
+  return (data as { storage_path: string | null } | null)?.storage_path === manifest ? 'written' : 'unwritten';
+}
+
 // ── Services ─────────────────────────────────────────────────────────────────
 
 /** The league's teams and earlier imports, for the portal page. */
@@ -566,26 +583,31 @@ export async function analyzeHistoricalImport(
     sampleRows: file.rows.slice(0, SAMPLE_ROWS),
   }));
 
+  const manifest = JSON.stringify(stored);
   const { error: updateError } = await db
     .from('import_batches')
     .update({
-      storage_path: JSON.stringify(stored),
+      storage_path: manifest,
       status: 'previewed',
       detected_categories: parsedSource.detectedCategories,
       mapping: Object.fromEntries(fileResults.map((f) => [f.fileName, f.proposedMapping])),
     })
     .eq('id', batchId);
   if (updateError) {
-    // The batch can't point at its files, so they would be orphaned: remove
-    // them and leave the batch failed. The admin uploads again.
     reportError('service.failed', updateError, {
       userId: actorUserId,
       details: { area: 'historical-import.manifest', leagueId, batchId },
     });
-    const { error: removeError } = await db.storage.from(IMPORTS_BUCKET).remove(stored.map((f) => f.path));
-    if (removeError) console.error(`[historical-import] upload cleanup failed batch=${batchId}:`, removeError);
-    await db.from('import_batches').update({ status: 'failed' }).eq('id', batchId);
-    return serviceError('failed', 'The files could not be saved. Please try again.');
+    const outcome = await manifestWriteOutcome(db, batchId, manifest);
+    if (outcome === 'unwritten') {
+      // The batch doesn't point at the files, so they would be orphaned:
+      // remove them and leave the batch failed. The admin uploads again.
+      const { error: removeError } = await db.storage.from(IMPORTS_BUCKET).remove(stored.map((f) => f.path));
+      if (removeError) console.error(`[historical-import] upload cleanup failed batch=${batchId}:`, removeError);
+      await db.from('import_batches').update({ status: 'failed' }).eq('id', batchId);
+    }
+    // 'unknown' keeps the files: the batch may point at them.
+    if (outcome !== 'written') return serviceError('failed', 'The files could not be saved. Please try again.');
   }
 
   return serviceOk({

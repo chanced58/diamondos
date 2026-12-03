@@ -153,6 +153,14 @@ function lineOf(file: ParsedImportFile, index: number): number {
   return file.lines[index] ?? index + 2;
 }
 
+/** Two jersey numbers can belong to one player unless both are known and differ. */
+function jerseysAgree(a: number | null, b: number | null): boolean {
+  return a === null || b === null || a === b;
+}
+
+/** Room an id keeps for the `#<jersey>` that tells namesakes apart. */
+const NAMESAKE_SUFFIX_RESERVE = 8;
+
 /** A merged line while its games played may still be unknown. */
 type LineInProgress = Omit<ImportedPlayerLine, 'gamesPlayed'> & { gamesPlayed: number | null };
 
@@ -240,7 +248,10 @@ export function buildHistoricalImport(
   season: HistoricalSeasonContext,
 ): HistoricalImportBuild {
   const issues: ImportIssue[] = [];
-  const lines = new Map<string, LineInProgress>();
+  // Lines sharing a name, team and season. More than one only when a file
+  // without player ids names two players the same on one team with
+  // different jersey numbers.
+  const lines = new Map<string, LineInProgress[]>();
   const teamLines: ImportedTeamLine[] = [];
   const teams = new Map<string, SourceTeamSummary>();
 
@@ -263,7 +274,10 @@ export function buildHistoricalImport(
         }
         const externalPlayerId = playerExternalId(row);
         const teamKey = row.sourceTeam ? sourceTeamKey(row.sourceTeam) : '';
-        if (externalPlayerId.length > MAX_IMPORT_PLAYER_ID_LENGTH || teamKey.length > MAX_IMPORT_TEAM_KEY_LENGTH) {
+        if (
+          externalPlayerId.length > MAX_IMPORT_PLAYER_ID_LENGTH - NAMESAKE_SUFFIX_RESERVE ||
+          teamKey.length > MAX_IMPORT_TEAM_KEY_LENGTH
+        ) {
           issues.push({
             fileName: file.fileName,
             line: sourceLine,
@@ -296,10 +310,14 @@ export function buildHistoricalImport(
         // One line per player, team and season (or game): a source id that
         // played for two teams keeps two lines.
         const key = `${externalPlayerId}|${teamKey}|${grainKey(row)}`;
-        let line = lines.get(key);
+        const group = lines.get(key) ?? [];
+        // A synthetic id is only a name: a different jersey number on the same
+        // team is a different player. A blank number joins the first line.
+        let line = row.externalPlayerId ? group[0] : group.find((l) => jerseysAgree(l.jerseyNumber, row.jerseyNumber));
         if (!line) {
           line = newLine(row, externalPlayerId, teamKey);
-          lines.set(key, line);
+          group.push(line);
+          lines.set(key, group);
         }
         mergeInto(line, row, file.fileName, sourceLine, issues);
       });
@@ -335,10 +353,22 @@ export function buildHistoricalImport(
   }
 
   // A line with no G anywhere falls back to games pitched, then to one.
-  const playerLines: ImportedPlayerLine[] = Array.from(lines.values(), (line) => ({
-    ...line,
-    gamesPlayed: line.gamesPlayed ?? line.pitching?.g ?? 1,
-  }));
+  for (const group of lines.values()) {
+    if (group.length < 2) continue;
+    // Namesakes are told apart by number in their ids, the same way in every
+    // season's import whichever came first in the file.
+    for (const line of group) line.externalPlayerId = `${line.externalPlayerId}#${line.jerseyNumber ?? ''}`;
+    issues.push({
+      fileName: group[0].sourceFiles[0] ?? '',
+      line: null,
+      playerName: group[0].playerName,
+      severity: 'note',
+      message: `${group.length} players named ${group[0].playerName}${group[0].sourceTeam ? ` on ${group[0].sourceTeam}` : ''} have different jersey numbers (${group.map((l) => (l.jerseyNumber === null ? 'none' : `#${l.jerseyNumber}`)).join(', ')}) and are imported as different players.`,
+    });
+  }
+  const playerLines: ImportedPlayerLine[] = Array.from(lines.values()).flatMap((group) =>
+    group.map((line) => ({ ...line, gamesPlayed: line.gamesPlayed ?? line.pitching?.g ?? 1 })),
+  );
   for (const line of playerLines) {
     addSourceTeam(teams, line.sourceTeam, false).players += 1;
   }

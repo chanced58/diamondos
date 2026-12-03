@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(26);
 
 -- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
 -- 4 league manager of L.
@@ -195,8 +195,11 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$ SELECT public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000003',
        'd1000000-0000-4000-8000-000000000002',
-       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'),
-                         'd4000000-0000-4000-8000-000000000001'),
+       jsonb_build_array(jsonb_build_object(
+         'externalPlayerId', 'syn:ada king@comets', 'playerId', 'd4000000-0000-4000-8000-000000000001',
+         'playerName', 'Ada King', 'sourceTeam', 'Comets', 'teamId', 'd3000000-0000-4000-8000-000000000001',
+         'seasonYear', 2009, 'isSeasonSummary', true, 'gamesPlayed', 4,
+         'batting', jsonb_build_object('ab', 12, 'h', 4))),
        jsonb_build_array(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000002', 'teamName', 'Other',
          'seasonYear', 2009, 'isSeasonSummary', true)),
        '{}'::jsonb) $$,
@@ -212,6 +215,12 @@ SELECT is(
   (SELECT status::text FROM public.import_batches WHERE id = 'd6000000-0000-4000-8000-000000000003'),
   'previewed',
   'and leaves the batch committable');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.player_external_ids
+    WHERE service = 'home_team:d2000000-0000-4000-8000-000000000001' AND external_id = 'syn:ada king@comets'),
+  0,
+  'and remembers none of its matches');
 
 -- ── Rollback ────────────────────────────────────────────────────────────────
 SELECT lives_ok(

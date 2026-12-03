@@ -271,6 +271,25 @@ describe('buildHistoricalImport identity and merge rules', () => {
     expect(issues).toEqual([]);
   });
 
+  it('keeps two same-named players on one team apart by jersey, and merges each one\'s pitching', () => {
+    const batting = [HEADER, '5,"Smith, John",Comets,10,30,28,4,9', '7,"Smith, John",Comets,8,20,18,2,5'].join('\n');
+    const pitching = ['No,Name,Team,G,INN,H,BB', '7,"Smith, John",Comets,3,9.0,8,2'].join('\n');
+    const { playerLines, issues } = build([
+      { name: 'batting.csv', csv: batting },
+      { name: 'pitching.csv', csv: pitching },
+    ]);
+    expect(playerLines.map((l) => [l.externalPlayerId, l.batting?.ab, l.pitching?.ipOuts ?? null])).toEqual([
+      ['syn:john smith@comets#5', 28, null],
+      ['syn:john smith@comets#7', 18, 27],
+    ]);
+    expect(issues).toEqual([
+      expect.objectContaining({
+        severity: 'note',
+        message: '2 players named John Smith on Comets have different jersey numbers (#5, #7) and are imported as different players.',
+      }),
+    ]);
+  });
+
   it('keeps one line per team for a source player id that played for two teams', () => {
     const csv = ['PlayerID,Name,Team,G,AB,H', 'p42,"Lovelace, Ada",Comets,5,9,3', 'p42,"Lovelace, Ada",Rockets,4,8,2'].join(
       '\n',

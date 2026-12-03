@@ -181,6 +181,42 @@ describe('analyzeHistoricalImport', () => {
     expect(statuses).toEqual(['previewed', 'failed']);
   });
 
+  it('carries on when the manifest write answered with an error but landed', async () => {
+    const { db, uploads, removed } = importDb({
+      ...accessResults('platform'),
+      'import_batches.insert': { data: { id: BATCH_ID } },
+      'import_batches.update': { error: { message: 'response lost' } },
+      'import_batches.select': () => ({
+        data: {
+          storage_path: JSON.stringify([
+            { path: `${LEAGUE_ID}/${BATCH_ID}/0-MSBL_Summer_2009_Batting_Stats.csv`, name: 'MSBL_Summer_2009_Batting_Stats.csv' },
+            { path: `${LEAGUE_ID}/${BATCH_ID}/1-MSBL_Summer_2009_Pitching_Stats.csv`, name: 'MSBL_Summer_2009_Pitching_Stats.csv' },
+          ]),
+        },
+      }),
+    });
+
+    const result = await analyzeHistoricalImport(db, ACTOR, { leagueId: LEAGUE_ID, sourcePlatform: 'home_team', files });
+
+    expect(result).toMatchObject({ ok: true, data: { batchId: BATCH_ID } });
+    expect(uploads).toHaveLength(2);
+    expect(removed).toEqual([]);
+  });
+
+  it('keeps the files when it cannot tell whether the manifest write landed', async () => {
+    const { db, removed } = importDb({
+      ...accessResults('platform'),
+      'import_batches.insert': { data: { id: BATCH_ID } },
+      'import_batches.update': { error: { message: 'write failed' } },
+      'import_batches.select': { error: { message: 'read failed' } },
+    });
+
+    const result = await analyzeHistoricalImport(db, ACTOR, { leagueId: LEAGUE_ID, sourcePlatform: 'home_team', files });
+
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+    expect(removed).toEqual([]);
+  });
+
   it('refuses someone who may not import, before storing anything', async () => {
     const { db, uploads } = importDb(accessResults('none'));
     await expect(

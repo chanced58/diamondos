@@ -438,8 +438,12 @@ export function ImportWizardClient(props: Props): JSX.Element {
         <ReviewStep
           preview={preview}
           platform={platform}
-          season={seasonLabel.trim() || seasonYear}
-          fileCount={included.size}
+          season={
+            previewRequest
+              ? (previewRequest.seasonContext.seasonLabel ?? String(previewRequest.seasonContext.seasonYear))
+              : ''
+          }
+          fileCount={previewRequest?.includedFiles.length ?? 0}
           matched={Object.values(decisions).filter((d) => d === 'match').length}
           newTeams={Object.values(teamTargets).filter((t) => t.kind === 'new_historical').length}
           busy={busy}
@@ -593,6 +597,7 @@ function ColumnsStep(props: {
               type="number"
               inputMode="numeric"
               value={props.seasonYear}
+              disabled={props.busy}
               onChange={(e) => props.onSeasonYear(e.target.value)}
               placeholder="2009"
               className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
@@ -605,6 +610,7 @@ function ColumnsStep(props: {
             <input
               id="import-season-label"
               value={props.seasonLabel}
+              disabled={props.busy}
               onChange={(e) => props.onSeasonLabel(e.target.value)}
               placeholder="Summer 2009"
               maxLength={60}
