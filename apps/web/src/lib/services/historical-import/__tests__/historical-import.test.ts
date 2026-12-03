@@ -1,0 +1,379 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
+import { authorizeImportActor } from '../authorize';
+import {
+  analyzeHistoricalImport,
+  commitHistoricalImport,
+  previewHistoricalImport,
+  rollbackHistoricalImport,
+} from '../historical-import';
+
+jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+
+const ACTOR = '11111111-1111-4111-8111-111111111111';
+const LEAGUE_ID = '22222222-2222-4222-8222-222222222222';
+const BATCH_ID = '33333333-3333-4333-8333-333333333333';
+const TEAM_ID = '44444444-4444-4444-8444-444444444444';
+const HISTORICAL_ID = '55555555-5555-4555-8555-555555555555';
+const PLAYER_ID = '66666666-6666-4666-8666-666666666666';
+const OTHER_PLAYER_ID = '77777777-7777-4777-8777-777777777777';
+
+const BATTING = [
+  'No,Name,Team,G,PA,AB,R,H,2B,3B,HR,RBI,HBP,BB,SO,SacB,SacF,SB,CS,AVG,OBP,SLG,OPS',
+  '5,"Lovelace, Ada",Comets,17,74,45,18,20,0,2,1,13,3,17,7,2,7,2,0,.444,.556,.600,1.156',
+  ',Zed,Rockets*,2,9,9,2,2,0,0,0,0,0,0,2,0,0,0,0,.222,.222,.222,.444',
+].join('\n');
+const PITCHING = [
+  'No,Name,Team,G,GS,CG,W,L,SV,SVO,INN,BF,H,R,ER,HR,HBP,BB,IBB,SO,WHIP,WP,OBA,ERA',
+  '5,"Lovelace, Ada",Comets,3,3,0,1,2,0,0,6.1,33,6,8,6,0,2,6,0,3,1.89,1,.240,8.53',
+].join('\n');
+
+const STORED = JSON.stringify([
+  { path: `${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`, name: 'batting.csv' },
+  { path: `${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`, name: 'pitching.csv' },
+]);
+const BATCH = { id: BATCH_ID, league_id: LEAGUE_ID, source_platform: 'home_team', storage_path: STORED, status: 'previewed' };
+const SEASON = { seasonYear: 2009, seasonLabel: 'Summer 2009' };
+const MAPPED = { mappings: {}, includedFiles: ['batting.csv', 'pitching.csv'] };
+
+type Access = 'platform' | 'league_admin' | 'none';
+
+function accessResults(access: Access): Record<string, FakeResult | ((call: FakeCall) => FakeResult)> {
+  return {
+    'leagues.select': { data: { id: LEAGUE_ID, name: 'Valley MSBL' } },
+    'user_profiles.select': { data: { is_platform_admin: access === 'platform' } },
+    'league_staff.select': { data: access === 'league_admin' ? [{ role: 'league_admin' }] : [] },
+  };
+}
+
+/** fakeDb plus the storage and rpc calls the import service makes. */
+function importDb(
+  results: Record<string, FakeResult | FakeResult[] | ((call: FakeCall) => FakeResult)>,
+  rpcResults: Record<string, FakeResult> = {},
+) {
+  const { db, calls } = fakeDb(results);
+  const files: Record<string, string> = {
+    [`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`]: BATTING,
+    [`${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]: PITCHING,
+  };
+  const uploads: string[] = [];
+  const removed: string[][] = [];
+  const rpc = jest.fn(async (name: string, args: Record<string, unknown>) => {
+    void args;
+    return { data: null, error: null, ...(rpcResults[name] ?? {}) };
+  });
+  const storage = {
+    from: () => ({
+      upload: jest.fn(async (path: string) => {
+        uploads.push(path);
+        return { error: null };
+      }),
+      download: jest.fn(async (path: string) =>
+        files[path] ? { data: new Blob([files[path]]), error: null } : { data: null, error: new Error('missing') },
+      ),
+      remove: jest.fn(async (paths: string[]) => {
+        removed.push(paths);
+        return { error: null };
+      }),
+    }),
+  };
+  const client = Object.assign(db as object, { rpc, storage }) as unknown as SupabaseClient;
+  const rpcCall = (name: string) => rpc.mock.calls.find((c) => c[0] === name)?.[1];
+  return { db: client, calls, uploads, removed, rpc, rpcCall };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+describe('authorizeImportActor', () => {
+  it('lets a platform admin with no league seat in', async () => {
+    const { db } = importDb(accessResults('platform'));
+    await expect(authorizeImportActor(db, ACTOR, LEAGUE_ID)).resolves.toEqual({
+      ok: true,
+      data: { league: { id: LEAGUE_ID, name: 'Valley MSBL' }, isPlatformAdmin: true },
+    });
+  });
+
+  it('lets a league admin in', async () => {
+    const { db } = importDb(accessResults('league_admin'));
+    await expect(authorizeImportActor(db, ACTOR, LEAGUE_ID)).resolves.toMatchObject({ ok: true });
+  });
+
+  it('answers not found to anyone else, and for a league that does not exist', async () => {
+    const { db } = importDb(accessResults('none'));
+    await expect(authorizeImportActor(db, ACTOR, LEAGUE_ID)).resolves.toMatchObject({ ok: false, code: 'not_found' });
+
+    const missing = importDb({ ...accessResults('platform'), 'leagues.select': { data: null } });
+    await expect(authorizeImportActor(missing.db, ACTOR, LEAGUE_ID)).resolves.toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
+  });
+});
+
+describe('analyzeHistoricalImport', () => {
+  const files = [
+    { name: 'MSBL_Summer_2009_Batting_Stats.csv', bytes: BATTING },
+    { name: 'MSBL_Summer_2009_Pitching_Stats.csv', bytes: PITCHING },
+  ];
+
+  it('stores the files, classifies each and proposes its mapping', async () => {
+    const { db, uploads, calls } = importDb({
+      ...accessResults('platform'),
+      'import_batches.insert': { data: { id: BATCH_ID } },
+    });
+
+    const result = await analyzeHistoricalImport(db, ACTOR, { leagueId: LEAGUE_ID, sourcePlatform: 'home_team', files });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.files.map((f) => [f.fileName, f.statKind, f.rowCount])).toEqual([
+      ['MSBL_Summer_2009_Batting_Stats.csv', 'batting', 2],
+      ['MSBL_Summer_2009_Pitching_Stats.csv', 'pitching', 1],
+    ]);
+    expect(result.data.files[1].proposedMapping).toMatchObject({ H: 'pit_h', INN: 'pit_ip', G: 'pit_g' });
+    expect(result.data.seasonGuess).toEqual({ seasonYear: 2009, seasonLabel: 'Summer 2009' });
+    expect(uploads).toEqual([
+      `${LEAGUE_ID}/${BATCH_ID}/0-MSBL_Summer_2009_Batting_Stats.csv`,
+      `${LEAGUE_ID}/${BATCH_ID}/1-MSBL_Summer_2009_Pitching_Stats.csv`,
+    ]);
+    const update = calls.find((c) => c.table === 'import_batches' && c.op === 'update');
+    expect(update?.payload).toMatchObject({ status: 'previewed', detected_categories: ['player_stats'] });
+  });
+
+  it('refuses two files with the same name and an unknown platform', async () => {
+    const { db } = importDb(accessResults('platform'));
+    await expect(
+      analyzeHistoricalImport(db, ACTOR, {
+        leagueId: LEAGUE_ID,
+        sourcePlatform: 'home_team',
+        files: [files[0], files[0]],
+      }),
+    ).resolves.toMatchObject({ ok: false, code: 'invalid' });
+    await expect(
+      analyzeHistoricalImport(db, ACTOR, { leagueId: LEAGUE_ID, sourcePlatform: 'gamechanger', files }),
+    ).resolves.toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('refuses someone who may not import, before storing anything', async () => {
+    const { db, uploads } = importDb(accessResults('none'));
+    await expect(
+      analyzeHistoricalImport(db, ACTOR, { leagueId: LEAGUE_ID, sourcePlatform: 'home_team', files }),
+    ).resolves.toMatchObject({ ok: false, code: 'not_found' });
+    expect(uploads).toEqual([]);
+  });
+});
+
+/** Results for preview and commit: the batch, the league's teams and players. */
+function leagueResults(batch: Record<string, unknown> = BATCH) {
+  return {
+    ...accessResults('platform'),
+    'import_batches.select': { data: batch },
+    'import_batches.update': { data: [{ id: BATCH_ID }] },
+    'league_members.select': { data: [{ team_id: TEAM_ID, teams: { id: TEAM_ID, name: 'Comets' } }] },
+    'opponent_teams.select': { data: [] },
+    'league_players.select': {
+      data: [{ player_id: PLAYER_ID, players: { id: PLAYER_ID, first_name: 'Ada', last_name: 'Lovelace', jersey_number: 5, date_of_birth: null } }],
+    },
+    'player_external_ids.select': { data: [] },
+  };
+}
+
+function mappingsFor() {
+  return {
+    'batting.csv': {
+      No: 'jerseyNumber', Name: 'fullName', Team: 'teamName', G: 'gamesPlayed', PA: 'bat_pa', AB: 'bat_ab',
+      R: 'bat_r', H: 'bat_h', AVG: 'check_avg',
+    },
+    'pitching.csv': {
+      No: 'jerseyNumber', Name: 'fullName', Team: 'teamName', G: 'pit_g', W: 'pit_w', L: 'pit_l', INN: 'pit_ip',
+      H: 'pit_h', R: 'pit_r', ER: 'pit_er', BB: 'pit_bb', WHIP: 'check_whip',
+    },
+  };
+}
+
+describe('previewHistoricalImport', () => {
+  it('suggests the league team of the same name, a new historical team otherwise, and player matches', async () => {
+    const { db } = importDb(leagueResults());
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.sourceTeams.map((t) => [t.name, t.marked, t.suggestion])).toEqual([
+      ['Comets', false, { kind: 'team', teamId: TEAM_ID }],
+      ['Rockets', true, { kind: 'new_historical', name: 'Rockets', abbreviation: null }],
+    ]);
+    expect(result.data.players).toEqual([
+      expect.objectContaining({
+        externalPlayerId: 'syn:ada lovelace@comets',
+        hasBatting: true,
+        hasPitching: true,
+        suggestion: expect.objectContaining({ playerId: PLAYER_ID, classification: 'auto' }),
+      }),
+      expect.objectContaining({ externalPlayerId: 'syn:zed@rockets', suggestion: null }),
+    ]);
+    expect(result.data.issues.filter((i) => i.severity === 'warning')).toEqual([]);
+  });
+
+  it('treats a player an earlier import matched as a sure match', async () => {
+    const { db } = importDb({
+      ...leagueResults(),
+      'player_external_ids.select': { data: [{ external_id: 'syn:zed@rockets', player_id: PLAYER_ID }] },
+    });
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok && result.data.players.find((p) => p.externalPlayerId === 'syn:zed@rockets')?.suggestion).toEqual({
+      playerId: PLAYER_ID,
+      playerName: 'Ada Lovelace',
+      reasons: ['matched in an earlier import'],
+      classification: 'auto',
+    });
+  });
+});
+
+describe('commitHistoricalImport', () => {
+  const teamMap = [
+    { sourceTeamKey: 'comets', target: { kind: 'team' as const, teamId: TEAM_ID } },
+    { sourceTeamKey: 'rockets', target: { kind: 'new_historical' as const, name: 'Rockets', abbreviation: null } },
+  ];
+  const commitInput = {
+    batchId: BATCH_ID,
+    leagueId: LEAGUE_ID,
+    ...MAPPED,
+    mappings: mappingsFor(),
+    teamMap,
+    reconciliation: [
+      { action: 'match' as const, externalPlayerId: 'syn:ada lovelace@comets', playerId: PLAYER_ID },
+      { action: 'history_only' as const, externalPlayerId: 'syn:zed@rockets' },
+    ],
+    seasonContext: SEASON,
+  };
+
+  it('creates the historical team and writes one merged line per player on the chosen teams', async () => {
+    const { db, rpcCall, removed, calls } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_player_stats: { data: { inserted: 2, linked: 1, skipped: 0, total: 2 } },
+    });
+
+    const result = await commitHistoricalImport(db, ACTOR, commitInput);
+
+    expect(result).toEqual({
+      ok: true,
+      data: { playerLines: 2, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1 },
+    });
+    expect(rpcCall('fn_create_historical_opponent_team')).toEqual({
+      p_league_id: LEAGUE_ID,
+      p_name: 'Rockets',
+      p_abbrev: null,
+      p_actor: ACTOR,
+    });
+    const rows = rpcCall('fn_commit_historical_player_stats')?.p_rows as Record<string, unknown>[];
+    expect(rows).toEqual([
+      expect.objectContaining({
+        externalPlayerId: 'syn:ada lovelace@comets',
+        playerId: PLAYER_ID,
+        teamId: TEAM_ID,
+        opponentTeamId: null,
+        sourceTeam: 'Comets',
+        gamesPlayed: 17,
+        batting: expect.objectContaining({ ab: 45, h: 20 }),
+        pitching: expect.objectContaining({ g: 3, w: 1, l: 2, ipOuts: 19, h: 6 }),
+      }),
+      expect.objectContaining({
+        externalPlayerId: 'syn:zed@rockets',
+        playerId: null,
+        teamId: null,
+        opponentTeamId: HISTORICAL_ID,
+        sourceTeam: 'Rockets',
+      }),
+    ]);
+    const statusUpdates = calls
+      .filter((c) => c.table === 'import_batches' && c.op === 'update')
+      .map((c) => (c.payload as { status: string }).status);
+    expect(statusUpdates).toEqual(['committing', 'completed']);
+    expect(removed).toEqual([[`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`, `${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]]);
+  });
+
+  it('refuses a team the admin has not placed, and fails the batch', async () => {
+    const { db, rpc, calls } = importDb(leagueResults());
+
+    const result = await commitHistoricalImport(db, ACTOR, { ...commitInput, teamMap: [teamMap[0]] });
+
+    expect(result).toEqual({ ok: false, code: 'invalid', error: 'Choose where Rockets goes.' });
+    expect(rpc).not.toHaveBeenCalledWith('fn_commit_historical_player_stats', expect.anything());
+    expect(
+      calls.filter((c) => c.table === 'import_batches' && c.op === 'update').map((c) => (c.payload as { status: string }).status),
+    ).toEqual(['committing', 'failed']);
+  });
+
+  it("refuses a match to a player who isn't in the league before writing anything", async () => {
+    const { db, rpc } = importDb(leagueResults());
+
+    const result = await commitHistoricalImport(db, ACTOR, {
+      ...commitInput,
+      reconciliation: [{ action: 'match', externalPlayerId: 'syn:zed@rockets', playerId: OTHER_PLAYER_ID }],
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('refuses a batch that was already committed', async () => {
+    const { db } = importDb(leagueResults({ ...BATCH, status: 'completed' }));
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toMatchObject({ ok: false, code: 'conflict' });
+  });
+
+  it('refuses when another commit claimed the batch first', async () => {
+    const { db, rpc } = importDb({ ...leagueResults(), 'import_batches.update': { data: [] } });
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toMatchObject({ ok: false, code: 'conflict' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps the database's refusals to messages", async () => {
+    const { db } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_player_stats: { error: { message: 'TEAM_NOT_IN_LEAGUE:abc' } },
+    });
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
+      ok: false,
+      code: 'invalid',
+      error: "A chosen team isn't in this league.",
+    });
+  });
+});
+
+describe('rollbackHistoricalImport', () => {
+  it('undoes a completed import', async () => {
+    const { db, rpcCall } = importDb(leagueResults({ ...BATCH, status: 'completed' }));
+    await expect(rollbackHistoricalImport(db, ACTOR, { batchId: BATCH_ID, leagueId: LEAGUE_ID })).resolves.toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(rpcCall('fn_rollback_import_batch')).toEqual({ p_batch_id: BATCH_ID, p_actor: ACTOR });
+  });
+
+  it('refuses an import that is not completed', async () => {
+    const { db, rpc } = importDb(leagueResults());
+    await expect(rollbackHistoricalImport(db, ACTOR, { batchId: BATCH_ID, leagueId: LEAGUE_ID })).resolves.toMatchObject({
+      ok: false,
+      code: 'conflict',
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
