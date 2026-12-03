@@ -84,6 +84,8 @@ export interface PlayerPreview {
 }
 
 export interface PreviewResult {
+  /** Stat lines earlier imports already put in this league for the same season. */
+  alreadyImportedLines: number;
   sourceTeams: SourceTeamPreview[];
   players: PlayerPreview[];
   issues: ImportIssue[];
@@ -481,13 +483,53 @@ export async function loadImportPortal(
   });
 }
 
-/** Every league, for the platform admin's league picker. */
+export interface ImportLeagueOption {
+  id: string;
+  name: string;
+  /** Only a league that finished setup takes history. */
+  setupComplete: boolean;
+}
+
+/**
+ * The leagues the actor may import into, for the wizard's league choice:
+ * every league for a platform admin, else the leagues they hold an active
+ * league admin seat in.
+ */
 export async function listImportLeagues(
   db: SupabaseClient,
-): Promise<ServiceResult<{ id: string; name: string; setupComplete: boolean }[]>> {
-  const { data, error } = await db.from('leagues').select('id, name, setup_completed_at').order('name');
+  actorUserId: string,
+): Promise<ServiceResult<ImportLeagueOption[]>> {
+  const { data: profile, error: profileError } = await db
+    .from('user_profiles')
+    .select('is_platform_admin')
+    .eq('id', actorUserId)
+    .maybeSingle();
+  if (profileError) {
+    console.error(`[historical-import] profile read failed actor=${actorUserId}:`, profileError);
+    return serviceError('failed', GENERIC_FAILURE);
+  }
+  const isPlatformAdmin = (profile as { is_platform_admin?: boolean } | null)?.is_platform_admin === true;
+
+  let query = db.from('leagues').select('id, name, setup_completed_at').order('name');
+  if (!isPlatformAdmin) {
+    const { data: seats, error: seatError } = await db
+      .from('league_staff')
+      .select('league_id')
+      .eq('user_id', actorUserId)
+      .eq('is_active', true)
+      .eq('role', 'league_admin');
+    if (seatError) {
+      console.error(`[historical-import] seats read failed actor=${actorUserId}:`, seatError);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    const leagueIds = Array.from(new Set(((seats ?? []) as { league_id: string }[]).map((r) => r.league_id)));
+    if (leagueIds.length === 0) return serviceOk([]);
+    query = query.in('id', leagueIds);
+  }
+
+  const { data, error } = await query;
   if (error) {
-    console.error('[historical-import] leagues read failed:', error);
+    console.error(`[historical-import] leagues read failed actor=${actorUserId}:`, error);
     return serviceError('failed', GENERIC_FAILURE);
   }
   return serviceOk(
@@ -658,15 +700,27 @@ export async function previewHistoricalImport(
   if (!buildResult.ok) return buildResult;
   const build = buildResult.data;
 
-  const [teamsResult, playersResult] = await Promise.all([
+  const [teamsResult, playersResult, earlierResult] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
     previewPlayers(db, batch, build),
+    db
+      .from('historical_player_game_stats')
+      .select('id', { count: 'exact', head: true })
+      .eq('league_id', input.leagueId)
+      .eq('season_year', input.seasonContext.seasonYear)
+      .eq('season_label', input.seasonContext.seasonLabel)
+      .neq('batch_id', batch.id),
   ]);
   if (!teamsResult.ok) return teamsResult;
   if (!playersResult.ok) return playersResult;
+  if (earlierResult.error) {
+    console.error(`[historical-import] earlier season read failed batch=${batch.id}:`, earlierResult.error);
+    return serviceError('failed', GENERIC_FAILURE);
+  }
 
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
+    alreadyImportedLines: earlierResult.count ?? 0,
     sourceTeams: build.sourceTeams.map((team) => ({
       ...team,
       suggestion: suggestTeam(team, teamsResult.data.teams, teamsResult.data.historicalTeams),

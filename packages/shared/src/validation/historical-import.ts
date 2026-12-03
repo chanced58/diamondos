@@ -42,9 +42,10 @@ export type ReconcileDecision = z.infer<typeof reconcileDecisionSchema>;
 /** Per-file source-column → internal-field mapping, keyed by file name. */
 export const fileMappingsSchema = z.record(z.string().max(255), z.record(z.string().max(100), z.string().max(60)));
 
+/** The season an import is for: the admin enters both before uploading. */
 export const seasonContextSchema = z.object({
-  seasonYear: z.number().int().min(1900).max(2100),
-  seasonLabel: z.string().trim().max(60).nullable(),
+  seasonYear: z.number().int().min(1900, 'Enter the season year.').max(2100, 'Enter the season year.'),
+  seasonLabel: z.string().trim().min(1, 'Name the season, for example Summer 2009.').max(60),
 });
 export type SeasonContext = z.infer<typeof seasonContextSchema>;
 
@@ -71,6 +72,8 @@ export type SubjectTeam = z.infer<typeof subjectTeamSchema>;
 export const teamMapEntrySchema = z.object({
   sourceTeamKey: z.string().max(MAX_IMPORT_TEAM_KEY_LENGTH),
   target: subjectTeamSchema,
+  /** The admin confirmed this team's name and destination. */
+  confirmed: z.literal(true, { errorMap: () => ({ message: 'Confirm every team before importing.' }) }),
 });
 export type TeamMapEntry = z.infer<typeof teamMapEntrySchema>;
 

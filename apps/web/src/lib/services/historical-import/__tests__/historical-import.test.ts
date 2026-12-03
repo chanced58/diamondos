@@ -4,6 +4,7 @@ import { authorizeImportActor } from '../authorize';
 import {
   analyzeHistoricalImport,
   commitHistoricalImport,
+  listImportLeagues,
   previewHistoricalImport,
   rollbackHistoricalImport,
 } from '../historical-import';
@@ -284,6 +285,26 @@ describe('previewHistoricalImport', () => {
     expect(result.data.issues.filter((i) => i.severity === 'warning')).toEqual([]);
   });
 
+  it('counts the stat lines earlier imports put in this league for the same season', async () => {
+    const { db, calls } = importDb({ ...leagueResults(), 'historical_player_game_stats.select': { count: 77 } });
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok && result.data.alreadyImportedLines).toBe(77);
+    expect(calls.find((c) => c.table === 'historical_player_game_stats')?.filters).toEqual({
+      league_id: LEAGUE_ID,
+      season_year: 2009,
+      season_label: 'Summer 2009',
+      'batch_id!=': BATCH_ID,
+    });
+  });
+
   it('only suggests a match when two league players fit equally well', async () => {
     const twin = { player_id: OTHER_PLAYER_ID, players: { id: OTHER_PLAYER_ID, first_name: 'Ada', last_name: 'Lovelace', jersey_number: 5, date_of_birth: null } };
     const base = leagueResults();
@@ -356,8 +377,12 @@ describe('previewHistoricalImport', () => {
 
 describe('commitHistoricalImport', () => {
   const teamMap = [
-    { sourceTeamKey: 'comets', target: { kind: 'team' as const, teamId: TEAM_ID } },
-    { sourceTeamKey: 'rockets', target: { kind: 'new_historical' as const, name: 'Rockets', abbreviation: null } },
+    { sourceTeamKey: 'comets', target: { kind: 'team' as const, teamId: TEAM_ID }, confirmed: true as const },
+    {
+      sourceTeamKey: 'rockets',
+      target: { kind: 'new_historical' as const, name: 'Rockets', abbreviation: null },
+      confirmed: true as const,
+    },
   ];
   const commitInput = {
     batchId: BATCH_ID,
@@ -416,6 +441,26 @@ describe('commitHistoricalImport', () => {
       counts: { players_matched: 1, historical_teams_created: 1 },
     });
     expect(removed).toEqual([[`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`, `${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]]);
+  });
+
+  it('refuses a team the admin has not confirmed, writing nothing', async () => {
+    const { db, rpc } = importDb(leagueResults());
+    const unconfirmed = [teamMap[0], { ...teamMap[1], confirmed: false }];
+
+    const result = await commitHistoricalImport(db, ACTOR, { ...commitInput, teamMap: unconfirmed });
+
+    expect(result).toEqual({ ok: false, code: 'invalid', error: 'Confirm every team before importing.' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('refuses an import with no season name', async () => {
+    const { db, rpc } = importDb(leagueResults());
+    const result = await commitHistoricalImport(db, ACTOR, {
+      ...commitInput,
+      seasonContext: { seasonYear: 2009, seasonLabel: '  ' },
+    });
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('refuses a team the admin has not placed, writing nothing', async () => {
@@ -536,8 +581,12 @@ describe('a league that has not finished setup', () => {
         ...MAPPED,
         mappings: mappingsFor(),
         teamMap: [
-          { sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID } },
-          { sourceTeamKey: 'rockets', target: { kind: 'new_historical', name: 'Rockets', abbreviation: null } },
+          { sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID }, confirmed: true },
+          {
+            sourceTeamKey: 'rockets',
+            target: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
+            confirmed: true,
+          },
         ],
         reconciliation: [],
         seasonContext: SEASON,
@@ -559,5 +608,50 @@ describe('a league that has not finished setup', () => {
       data: null,
     });
     expect(rpcCall('fn_rollback_import_batch')).toBeDefined();
+  });
+});
+
+describe('listImportLeagues', () => {
+  const leagueRows = [
+    { id: LEAGUE_ID, name: 'Valley MSBL', setup_completed_at: '2026-01-01T00:00:00Z' },
+    { id: 'other-league', name: 'New League', setup_completed_at: null },
+  ];
+
+  it('gives a platform admin every league, marking those not set up', async () => {
+    const { db, calls } = importDb({
+      'user_profiles.select': { data: { is_platform_admin: true } },
+      'leagues.select': { data: leagueRows },
+    });
+    await expect(listImportLeagues(db, ACTOR)).resolves.toEqual({
+      ok: true,
+      data: [
+        { id: LEAGUE_ID, name: 'Valley MSBL', setupComplete: true },
+        { id: 'other-league', name: 'New League', setupComplete: false },
+      ],
+    });
+    expect(calls.some((c) => c.table === 'league_staff')).toBe(false);
+  });
+
+  it('gives a league admin only the leagues they hold an admin seat in', async () => {
+    const { db, calls } = importDb({
+      'user_profiles.select': { data: { is_platform_admin: false } },
+      'league_staff.select': { data: [{ league_id: LEAGUE_ID }] },
+      'leagues.select': { data: [leagueRows[0]] },
+    });
+    await expect(listImportLeagues(db, ACTOR)).resolves.toMatchObject({ ok: true, data: [{ id: LEAGUE_ID }] });
+    expect(calls.find((c) => c.table === 'league_staff')?.filters).toEqual({
+      user_id: ACTOR,
+      is_active: true,
+      role: 'league_admin',
+    });
+    expect(calls.find((c) => c.table === 'leagues')?.filters).toEqual({ id: [LEAGUE_ID] });
+  });
+
+  it('gives someone with no admin seat no leagues', async () => {
+    const { db } = importDb({
+      'user_profiles.select': { data: { is_platform_admin: false } },
+      'league_staff.select': { data: [] },
+    });
+    await expect(listImportLeagues(db, ACTOR)).resolves.toEqual({ ok: true, data: [] });
   });
 });

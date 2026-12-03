@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
-import { loadImportPortal } from '@/lib/services/historical-import/historical-import';
+import { listImportLeagues, loadImportPortal } from '@/lib/services/historical-import/historical-import';
 import { ImportWizardClient } from './ImportWizardClient';
 
 export const metadata: Metadata = { title: 'Import Historical Data' };
@@ -29,17 +29,23 @@ export default async function LeagueImportPage({
   });
   if (!league || !league.isLeagueAdmin) redirect('/dashboard');
 
-  const portal = await loadImportPortal(db, user.id, league.id);
+  const [portal, leagues] = await Promise.all([
+    loadImportPortal(db, user.id, league.id),
+    listImportLeagues(db, user.id),
+  ]);
   if (!portal.ok) {
     if (portal.code === 'failed') throw new Error('Unable to load the import page. Please try again.');
     redirect('/dashboard');
   }
+  if (!leagues.ok) throw new Error('Unable to load the import page. Please try again.');
 
   return (
     <ImportWizardClient
       key={league.id}
       leagueId={league.id}
       leagueName={portal.data.league.name}
+      leagues={leagues.data}
+      basePath="/league/admin/import"
       teams={portal.data.teams}
       historicalTeams={portal.data.historicalTeams}
       batches={portal.data.batches}
