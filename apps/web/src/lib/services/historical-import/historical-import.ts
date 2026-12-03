@@ -29,7 +29,7 @@ import {
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
-import { authorizeImportActor } from './authorize';
+import { authorizeImportActor, LEAGUE_NOT_SET_UP_MESSAGE, refuseUnreadyLeague } from './authorize';
 
 const IMPORTS_BUCKET = 'imports';
 
@@ -105,7 +105,7 @@ export interface ImportTeamOption {
 }
 
 export interface ImportPortalData {
-  league: { id: string; name: string };
+  league: { id: string; name: string; setupComplete: boolean };
   teams: ImportTeamOption[];
   historicalTeams: ImportTeamOption[];
   batches: ImportBatchSummary[];
@@ -404,6 +404,7 @@ async function previewPlayers(
 
 function pgErrorResult<T>(message: string): ServiceResult<T> {
   if (message.startsWith('FORBIDDEN')) return serviceError('forbidden', 'You cannot import data for this league.');
+  if (message.startsWith('LEAGUE_NOT_SET_UP')) return serviceError('conflict', LEAGUE_NOT_SET_UP_MESSAGE);
   if (message.startsWith('BATCH_NOT_COMMITTABLE')) {
     return serviceError('conflict', 'This import was already committed or undone. Start a new one.');
   }
@@ -483,13 +484,19 @@ export async function loadImportPortal(
 /** Every league, for the platform admin's league picker. */
 export async function listImportLeagues(
   db: SupabaseClient,
-): Promise<ServiceResult<{ id: string; name: string }[]>> {
-  const { data, error } = await db.from('leagues').select('id, name').order('name');
+): Promise<ServiceResult<{ id: string; name: string; setupComplete: boolean }[]>> {
+  const { data, error } = await db.from('leagues').select('id, name, setup_completed_at').order('name');
   if (error) {
     console.error('[historical-import] leagues read failed:', error);
     return serviceError('failed', GENERIC_FAILURE);
   }
-  return serviceOk((data ?? []) as { id: string; name: string }[]);
+  return serviceOk(
+    ((data ?? []) as { id: string; name: string; setup_completed_at: string | null }[]).map((league) => ({
+      id: league.id,
+      name: league.name,
+      setupComplete: league.setup_completed_at !== null,
+    })),
+  );
 }
 
 /**
@@ -511,6 +518,8 @@ export async function analyzeHistoricalImport(
 
   const access = await authorizeImportActor(db, actorUserId, leagueId);
   if (!access.ok) return access;
+  const unready = refuseUnreadyLeague(access.data);
+  if (unready) return unready;
 
   const files = input.files;
   if (files.length === 0) return serviceError('invalid', 'Choose at least one file.');
@@ -639,6 +648,8 @@ export async function previewHistoricalImport(
 
   const access = await authorizeImportActor(db, actorUserId, input.leagueId);
   if (!access.ok) return access;
+  const unready = refuseUnreadyLeague(access.data);
+  if (unready) return unready;
   const batchResult = await loadBatch(db, input.batchId, input.leagueId);
   if (!batchResult.ok) return batchResult;
   const batch = batchResult.data;
@@ -750,6 +761,8 @@ export async function commitHistoricalImport(
 
   const access = await authorizeImportActor(db, actorUserId, input.leagueId);
   if (!access.ok) return access;
+  const unready = refuseUnreadyLeague(access.data);
+  if (unready) return unready;
   const batchResult = await loadBatch(db, input.batchId, input.leagueId);
   if (!batchResult.ok) return batchResult;
   const batch = batchResult.data;

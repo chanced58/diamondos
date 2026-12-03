@@ -2,8 +2,20 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { serviceError, serviceOk, type ServiceResult } from '../result';
 
 export interface ImportActorAccess {
-  league: { id: string; name: string };
+  /** `setupComplete`: the league finished setup, the only kind history goes into. */
+  league: { id: string; name: string; setupComplete: boolean };
   isPlatformAdmin: boolean;
+}
+
+/** Why history can't go into a league that hasn't finished setup. */
+export const LEAGUE_NOT_SET_UP_MESSAGE = 'Finish setting up this league before importing its history.';
+
+/**
+ * History goes only into a league that has finished setup (the database's
+ * import_batches trigger and import functions hold the same rule).
+ */
+export function refuseUnreadyLeague(access: ImportActorAccess): ServiceResult<never> | null {
+  return access.league.setupComplete ? null : serviceError('conflict', LEAGUE_NOT_SET_UP_MESSAGE);
 }
 
 /**
@@ -18,7 +30,7 @@ export async function authorizeImportActor(
   leagueId: string,
 ): Promise<ServiceResult<ImportActorAccess>> {
   const [leagueResult, profileResult, seatResult] = await Promise.all([
-    db.from('leagues').select('id, name').eq('id', leagueId).maybeSingle(),
+    db.from('leagues').select('id, name, setup_completed_at').eq('id', leagueId).maybeSingle(),
     db.from('user_profiles').select('is_platform_admin').eq('id', actorUserId).maybeSingle(),
     db
       .from('league_staff')
@@ -38,9 +50,12 @@ export async function authorizeImportActor(
   const isPlatformAdmin =
     (profileResult.data as { is_platform_admin?: boolean } | null)?.is_platform_admin === true;
   const isLeagueAdmin = (seatResult.data ?? []).length > 0;
-  const league = leagueResult.data as { id: string; name: string } | null;
+  const league = leagueResult.data as { id: string; name: string; setup_completed_at: string | null } | null;
   if (!league || (!isPlatformAdmin && !isLeagueAdmin)) {
     return serviceError('not_found', 'League not found.');
   }
-  return serviceOk({ league: { id: league.id, name: league.name }, isPlatformAdmin });
+  return serviceOk({
+    league: { id: league.id, name: league.name, setupComplete: league.setup_completed_at !== null },
+    isPlatformAdmin,
+  });
 }

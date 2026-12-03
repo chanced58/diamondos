@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(26);
+SELECT plan(31);
 
 -- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
 -- 4 league manager of L.
@@ -14,9 +14,11 @@ UPDATE public.user_profiles SET is_platform_admin = true
 WHERE id = 'd1000000-0000-4000-8000-000000000002';
 
 -- League L with team T; league L2 with team T2 and a player P2 in L2 only.
-INSERT INTO public.leagues (id, name, slug, created_by) VALUES
-  ('d2000000-0000-4000-8000-000000000001', 'History League', 'history-league-test', 'd1000000-0000-4000-8000-000000000001'),
-  ('d2000000-0000-4000-8000-000000000002', 'Other League', 'history-other-league-test', 'd1000000-0000-4000-8000-000000000001');
+-- L and L2 have finished setup; L3 has not.
+INSERT INTO public.leagues (id, name, slug, created_by, setup_completed_at) VALUES
+  ('d2000000-0000-4000-8000-000000000001', 'History League', 'history-league-test', 'd1000000-0000-4000-8000-000000000001', now()),
+  ('d2000000-0000-4000-8000-000000000002', 'Other League', 'history-other-league-test', 'd1000000-0000-4000-8000-000000000001', now()),
+  ('d2000000-0000-4000-8000-000000000003', 'Unready League', 'history-unready-league-test', 'd1000000-0000-4000-8000-000000000001', NULL);
 
 INSERT INTO public.league_staff (league_id, user_id, role) VALUES
   ('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001', 'league_admin'),
@@ -221,6 +223,40 @@ SELECT is(
     WHERE service = 'home_team:d2000000-0000-4000-8000-000000000001' AND external_id = 'syn:ada king@comets'),
   0,
   'and remembers none of its matches');
+
+-- ── Only a league that has finished setup takes history ─────────────────────
+SELECT throws_ok(
+  $$ INSERT INTO public.import_batches (league_id, source_platform, file_name, created_by)
+     VALUES ('d2000000-0000-4000-8000-000000000003', 'home_team', 'early.csv', 'd1000000-0000-4000-8000-000000000002') $$,
+  '55000', 'LEAGUE_NOT_SET_UP', 'no import batch for a league that has not finished setup');
+
+INSERT INTO public.import_batches (id, league_id, source_platform, file_name, status, created_by)
+VALUES ('d6000000-0000-4000-8000-000000000004', 'd2000000-0000-4000-8000-000000000002', 'home_team',
+        'other.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002');
+-- The league's setup is undone after the batch was made.
+UPDATE public.leagues SET setup_completed_at = NULL WHERE id = 'd2000000-0000-4000-8000-000000000002';
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000004',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000002')),
+       '[]'::jsonb, '{}'::jsonb) $$,
+  '55000', 'LEAGUE_NOT_SET_UP', 'a commit into a league that is not set up is refused');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_create_historical_opponent_team('d2000000-0000-4000-8000-000000000002', 'Old Expos', NULL,
+       'd1000000-0000-4000-8000-000000000002') $$,
+  '55000', 'LEAGUE_NOT_SET_UP', 'no historical team is created in a league that is not set up');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.historical_player_game_stats WHERE batch_id = 'd6000000-0000-4000-8000-000000000004'),
+  0,
+  'and nothing is written for it');
+
+SELECT lives_ok(
+  $$ SELECT public.fn_rollback_import_batch('d6000000-0000-4000-8000-000000000004',
+       'd1000000-0000-4000-8000-000000000002') $$,
+  'undo still works on a league that is not set up');
 
 -- ── Rollback ────────────────────────────────────────────────────────────────
 SELECT lives_ok(

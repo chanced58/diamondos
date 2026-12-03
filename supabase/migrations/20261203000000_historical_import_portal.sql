@@ -15,6 +15,10 @@
 --    teams the same way.
 -- 4. fn_commit_historical_import: the app's one commit call. Player stats,
 --    team stats and the batch's completion in one transaction.
+-- 5. History goes only into a league that has finished setup
+--    (leagues.setup_completed_at): a trigger refuses a new import batch for
+--    any other league, and every import write function rechecks it. Undo
+--    still works. The import may still create historical teams in the league.
 --
 -- Production held no import batches when this was written, so the functions'
 -- old fallback (player from player_external_ids) has no rows depending on it.
@@ -47,6 +51,48 @@ comment on function public.can_manage_league_import(uuid, uuid) is
 
 revoke execute on function public.can_manage_league_import(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.can_manage_league_import(uuid, uuid) to service_role;
+
+-- History goes only into a league that has finished setup.
+create or replace function public.historical_import_check_league_ready(p_league_id uuid)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not exists (
+    select 1 from public.leagues
+    where id = p_league_id and setup_completed_at is not null
+  ) then
+    raise exception 'LEAGUE_NOT_SET_UP'
+      using errcode = '55000',
+            hint = 'league_not_set_up',
+            detail = 'Finish setting up the league before importing its history.';
+  end if;
+end;
+$$;
+
+revoke execute on function public.historical_import_check_league_ready(uuid) from public, anon, authenticated;
+grant execute on function public.historical_import_check_league_ready(uuid) to service_role;
+
+create or replace function public.import_batches_require_league_setup()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.historical_import_check_league_ready(new.league_id);
+  return new;
+end;
+$$;
+
+revoke execute on function public.import_batches_require_league_setup() from public, anon, authenticated;
+
+create trigger import_batches_require_league_setup
+  before insert on public.import_batches
+  for each row execute function public.import_batches_require_league_setup();
 
 -- ── 2. Columns ───────────────────────────────────────────────────────────────
 
@@ -128,6 +174,7 @@ begin
   if not public.can_manage_league_import(p_league_id, p_actor) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
+  perform public.historical_import_check_league_ready(p_league_id);
 
   insert into public.opponent_teams (team_id, league_id, name, abbreviation, is_historical, created_by)
   values (null, p_league_id, p_name, p_abbrev, true, p_actor)
@@ -169,6 +216,7 @@ begin
   if not public.can_manage_league_import(v_league_id, p_actor) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
+  perform public.historical_import_check_league_ready(v_league_id);
 
   for v_elem in select * from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb))
   loop
@@ -289,6 +337,7 @@ begin
   if not public.can_manage_league_import(v_league_id, p_actor) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
+  perform public.historical_import_check_league_ready(v_league_id);
 
   delete from public.historical_player_game_stats where batch_id = p_batch_id;
 
@@ -403,6 +452,7 @@ begin
   if not public.can_manage_league_import(v_league_id, p_actor) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
+  perform public.historical_import_check_league_ready(v_league_id);
 
   delete from public.historical_team_game_stats where batch_id = p_batch_id;
 
@@ -505,6 +555,7 @@ begin
   if not public.can_manage_league_import(v_league_id, p_actor) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
+  perform public.historical_import_check_league_ready(v_league_id);
   if v_status not in ('previewed', 'failed') then
     raise exception 'BATCH_NOT_COMMITTABLE:%', v_status using errcode = '55000';
   end if;

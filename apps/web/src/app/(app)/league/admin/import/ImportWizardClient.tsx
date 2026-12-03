@@ -37,6 +37,8 @@ type Props = {
   teams: ImportTeamOption[];
   historicalTeams: ImportTeamOption[];
   batches: ImportBatchSummary[];
+  /** History goes only into a league that has finished setup. */
+  setupComplete: boolean;
   backHref: string;
   backLabel: string;
 };
@@ -371,7 +373,19 @@ export function ImportWizardClient(props: Props): JSX.Element {
         </div>
       )}
 
-      {step === 'upload' && (
+      {!props.setupComplete && (
+        <Card>
+          <div className="p-6 text-sm text-gray-700">
+            <p className="font-medium text-gray-900">This league hasn&apos;t finished setup.</p>
+            <p className="mt-1">
+              History can only be imported into a league that has completed its setup. Finish setting up{' '}
+              {props.leagueName}, then come back to import its past seasons.
+            </p>
+          </div>
+        </Card>
+      )}
+
+      {props.setupComplete && step === 'upload' && (
         <UploadStep
           busy={busy}
           platform={platform}

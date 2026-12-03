@@ -40,7 +40,7 @@ type Access = 'platform' | 'league_admin' | 'none';
 
 function accessResults(access: Access): Record<string, FakeResult | ((call: FakeCall) => FakeResult)> {
   return {
-    'leagues.select': { data: { id: LEAGUE_ID, name: 'Valley MSBL' } },
+    'leagues.select': { data: { id: LEAGUE_ID, name: 'Valley MSBL', setup_completed_at: '2026-01-01T00:00:00Z' } },
     'user_profiles.select': { data: { is_platform_admin: access === 'platform' } },
     'league_staff.select': { data: access === 'league_admin' ? [{ role: 'league_admin' }] : [] },
   };
@@ -92,7 +92,7 @@ describe('authorizeImportActor', () => {
     const { db } = importDb(accessResults('platform'));
     await expect(authorizeImportActor(db, ACTOR, LEAGUE_ID)).resolves.toEqual({
       ok: true,
-      data: { league: { id: LEAGUE_ID, name: 'Valley MSBL' }, isPlatformAdmin: true },
+      data: { league: { id: LEAGUE_ID, name: 'Valley MSBL', setupComplete: true }, isPlatformAdmin: true },
     });
   });
 
@@ -490,5 +490,74 @@ describe('rollbackHistoricalImport', () => {
       code: 'conflict',
     });
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('a league that has not finished setup', () => {
+  const unready = { data: { id: LEAGUE_ID, name: 'Valley MSBL', setup_completed_at: null } };
+
+  it('takes no upload, storing nothing', async () => {
+    const { db, uploads, calls } = importDb({ ...accessResults('platform'), 'leagues.select': unready });
+
+    const result = await analyzeHistoricalImport(db, ACTOR, {
+      leagueId: LEAGUE_ID,
+      sourcePlatform: 'home_team',
+      files: [{ name: 'batting.csv', bytes: BATTING }],
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'Finish setting up this league before importing its history.',
+    });
+    expect(uploads).toEqual([]);
+    expect(calls.some((c) => c.table === 'import_batches')).toBe(false);
+  });
+
+  it('refuses preview and commit', async () => {
+    const { db, rpc } = importDb({ ...leagueResults(), 'leagues.select': unready });
+    const base = { batchId: BATCH_ID, leagueId: LEAGUE_ID, ...MAPPED, mappings: mappingsFor(), seasonContext: SEASON };
+
+    await expect(previewHistoricalImport(db, ACTOR, base)).resolves.toMatchObject({ ok: false, code: 'conflict' });
+    await expect(
+      commitHistoricalImport(db, ACTOR, { ...base, teamMap: [], reconciliation: [] }),
+    ).resolves.toMatchObject({ ok: false, code: 'conflict' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps the database's refusal to the same message", async () => {
+    const { db } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { error: { message: 'LEAGUE_NOT_SET_UP' } },
+    });
+    await expect(
+      commitHistoricalImport(db, ACTOR, {
+        batchId: BATCH_ID,
+        leagueId: LEAGUE_ID,
+        ...MAPPED,
+        mappings: mappingsFor(),
+        teamMap: [
+          { sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID } },
+          { sourceTeamKey: 'rockets', target: { kind: 'new_historical', name: 'Rockets', abbreviation: null } },
+        ],
+        reconciliation: [],
+        seasonContext: SEASON,
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'Finish setting up this league before importing its history.',
+    });
+  });
+
+  it('still lets a completed import be undone', async () => {
+    const { db, rpcCall } = importDb({
+      ...leagueResults({ ...BATCH, status: 'completed' }),
+      'leagues.select': unready,
+    });
+    await expect(rollbackHistoricalImport(db, ACTOR, { batchId: BATCH_ID, leagueId: LEAGUE_ID })).resolves.toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(rpcCall('fn_rollback_import_batch')).toBeDefined();
   });
 });
