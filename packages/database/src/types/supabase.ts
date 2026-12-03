@@ -5813,6 +5813,14 @@ export type Database = {
           sequence_number: number
         }[]
       }
+      add_opponent_roster_players: {
+        Args: { p_actor: string; p_opponent_team_id: string; p_players: Json }
+        Returns: number
+      }
+      add_roster_players: {
+        Args: { p_actor: string; p_players: Json; p_team_id: string }
+        Returns: number
+      }
       admin_job_health: {
         Args: never
         Returns: {
