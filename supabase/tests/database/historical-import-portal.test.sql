@@ -1,0 +1,172 @@
+BEGIN;
+SELECT plan(19);
+
+-- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
+-- 4 league manager of L.
+INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
+SELECT ('d1000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000',
+       'history-import-' || n || '@example.test', 'authenticated', 'authenticated',
+       '{"provider":"email","providers":["email"]}'::jsonb, now(), now()
+FROM generate_series(1, 4) AS n
+ON CONFLICT (id) DO NOTHING;
+
+UPDATE public.user_profiles SET is_platform_admin = true
+WHERE id = 'd1000000-0000-4000-8000-000000000002';
+
+-- League L with team T; league L2 with team T2 and a player P2 in L2 only.
+INSERT INTO public.leagues (id, name, slug, created_by) VALUES
+  ('d2000000-0000-4000-8000-000000000001', 'History League', 'history-league-test', 'd1000000-0000-4000-8000-000000000001'),
+  ('d2000000-0000-4000-8000-000000000002', 'Other League', 'history-other-league-test', 'd1000000-0000-4000-8000-000000000001');
+
+INSERT INTO public.league_staff (league_id, user_id, role) VALUES
+  ('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001', 'league_admin'),
+  ('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000004', 'league_manager');
+
+INSERT INTO public.teams (id, name, created_by) VALUES
+  ('d3000000-0000-4000-8000-000000000001', 'History Team', 'd1000000-0000-4000-8000-000000000001'),
+  ('d3000000-0000-4000-8000-000000000002', 'Other Team', 'd1000000-0000-4000-8000-000000000001');
+
+INSERT INTO public.league_members (league_id, team_id) VALUES
+  ('d2000000-0000-4000-8000-000000000001', 'd3000000-0000-4000-8000-000000000001'),
+  ('d2000000-0000-4000-8000-000000000002', 'd3000000-0000-4000-8000-000000000002');
+
+INSERT INTO public.players (id, team_id, first_name, last_name) VALUES
+  ('d4000000-0000-4000-8000-000000000001', 'd3000000-0000-4000-8000-000000000001', 'Ada', 'Lovelace'),
+  ('d4000000-0000-4000-8000-000000000002', 'd3000000-0000-4000-8000-000000000002', 'Alan', 'Turing');
+
+INSERT INTO public.league_players (league_id, player_id) VALUES
+  ('d2000000-0000-4000-8000-000000000001', 'd4000000-0000-4000-8000-000000000001'),
+  ('d2000000-0000-4000-8000-000000000002', 'd4000000-0000-4000-8000-000000000002');
+
+-- A historical team of L2 (not usable by L).
+INSERT INTO public.opponent_teams (id, team_id, league_id, name, is_historical)
+VALUES ('d5000000-0000-4000-8000-000000000002', NULL, 'd2000000-0000-4000-8000-000000000002', 'Old Other', true);
+
+INSERT INTO public.import_batches (id, league_id, source_platform, file_name, status, created_by)
+VALUES ('d6000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000001', 'home_team',
+        'batting.csv, pitching.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002');
+
+-- ── can_manage_league_import ────────────────────────────────────────────────
+SELECT ok(public.can_manage_league_import('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001'),
+          'a league admin may import for the league');
+SELECT ok(public.can_manage_league_import('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000002'),
+          'a platform admin with no league seat may import');
+SELECT ok(NOT public.can_manage_league_import('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000003'),
+          'an outsider may not import');
+SELECT ok(NOT public.can_manage_league_import('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000004'),
+          'a league manager may not import');
+SELECT ok(NOT public.can_manage_league_import('d2000000-0000-4000-8000-000000000001', NULL),
+          'no user may not import');
+
+-- ── Historical team created by a platform admin ──────────────────────────────
+SELECT lives_ok(
+  $$ SELECT public.fn_create_historical_opponent_team('d2000000-0000-4000-8000-000000000001', 'Comets', NULL,
+       'd1000000-0000-4000-8000-000000000002') $$,
+  'a platform admin creates a historical team');
+SELECT throws_ok(
+  $$ SELECT public.fn_create_historical_opponent_team('d2000000-0000-4000-8000-000000000001', 'Rockets', NULL,
+       'd1000000-0000-4000-8000-000000000003') $$,
+  '42501', 'FORBIDDEN', 'an outsider cannot create a historical team');
+
+-- ── Player stats ─────────────────────────────────────────────────────────────
+CREATE FUNCTION pg_temp.stat_rows(p_team jsonb, p_player uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_array(
+    p_team || jsonb_build_object(
+      'externalPlayerId', 'syn:ada lovelace@comets', 'playerId', p_player,
+      'playerName', 'Ada Lovelace', 'jerseyNumber', 5, 'sourceTeam', 'Comets',
+      'seasonYear', 2009, 'seasonLabel', 'Summer 2009', 'isSeasonSummary', true, 'gamesPlayed', 17,
+      'batting', jsonb_build_object('pa', 74, 'ab', 45, 'h', 20, 'sb', 2, 'cs', 1),
+      'pitching', jsonb_build_object('g', 3, 'gs', 3, 'w', 1, 'l', 2, 'ipOuts', 19, 'bf', 33,
+                                     'h', 6, 'hr', 1, 'ibb', 0, 'sv', 0, 'svo', 0, 'cg', 0)),
+    p_team || jsonb_build_object(
+      'externalPlayerId', 'syn:zed@comets', 'playerName', 'Zed', 'sourceTeam', 'Comets',
+      'seasonYear', 2009, 'isSeasonSummary', true, 'gamesPlayed', 2,
+      'batting', jsonb_build_object('ab', 9, 'h', 2)));
+$$;
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+       'd1000000-0000-4000-8000-000000000003',
+       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'))) $$,
+  '42501', 'FORBIDDEN', 'an outsider cannot commit stats');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000002'))) $$,
+  '22023', 'TEAM_NOT_IN_LEAGUE:d3000000-0000-4000-8000-000000000002',
+  'stats cannot land on another league''s team');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.stat_rows(jsonb_build_object('opponentTeamId', 'd5000000-0000-4000-8000-000000000002'))) $$,
+  '22023', 'TEAM_NOT_IN_LEAGUE:d5000000-0000-4000-8000-000000000002',
+  'stats cannot land on another league''s historical team');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+       'd1000000-0000-4000-8000-000000000002', pg_temp.stat_rows('{}'::jsonb)) $$,
+  '22023', 'TEAM_NOT_MAPPED', 'every row needs a team');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'),
+                         'd4000000-0000-4000-8000-000000000002')) $$,
+  '22023', 'PLAYER_NOT_IN_LEAGUE:d4000000-0000-4000-8000-000000000002',
+  'stats cannot be matched to another league''s player');
+
+SELECT is(
+  public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+    'd1000000-0000-4000-8000-000000000002',
+    pg_temp.stat_rows(jsonb_build_object('opponentTeamId',
+      (SELECT id FROM public.opponent_teams WHERE league_id = 'd2000000-0000-4000-8000-000000000001' AND name = 'Comets')),
+      'd4000000-0000-4000-8000-000000000001')),
+  '{"inserted": 2, "skipped": 0, "total": 2, "linked": 1}'::jsonb,
+  'a platform admin commits a merged batting and pitching season line');
+
+SELECT results_eq(
+  $$ SELECT player_id, source_team_label, games_played, bat_sb, bat_cs, pit_g, pit_gs, pit_w, pit_l,
+            pit_ip_outs, pit_bf, pit_hr
+       FROM public.historical_player_game_stats
+      WHERE batch_id = 'd6000000-0000-4000-8000-000000000001' AND external_player_id = 'syn:ada lovelace@comets' $$,
+  $$ VALUES ('d4000000-0000-4000-8000-000000000001'::uuid, 'Comets'::text, 17::smallint, 2::smallint, 1::smallint,
+             3::smallint, 3::smallint, 1::smallint, 2::smallint, 19::smallint, 33::smallint, 1::smallint) $$,
+  'the new batting and pitching columns are stored with the matched player');
+
+SELECT is(
+  (SELECT player_id FROM public.historical_player_game_stats
+    WHERE batch_id = 'd6000000-0000-4000-8000-000000000001' AND external_player_id = 'syn:zed@comets'),
+  NULL::uuid,
+  'a history-only player keeps no player record');
+
+SELECT is(
+  (SELECT player_id FROM public.player_external_ids
+    WHERE service = 'home_team:d2000000-0000-4000-8000-000000000001' AND external_id = 'syn:ada lovelace@comets'),
+  'd4000000-0000-4000-8000-000000000001'::uuid,
+  'the match is remembered for the next import');
+
+-- Re-committing as history only replaces the rows and leaves the earlier link alone.
+SELECT is(
+  public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000001',
+    'd1000000-0000-4000-8000-000000000001',
+    pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'))),
+  '{"inserted": 2, "skipped": 0, "total": 2, "linked": 0}'::jsonb,
+  'a league admin re-commits the batch');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.historical_player_game_stats
+    WHERE batch_id = 'd6000000-0000-4000-8000-000000000001' AND player_id IS NULL),
+  2,
+  're-committing replaces the batch''s rows, now with no matched player');
+
+-- ── Rollback ────────────────────────────────────────────────────────────────
+SELECT lives_ok(
+  $$ SELECT public.fn_rollback_import_batch('d6000000-0000-4000-8000-000000000001',
+       'd1000000-0000-4000-8000-000000000002') $$,
+  'a platform admin undoes the import');
+
+SELECT * FROM finish();
+ROLLBACK;

@@ -963,12 +963,14 @@ export type Database = {
           bat_3b: number | null
           bat_ab: number | null
           bat_bb: number | null
+          bat_cs: number | null
           bat_h: number | null
           bat_hbp: number | null
           bat_hr: number | null
           bat_pa: number | null
           bat_r: number | null
           bat_rbi: number | null
+          bat_sb: number | null
           bat_sf: number | null
           bat_sh: number | null
           bat_so: number | null
@@ -989,20 +991,31 @@ export type Database = {
           opponent_team_id: string | null
           pit_balls: number | null
           pit_bb: number | null
+          pit_bf: number | null
+          pit_cg: number | null
           pit_er: number | null
+          pit_g: number | null
+          pit_gs: number | null
           pit_h: number | null
           pit_hbp: number | null
+          pit_hr: number | null
+          pit_ibb: number | null
           pit_ip_outs: number | null
+          pit_l: number | null
           pit_pitches: number | null
           pit_r: number | null
           pit_so: number | null
           pit_strikes: number | null
+          pit_sv: number | null
+          pit_svo: number | null
+          pit_w: number | null
           pit_wp: number | null
           player_id: string | null
           player_name: string
           season_id: string | null
           season_label: string | null
           season_year: number
+          source_team_label: string | null
           team_id: string | null
         }
         Insert: {
@@ -1010,12 +1023,14 @@ export type Database = {
           bat_3b?: number | null
           bat_ab?: number | null
           bat_bb?: number | null
+          bat_cs?: number | null
           bat_h?: number | null
           bat_hbp?: number | null
           bat_hr?: number | null
           bat_pa?: number | null
           bat_r?: number | null
           bat_rbi?: number | null
+          bat_sb?: number | null
           bat_sf?: number | null
           bat_sh?: number | null
           bat_so?: number | null
@@ -1036,20 +1051,31 @@ export type Database = {
           opponent_team_id?: string | null
           pit_balls?: number | null
           pit_bb?: number | null
+          pit_bf?: number | null
+          pit_cg?: number | null
           pit_er?: number | null
+          pit_g?: number | null
+          pit_gs?: number | null
           pit_h?: number | null
           pit_hbp?: number | null
+          pit_hr?: number | null
+          pit_ibb?: number | null
           pit_ip_outs?: number | null
+          pit_l?: number | null
           pit_pitches?: number | null
           pit_r?: number | null
           pit_so?: number | null
           pit_strikes?: number | null
+          pit_sv?: number | null
+          pit_svo?: number | null
+          pit_w?: number | null
           pit_wp?: number | null
           player_id?: string | null
           player_name: string
           season_id?: string | null
           season_label?: string | null
           season_year: number
+          source_team_label?: string | null
           team_id?: string | null
         }
         Update: {
@@ -1057,12 +1083,14 @@ export type Database = {
           bat_3b?: number | null
           bat_ab?: number | null
           bat_bb?: number | null
+          bat_cs?: number | null
           bat_h?: number | null
           bat_hbp?: number | null
           bat_hr?: number | null
           bat_pa?: number | null
           bat_r?: number | null
           bat_rbi?: number | null
+          bat_sb?: number | null
           bat_sf?: number | null
           bat_sh?: number | null
           bat_so?: number | null
@@ -1083,20 +1111,31 @@ export type Database = {
           opponent_team_id?: string | null
           pit_balls?: number | null
           pit_bb?: number | null
+          pit_bf?: number | null
+          pit_cg?: number | null
           pit_er?: number | null
+          pit_g?: number | null
+          pit_gs?: number | null
           pit_h?: number | null
           pit_hbp?: number | null
+          pit_hr?: number | null
+          pit_ibb?: number | null
           pit_ip_outs?: number | null
+          pit_l?: number | null
           pit_pitches?: number | null
           pit_r?: number | null
           pit_so?: number | null
           pit_strikes?: number | null
+          pit_sv?: number | null
+          pit_svo?: number | null
+          pit_w?: number | null
           pit_wp?: number | null
           player_id?: string | null
           player_name?: string
           season_id?: string | null
           season_label?: string | null
           season_year?: number
+          source_team_label?: string | null
           team_id?: string | null
         }
         Relationships: [
@@ -1162,6 +1201,7 @@ export type Database = {
           season_id: string | null
           season_label: string | null
           season_year: number
+          source_team_label: string | null
           team_id: string | null
           team_stats: Json
           ties: number | null
@@ -1184,6 +1224,7 @@ export type Database = {
           season_id?: string | null
           season_label?: string | null
           season_year: number
+          source_team_label?: string | null
           team_id?: string | null
           team_stats?: Json
           ties?: number | null
@@ -1206,6 +1247,7 @@ export type Database = {
           season_id?: string | null
           season_label?: string | null
           season_year?: number
+          source_team_label?: string | null
           team_id?: string | null
           team_stats?: Json
           ties?: number | null
@@ -6002,6 +6044,14 @@ export type Database = {
         Args: { p_team_id: string; p_user_id: string }
         Returns: Database["public"]["Enums"]["team_role"]
       }
+      historical_import_check_team: {
+        Args: {
+          p_league_id: string
+          p_opponent_team_id: string
+          p_team_id: string
+        }
+        Returns: undefined
+      }
       is_channel_member: {
         Args: { p_channel_id: string; p_user_id: string }
         Returns: boolean
@@ -6069,6 +6119,10 @@ export type Database = {
       }
       can_league_use_field: {
         Args: { p_league_id: string; p_field_id: string }
+        Returns: boolean
+      }
+      can_manage_league_import: {
+        Args: { p_league_id: string; p_user_id: string }
         Returns: boolean
       }
       can_manage_league_placeholder: {

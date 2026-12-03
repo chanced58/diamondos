@@ -16,21 +16,6 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = SupabaseClient<any>;
 
-export type ImportBatchRow = {
-  id: string;
-  league_id: string;
-  source_platform: string;
-  file_name: string;
-  status: string;
-  detected_categories: string[];
-  confirmed_categories: string[];
-  counts: Record<string, unknown>;
-  error_log: unknown[];
-  created_by: string | null;
-  created_at: string;
-  committed_at: string | null;
-};
-
 /** Raw historical_player_game_stats row (snake_case from Postgres). */
 interface RawPlayerStatRow {
   player_id: string | null;
@@ -83,20 +68,6 @@ const hasBatting = (c: BattingCounts) => (c.pa ?? 0) > 0 || (c.ab ?? 0) > 0;
 const hasPitching = (c: PitchingCounts) => (c.ipOuts ?? 0) > 0 || (c.pitches ?? 0) > 0;
 const hasFielding = (c: FieldingCounts) =>
   (c.po ?? 0) > 0 || (c.a ?? 0) > 0 || (c.e ?? 0) > 0;
-
-/** List a league's import batches, newest first. */
-export async function getImportBatches(
-  supabase: AnyClient,
-  leagueId: string,
-): Promise<ImportBatchRow[]> {
-  const { data, error } = await supabase
-    .from('import_batches')
-    .select('*')
-    .eq('league_id', leagueId)
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as ImportBatchRow[];
-}
 
 /**
  * Imported per-player stats grouped by player + season, with each group's
