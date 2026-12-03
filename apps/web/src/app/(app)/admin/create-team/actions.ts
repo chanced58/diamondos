@@ -145,5 +145,5 @@ export async function createTeamAction(_prevState: string | null | undefined, fo
   });
   if (cmError) return `Channel member insert failed: ${cmError.message}`;
 
-  redirect(`/teams/${team.id}/roster`);
+  redirect(`/teams/${team.id}/roster/add?new=1`);
 }

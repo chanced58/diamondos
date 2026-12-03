@@ -59,8 +59,18 @@ export async function removeLeagueStaffAction(leagueId: string, staffId: string)
   return run((db, userId) => removeLeagueStaff(db, userId, { leagueId, staffId }));
 }
 
-export async function createLeagueManagedTeamAction(leagueId: string, name: string, divisionId?: string): Promise<string | null> {
-  return run((db, userId) => createLeagueManagedTeam(db, userId, { leagueId, name, divisionId }));
+export async function createLeagueManagedTeamAction(
+  leagueId: string,
+  name: string,
+  divisionId?: string,
+): Promise<{ error: string } | { teamId: string }> {
+  let teamId = '';
+  const error = await run(async (db, userId) => {
+    const result = await createLeagueManagedTeam(db, userId, { leagueId, name, divisionId });
+    if (result.ok) teamId = result.data.teamId;
+    return result;
+  });
+  return error ? { error } : { teamId };
 }
 
 export async function setLeagueSchedulesGamesAction(leagueId: string, schedulesGames: boolean): Promise<string | null> {

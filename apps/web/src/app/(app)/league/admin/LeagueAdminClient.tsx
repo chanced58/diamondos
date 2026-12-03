@@ -210,7 +210,7 @@ export function LeagueAdminClient({
         })
         .select('id')
         .single();
-      if (insertError) { setErrorMsg(insertError.message); return; }
+      if (insertError) { setErrorMsg(insertError.message); setSaving(false); return; }
 
       // Also add it as a league member
       const { error: memberError } = await supabase
@@ -223,6 +223,7 @@ export function LeagueAdminClient({
         // Clean up the orphaned opponent team
         await supabase.from('opponent_teams').delete().eq('id', newTeam.id);
         setErrorMsg(memberError.message);
+        setSaving(false);
         return;
       }
 
@@ -230,9 +231,11 @@ export function LeagueAdminClient({
       setNewOpponentAbbreviation('');
       setNewOpponentCity('');
       setNewOpponentState('');
-      router.refresh();
-    } finally {
+      // Stay in the saving state through the navigation so the form can't be submitted twice.
+      router.push(`/league/admin/opponent-teams/${newTeam.id}/add?leagueId=${encodeURIComponent(leagueId)}&new=1`);
+    } catch (err) {
       setSaving(false);
+      throw err;
     }
   }
 
@@ -242,13 +245,15 @@ export function LeagueAdminClient({
     setSaving(true);
     setErrorMsg(null);
     try {
-      const error = await createLeagueManagedTeamAction(leagueId, newManagedTeamName.trim(), newManagedTeamDivision || undefined);
-      if (error) { setErrorMsg(error); return; }
+      const result = await createLeagueManagedTeamAction(leagueId, newManagedTeamName.trim(), newManagedTeamDivision || undefined);
+      if ('error' in result) { setErrorMsg(result.error); setSaving(false); return; }
       setNewManagedTeamName('');
       setNewManagedTeamDivision('');
-      router.refresh();
-    } finally {
+      // Stay in the saving state through the navigation so the form can't be submitted twice.
+      router.push(`/league/admin/teams/${result.teamId}/add?leagueId=${encodeURIComponent(leagueId)}&new=1`);
+    } catch (err) {
       setSaving(false);
+      throw err;
     }
   }
 
@@ -504,9 +509,13 @@ export function LeagueAdminClient({
                 {teams.map((t) => (
                   <tr key={t.id} className={t.isActive ? '' : 'opacity-60'}>
                     <td className="py-3">
-                      {t.isOpponentTeam ? (
+                      {t.isOpponentTeam || isAdmin ? (
                         <Link
-                          href={`/league/admin/opponent-teams/${t.teamId}?leagueId=${encodeURIComponent(leagueId)}`}
+                          href={
+                            t.isOpponentTeam
+                              ? `/league/admin/opponent-teams/${t.teamId}?leagueId=${encodeURIComponent(leagueId)}`
+                              : `/league/admin/teams/${t.teamId}?leagueId=${encodeURIComponent(leagueId)}`
+                          }
                           className="font-medium text-brand-700 hover:underline"
                         >
                           {t.teamName}
