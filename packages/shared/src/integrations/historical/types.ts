@@ -2,16 +2,17 @@
  * League historical-data import — adapter + normalized-row contract.
  *
  * A separate contract from the training-session `IntegrationAdapter` (this
- * imports rosters + box scores into the league's history, not training rows).
- * Adapters are PURE — no network, no DB — so they run in the browser for the
- * preview step, in the edge function for large files, and in unit tests.
+ * imports a league's past seasons, not training rows). Adapters are PURE — no
+ * network, no DB — so they run in the browser, on the server and in unit tests.
  *
- * The first adapter targets GameChanger "Home Team". A generic mapping engine
- * (mapping-engine.ts) sits underneath: the confirmation UI edits a
- * source-column → internal-field map, so a new platform only needs a new
- * adapter + `defaultMapping`.
+ * Each uploaded file is classified on its own (a batting file and a pitching
+ * file reuse headers like H, R and SO with different meanings), gets its own
+ * source-column → internal-field mapping, and may cover every team in the
+ * league through a Team column. `buildPlayerStatImport` (player-stat-import.ts)
+ * then merges a player's batting and pitching lines for the same team.
  */
 
+/** Platforms the importer reads. The id is stored in `import_batches.source_platform`. */
 export type HistoricalImportPlatform = 'home_team';
 
 export type HistoricalCategory = 'rosters' | 'player_stats' | 'team_stats';
@@ -22,19 +23,36 @@ export const HISTORICAL_CATEGORIES: readonly HistoricalCategory[] = [
   'team_stats',
 ];
 
-/** A source-column → internal-field map for one category. */
+/**
+ * What a player-stats file holds. Decides which alias table proposes its
+ * mapping: in a batting file "H" is hits, in a pitching file hits allowed.
+ * `mixed` is one file carrying both, with distinct pitching headers (HA, RA…).
+ */
+export type HistoricalStatKind = 'batting' | 'pitching' | 'mixed';
+
+/** A source-column → internal-field map for one file. */
 export type ColumnMapping = Record<string, string>;
 
-/** Per-category column mappings. */
-export type CategoryMappings = Partial<Record<HistoricalCategory, ColumnMapping>>;
+/** One uploaded file after parsing and classification. */
+export interface ParsedImportFile {
+  fileName: string;
+  category: HistoricalCategory;
+  /** Set for player_stats files only. */
+  statKind: HistoricalStatKind | null;
+  columns: string[];
+  rows: Record<string, string>[];
+}
 
-/** Output of parsing the uploaded file(s): the raw rows + headers per category. */
+export interface SkippedImportFile {
+  fileName: string;
+  reason: string;
+}
+
+/** Output of parsing the uploaded files. */
 export interface ParsedSource {
+  files: ParsedImportFile[];
+  skippedFiles: SkippedImportFile[];
   detectedCategories: HistoricalCategory[];
-  /** Header columns per detected category, for the mapping UI. */
-  columnsByCategory: Partial<Record<HistoricalCategory, string[]>>;
-  /** Raw string rows per detected category. */
-  rawRows: Partial<Record<HistoricalCategory, Record<string, string>[]>>;
 }
 
 export interface NormalizedRosterRow {
@@ -53,11 +71,17 @@ export interface BattingCounts {
   pa?: number; ab?: number; r?: number; h?: number;
   '2b'?: number; '3b'?: number; hr?: number; rbi?: number;
   bb?: number; so?: number; hbp?: number; sf?: number; sh?: number;
+  sb?: number; cs?: number;
 }
 
 export interface PitchingCounts {
-  ipOuts?: number; pitches?: number; strikes?: number; balls?: number;
-  h?: number; r?: number; er?: number; bb?: number; so?: number;
+  /** Games pitched (a season line's G in a pitching file). */
+  g?: number; gs?: number; cg?: number;
+  w?: number; l?: number; sv?: number; svo?: number;
+  ipOuts?: number; bf?: number;
+  pitches?: number; strikes?: number; balls?: number;
+  h?: number; r?: number; er?: number; hr?: number;
+  bb?: number; ibb?: number; so?: number;
   hbp?: number; wp?: number;
 }
 
@@ -65,20 +89,40 @@ export interface FieldingCounts {
   po?: number; a?: number; e?: number;
 }
 
+/**
+ * Rate stats as the source file printed them. Never stored: the importer
+ * recomputes them from the counts and flags rows that disagree, which catches
+ * a column mapped to the wrong field.
+ */
+export interface PublishedRates {
+  avg?: number;
+  whip?: number;
+}
+
 export interface NormalizedPlayerGameStatRow {
   externalPlayerId: string | null;
   externalGameId: string | null;
   playerName: string;
+  firstName: string;
+  lastName: string;
+  /** A parenthetical the source put after the name, e.g. "Coach". */
+  nameNote: string | null;
   jerseyNumber: number | null;
+  /** The team as the file names it, cleaned (null when the file has no team column). */
+  sourceTeam: string | null;
+  /** The file marked the team with an asterisk ("Dodgers*"). */
+  sourceTeamMarked: boolean;
   seasonYear: number;
   seasonLabel: string | null;
   gameDate: string | null; // YYYY-MM-DD; null for season-summary rows
   opponentLabel: string | null;
   isSeasonSummary: boolean;
-  gamesPlayed: number;
+  /** Games played from the row's G/GP column, null when it has none. */
+  gamesPlayed: number | null;
   batting?: BattingCounts;
   pitching?: PitchingCounts;
   fielding?: FieldingCounts;
+  published?: PublishedRates;
 }
 
 export interface NormalizedTeamGameStatRow {
@@ -103,32 +147,38 @@ export interface HistoricalImportFile {
   bytes: Uint8Array | string;
 }
 
+export interface HistoricalSeasonContext {
+  seasonYear: number;
+  seasonLabel: string | null;
+}
+
+/** internalField → accepted source-header aliases. Matched case- and
+ *  punctuation-insensitively against a file's headers to propose its mapping. */
+export type FieldAliasTable = Record<string, string[]>;
+
 /**
  * Pure adapter for one source platform.
  *
- *   files → detectAndParse() → ParsedSource
- *         → (admin confirms category mapping)
+ *   files → detectAndParse() → ParsedSource (one entry per file)
+ *         → aliasesFor(file) proposes each file's mapping; the admin corrects it
  *         → normalize{Roster,PlayerStat,TeamStat}(rawRow, mapping) → normalized row
  */
-/** internalField → accepted source-header aliases, per category. Aliases are
- *  matched loosely (case/punctuation-insensitive) against actual file headers
- *  to propose a starting mapping the admin can then correct. */
-export type FieldAliases = Partial<Record<HistoricalCategory, Record<string, string[]>>>;
-
 export interface HistoricalImportAdapter {
   readonly platform: HistoricalImportPlatform;
-  /** Alias table used to auto-propose the source-column → internal-field map. */
-  readonly fieldAliases: FieldAliases;
   detectAndParse(files: HistoricalImportFile[]): ParsedSource;
+  /** Alias table that proposes a file's mapping. */
+  aliasesFor(category: HistoricalCategory, statKind: HistoricalStatKind | null): FieldAliasTable;
+  /** Every internal field a file of this category can map a column to. */
+  fieldOptions(category: HistoricalCategory): string[];
   normalizeRoster(row: Record<string, string>, mapping: ColumnMapping): NormalizedRosterRow | null;
   normalizePlayerStat(
     row: Record<string, string>,
     mapping: ColumnMapping,
-    seasonContext: { seasonYear: number; seasonLabel: string | null },
+    seasonContext: HistoricalSeasonContext,
   ): NormalizedPlayerGameStatRow | null;
   normalizeTeamStat(
     row: Record<string, string>,
     mapping: ColumnMapping,
-    seasonContext: { seasonYear: number; seasonLabel: string | null },
+    seasonContext: HistoricalSeasonContext,
   ): NormalizedTeamGameStatRow | null;
 }

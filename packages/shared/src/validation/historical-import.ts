@@ -3,86 +3,88 @@ import { z } from 'zod';
 /**
  * Validation for the league historical-data import flow. Raw rows arrive as
  * loose strings (validated leniently at the parse boundary); the action inputs
- * below are the strict contracts the server actions enforce before touching the
+ * below are the strict contracts the server enforces before touching the
  * database.
  */
 
 export const historicalImportPlatformSchema = z.enum(['home_team']);
 export const historicalCategorySchema = z.enum(['rosters', 'player_stats', 'team_stats']);
 
-/** Phase A: which league + platform is being imported (the file rides in FormData). */
+/** Phase A: which league + platform is being imported (the files ride in FormData). */
 export const analyzeImportInputSchema = z.object({
   leagueId: z.string().uuid(),
   sourcePlatform: historicalImportPlatformSchema,
 });
 export type AnalyzeImportInput = z.infer<typeof analyzeImportInputSchema>;
 
-/** A single player reconciliation decision from the admin. */
-export const reconcileDecisionSchema = z
-  .object({
-    action: z.enum(['match', 'create', 'skip']),
-    externalPlayerId: z.string().nullable().optional(),
-    // For action='match':
-    playerId: z.string().uuid().optional(),
-    // For action='create':
-    firstName: z.string().max(50).optional(),
-    lastName: z.string().max(50).optional(),
-    jerseyNumber: z.number().int().min(0).max(99).nullable().optional(),
-    primaryPosition: z.string().optional(),
-    bats: z.string().optional(),
-    throws: z.string().optional(),
-    dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-    graduationYear: z.number().int().min(1900).max(2100).nullable().optional(),
-    teamId: z.string().uuid().nullable().optional(),
-    confidence: z.string().optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (val.action === 'match' && !val.playerId) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'playerId required for match', path: ['playerId'] });
-    }
-    if (val.action === 'create' && !val.lastName) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'lastName required for create', path: ['lastName'] });
-    }
-  });
+/**
+ * What to do with one source player. `match` links their stats to an existing
+ * league player; `history_only` keeps the stats under the source name with no
+ * player record (the default for players who aren't in the league today).
+ */
+export const reconcileDecisionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('match'),
+    externalPlayerId: z.string().min(1).max(300),
+    playerId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal('history_only'),
+    externalPlayerId: z.string().min(1).max(300),
+  }),
+]);
 export type ReconcileDecision = z.infer<typeof reconcileDecisionSchema>;
 
-/** Per-category source-column → internal-field mapping. */
-export const categoryMappingsSchema = z.record(
-  historicalCategorySchema,
-  z.record(z.string(), z.string()),
-);
+/** Per-file source-column → internal-field mapping, keyed by file name. */
+export const fileMappingsSchema = z.record(z.string().max(255), z.record(z.string().max(100), z.string().max(60)));
 
 export const seasonContextSchema = z.object({
   seasonYear: z.number().int().min(1900).max(2100),
-  seasonLabel: z.string().max(60).nullable(),
+  seasonLabel: z.string().trim().max(60).nullable(),
 });
 export type SeasonContext = z.infer<typeof seasonContextSchema>;
 
 /**
- * The team a single import belongs to. A Home Team export covers one team's
- * history: either an existing platform team in the league, an existing
- * league-owned opponent team, or a new historical opponent team to create.
+ * Where a team named in the files lands: an existing platform team in the
+ * league, an existing league-owned opponent team, or a new historical team.
  */
 export const subjectTeamSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('team'), teamId: z.string().uuid() }),
   z.object({ kind: z.literal('opponent'), opponentTeamId: z.string().uuid() }),
   z.object({
     kind: z.literal('new_historical'),
-    name: z.string().min(1).max(100),
-    abbreviation: z.string().max(10).nullable().optional(),
+    name: z.string().trim().min(1).max(100),
+    abbreviation: z.string().trim().max(10).nullable().optional(),
   }),
 ]);
 export type SubjectTeam = z.infer<typeof subjectTeamSchema>;
 
-/** Phase B: the confirmed mapping + reconciliation, committed to the DB. */
+/** One source team's destination, keyed by `sourceTeamKey` ('' = rows with no team). */
+export const teamMapEntrySchema = z.object({
+  sourceTeamKey: z.string().max(100),
+  target: subjectTeamSchema,
+});
+export type TeamMapEntry = z.infer<typeof teamMapEntrySchema>;
+
+/** Between A and B: rebuild the preview (teams, players, checks) from edited mappings. */
+export const previewImportInputSchema = z.object({
+  batchId: z.string().uuid(),
+  leagueId: z.string().uuid(),
+  includedFiles: z.array(z.string().min(1).max(255)).min(1, 'Choose at least one file to import.').max(50),
+  mappings: fileMappingsSchema,
+  seasonContext: seasonContextSchema,
+});
+export type PreviewImportInput = z.infer<typeof previewImportInputSchema>;
+
+/** Phase B: the confirmed files, mappings, teams and players, committed to the DB. */
 export const commitImportInputSchema = z.object({
   batchId: z.string().uuid(),
   leagueId: z.string().uuid(),
-  confirmedCategories: z.array(historicalCategorySchema).min(1),
-  mapping: categoryMappingsSchema,
-  reconciliation: z.array(reconcileDecisionSchema),
+  includedFiles: z.array(z.string().min(1).max(255)).min(1).max(50),
+  mappings: fileMappingsSchema,
+  teamMap: z.array(teamMapEntrySchema).max(500),
+  reconciliation: z.array(reconcileDecisionSchema).max(20000),
   seasonContext: seasonContextSchema,
-  subjectTeam: subjectTeamSchema,
 });
 export type CommitImportInput = z.infer<typeof commitImportInputSchema>;
 

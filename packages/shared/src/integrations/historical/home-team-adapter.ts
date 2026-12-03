@@ -1,111 +1,188 @@
 /**
- * GameChanger "Home Team" import adapter.
+ * Home Team Online import adapter.
  *
- * The first concrete adapter. It classifies each uploaded CSV/XML file into a
- * category by its header signature, then normalizes rows through an
- * admin-editable column mapping (seeded from `fieldAliases`). Because the
- * confirmation UI lets the admin correct the mapping, auto-detection only needs
- * to be a good starting point — not perfect.
+ * Home Team Online league sites export a season's stats as separate batting
+ * and pitching CSVs covering every team in the league:
  *
- * NOTE: finalize the alias tables against a real Home Team export dropped into
- * __fixtures__/ (tracked as the plan's open item). Pitching files that reuse
- * batting-style headers (H, R, BB, SO) may need manual remapping in the UI;
- * batting aliases win those collisions by default.
+ *   No,Name,Team,G,PA,AB,R,H,2B,3B,HR,RBI,HBP,BB,SO,SacB,SacF,SB,CS,AVG,OBP,SLG,OPS
+ *   No,Name,Team,G,GS,CG,W,L,SV,SVO,INN,BF,H,R,ER,HR,HBP,BB,IBB,SO,WHIP,WP,OBA,ERA
+ *
+ * Names are "Last, First" (sometimes one word, sometimes with a note such as
+ * "(Coach)"), the jersey number may be blank, a team may carry an asterisk, and
+ * INN is baseball notation (6.1 = 6⅓). Each file is classified on its own and
+ * gets the alias table for its kind, since the two files reuse H, R, HR, BB, SO
+ * and HBP with different meanings. Derived columns (AVG, OBP, SLG, OPS, ERA,
+ * OBA) are not imported; AVG and WHIP map to check fields that the importer
+ * compares against its own arithmetic.
+ *
+ * The same adapter reads the single-game files DiamondOS's game export writes
+ * (`home-team-export.ts`): one file with batting and pitching side by side,
+ * pitching under distinct headers (HA, RA, BBA, KA, HBPP).
  */
 import type {
   HistoricalImportAdapter,
   HistoricalImportFile,
   HistoricalCategory,
+  HistoricalStatKind,
   ColumnMapping,
-  FieldAliases,
+  FieldAliasTable,
+  ParsedImportFile,
   ParsedSource,
+  SkippedImportFile,
   NormalizedRosterRow,
   NormalizedPlayerGameStatRow,
   NormalizedTeamGameStatRow,
   BattingCounts,
   PitchingCounts,
   FieldingCounts,
+  PublishedRates,
+  HistoricalSeasonContext,
 } from './types';
 import { applyMapping, normalizeHeader } from './mapping-engine';
-import { parseName } from './player-matching';
+import { cleanSourceName, cleanSourceTeam, parseName } from './player-matching';
 import { parseCSV, csvHeaders, detectFileKind } from './parse';
 
-const FIELD_ALIASES: FieldAliases = {
-  rosters: {
-    externalPlayerId: ['playerid', 'id'],
-    firstName: ['first', 'firstname'],
-    lastName: ['last', 'lastname'],
-    fullName: ['name', 'player', 'playername'],
-    jerseyNumber: ['number', 'jersey', 'uni', 'no'],
-    primaryPosition: ['position', 'pos', 'primaryposition'],
-    bats: ['bats', 'b'],
-    throws: ['throws', 't'],
-    dateOfBirth: ['dob', 'birthdate', 'birthday', 'dateofbirth'],
-    graduationYear: ['gradyear', 'graduationyear', 'class'],
-  },
-  player_stats: {
-    externalPlayerId: ['playerid', 'id'],
-    fullName: ['name', 'player', 'playername'],
-    firstName: ['first', 'firstname'],
-    lastName: ['last', 'lastname'],
-    jerseyNumber: ['number', 'jersey', 'uni', 'no'],
-    externalGameId: ['gameid'],
-    gameDate: ['date', 'gamedate'],
-    opponentLabel: ['opponent', 'opp', 'vs'],
-    gamesPlayed: ['gp', 'g', 'gamesplayed'],
-    bat_pa: ['pa', 'plateappearances'],
-    bat_ab: ['ab', 'atbats'],
-    bat_r: ['r', 'runs'],
-    bat_h: ['h', 'hits'],
-    bat_2b: ['2b', 'doubles'],
-    bat_3b: ['3b', 'triples'],
-    bat_hr: ['hr', 'homeruns'],
-    bat_rbi: ['rbi', 'rbis'],
-    bat_bb: ['bb', 'walks'],
-    bat_so: ['so', 'k', 'strikeouts'],
-    bat_hbp: ['hbp'],
-    bat_sf: ['sf', 'sacfly', 'sacrificeflies'],
-    bat_sh: ['sh', 'sac', 'sacbunt', 'sacrificehits'],
-    pit_ip: ['ip', 'inningspitched'],
-    pit_pitches: ['pitches', 'np', 'numpitches'],
-    pit_strikes: ['strikes'],
-    pit_balls: ['balls'],
-    pit_h: ['ha', 'hitsallowed'],
-    pit_r: ['ra', 'runsallowed'],
-    pit_er: ['er', 'earnedruns'],
-    pit_bb: ['bba', 'walksallowed'],
-    pit_so: ['ka', 'kp', 'strikeoutspitching'],
-    pit_hbp: ['hbpp', 'hitbatters'],
-    pit_wp: ['wp', 'wildpitches'],
-    fld_po: ['po', 'putouts'],
-    fld_a: ['a', 'assists'],
-    fld_e: ['e', 'errors'],
-  },
-  team_stats: {
-    externalGameId: ['gameid'],
-    teamName: ['team', 'teamname', 'name'],
-    gameDate: ['date', 'gamedate'],
-    opponentLabel: ['opponent', 'opp', 'vs'],
-    gamesPlayed: ['gp', 'g', 'gamesplayed'],
-    wins: ['w', 'wins'],
-    losses: ['l', 'losses'],
-    ties: ['t', 'ties'],
-    runsFor: ['rf', 'runsfor', 'rs', 'runsscored'],
-    runsAgainst: ['ra', 'runsagainst'],
-  },
+const IDENTITY_ALIASES: FieldAliasTable = {
+  externalPlayerId: ['playerid', 'id'],
+  fullName: ['name', 'player', 'playername'],
+  firstName: ['first', 'firstname'],
+  lastName: ['last', 'lastname'],
+  jerseyNumber: ['number', 'jersey', 'uni', 'no', 'num'],
+  teamName: ['team', 'teamname'],
+  externalGameId: ['gameid'],
+  gameDate: ['date', 'gamedate'],
+  opponentLabel: ['opponent', 'opp', 'vs'],
 };
 
+const FIELDING_ALIASES: FieldAliasTable = {
+  fld_po: ['po', 'putouts'],
+  fld_a: ['a', 'assists'],
+  fld_e: ['e', 'errors'],
+};
+
+const BATTING_ALIASES: FieldAliasTable = {
+  gamesPlayed: ['gp', 'g', 'gamesplayed'],
+  bat_pa: ['pa', 'plateappearances'],
+  bat_ab: ['ab', 'atbats'],
+  bat_r: ['r', 'runs'],
+  bat_h: ['h', 'hits'],
+  bat_2b: ['2b', 'doubles'],
+  bat_3b: ['3b', 'triples'],
+  bat_hr: ['hr', 'homeruns'],
+  bat_rbi: ['rbi', 'rbis'],
+  bat_bb: ['bb', 'walks'],
+  bat_so: ['so', 'k', 'strikeouts'],
+  bat_hbp: ['hbp'],
+  bat_sf: ['sf', 'sacf', 'sacfly', 'sacrificeflies'],
+  bat_sh: ['sh', 'sac', 'sacb', 'sacbunt', 'sacrificehits'],
+  bat_sb: ['sb', 'stolenbases'],
+  bat_cs: ['cs', 'caughtstealing'],
+  check_avg: ['avg', 'ba'],
+};
+
+/** Pitching columns that never collide with batting headers. */
+const PITCHING_ONLY_ALIASES: FieldAliasTable = {
+  pit_gs: ['gs', 'gamesstarted'],
+  pit_cg: ['cg', 'completegames'],
+  pit_w: ['w', 'wins'],
+  pit_l: ['l', 'losses'],
+  pit_sv: ['sv', 'saves'],
+  pit_svo: ['svo', 'saveopportunities'],
+  pit_ip: ['ip', 'inn', 'inningspitched'],
+  pit_bf: ['bf', 'tbf', 'battersfaced'],
+  pit_pitches: ['pitches', 'np', 'numpitches'],
+  pit_strikes: ['strikes'],
+  pit_balls: ['balls'],
+  pit_er: ['er', 'earnedruns'],
+  pit_ibb: ['ibb', 'intentionalwalks'],
+  pit_wp: ['wp', 'wildpitches'],
+  check_whip: ['whip'],
+};
+
+/** A pitching-only file: H, R, HR, BB, SO, HBP and G are the pitcher's. */
+const PITCHING_ALIASES: FieldAliasTable = {
+  ...PITCHING_ONLY_ALIASES,
+  pit_g: ['g', 'gp', 'app', 'appearances'],
+  pit_h: ['h', 'ha', 'hitsallowed'],
+  pit_r: ['r', 'ra', 'runsallowed'],
+  pit_hr: ['hr', 'hra', 'homerunsallowed'],
+  pit_bb: ['bb', 'bba', 'walksallowed'],
+  pit_so: ['so', 'k', 'ka', 'kp', 'strikeoutspitching'],
+  pit_hbp: ['hbp', 'hb', 'hbpp', 'hitbatters'],
+};
+
+/** Batting and pitching in one file: plain headers are batting, pitching uses distinct ones. */
+const MIXED_PITCHING_ALIASES: FieldAliasTable = {
+  ...PITCHING_ONLY_ALIASES,
+  pit_h: ['ha', 'hitsallowed'],
+  pit_r: ['ra', 'runsallowed'],
+  pit_hr: ['hra', 'homerunsallowed'],
+  pit_bb: ['bba', 'walksallowed'],
+  pit_so: ['ka', 'kp', 'strikeoutspitching'],
+  pit_hbp: ['hbpp', 'hitbatters'],
+};
+
+const PLAYER_STAT_ALIASES: Record<HistoricalStatKind, FieldAliasTable> = {
+  batting: { ...IDENTITY_ALIASES, ...BATTING_ALIASES, ...FIELDING_ALIASES },
+  pitching: { ...IDENTITY_ALIASES, ...PITCHING_ALIASES, ...FIELDING_ALIASES },
+  mixed: { ...IDENTITY_ALIASES, ...BATTING_ALIASES, ...MIXED_PITCHING_ALIASES, ...FIELDING_ALIASES },
+};
+
+const ROSTER_ALIASES: FieldAliasTable = {
+  externalPlayerId: ['playerid', 'id'],
+  firstName: ['first', 'firstname'],
+  lastName: ['last', 'lastname'],
+  fullName: ['name', 'player', 'playername'],
+  jerseyNumber: ['number', 'jersey', 'uni', 'no', 'num'],
+  primaryPosition: ['position', 'pos', 'primaryposition'],
+  bats: ['bats', 'b'],
+  throws: ['throws', 't'],
+  dateOfBirth: ['dob', 'birthdate', 'birthday', 'dateofbirth'],
+  graduationYear: ['gradyear', 'graduationyear', 'class'],
+};
+
+const TEAM_STAT_ALIASES: FieldAliasTable = {
+  externalGameId: ['gameid'],
+  teamName: ['team', 'teamname', 'name'],
+  gameDate: ['date', 'gamedate'],
+  opponentLabel: ['opponent', 'opp', 'vs'],
+  gamesPlayed: ['gp', 'g', 'gamesplayed'],
+  wins: ['w', 'wins'],
+  losses: ['l', 'losses'],
+  ties: ['t', 'ties'],
+  runsFor: ['rf', 'runsfor', 'rs', 'runsscored'],
+  runsAgainst: ['ra', 'runsagainst'],
+};
+
+/** Every field a player-stats column can map to, in mapping-dropdown order. */
+const PLAYER_STAT_FIELDS: string[] = Array.from(
+  new Set([
+    ...Object.keys(IDENTITY_ALIASES),
+    ...Object.keys(BATTING_ALIASES),
+    'pit_g',
+    ...Object.keys(PITCHING_ALIASES),
+    ...Object.keys(FIELDING_ALIASES),
+  ]),
+);
+
 const BATTING_KEYS: (keyof BattingCounts)[] = [
-  'pa', 'ab', 'r', 'h', '2b', '3b', 'hr', 'rbi', 'bb', 'so', 'hbp', 'sf', 'sh',
+  'pa', 'ab', 'r', 'h', '2b', '3b', 'hr', 'rbi', 'bb', 'so', 'hbp', 'sf', 'sh', 'sb', 'cs',
 ];
-const PITCHING_KEYS: (keyof PitchingCounts)[] = [
-  'pitches', 'strikes', 'balls', 'h', 'r', 'er', 'bb', 'so', 'hbp', 'wp',
+const PITCHING_KEYS: Exclude<keyof PitchingCounts, 'ipOuts'>[] = [
+  'g', 'gs', 'cg', 'w', 'l', 'sv', 'svo', 'bf', 'pitches', 'strikes', 'balls',
+  'h', 'r', 'er', 'hr', 'bb', 'ibb', 'so', 'hbp', 'wp',
 ];
 const FIELDING_KEYS: (keyof FieldingCounts)[] = ['po', 'a', 'e'];
 
 function coerceInt(value: string | undefined): number | undefined {
   if (value == null || value.trim() === '') return undefined;
   const n = Number.parseInt(value, 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function coerceDecimal(value: string | undefined): number | undefined {
+  if (value == null || value.trim() === '') return undefined;
+  const n = Number.parseFloat(value);
   return Number.isFinite(n) ? n : undefined;
 }
 
@@ -132,88 +209,118 @@ function normalizeDate(value: string | undefined): string | null {
   return null;
 }
 
-function headerSet(columns: string[]): Set<string> {
-  return new Set(columns.map(normalizeHeader));
+interface FileClass {
+  category: HistoricalCategory;
+  statKind: HistoricalStatKind | null;
 }
 
-function classifyFile(columns: string[]): HistoricalCategory[] {
-  const h = headerSet(columns);
+function classifyFile(columns: string[]): FileClass | null {
+  const h = new Set(columns.map(normalizeHeader));
   const hasBatting = h.has('ab') || h.has('pa');
-  const hasPitching = h.has('ip') || h.has('era') || h.has('er');
-  const hasName = h.has('name') || h.has('last') || h.has('lastname') || h.has('player');
+  const hasPitching =
+    h.has('ip') || h.has('inn') || h.has('era') || h.has('whip') || h.has('er');
+  const hasName =
+    h.has('name') || h.has('player') || h.has('last') || h.has('lastname') || h.has('playername');
   const hasTeam = h.has('team') || h.has('teamname');
   const hasRecord = (h.has('w') && h.has('l')) || h.has('wins');
 
   if (hasBatting || hasPitching) {
-    // A player stats file also carries roster identity columns.
-    return hasName ? ['player_stats', 'rosters'] : ['player_stats'];
+    const statKind: HistoricalStatKind =
+      hasBatting && hasPitching ? 'mixed' : hasBatting ? 'batting' : 'pitching';
+    return { category: 'player_stats', statKind };
   }
-  if (hasTeam && hasRecord) return ['team_stats'];
-  if (hasName) return ['rosters'];
-  return [];
+  if (hasTeam && hasRecord) return { category: 'team_stats', statKind: null };
+  if (hasName) return { category: 'rosters', statKind: null };
+  return null;
+}
+
+/** First and last name from a mapped row, with any "(Coach)"-style note split off. */
+function namesFrom(m: Record<string, string>): {
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  note: string | null;
+} {
+  const full = cleanSourceName(m.fullName ?? '');
+  const first = cleanSourceName(m.firstName ?? '');
+  const last = cleanSourceName(m.lastName ?? '');
+  let firstName = first.name;
+  let lastName = last.name;
+  if ((!firstName || !lastName) && full.name) {
+    const parsed = parseName(full.name);
+    firstName = firstName || parsed.first;
+    lastName = lastName || parsed.last;
+  }
+  return {
+    firstName,
+    lastName,
+    fullName: full.name,
+    note: full.note ?? last.note ?? first.note,
+  };
 }
 
 export const homeTeamAdapter: HistoricalImportAdapter = {
   platform: 'home_team',
-  fieldAliases: FIELD_ALIASES,
+
+  aliasesFor(category: HistoricalCategory, statKind: HistoricalStatKind | null): FieldAliasTable {
+    if (category === 'rosters') return ROSTER_ALIASES;
+    if (category === 'team_stats') return TEAM_STAT_ALIASES;
+    return PLAYER_STAT_ALIASES[statKind ?? 'mixed'];
+  },
+
+  fieldOptions(category: HistoricalCategory): string[] {
+    if (category === 'rosters') return Object.keys(ROSTER_ALIASES);
+    if (category === 'team_stats') return Object.keys(TEAM_STAT_ALIASES);
+    return PLAYER_STAT_FIELDS;
+  },
 
   detectAndParse(files: HistoricalImportFile[]): ParsedSource {
-    const detected = new Set<HistoricalCategory>();
-    const columnsByCategory: ParsedSource['columnsByCategory'] = {};
-    const rawRows: ParsedSource['rawRows'] = {};
+    const parsedFiles: ParsedImportFile[] = [];
+    const skippedFiles: SkippedImportFile[] = [];
 
     for (const file of files) {
-      const kind = detectFileKind(file.name, file.bytes);
-      // v1 row-level parsing is CSV-based; XML support for box scores is a
-      // follow-up. Skip XML files here rather than misclassify them.
-      if (kind !== 'csv') continue;
-
-      const columns = csvHeaders(file.bytes);
-      const categories = classifyFile(columns);
-      if (categories.length === 0) continue;
-
-      const rows = parseCSV(file.bytes);
-      for (const category of categories) {
-        detected.add(category);
-        columnsByCategory[category] = columns;
-        rawRows[category] = (rawRows[category] ?? []).concat(rows);
+      if (detectFileKind(file.name, file.bytes) !== 'csv') {
+        skippedFiles.push({ fileName: file.name, reason: 'Only CSV files can be imported from this platform.' });
+        continue;
       }
+      const columns = csvHeaders(file.bytes);
+      const fileClass = classifyFile(columns);
+      if (!fileClass) {
+        skippedFiles.push({
+          fileName: file.name,
+          reason: 'No batting, pitching, roster or standings columns were recognized.',
+        });
+        continue;
+      }
+      parsedFiles.push({
+        fileName: file.name,
+        category: fileClass.category,
+        statKind: fileClass.statKind,
+        columns,
+        rows: parseCSV(file.bytes),
+      });
     }
 
     return {
-      detectedCategories: Array.from(detected),
-      columnsByCategory,
-      rawRows,
+      files: parsedFiles,
+      skippedFiles,
+      detectedCategories: Array.from(new Set(parsedFiles.map((f) => f.category))),
     };
   },
 
   normalizeRoster(row: Record<string, string>, mapping: ColumnMapping): NormalizedRosterRow | null {
     const m = applyMapping(row, mapping);
-    let firstName = m.firstName ?? '';
-    let lastName = m.lastName ?? '';
-    if ((!firstName || !lastName) && m.fullName) {
-      const parts = m.fullName.includes(',')
-        ? m.fullName.split(',').map((s) => s.trim())
-        : null;
-      if (parts) {
-        lastName = lastName || parts[0] || '';
-        firstName = firstName || parts[1] || '';
-      } else {
-        const tokens = m.fullName.trim().split(/\s+/);
-        firstName = firstName || tokens[0] || '';
-        lastName = lastName || tokens.slice(1).join(' ') || '';
-      }
-    }
+    const { firstName, lastName } = namesFrom(m);
     if (!firstName && !lastName) return null;
 
     return {
-      externalPlayerId: m.externalPlayerId ?? null,
+      externalPlayerId: m.externalPlayerId || null,
       firstName,
       lastName,
       jerseyNumber: coerceInt(m.jerseyNumber) ?? null,
-      primaryPosition: m.primaryPosition ?? null,
-      bats: m.bats ?? null,
-      throws: m.throws ?? null,
+      primaryPosition: m.primaryPosition || null,
+      bats: m.bats || null,
+      throws: m.throws || null,
       dateOfBirth: normalizeDate(m.dateOfBirth),
       graduationYear: coerceInt(m.graduationYear) ?? null,
     };
@@ -222,22 +329,11 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
   normalizePlayerStat(
     row: Record<string, string>,
     mapping: ColumnMapping,
-    seasonContext: { seasonYear: number; seasonLabel: string | null },
+    seasonContext: HistoricalSeasonContext,
   ): NormalizedPlayerGameStatRow | null {
     const m = applyMapping(row, mapping);
-
-    // Derive a canonical "First Last" name IDENTICALLY to the match-preview
-    // path (actions.buildMatchPreview), so the synthetic external id used to
-    // link stat rows to reconciled players matches. A raw "Last, First"
-    // fullName must be reordered here too, or the link silently fails.
-    let firstName = m.firstName ?? '';
-    let lastName = m.lastName ?? '';
-    if ((!firstName || !lastName) && m.fullName) {
-      const parsed = parseName(m.fullName);
-      firstName = firstName || parsed.first;
-      lastName = lastName || parsed.last;
-    }
-    const playerName = `${firstName} ${lastName}`.trim() || (m.fullName ?? '').trim();
+    const { firstName, lastName, fullName, note } = namesFrom(m);
+    const playerName = `${firstName} ${lastName}`.trim() || fullName;
     if (!playerName) return null;
 
     const batting: BattingCounts = {};
@@ -257,48 +353,59 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
       const v = coerceInt(m[`fld_${key}`]);
       if (v !== undefined) fielding[key] = v;
     }
+    const published: PublishedRates = {};
+    const avg = coerceDecimal(m.check_avg);
+    if (avg !== undefined) published.avg = avg;
+    const whip = coerceDecimal(m.check_whip);
+    if (whip !== undefined) published.whip = whip;
 
+    const team = m.teamName ? cleanSourceTeam(m.teamName) : null;
     const gameDate = normalizeDate(m.gameDate);
-    const externalGameId = m.externalGameId ?? null;
-    const isSeasonSummary = !gameDate && !externalGameId;
+    const externalGameId = m.externalGameId || null;
 
     const result: NormalizedPlayerGameStatRow = {
-      externalPlayerId: m.externalPlayerId ?? null,
+      externalPlayerId: m.externalPlayerId || null,
       externalGameId,
       playerName,
+      firstName,
+      lastName,
+      nameNote: note,
       jerseyNumber: coerceInt(m.jerseyNumber) ?? null,
+      sourceTeam: team?.team || null,
+      sourceTeamMarked: team?.marked ?? false,
       seasonYear: seasonContext.seasonYear,
       seasonLabel: seasonContext.seasonLabel,
       gameDate,
-      opponentLabel: m.opponentLabel ?? null,
-      isSeasonSummary,
-      gamesPlayed: coerceInt(m.gamesPlayed) ?? 1,
+      opponentLabel: m.opponentLabel || null,
+      isSeasonSummary: !gameDate && !externalGameId,
+      gamesPlayed: coerceInt(m.gamesPlayed) ?? null,
     };
     if (Object.keys(batting).length > 0) result.batting = batting;
     if (Object.keys(pitching).length > 0) result.pitching = pitching;
     if (Object.keys(fielding).length > 0) result.fielding = fielding;
+    if (Object.keys(published).length > 0) result.published = published;
     return result;
   },
 
   normalizeTeamStat(
     row: Record<string, string>,
     mapping: ColumnMapping,
-    seasonContext: { seasonYear: number; seasonLabel: string | null },
+    seasonContext: HistoricalSeasonContext,
   ): NormalizedTeamGameStatRow | null {
     const m = applyMapping(row, mapping);
-    const teamName = m.teamName ?? '';
+    const teamName = m.teamName ? cleanSourceTeam(m.teamName).team : '';
     if (!teamName) return null;
 
     const gameDate = normalizeDate(m.gameDate);
-    const externalGameId = m.externalGameId ?? null;
+    const externalGameId = m.externalGameId || null;
 
-    const row2: NormalizedTeamGameStatRow = {
+    const normalized: NormalizedTeamGameStatRow = {
       externalGameId,
       teamName,
       seasonYear: seasonContext.seasonYear,
       seasonLabel: seasonContext.seasonLabel,
       gameDate,
-      opponentLabel: m.opponentLabel ?? null,
+      opponentLabel: m.opponentLabel || null,
       isSeasonSummary: !gameDate && !externalGameId,
       gamesPlayed: coerceInt(m.gamesPlayed) ?? 1,
     };
@@ -307,11 +414,17 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
     const ties = coerceInt(m.ties);
     const runsFor = coerceInt(m.runsFor);
     const runsAgainst = coerceInt(m.runsAgainst);
-    if (wins !== undefined) row2.wins = wins;
-    if (losses !== undefined) row2.losses = losses;
-    if (ties !== undefined) row2.ties = ties;
-    if (runsFor !== undefined) row2.runsFor = runsFor;
-    if (runsAgainst !== undefined) row2.runsAgainst = runsAgainst;
-    return row2;
+    if (wins !== undefined) normalized.wins = wins;
+    if (losses !== undefined) normalized.losses = losses;
+    if (ties !== undefined) normalized.ties = ties;
+    if (runsFor !== undefined) normalized.runsFor = runsFor;
+    if (runsAgainst !== undefined) normalized.runsAgainst = runsAgainst;
+    return normalized;
   },
 };
+
+/** The adapter for a platform id (only Home Team Online today). */
+export function historicalImportAdapterFor(platform: string): HistoricalImportAdapter | null {
+  if (platform === 'home_team') return homeTeamAdapter;
+  return null;
+}

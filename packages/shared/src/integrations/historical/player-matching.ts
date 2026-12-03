@@ -26,6 +26,40 @@ export function normalizePersonName(name: string): string {
   return tokens.join(' ');
 }
 
+/**
+ * Split a trailing parenthetical note off a source name:
+ * "Hammond, Dave (Coach)" → { name: "Hammond, Dave", note: "Coach" }.
+ */
+export function cleanSourceName(raw: string): { name: string; note: string | null } {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  const match = trimmed.match(/^(.*?)\s*\(([^()]*)\)$/);
+  if (!match || !match[1].trim()) return { name: trimmed, note: null };
+  return { name: match[1].trim(), note: match[2].trim() || null };
+}
+
+/**
+ * Strip the asterisks a source puts after a team name ("Dodgers*") and say
+ * whether there were any, so the import can show the mark without splitting
+ * one team in two.
+ */
+export function cleanSourceTeam(raw: string): { team: string; marked: boolean } {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  const team = trimmed.replace(/\s*\*+$/, '');
+  return { team, marked: team !== trimmed };
+}
+
+/** Case- and spacing-insensitive key for matching a source team name. */
+export function sourceTeamKey(team: string): string {
+  // Not normalizePersonName: that drops a trailing "II" or "Jr", which would
+  // fold "Expos II" into "Expos".
+  return team
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
 /** Split a raw name into first/last, handling "Last, First" and "First Last". */
 export function parseName(raw: string): { first: string; last: string } {
   const trimmed = raw.trim();
