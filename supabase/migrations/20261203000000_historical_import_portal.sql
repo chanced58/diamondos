@@ -26,12 +26,17 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select p_user_id is not null and (
-    public.get_league_role(p_league_id, p_user_id) = 'league_admin'
-    or exists (
-      select 1 from public.user_profiles
-      where id = p_user_id and is_platform_admin = true
-    )
+  -- coalesce: get_league_role is NULL for someone with no seat, and a NULL
+  -- here would make the callers' `if not ...` skip the FORBIDDEN raise.
+  select coalesce(
+    p_user_id is not null and (
+      coalesce(public.get_league_role(p_league_id, p_user_id) = 'league_admin', false)
+      or exists (
+        select 1 from public.user_profiles
+        where id = p_user_id and is_platform_admin = true
+      )
+    ),
+    false
   );
 $$;
 
