@@ -1,7 +1,7 @@
 'use client';
 
 import type { JSX } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   MAX_ROSTER_ENTRY_ROWS,
@@ -27,7 +27,7 @@ interface Props {
 }
 
 type CellField = Exclude<keyof RosterEntryRow, 'id'>;
-type Notice = { warnings: string[]; ignored: string[] };
+type Notice = { warnings: { rowId: string; message: string }[]; ignored: string[] };
 
 const LIMIT_MESSAGE = `You can add up to ${MAX_ROSTER_ENTRY_ROWS} players at a time.`;
 const SIZE_MESSAGE = 'Files can be up to 1 MB.';
@@ -66,13 +66,26 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [reading, setReading] = useState(false);
   const saveInFlight = useRef(false);
+  const readInFlight = useRef(false);
+  const mounted = useRef(true);
+  const idBase = useId();
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const filled = rows.filter((row) => !isBlankRosterRow(row));
   const issues = useMemo(() => checkRosterRows(rows, kind, existing), [rows, kind, existing]);
-  const blocked = issues.some(
-    (issue) => issue.level === 'error' || (issue.level === 'duplicate_name' && !addAnyway.has(issue.rowId)),
-  );
+  const hasErrors = issues.some((issue) => issue.level === 'error');
+  const needsAddAnyway = issues.some((issue) => issue.level === 'duplicate_name' && !addAnyway.has(issue.rowId));
+  const blocked = hasErrors || needsAddAnyway;
   const unsaved = !saved && filled.length > 0;
 
   useEffect(() => {
@@ -104,19 +117,27 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   /** Parsed rows replace blank rows and follow the typed ones. Over the limit changes nothing. */
   const applyText = (text: string) => {
     const parsed = parseRosterText(text, kind);
+    const typed = rowsRef.current.filter((row) => !isBlankRosterRow(row));
     setInputError(null);
-    if (parsed.rows.length === 0) {
+    const added = parsed.rows
+      .map((row) => ({ ...row, id: crypto.randomUUID() }))
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => !isBlankRosterRow(row));
+    if (added.length === 0) {
       setInputError('No players were found in that text.');
       return;
     }
-    if (filled.length + parsed.rows.length > MAX_ROSTER_ENTRY_ROWS) {
+    if (typed.length + added.length > MAX_ROSTER_ENTRY_ROWS) {
       setInputError(LIMIT_MESSAGE);
       return;
     }
-    const added = parsed.rows.map((row) => ({ ...row, id: crypto.randomUUID() }));
-    setRows([...filled, ...added]);
+    const idByParsedRow = new Map(added.map(({ row, index }) => [index + 1, row.id]));
+    setRows([...typed, ...added.map(({ row }) => row)]);
     setNotice({
-      warnings: parsed.warnings.map((warning) => `Row ${filled.length + warning.row}: ${warning.message}`),
+      warnings: parsed.warnings.flatMap((warning) => {
+        const rowId = idByParsedRow.get(warning.row);
+        return rowId ? [{ rowId, message: warning.message }] : [];
+      }),
       ignored: parsed.ignoredColumns,
     });
   };
@@ -132,15 +153,20 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   const onFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file || readInFlight.current) return;
     if (file.size > MAX_ROSTER_FILE_BYTES) {
       setInputError(SIZE_MESSAGE);
     } else {
+      readInFlight.current = true;
+      setReading(true);
       try {
-        applyText(await readFileText(file));
+        const text = await readFileText(file);
+        if (mounted.current) applyText(text);
       } catch {
-        setInputError(READ_MESSAGE);
+        if (mounted.current) setInputError(READ_MESSAGE);
       }
+      readInFlight.current = false;
+      if (mounted.current) setReading(false);
     }
     input.value = '';
   };
@@ -152,7 +178,7 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   };
 
   const save = async () => {
-    if (saveInFlight.current || blocked || filled.length === 0) return;
+    if (saveInFlight.current || readInFlight.current || blocked || filled.length === 0) return;
     saveInFlight.current = true;
     setSaving(true);
     setFormError(null);
@@ -182,7 +208,11 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
   };
 
   const label = filled.length === 1 ? 'Save 1 player' : `Save ${filled.length} players`;
-  const disabled = saving || saved;
+  const disabled = saving || saved || reading;
+  const visibleWarnings = (notice?.warnings ?? []).flatMap((warning) => {
+    const index = rows.findIndex((row) => row.id === warning.rowId);
+    return index < 0 ? [] : [`Row ${index + 1}: ${warning.message}`];
+  });
 
   return (
     <div className="space-y-4">
@@ -192,18 +222,22 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
-        <label className={`${BUTTON} cursor-pointer`}>
+        <label
+          className={`${BUTTON} focus-within:ring-2 focus-within:ring-brand-500 ${
+            disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+          }`}
+        >
           Upload CSV
           <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={onFile} disabled={disabled} />
         </label>
         <span>or paste rows from a spreadsheet into the table</span>
       </div>
 
-      {inputError && <p className="text-sm text-red-600">{inputError}</p>}
-      {notice && (notice.warnings.length > 0 || notice.ignored.length > 0) && (
+      {inputError && <p role="alert" className="text-sm text-red-600">{inputError}</p>}
+      {notice && (visibleWarnings.length > 0 || notice.ignored.length > 0) && (
         <div className="rounded-md border border-yellow-100 bg-yellow-50 p-3 text-xs text-yellow-700 space-y-1">
-          {notice.warnings.map((warning) => (
-            <p key={warning}>{warning}</p>
+          {visibleWarnings.map((warning, index) => (
+            <p key={index}>{warning}</p>
           ))}
           {notice.ignored.length > 0 && <p>Ignored columns: {notice.ignored.join(', ')}</p>}
           <button type="button" className="font-medium underline" onClick={() => setNotice(null)}>
@@ -232,6 +266,7 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
                 key={row.id}
                 row={row}
                 number={index + 1}
+                idPrefix={`${idBase}-row-${index + 1}`}
                 kind={kind}
                 issues={issues.filter((issue) => issue.rowId === row.id)}
                 serverMessage={serverMark?.rowId === row.id ? serverMark.message : null}
@@ -281,7 +316,11 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
         <button type="button" className={BUTTON} disabled={saving} onClick={leave}>
           {isNewTeam ? 'Skip for now' : 'Cancel'}
         </button>
-        {blocked && <span className="text-xs text-red-600">Fix the errors above to save.</span>}
+        {hasErrors && <span className="text-xs text-red-600">Fix the errors above to save.</span>}
+        {!hasErrors && needsAddAnyway && (
+          <span className="text-xs text-red-600">Tick &quot;Add anyway&quot; for repeated names to save.</span>
+        )}
+        {reading && <span className="text-xs text-gray-500">Reading file…</span>}
       </div>
     </div>
   );

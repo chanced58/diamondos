@@ -84,7 +84,10 @@ describe('RosterEntryTable', () => {
     setup();
     const big = csv('x');
     Object.defineProperty(big, 'size', { value: 1_048_577 });
+    const read = jest.spyOn(FileReader.prototype, 'readAsText');
     upload(big);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
     expect(screen.getByText('Files can be up to 1 MB.')).toBeTruthy();
   });
 
@@ -101,9 +104,11 @@ describe('RosterEntryTable', () => {
   it('allows choosing the same file again', async () => {
     setup();
     const input = screen.getByLabelText('Upload CSV') as HTMLInputElement;
+    const sets: string[] = [];
+    Object.defineProperty(input, 'value', { configurable: true, get: () => 'C:\\fakepath\\roster.csv', set: (v: string) => sets.push(v) });
     upload(csv('Sam,Lee\n'));
     await waitFor(() => expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).value).toBe('Sam'));
-    expect(input.value).toBe('');
+    expect(sets).toEqual(['']);
   });
 
   it('refuses more than 100 players and changes nothing', async () => {
@@ -182,8 +187,12 @@ describe('RosterEntryTable', () => {
     setup();
     type('First name, row 1', 'Sam');
     type('Last name, row 1', 'Lee');
-    fireEvent.click(saveButton());
-    fireEvent.click(saveButton());
+    const button = saveButton();
+    // Both clicks land in one batch, before React re-renders the button as disabled.
+    act(() => {
+      button.click();
+      button.click();
+    });
     expect(onSave).toHaveBeenCalledTimes(1);
     await act(async () => finish({ ok: true }));
   });
@@ -240,6 +249,7 @@ describe('RosterEntryTable', () => {
     setup({ isNewTeam: false });
     expect(screen.queryByText('Step 2 of 2')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(window.confirm).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith('/roster');
   });
 
@@ -281,6 +291,119 @@ describe('RosterEntryTable', () => {
     expect(within(throwsSelect).queryByRole('option', { name: 'Switch' })).toBeNull();
     const batsSelect = screen.getByLabelText('Bats, row 1');
     expect(within(batsSelect).getByRole('option', { name: 'Switch' })).toBeTruthy();
+  });
+
+  it('refuses a paste that would pass 100 players and changes nothing', () => {
+    setup();
+    type('First name, row 1', 'Keep');
+    type('Last name, row 1', 'Me');
+    paste('First name, row 1', Array.from({ length: 100 }, (_, i) => `P${i}\tQ${i}`).join('\n'));
+    expect(screen.getByRole('alert').textContent).toBe('You can add up to 100 players at a time.');
+    expect(screen.getAllByLabelText(/^First name, row/)).toHaveLength(1);
+    expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).value).toBe('Keep');
+  });
+
+  it('replaces the earlier load warnings with the next load', () => {
+    setup();
+    paste('First name, row 1', 'First,Last,Pos,Shoe\nSam,Lee,zzz,10');
+    expect(screen.getByText(/Ignored columns: Shoe/)).toBeTruthy();
+    paste('First name, row 1', 'Al\tNg');
+    expect(screen.queryByText(/Ignored columns/)).toBeNull();
+    expect(screen.queryByText(/Position "zzz"/)).toBeNull();
+  });
+
+  it('drops blank rows between typed rows when text is pasted', () => {
+    setup();
+    type('First name, row 1', 'A');
+    type('Last name, row 1', 'One');
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    type('First name, row 3', 'C');
+    type('Last name, row 3', 'Three');
+    paste('First name, row 3', 'D\tFour\nE\tFive');
+    const firsts = screen.getAllByLabelText(/^First name, row/).map((el) => (el as HTMLInputElement).value);
+    expect(firsts).toEqual(['A', 'C', 'D', 'E']);
+  });
+
+  it('keeps Add anyway per row', () => {
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    for (const n of [1, 2]) {
+      type(`First name, row ${n}`, 'Sam');
+      type(`Last name, row ${n}`, 'Lee');
+    }
+    fireEvent.click(screen.getByLabelText('Add anyway, row 1'));
+    expect((screen.getByLabelText('Add anyway, row 1') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Add anyway, row 2') as HTMLInputElement).checked).toBe(false);
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Tick "Add anyway" for repeated names to save.')).toBeTruthy();
+    expect(screen.queryByText('Fix the errors above to save.')).toBeNull();
+  });
+
+  it('moves a load warning with its row and drops it when the row is removed', () => {
+    setup();
+    paste('First name, row 1', 'Al\tNg\nSam\tLee\t7\tzzz');
+    expect(screen.getByText(/Row 2: Position "zzz"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
+    expect(screen.getByText(/Row 1: Position "zzz"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
+    expect(screen.queryByText(/Position "zzz"/)).toBeNull();
+  });
+
+  it('skips parsed rows that are entirely blank', () => {
+    setup();
+    paste('First name, row 1', 'First,Last,Shoe\n,,10\nSam,Lee,9');
+    expect(screen.getAllByLabelText(/^First name, row/)).toHaveLength(1);
+    expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).value).toBe('Sam');
+  });
+
+  it('links a row\'s inputs to its issue text', () => {
+    setup();
+    type('First name, row 1', 'Sam');
+    const input = screen.getByLabelText('First name, row 1');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const issues = document.getElementById(input.getAttribute('aria-describedby') as string);
+    expect(issues?.textContent).toContain('Last name is required.');
+  });
+
+  it('locks the table while a file is read, then applies it to the current rows', async () => {
+    let finish: () => void = () => undefined;
+    const spy = jest.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      finish = () => {
+        Object.defineProperty(this, 'result', { value: 'Sam,Lee\n' });
+        this.onload?.(new ProgressEvent('load') as ProgressEvent<FileReader>);
+      };
+    });
+    setup();
+    type('First name, row 1', 'Typed');
+    type('Last name, row 1', 'One');
+    upload(csv('x'));
+    await waitFor(() => expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).disabled).toBe(true));
+    expect((screen.getByLabelText('Upload CSV') as HTMLInputElement).disabled).toBe(true);
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finish());
+    expect(screen.getAllByLabelText(/^First name, row/)).toHaveLength(2);
+    expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).value).toBe('Typed');
+    expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).disabled).toBe(false);
+    spy.mockRestore();
+  });
+
+  it('drops a read that finishes after the table is gone', async () => {
+    let finish: () => void = () => undefined;
+    const spy = jest.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      finish = () => {
+        Object.defineProperty(this, 'result', { value: 'Sam,Lee\n' });
+        this.onload?.(new ProgressEvent('load') as ProgressEvent<FileReader>);
+      };
+    });
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { unmount } = setup();
+    upload(csv('x'));
+    unmount();
+    await act(async () => finish());
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+    spy.mockRestore();
   });
 
   it('removes a row and always leaves one', () => {

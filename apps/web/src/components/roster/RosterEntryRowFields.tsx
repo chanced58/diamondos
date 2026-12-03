@@ -17,6 +17,8 @@ const HANDS = [
 interface Props {
   row: RosterEntryRow;
   number: number;
+  /** Prefix for ids that tie a row's inputs to its issue text; stable across server and client render. */
+  idPrefix: string;
   kind: RosterEntryKind;
   issues: RowIssue[];
   serverMessage: string | null;
@@ -29,13 +31,18 @@ interface Props {
 }
 
 export function RosterEntryRowFields(props: Props): JSX.Element {
-  const { row, number, kind, issues, serverMessage, addAnyway, disabled, onChange, onPaste } = props;
+  const { row, number, idPrefix, kind, issues, serverMessage, addAnyway, disabled, onChange, onPaste } = props;
   const columns = kind === 'team' ? 8 : 7;
+  const issuesId = `${idPrefix}-issues`;
+  const invalid = serverMessage !== null || issues.some((issue) => issue.level === 'error');
+  const describedBy = issues.length > 0 || serverMessage ? issuesId : undefined;
   const hasNameClash = issues.some((issue) => issue.level === 'duplicate_name');
 
   const text = (field: CellField, label: string, inputMode?: 'numeric') => (
     <input
       aria-label={`${label}, row ${number}`}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       className={INPUT}
       value={row[field]}
       inputMode={inputMode}
@@ -47,6 +54,8 @@ export function RosterEntryRowFields(props: Props): JSX.Element {
   const select = (field: CellField, label: string, options: { value: string; label: string }[]) => (
     <select
       aria-label={`${label}, row ${number}`}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       className={INPUT}
       value={row[field]}
       disabled={disabled}
@@ -66,13 +75,13 @@ export function RosterEntryRowFields(props: Props): JSX.Element {
       <tr>
         <td className="p-1 min-w-[7rem]">{text('firstName', 'First name')}</td>
         <td className="p-1 min-w-[7rem]">{text('lastName', 'Last name')}</td>
-        <td className="p-1 w-20">{text('jersey', 'Jersey number', kind === 'team' ? 'numeric' : undefined)}</td>
+        <td className="p-1 min-w-[5rem]">{text('jersey', 'Jersey number', kind === 'team' ? 'numeric' : undefined)}</td>
         <td className="p-1 min-w-[5rem]">{select('position', 'Position', POSITIONS)}</td>
         <td className="p-1 min-w-[6rem]">{select('bats', 'Bats', HANDS)}</td>
         <td className="p-1 min-w-[6rem]">
           {select('throws', 'Throws', kind === 'opponent' ? HANDS.filter((hand) => hand.value !== 'switch') : HANDS)}
         </td>
-        {kind === 'team' && <td className="p-1 w-24">{text('graduationYear', 'Graduation year', 'numeric')}</td>}
+        {kind === 'team' && <td className="p-1 min-w-[6rem]">{text('graduationYear', 'Graduation year', 'numeric')}</td>}
         <td className="p-1">
           <button
             type="button"
@@ -87,7 +96,7 @@ export function RosterEntryRowFields(props: Props): JSX.Element {
       </tr>
       {(issues.length > 0 || serverMessage) && (
         <tr>
-          <td colSpan={columns} className="px-2 pb-2 text-xs">
+          <td id={issuesId} colSpan={columns} className="px-2 pb-2 text-xs">
             {issues.map((issue) => (
               <p key={issue.message} className={issue.level === 'error' ? 'text-red-600' : 'text-yellow-700'}>
                 <span className="font-medium">{issue.level === 'error' ? 'Error: ' : 'Warning: '}</span>
