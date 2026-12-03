@@ -76,7 +76,7 @@ Schemas allow 1-100 players, unique ids, and reuse the rules in `rosterPlayerFie
 | 101 players | Schema refuses |
 
 - [ ] **Step 2: Run:** `pnpm --filter @baseball/shared test roster-entry`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement.** A quote-aware scanner finds cells; use tab when the first line has one, otherwise comma. Headers match after lowercasing and removing non-letters except `#`. A first line is a header when at least two cells match, or its only cell does.
+- [ ] **Step 3: Implement.** Use `papaparse` (already a dependency; see `integrations/historical/parse.ts`) with tab as the delimiter when the first line has one, otherwise comma. Strip a leading byte-order mark first. Headers match after lowercasing and removing non-letters except `#`. A first line is a header when at least two cells match, or its only cell does.
 - [ ] **Step 4: Run again.** Expected: PASS.
 - [ ] **Step 5: Commit:** `feat(shared): parse and check roster entry rows`
 
