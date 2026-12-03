@@ -53,7 +53,8 @@ export async function analyzeImportAction(formData: FormData): Promise<ServiceRe
     sourcePlatform: formData.get('sourcePlatform'),
     files,
   });
-  if (result.ok) revalidatePortal();
+  // A failure after the batch row was created still changes the history list.
+  revalidatePortal();
   return result;
 }
 

@@ -17,7 +17,7 @@ import type {
   PitchingCounts,
   HistoricalSeasonContext,
 } from './types';
-import { normalizePersonName, sourceTeamKey } from './player-matching';
+import { sourceIdentityKey, sourceTeamKey } from './player-matching';
 
 export interface ImportIssue {
   fileName: string;
@@ -38,6 +38,8 @@ export interface ImportedPlayerLine {
   lastName: string;
   jerseyNumber: number | null;
   sourceTeam: string | null;
+  /** sourceTeamKey of sourceTeam; '' when the row has no team. */
+  sourceTeamKey: string;
   seasonYear: number;
   seasonLabel: string | null;
   externalGameId: string | null;
@@ -85,33 +87,42 @@ export function playerExternalId(row: {
   sourceTeam: string | null;
 }): string {
   if (row.externalPlayerId) return row.externalPlayerId;
-  const name = normalizePersonName(row.playerName);
+  const name = sourceIdentityKey(row.playerName);
   return row.sourceTeam ? `syn:${name}@${sourceTeamKey(row.sourceTeam)}` : `syn:${name}`;
 }
+
+/**
+ * The longest source player id and team key the import carries end to end
+ * (`reconcileDecisionSchema`, `teamMapEntrySchema`). A row beyond them is left
+ * out with a warning rather than truncated, which could merge two players.
+ */
+export const MAX_IMPORT_PLAYER_ID_LENGTH = 300;
+export const MAX_IMPORT_TEAM_KEY_LENGTH = 150;
 
 const AVG_TOLERANCE = 0.0015;
 const WHIP_TOLERANCE = 0.011;
 
-function n(value: number | undefined): number {
-  return value ?? 0;
-}
-
 /** Arithmetic checks on one normalized row; each message names what is off. */
 export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
   const problems: string[] = [];
+  // Each check needs every count it compares: a column the file doesn't have
+  // is missing, not zero.
   const b = row.batting;
   if (b) {
-    if (n(b.h) > n(b.ab)) problems.push(`more hits (${n(b.h)}) than at-bats (${n(b.ab)})`);
-    const extraBaseHits = n(b['2b']) + n(b['3b']) + n(b.hr);
-    if (extraBaseHits > n(b.h)) {
-      problems.push(`more extra-base hits (${extraBaseHits}) than hits (${n(b.h)})`);
+    if (b.h !== undefined && b.ab !== undefined && b.h > b.ab) {
+      problems.push(`more hits (${b.h}) than at-bats (${b.ab})`);
     }
-    if (b.pa !== undefined && n(b.ab) > b.pa) {
-      problems.push(`more at-bats (${n(b.ab)}) than plate appearances (${b.pa})`);
+    const extraBaseColumns = [b['2b'], b['3b'], b.hr].filter((v): v is number => v !== undefined);
+    const extraBaseHits = extraBaseColumns.reduce((sum, v) => sum + v, 0);
+    if (b.h !== undefined && extraBaseColumns.length > 0 && extraBaseHits > b.h) {
+      problems.push(`more extra-base hits (${extraBaseHits}) than hits (${b.h})`);
+    }
+    if (b.pa !== undefined && b.ab !== undefined && b.ab > b.pa) {
+      problems.push(`more at-bats (${b.ab}) than plate appearances (${b.pa})`);
     }
     const avg = row.published?.avg;
-    if (avg !== undefined && n(b.ab) > 0) {
-      const computed = n(b.h) / n(b.ab);
+    if (avg !== undefined && b.h !== undefined && b.ab !== undefined && b.ab > 0) {
+      const computed = b.h / b.ab;
       if (Math.abs(computed - avg) > AVG_TOLERANCE) {
         problems.push(`the file's AVG ${avg.toFixed(3)} doesn't match H/AB ${computed.toFixed(3)}`);
       }
@@ -119,10 +130,12 @@ export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
   }
   const p = row.pitching;
   if (p) {
-    if (n(p.er) > n(p.r)) problems.push(`more earned runs (${n(p.er)}) than runs (${n(p.r)})`);
+    if (p.er !== undefined && p.r !== undefined && p.er > p.r) {
+      problems.push(`more earned runs (${p.er}) than runs (${p.r})`);
+    }
     const whip = row.published?.whip;
-    if (whip !== undefined && n(p.ipOuts) > 0) {
-      const computed = (n(p.h) + n(p.bb)) / (n(p.ipOuts) / 3);
+    if (whip !== undefined && p.h !== undefined && p.bb !== undefined && p.ipOuts !== undefined && p.ipOuts > 0) {
+      const computed = (p.h + p.bb) / (p.ipOuts / 3);
       if (Math.abs(computed - whip) > WHIP_TOLERANCE) {
         problems.push(`the file's WHIP ${whip.toFixed(2)} doesn't match (H+BB)/IP ${computed.toFixed(2)}`);
       }
@@ -135,30 +148,40 @@ function grainKey(row: { externalGameId: string | null; gameDate: string | null 
   return row.externalGameId ?? row.gameDate ?? 'season';
 }
 
-/** A line number from a parsed row index (the header is line 1). */
-function lineOf(index: number): number {
-  return index + 2;
+/** A row's spreadsheet line (the header is line 1). */
+function lineOf(file: ParsedImportFile, index: number): number {
+  return file.lines[index] ?? index + 2;
 }
 
+/** A merged line while its games played may still be unknown. */
+type LineInProgress = Omit<ImportedPlayerLine, 'gamesPlayed'> & { gamesPlayed: number | null };
+
 function mergeInto(
-  line: ImportedPlayerLine,
+  line: LineInProgress,
   row: NormalizedPlayerGameStatRow,
   fileName: string,
-  index: number,
+  sourceLine: number,
   issues: ImportIssue[],
 ): void {
   const duplicate = (what: string) =>
     issues.push({
       fileName,
-      line: lineOf(index),
+      line: sourceLine,
       playerName: row.playerName,
       severity: 'warning',
       message: `${row.playerName} has a second ${what} line${row.sourceTeam ? ` for ${row.sourceTeam}` : ''}; only the first is imported.`,
     });
 
   if (row.batting) {
-    if (line.batting) duplicate('batting');
-    else line.batting = row.batting;
+    if (line.batting) {
+      duplicate('batting');
+    } else {
+      line.batting = row.batting;
+      // A batting line's G is games played overall; it outranks any other G.
+      if (row.gamesPlayed !== null) line.gamesPlayed = row.gamesPlayed;
+    }
+  } else if (row.gamesPlayed !== null && line.gamesPlayed === null) {
+    line.gamesPlayed = row.gamesPlayed;
   }
   if (row.pitching) {
     if (line.pitching) duplicate('pitching');
@@ -167,14 +190,9 @@ function mergeInto(
   if (row.fielding && !line.fielding) line.fielding = row.fielding;
   if (line.jerseyNumber === null) line.jerseyNumber = row.jerseyNumber;
   if (!line.sourceFiles.includes(fileName)) line.sourceFiles.push(fileName);
-  // Games played comes from a G/GP column, a batting line's first; a pitcher
-  // with no batting line falls back to games pitched (in buildHistoricalImport).
-  if (row.gamesPlayed !== null && (row.batting || line.gamesPlayed === 0)) {
-    line.gamesPlayed = row.gamesPlayed;
-  }
 }
 
-function newLine(row: NormalizedPlayerGameStatRow, externalPlayerId: string): ImportedPlayerLine {
+function newLine(row: NormalizedPlayerGameStatRow, externalPlayerId: string, teamKey: string): LineInProgress {
   return {
     externalPlayerId,
     playerName: row.playerName,
@@ -182,13 +200,14 @@ function newLine(row: NormalizedPlayerGameStatRow, externalPlayerId: string): Im
     lastName: row.lastName,
     jerseyNumber: row.jerseyNumber,
     sourceTeam: row.sourceTeam,
+    sourceTeamKey: teamKey,
     seasonYear: row.seasonYear,
     seasonLabel: row.seasonLabel,
     externalGameId: row.externalGameId,
     gameDate: row.gameDate,
     opponentLabel: row.opponentLabel,
     isSeasonSummary: row.isSeasonSummary,
-    gamesPlayed: 0,
+    gamesPlayed: null,
     sourceFiles: [],
   };
 }
@@ -221,7 +240,7 @@ export function buildHistoricalImport(
   season: HistoricalSeasonContext,
 ): HistoricalImportBuild {
   const issues: ImportIssue[] = [];
-  const lines = new Map<string, ImportedPlayerLine>();
+  const lines = new Map<string, LineInProgress>();
   const teamLines: ImportedTeamLine[] = [];
   const teams = new Map<string, SourceTeamSummary>();
 
@@ -230,21 +249,34 @@ export function buildHistoricalImport(
 
     if (file.category === 'player_stats') {
       file.rows.forEach((raw, index) => {
+        const sourceLine = lineOf(file, index);
         const row = adapter.normalizePlayerStat(raw, mapping, season);
         if (!row) {
           issues.push({
             fileName: file.fileName,
-            line: lineOf(index),
+            line: sourceLine,
             playerName: null,
             severity: 'note',
             message: 'Row has no player name and was left out.',
           });
           return;
         }
+        const externalPlayerId = playerExternalId(row);
+        const teamKey = row.sourceTeam ? sourceTeamKey(row.sourceTeam) : '';
+        if (externalPlayerId.length > MAX_IMPORT_PLAYER_ID_LENGTH || teamKey.length > MAX_IMPORT_TEAM_KEY_LENGTH) {
+          issues.push({
+            fileName: file.fileName,
+            line: sourceLine,
+            playerName: row.playerName.slice(0, 60),
+            severity: 'warning',
+            message: "This row's player id, name or team is too long to import and was left out.",
+          });
+          return;
+        }
         for (const problem of checkPlayerStatRow(row)) {
           issues.push({
             fileName: file.fileName,
-            line: lineOf(index),
+            line: sourceLine,
             playerName: row.playerName,
             severity: 'warning',
             message: `${row.playerName}: ${problem}.`,
@@ -253,7 +285,7 @@ export function buildHistoricalImport(
         if (row.nameNote) {
           issues.push({
             fileName: file.fileName,
-            line: lineOf(index),
+            line: sourceLine,
             playerName: row.playerName,
             severity: 'note',
             message: `${row.playerName} is listed with "(${row.nameNote})"; the note is left off the name.`,
@@ -261,14 +293,15 @@ export function buildHistoricalImport(
         }
         addSourceTeam(teams, row.sourceTeam, row.sourceTeamMarked);
 
-        const externalPlayerId = playerExternalId(row);
-        const key = `${externalPlayerId}|${grainKey(row)}`;
+        // One line per player, team and season (or game): a source id that
+        // played for two teams keeps two lines.
+        const key = `${externalPlayerId}|${teamKey}|${grainKey(row)}`;
         let line = lines.get(key);
         if (!line) {
-          line = newLine(row, externalPlayerId);
+          line = newLine(row, externalPlayerId, teamKey);
           lines.set(key, line);
         }
-        mergeInto(line, row, file.fileName, index, issues);
+        mergeInto(line, row, file.fileName, sourceLine, issues);
       });
     }
 
@@ -278,10 +311,20 @@ export function buildHistoricalImport(
         if (!row) {
           issues.push({
             fileName: file.fileName,
-            line: lineOf(index),
+            line: lineOf(file, index),
             playerName: null,
             severity: 'note',
             message: 'Row has no team name and was left out.',
+          });
+          return;
+        }
+        if (sourceTeamKey(row.teamName).length > MAX_IMPORT_TEAM_KEY_LENGTH) {
+          issues.push({
+            fileName: file.fileName,
+            line: lineOf(file, index),
+            playerName: null,
+            severity: 'warning',
+            message: "This row's team name is too long to import and was left out.",
           });
           return;
         }
@@ -291,9 +334,12 @@ export function buildHistoricalImport(
     }
   }
 
-  const playerLines = Array.from(lines.values());
+  // A line with no G anywhere falls back to games pitched, then to one.
+  const playerLines: ImportedPlayerLine[] = Array.from(lines.values(), (line) => ({
+    ...line,
+    gamesPlayed: line.gamesPlayed ?? line.pitching?.g ?? 1,
+  }));
   for (const line of playerLines) {
-    if (line.gamesPlayed === 0) line.gamesPlayed = line.pitching?.g ?? 1;
     addSourceTeam(teams, line.sourceTeam, false).players += 1;
   }
 
@@ -301,13 +347,27 @@ export function buildHistoricalImport(
   return { playerLines, teamLines, sourceTeams, issues };
 }
 
-/** League-wide sums of the merged lines, batters' and pitchers' sides. */
+const BATTING_TOTAL_KEYS = ['ab', 'h', 'r', 'hr', 'bb', 'so'] as const;
+const PITCHING_TOTAL_KEYS = ['outs', 'h', 'r', 'hr', 'bb', 'so', 'w', 'l'] as const;
+type BattingTotalKey = (typeof BATTING_TOTAL_KEYS)[number];
+type PitchingTotalKey = (typeof PITCHING_TOTAL_KEYS)[number];
+
+/**
+ * League-wide sums of the merged lines, batters' and pitchers' sides. A
+ * metric is null when no line reported it (its column wasn't in the files or
+ * wasn't mapped), which is different from a total of zero.
+ */
 export interface ImportTotals {
   players: number;
   batters: number;
   pitchers: number;
-  batting: { ab: number; h: number; r: number; hr: number; bb: number; so: number };
-  pitching: { outs: number; h: number; r: number; hr: number; bb: number; so: number; w: number; l: number };
+  batting: Record<BattingTotalKey, number | null>;
+  pitching: Record<PitchingTotalKey, number | null>;
+}
+
+function addTo<K extends string>(totals: Record<K, number | null>, key: K, value: number | undefined): void {
+  if (value === undefined) return;
+  totals[key] = (totals[key] ?? 0) + value;
 }
 
 export function summarizeImportTotals(lines: ImportedPlayerLine[]): ImportTotals {
@@ -315,31 +375,20 @@ export function summarizeImportTotals(lines: ImportedPlayerLine[]): ImportTotals
     players: lines.length,
     batters: 0,
     pitchers: 0,
-    batting: { ab: 0, h: 0, r: 0, hr: 0, bb: 0, so: 0 },
-    pitching: { outs: 0, h: 0, r: 0, hr: 0, bb: 0, so: 0, w: 0, l: 0 },
+    batting: { ab: null, h: null, r: null, hr: null, bb: null, so: null },
+    pitching: { outs: null, h: null, r: null, hr: null, bb: null, so: null, w: null, l: null },
   };
   for (const line of lines) {
     const b = line.batting;
     if (b) {
       totals.batters += 1;
-      totals.batting.ab += n(b.ab);
-      totals.batting.h += n(b.h);
-      totals.batting.r += n(b.r);
-      totals.batting.hr += n(b.hr);
-      totals.batting.bb += n(b.bb);
-      totals.batting.so += n(b.so);
+      for (const key of BATTING_TOTAL_KEYS) addTo(totals.batting, key, b[key]);
     }
     const p = line.pitching;
     if (p) {
       totals.pitchers += 1;
-      totals.pitching.outs += n(p.ipOuts);
-      totals.pitching.h += n(p.h);
-      totals.pitching.r += n(p.r);
-      totals.pitching.hr += n(p.hr);
-      totals.pitching.bb += n(p.bb);
-      totals.pitching.so += n(p.so);
-      totals.pitching.w += n(p.w);
-      totals.pitching.l += n(p.l);
+      addTo(totals.pitching, 'outs', p.ipOuts);
+      for (const key of PITCHING_TOTAL_KEYS) if (key !== 'outs') addTo(totals.pitching, key, p[key]);
     }
   }
   return totals;
@@ -351,26 +400,28 @@ const BALANCE_TOLERANCE = 0.05;
  * In a whole league's export every hit, run and walk a batter gets is one a
  * league pitcher allowed, and every win is someone's loss. A gap usually means
  * the pitching file is missing pitchers (or a team's stats were never entered),
- * so the imported pitching leaders and ERAs will be incomplete. Only
- * meaningful when the files cover the whole league; says nothing otherwise.
+ * so the imported pitching leaders and ERAs will be incomplete. Compares only
+ * metrics both sides report, and is only meaningful when the files cover the
+ * whole league.
  */
 export function totalsBalanceWarnings(totals: ImportTotals): string[] {
-  if (totals.batters === 0 || totals.pitchers === 0) return [];
   const warnings: string[] = [];
-  const pairs: [string, number, number][] = [
+  const pairs: [string, number | null, number | null][] = [
     ['hits', totals.batting.h, totals.pitching.h],
     ['runs', totals.batting.r, totals.pitching.r],
     ['walks', totals.batting.bb, totals.pitching.bb],
     ['strikeouts', totals.batting.so, totals.pitching.so],
   ];
   for (const [label, batters, pitchers] of pairs) {
+    if (batters === null || pitchers === null) continue;
     const larger = Math.max(batters, pitchers);
     if (larger > 0 && Math.abs(batters - pitchers) / larger > BALANCE_TOLERANCE) {
       warnings.push(`Batters have ${batters} ${label} but pitchers allowed ${pitchers}.`);
     }
   }
-  if (totals.pitching.w !== totals.pitching.l) {
-    warnings.push(`Pitchers have ${totals.pitching.w} wins but ${totals.pitching.l} losses.`);
+  const { w, l } = totals.pitching;
+  if (w !== null && l !== null && w !== l) {
+    warnings.push(`Pitchers have ${w} wins but ${l} losses.`);
   }
   return warnings;
 }

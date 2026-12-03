@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(19);
+SELECT plan(25);
 
 -- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
 -- 4 league manager of L.
@@ -136,11 +136,11 @@ SELECT results_eq(
              3::smallint, 3::smallint, 1::smallint, 2::smallint, 19::smallint, 33::smallint, 1::smallint) $$,
   'the new batting and pitching columns are stored with the matched player');
 
-SELECT is(
-  (SELECT player_id FROM public.historical_player_game_stats
-    WHERE batch_id = 'd6000000-0000-4000-8000-000000000001' AND external_player_id = 'syn:zed@comets'),
-  NULL::uuid,
-  'a history-only player keeps no player record');
+SELECT results_eq(
+  $$ SELECT player_id, player_name FROM public.historical_player_game_stats
+      WHERE batch_id = 'd6000000-0000-4000-8000-000000000001' AND external_player_id = 'syn:zed@comets' $$,
+  $$ VALUES (NULL::uuid, 'Zed'::text) $$,
+  'a history-only player is stored under the source name with no player record');
 
 SELECT is(
   (SELECT player_id FROM public.player_external_ids
@@ -161,6 +161,57 @@ SELECT is(
     WHERE batch_id = 'd6000000-0000-4000-8000-000000000001' AND player_id IS NULL),
   2,
   're-committing replaces the batch''s rows, now with no matched player');
+
+-- ── One-transaction commit ──────────────────────────────────────────────────
+INSERT INTO public.import_batches (id, league_id, source_platform, file_name, status, created_by) VALUES
+  ('d6000000-0000-4000-8000-000000000002', 'd2000000-0000-4000-8000-000000000001', 'home_team',
+   'season.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002'),
+  ('d6000000-0000-4000-8000-000000000003', 'd2000000-0000-4000-8000-000000000001', 'home_team',
+   'broken.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002');
+
+SELECT is(
+  public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000002',
+    'd1000000-0000-4000-8000-000000000002',
+    pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001')),
+    jsonb_build_array(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001', 'teamName', 'Comets',
+      'seasonYear', 2009, 'isSeasonSummary', true, 'gamesPlayed', 18, 'wins', 12, 'losses', 6)),
+    jsonb_build_object('categories', jsonb_build_array('player_stats', 'team_stats'),
+                       'counts', jsonb_build_object('players_matched', 0))),
+  '{"playerLines": 2, "linkedLines": 0, "teamLines": 1}'::jsonb,
+  'one call writes player and team stats');
+
+SELECT results_eq(
+  $$ SELECT status::text, confirmed_categories::text[], counts FROM public.import_batches
+      WHERE id = 'd6000000-0000-4000-8000-000000000002' $$,
+  $$ VALUES ('completed'::text, ARRAY['player_stats', 'team_stats']::text[],
+             '{"players_matched": 0, "player_lines": 2, "team_lines": 1}'::jsonb) $$,
+  'and marks the batch completed with its counts in the same transaction');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000002',
+       'd1000000-0000-4000-8000-000000000002', '[]'::jsonb, '[]'::jsonb, '{}'::jsonb) $$,
+  '55000', 'BATCH_NOT_COMMITTABLE:completed', 'a completed batch cannot be committed again');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000003',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'),
+                         'd4000000-0000-4000-8000-000000000001'),
+       jsonb_build_array(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000002', 'teamName', 'Other',
+         'seasonYear', 2009, 'isSeasonSummary', true)),
+       '{}'::jsonb) $$,
+  '22023', 'TEAM_NOT_IN_LEAGUE:d3000000-0000-4000-8000-000000000002',
+  'a bad team row fails the whole commit');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.historical_player_game_stats WHERE batch_id = 'd6000000-0000-4000-8000-000000000003'),
+  0,
+  'a failed commit leaves none of its player rows');
+
+SELECT is(
+  (SELECT status::text FROM public.import_batches WHERE id = 'd6000000-0000-4000-8000-000000000003'),
+  'previewed',
+  'and leaves the batch committable');
 
 -- ── Rollback ────────────────────────────────────────────────────────────────
 SELECT lives_ok(

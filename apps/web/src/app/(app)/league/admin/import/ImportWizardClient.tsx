@@ -1,7 +1,7 @@
 'use client';
 
 import type { FormEvent, JSX } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -9,6 +9,7 @@ import {
   historicalImportPlatformLabel,
   type ColumnMapping,
   type HistoricalImportPlatform,
+  type PreviewImportInput,
   type ReconcileDecision,
   type SubjectTeam,
 } from '@baseball/shared';
@@ -141,13 +142,20 @@ function targetValue(target: SubjectTeam): string {
   return 'new';
 }
 
-/** An element id from free text (file and team names can hold spaces). */
-function domId(...parts: string[]): string {
-  return parts.map((part) => part.replace(/[^A-Za-z0-9_-]+/g, '_')).join('-');
+/** A league total for the review table; '—' when the files don't report it. */
+function totalCell(value: number | null): string {
+  return value === null ? '—' : String(value);
 }
 
-function inningsFromOuts(outs: number): string {
-  return `${Math.floor(outs / 3)}.${outs % 3}`;
+function inningsFromOuts(outs: number | null): string {
+  return outs === null ? '—' : `${Math.floor(outs / 3)}.${outs % 3}`;
+}
+
+/** A four-digit season year in range, or null. */
+function parseSeasonYear(value: string): number | null {
+  if (!/^\d{4}$/.test(value.trim())) return null;
+  const year = Number(value.trim());
+  return year >= 1900 && year <= 2100 ? year : null;
 }
 
 export function ImportWizardClient(props: Props): JSX.Element {
@@ -169,21 +177,30 @@ export function ImportWizardClient(props: Props): JSX.Element {
   const [teamTargets, setTeamTargets] = useState<Record<string, SubjectTeam>>({});
   const [decisions, setDecisions] = useState<Record<string, PlayerAction>>({});
   const [result, setResult] = useState<CommitResult | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** What the shown preview was built from; commit sends exactly this. */
+  const [previewRequest, setPreviewRequest] = useState<PreviewImportInput | null>(null);
+  /** Bumped by Start over, so a response to an abandoned request is dropped. */
+  const generation = useRef(0);
 
   function seasonContext(): { seasonYear: number; seasonLabel: string | null } | null {
-    const year = Number.parseInt(seasonYear, 10);
-    if (!Number.isInteger(year) || year < 1900 || year > 2100) return null;
+    const year = parseSeasonYear(seasonYear);
+    if (year === null) return null;
     return { seasonYear: year, seasonLabel: seasonLabel.trim() || null };
   }
 
+  /** Runs a request; null when it threw or Start over abandoned it meanwhile. */
   async function run<T>(work: () => Promise<T>, failure: string): Promise<T | null> {
+    const startedIn = generation.current;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      return await work();
+      const value = await work();
+      return generation.current === startedIn ? value : null;
     } catch (err) {
       console.error(`historical import: ${failure}`, { leagueId, err });
-      setError(failure);
+      if (generation.current === startedIn) setError(failure);
       return null;
     } finally {
       setBusy(false);
@@ -231,22 +248,20 @@ export function ImportWizardClient(props: Props): JSX.Element {
       setError('Choose at least one file to import.');
       return;
     }
-    const res = await run(
-      () =>
-        previewImportAction({
-          batchId: analysis.batchId,
-          leagueId,
-          includedFiles: Array.from(included),
-          mappings: pickIncluded(mappings, included),
-          seasonContext: season,
-        }),
-      'Could not build the preview. Please try again.',
-    );
+    const request: PreviewImportInput = {
+      batchId: analysis.batchId,
+      leagueId,
+      includedFiles: Array.from(included),
+      mappings: pickIncluded(mappings, included),
+      seasonContext: season,
+    };
+    const res = await run(() => previewImportAction(request), 'Could not build the preview. Please try again.');
     if (!res) return;
     if (!res.ok) {
       setError(res.error);
       return;
     }
+    setPreviewRequest(request);
     setPreview(res.data);
     setTeamTargets(Object.fromEntries(res.data.sourceTeams.map((t) => [t.key, t.suggestion])));
     setDecisions(
@@ -270,9 +285,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
   }
 
   async function commit() {
-    if (!analysis || !preview) return;
-    const season = seasonContext();
-    if (!season) return;
+    if (!preview || !previewRequest) return;
     const missingName = Object.values(teamTargets).some((t) => t.kind === 'new_historical' && !t.name.trim());
     if (missingName) {
       setError('Name every new historical team.');
@@ -282,13 +295,9 @@ export function ImportWizardClient(props: Props): JSX.Element {
     const res = await run(
       () =>
         commitImportAction({
-          batchId: analysis.batchId,
-          leagueId,
-          includedFiles: Array.from(included),
-          mappings: pickIncluded(mappings, included),
+          ...previewRequest,
           teamMap: Object.entries(teamTargets).map(([sourceTeamKey, target]) => ({ sourceTeamKey, target })),
           reconciliation: reconciliation(),
-          seasonContext: season,
         }),
       'Could not import. Please try again.',
     );
@@ -309,17 +318,28 @@ export function ImportWizardClient(props: Props): JSX.Element {
       'Could not undo the import. Please try again.',
     );
     if (!res) return;
-    if (!res.ok) setError(res.error);
-    else router.refresh();
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    // Undoing the import just finished leaves nothing to show as done.
+    if (step === 'done' && batchId === analysis?.batchId) {
+      startOver();
+      setNotice('The import was undone.');
+    }
+    router.refresh();
   }
 
   function startOver() {
+    generation.current += 1;
     setStep('upload');
     setFiles([]);
     setAnalysis(null);
     setPreview(null);
+    setPreviewRequest(null);
     setResult(null);
     setError(null);
+    setNotice(null);
   }
 
   return (
@@ -343,6 +363,11 @@ export function ImportWizardClient(props: Props): JSX.Element {
       {error && (
         <div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded px-3 py-2">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="bg-green-50 border border-green-200 text-green-700 text-sm rounded px-3 py-2">
+          {notice}
         </div>
       )}
 
@@ -471,11 +496,13 @@ function StepActions(props: {
   onNext: () => void;
   nextLabel: string;
   disabled?: boolean;
+  /** Back is held while a request runs, so its answer can't land on a reset wizard. */
+  backDisabled?: boolean;
 }): JSX.Element {
   return (
     <div className="flex justify-between pt-2">
       {props.onBack ? (
-        <Button variant="ghost" onClick={props.onBack}>
+        <Button variant="ghost" onClick={props.onBack} disabled={props.backDisabled}>
           {props.backLabel ?? 'Back'}
         </Button>
       ) : (
@@ -603,6 +630,7 @@ function ColumnsStep(props: {
             included={props.included.has(file.fileName)}
             mapping={props.mappings[file.fileName] ?? {}}
             fieldOptions={analysis.fieldOptions[file.category] ?? []}
+            busy={props.busy}
             onToggle={() => props.onToggle(file.fileName)}
             onSetField={(column, field) => props.onSetField(file.fileName, column, field)}
           />
@@ -614,6 +642,7 @@ function ColumnsStep(props: {
           onNext={props.onNext}
           nextLabel={props.busy ? 'Checking…' : 'Continue'}
           disabled={props.busy || props.included.size === 0}
+          backDisabled={props.busy}
         />
       </div>
     </Card>
@@ -625,16 +654,23 @@ function FileMapping(props: {
   included: boolean;
   mapping: ColumnMapping;
   fieldOptions: string[];
+  busy: boolean;
   onToggle: () => void;
   onSetField: (column: string, field: string) => void;
 }): JSX.Element {
   const { file } = props;
+  const idPrefix = useId();
   const importable = isImportable(file);
   const sample = file.sampleRows[0] ?? {};
   return (
     <section className="border-t border-gray-200 pt-4">
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={props.included} disabled={!importable} onChange={props.onToggle} />
+        <input
+          type="checkbox"
+          checked={props.included}
+          disabled={!importable || props.busy}
+          onChange={props.onToggle}
+        />
         <span className="font-medium text-gray-900">{file.fileName}</span>
         <span className="text-xs text-gray-500">
           {fileKindLabel(file)} · {file.rowCount} rows
@@ -647,8 +683,8 @@ function FileMapping(props: {
       )}
       {importable && props.included && (
         <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
-          {file.columns.map((column) => {
-            const selectId = domId('map', file.fileName, column);
+          {file.columns.map((column, columnIndex) => {
+            const selectId = `${idPrefix}-column-${columnIndex}`;
             return (
               <div key={column} className="flex items-center gap-2 text-sm">
                 <label htmlFor={selectId} className="w-32 shrink-0 truncate text-gray-700" title={column}>
@@ -658,6 +694,7 @@ function FileMapping(props: {
                 <select
                   id={selectId}
                   value={props.mapping[column] ?? ''}
+                  disabled={props.busy}
                   onChange={(e) => props.onSetField(column, e.target.value)}
                   className="flex-1 min-w-0 border border-gray-300 rounded px-2 py-1 bg-white"
                 >
@@ -686,6 +723,7 @@ function TeamsStep(props: {
   onBack: () => void;
   onNext: () => void;
 }): JSX.Element {
+  const idPrefix = useId();
   function choose(source: SourceTeamPreview, value: string) {
     if (value === 'new') {
       props.onTarget(source.key, { kind: 'new_historical', name: source.name, abbreviation: null });
@@ -709,9 +747,9 @@ function TeamsStep(props: {
           </p>
         </div>
         <div className="divide-y divide-gray-100">
-          {props.sourceTeams.map((source) => {
+          {props.sourceTeams.map((source, teamIndex) => {
             const target = props.targets[source.key] ?? source.suggestion;
-            const selectId = domId('team', source.key || 'none');
+            const selectId = `${idPrefix}-team-${teamIndex}`;
             return (
               <div key={source.key} className="py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                 <div className="sm:w-56">
@@ -798,7 +836,7 @@ function PlayersStep(props: {
           <h2 className="font-medium text-gray-900">Players ({props.players.length})</h2>
           <p className="text-sm text-gray-500">
             {withSuggestion === 0
-              ? 'None of these players are in the league today, so each keeps their stats under the name in the file.'
+              ? 'No matches with players in the league were suggested, so each keeps their stats under the name in the file.'
               : `${withSuggestion} may already be in the league. Match links their stats to that player; history only keeps them under the name in the file, with no player record.`}
           </p>
         </div>
@@ -900,20 +938,20 @@ function ReviewStep(props: {
               <tbody className="text-gray-700">
                 <tr>
                   <th className="pr-4 text-left font-medium">Batters ({totals.batters})</th>
-                  <td className="pr-4 text-right">{totals.batting.h}</td>
-                  <td className="pr-4 text-right">{totals.batting.r}</td>
-                  <td className="pr-4 text-right">{totals.batting.hr}</td>
-                  <td className="pr-4 text-right">{totals.batting.bb}</td>
-                  <td className="pr-4 text-right">{totals.batting.so}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.h)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.r)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.hr)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.bb)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.so)}</td>
                   <td className="text-right">—</td>
                 </tr>
                 <tr>
                   <th className="pr-4 text-left font-medium">Pitchers ({totals.pitchers})</th>
-                  <td className="pr-4 text-right">{totals.pitching.h}</td>
-                  <td className="pr-4 text-right">{totals.pitching.r}</td>
-                  <td className="pr-4 text-right">{totals.pitching.hr}</td>
-                  <td className="pr-4 text-right">{totals.pitching.bb}</td>
-                  <td className="pr-4 text-right">{totals.pitching.so}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.h)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.r)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.hr)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.bb)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.so)}</td>
                   <td className="text-right">{inningsFromOuts(totals.pitching.outs)}</td>
                 </tr>
               </tbody>
@@ -949,6 +987,7 @@ function ReviewStep(props: {
           onNext={props.onCommit}
           nextLabel={props.busy ? 'Importing…' : 'Import'}
           disabled={props.busy}
+          backDisabled={props.busy}
         />
       </div>
     </Card>
@@ -1062,7 +1101,9 @@ function ImportHistory(props: {
                   <td className="py-1 pr-3">{historicalImportPlatformLabel(b.sourcePlatform)}</td>
                   <td className="py-1 pr-3">{STATUS_LABELS[b.status] ?? b.status}</td>
                   <td className="py-1 pr-3">{typeof b.counts.player_lines === 'number' ? b.counts.player_lines : '—'}</td>
-                  <td className="py-1 pr-3">{new Date(b.createdAt).toLocaleDateString()}</td>
+                  <td className="py-1 pr-3">
+                    <LocalDate iso={b.createdAt} />
+                  </td>
                   <td className="py-1 text-right">
                     {b.status === 'completed' && (
                       <button
@@ -1083,4 +1124,16 @@ function ImportHistory(props: {
       </div>
     </Card>
   );
+}
+
+/**
+ * A date in the viewer's own time zone. The server renders in UTC, so the
+ * local date is filled in after hydration rather than risk a mismatch.
+ */
+function LocalDate({ iso }: { iso: string }): JSX.Element {
+  const [text, setText] = useState(iso.slice(0, 10));
+  useEffect(() => {
+    setText(new Date(iso).toLocaleDateString());
+  }, [iso]);
+  return <time dateTime={iso}>{text}</time>;
 }

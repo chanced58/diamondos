@@ -7,6 +7,7 @@ import {
   playerExternalId,
   summarizeImportTotals,
   totalsBalanceWarnings,
+  MAX_IMPORT_TEAM_KEY_LENGTH,
 } from '../player-stat-import';
 import { HTO_BATTING_CSV, HTO_PITCHING_CSV } from '../__fixtures__/home-team-online';
 import type { ColumnMapping, NormalizedPlayerGameStatRow } from '../types';
@@ -196,7 +197,10 @@ describe('playerExternalId', () => {
     expect(playerExternalId({ externalPlayerId: 'p1', playerName: 'Ada', sourceTeam: 'X' })).toBe('p1');
     expect(
       playerExternalId({ externalPlayerId: null, playerName: 'Ada  Lovelace Jr.', sourceTeam: 'Expos II' }),
-    ).toBe('syn:ada lovelace@expos ii');
+    ).toBe('syn:ada lovelace jr@expos ii');
+    expect(playerExternalId({ externalPlayerId: null, playerName: 'José Núñez', sourceTeam: '東京' })).toBe(
+      'syn:jose nunez@東京',
+    );
     expect(playerExternalId({ externalPlayerId: null, playerName: 'Ada Lovelace', sourceTeam: null })).toBe(
       'syn:ada lovelace',
     );
@@ -241,5 +245,114 @@ describe('summarizeImportTotals and totalsBalanceWarnings', () => {
     expect(totalsBalanceWarnings(balanced)).toEqual([]);
     const battingOnly = summarizeImportTotals(build([{ name: 'batting.csv', csv: HTO_BATTING_CSV }]).playerLines);
     expect(totalsBalanceWarnings(battingOnly)).toEqual([]);
+  });
+});
+
+describe('buildHistoricalImport identity and merge rules', () => {
+  const HEADER = 'No,Name,Team,G,PA,AB,R,H';
+
+  it('keeps teams with non-Latin names apart', () => {
+    const csv = [HEADER, '1,"Sato, Ken",東京,5,10,9,1,3', '2,"Kato, Jun",大阪,5,10,9,1,3'].join('\n');
+    const { sourceTeams, playerLines } = build([{ name: 'batting.csv', csv }]);
+    expect(sourceTeams.map((t) => [t.key, t.name])).toEqual([
+      ['大阪', '大阪'],
+      ['東京', '東京'],
+    ]);
+    expect(playerLines.map((l) => l.sourceTeamKey).sort()).toEqual(['大阪', '東京']);
+  });
+
+  it('keeps John Smith and John Smith Jr. on the same team as two players', () => {
+    const csv = [HEADER, '1,"Smith, John",Comets,5,10,9,1,3', '2,"Smith Jr., John",Comets,4,8,8,0,2'].join('\n');
+    const { playerLines, issues } = build([{ name: 'batting.csv', csv }]);
+    expect(playerLines.map((l) => [l.externalPlayerId, l.batting?.ab])).toEqual([
+      ['syn:john smith@comets', 9],
+      ['syn:john smith jr@comets', 8],
+    ]);
+    expect(issues).toEqual([]);
+  });
+
+  it('keeps one line per team for a source player id that played for two teams', () => {
+    const csv = ['PlayerID,Name,Team,G,AB,H', 'p42,"Lovelace, Ada",Comets,5,9,3', 'p42,"Lovelace, Ada",Rockets,4,8,2'].join(
+      '\n',
+    );
+    const { playerLines } = build([{ name: 'batting.csv', csv }]);
+    expect(playerLines.map((l) => [l.externalPlayerId, l.sourceTeam, l.batting?.ab])).toEqual([
+      ['p42', 'Comets', 9],
+      ['p42', 'Rockets', 8],
+    ]);
+  });
+
+  it("keeps the accepted batting line's games played, not a rejected duplicate's", () => {
+    const csv = [HEADER, '5,"Lovelace, Ada",Comets,12,40,36,5,10', '5,"Lovelace, Ada",Comets,3,9,9,1,2'].join('\n');
+    const { playerLines } = build([{ name: 'batting.csv', csv }]);
+    expect(playerLines[0]).toMatchObject({ gamesPlayed: 12, batting: { ab: 36 } });
+  });
+
+  it('keeps a reported G of zero and falls back only when G is missing', () => {
+    const csv = [HEADER, '5,"Lovelace, Ada",Comets,0,0,0,0,0'].join('\n');
+    expect(build([{ name: 'batting.csv', csv }]).playerLines[0].gamesPlayed).toBe(0);
+
+    const noG = ['No,Name,Team,AB,H', '5,"Lovelace, Ada",Comets,9,3'].join('\n');
+    expect(build([{ name: 'batting.csv', csv: noG }]).playerLines[0].gamesPlayed).toBe(1);
+  });
+
+  it('reports the line a row is on in the spreadsheet, blank lines included', () => {
+    const csv = [HEADER, '', '5,"Lovelace, Ada",Comets,5,3,4,1,9', '', '6,"Turing, Alan",Comets,5,10,8,1,9'].join('\n');
+    const { issues } = build([{ name: 'batting.csv', csv }]);
+    expect(issues.map((i) => [i.line, i.playerName])).toEqual([
+      [3, 'Ada Lovelace'],
+      [3, 'Ada Lovelace'],
+      [5, 'Alan Turing'],
+    ]);
+  });
+
+  it('leaves out a row whose team name is too long to carry through the import', () => {
+    const longTeam = 'T'.repeat(MAX_IMPORT_TEAM_KEY_LENGTH + 1);
+    const csv = [HEADER, `5,"Lovelace, Ada",${longTeam},5,10,9,1,3`].join('\n');
+    const { playerLines, sourceTeams, issues } = build([{ name: 'batting.csv', csv }]);
+    expect(playerLines).toEqual([]);
+    expect(sourceTeams).toEqual([]);
+    expect(issues).toEqual([expect.objectContaining({ line: 2, severity: 'warning' })]);
+  });
+});
+
+describe('checkPlayerStatRow with missing columns', () => {
+  it('does not treat a column the file lacks as zero', () => {
+    expect(
+      checkPlayerStatRow({
+        externalPlayerId: null,
+        externalGameId: null,
+        playerName: 'Ada Lovelace',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        nameNote: null,
+        jerseyNumber: null,
+        sourceTeam: null,
+        sourceTeamMarked: false,
+        seasonYear: 2009,
+        seasonLabel: null,
+        gameDate: null,
+        opponentLabel: null,
+        isSeasonSummary: true,
+        gamesPlayed: 1,
+        batting: { h: 8, hr: 1 },
+        pitching: { er: 3 },
+        published: { avg: 0.4, whip: 1.2 },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('totals coverage', () => {
+  it('compares only the metrics both sides report', () => {
+    const pitchingNoWalks = ['No,Name,Team,G,INN,H,R,SO', '5,"Lovelace, Ada",Rockets,3,6.1,24,25,17'].join('\n');
+    const totals = summarizeImportTotals(
+      build([
+        { name: 'batting.csv', csv: HTO_BATTING_CSV },
+        { name: 'pitching.csv', csv: pitchingNoWalks },
+      ]).playerLines,
+    );
+    expect(totals.pitching).toMatchObject({ bb: null, w: null, l: null, h: 24 });
+    expect(totalsBalanceWarnings(totals)).toEqual([]);
   });
 });

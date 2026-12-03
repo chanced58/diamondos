@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  MAX_IMPORT_PLAYER_ID_LENGTH,
+  MAX_IMPORT_TEAM_KEY_LENGTH,
+} from '../integrations/historical/player-stat-import';
 
 /**
  * Validation for the league historical-data import flow. Raw rows arrive as
@@ -25,12 +29,12 @@ export type AnalyzeImportInput = z.infer<typeof analyzeImportInputSchema>;
 export const reconcileDecisionSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('match'),
-    externalPlayerId: z.string().min(1).max(300),
+    externalPlayerId: z.string().min(1).max(MAX_IMPORT_PLAYER_ID_LENGTH),
     playerId: z.string().uuid(),
   }),
   z.object({
     action: z.literal('history_only'),
-    externalPlayerId: z.string().min(1).max(300),
+    externalPlayerId: z.string().min(1).max(MAX_IMPORT_PLAYER_ID_LENGTH),
   }),
 ]);
 export type ReconcileDecision = z.infer<typeof reconcileDecisionSchema>;
@@ -59,9 +63,13 @@ export const subjectTeamSchema = z.discriminatedUnion('kind', [
 ]);
 export type SubjectTeam = z.infer<typeof subjectTeamSchema>;
 
-/** One source team's destination, keyed by `sourceTeamKey` ('' = rows with no team). */
+/**
+ * One source team's destination, keyed by `sourceTeamKey` ('' = rows with no
+ * team). The engine leaves out rows whose key is longer, so every key a
+ * preview shows fits here.
+ */
 export const teamMapEntrySchema = z.object({
-  sourceTeamKey: z.string().max(100),
+  sourceTeamKey: z.string().max(MAX_IMPORT_TEAM_KEY_LENGTH),
   target: subjectTeamSchema,
 });
 export type TeamMapEntry = z.infer<typeof teamMapEntrySchema>;

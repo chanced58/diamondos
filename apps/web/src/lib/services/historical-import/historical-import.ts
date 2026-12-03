@@ -4,6 +4,7 @@ import {
   autoDetectMapping,
   bestMatch,
   buildHistoricalImport,
+  scoreMatch,
   commitImportInputSchema,
   guessSeasonFromFileNames,
   historicalImportAdapterFor,
@@ -262,18 +263,14 @@ function suggestTeam(
   return { kind: 'new_historical', name: source.name || 'Unknown team', abbreviation: null };
 }
 
+/** Rows per page when reading every league player (under PostgREST's 1000-row cap). */
+const CANDIDATE_PAGE_SIZE = 500;
+
+/** Every player registered in the league, read in pages. */
 async function loadMatchCandidates(
   db: SupabaseClient,
   leagueId: string,
 ): Promise<ServiceResult<MatchCandidate[]>> {
-  const { data, error } = await db
-    .from('league_players')
-    .select('player_id, players(id, first_name, last_name, jersey_number, date_of_birth)')
-    .eq('league_id', leagueId);
-  if (error) {
-    console.error(`[historical-import] league players read failed league=${leagueId}:`, error);
-    return serviceError('failed', GENERIC_FAILURE);
-  }
   type PlayerRef = {
     id: string;
     first_name: string | null;
@@ -281,18 +278,33 @@ async function loadMatchCandidates(
     jersey_number: number | null;
     date_of_birth: string | null;
   };
-  return serviceOk(
-    ((data ?? []) as { players: PlayerRef | PlayerRef[] | null }[])
-      .map((row) => (Array.isArray(row.players) ? row.players[0] : row.players))
-      .filter((p): p is PlayerRef => Boolean(p))
-      .map((p) => ({
+  const candidates: MatchCandidate[] = [];
+  for (let from = 0; ; from += CANDIDATE_PAGE_SIZE) {
+    const { data, error } = await db
+      .from('league_players')
+      .select('player_id, players(id, first_name, last_name, jersey_number, date_of_birth)')
+      .eq('league_id', leagueId)
+      .order('player_id')
+      .range(from, from + CANDIDATE_PAGE_SIZE - 1);
+    if (error) {
+      console.error(`[historical-import] league players read failed league=${leagueId} from=${from}:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    const page = (data ?? []) as { players: PlayerRef | PlayerRef[] | null }[];
+    for (const row of page) {
+      const p = Array.isArray(row.players) ? row.players[0] : row.players;
+      if (!p) continue;
+      candidates.push({
         playerId: p.id,
         firstName: p.first_name ?? '',
         lastName: p.last_name ?? '',
         jerseyNumber: p.jersey_number,
         dateOfBirth: p.date_of_birth,
-      })),
-  );
+      });
+    }
+    if (page.length < CANDIDATE_PAGE_SIZE) break;
+  }
+  return serviceOk(candidates);
 }
 
 /** Players an earlier import of this platform matched these source ids to. */
@@ -373,23 +385,28 @@ async function previewPlayers(
       continue;
     }
     const line = firstLine.get(preview.externalPlayerId);
-    const match = line
-      ? bestMatch({ firstName: line.firstName, lastName: line.lastName, jerseyNumber: line.jerseyNumber }, candidates)
-      : null;
-    if (match && match.classification !== 'none') {
-      preview.suggestion = {
-        playerId: match.candidate.playerId,
-        playerName: candidateName(match.candidate),
-        reasons: match.reasons,
-        classification: match.classification,
-      };
-    }
+    if (!line) continue;
+    const source = { firstName: line.firstName, lastName: line.lastName, jerseyNumber: line.jerseyNumber };
+    const match = bestMatch(source, candidates);
+    if (!match || match.classification === 'none') continue;
+    // Two league players scoring the same (same name and number) can't be told
+    // apart here: suggest, never match by default.
+    const tied = candidates.filter((c) => scoreMatch(source, c).score === match.score).length > 1;
+    preview.suggestion = {
+      playerId: match.candidate.playerId,
+      playerName: candidateName(match.candidate),
+      reasons: tied ? [...match.reasons, 'another league player matches as well'] : match.reasons,
+      classification: tied ? 'suggest' : match.classification,
+    };
   }
   return serviceOk(Array.from(seen.values()));
 }
 
 function pgErrorResult<T>(message: string): ServiceResult<T> {
   if (message.startsWith('FORBIDDEN')) return serviceError('forbidden', 'You cannot import data for this league.');
+  if (message.startsWith('BATCH_NOT_COMMITTABLE')) {
+    return serviceError('conflict', 'This import was already committed or undone. Start a new one.');
+  }
   if (message.startsWith('TEAM_NOT_IN_LEAGUE')) return serviceError('invalid', "A chosen team isn't in this league.");
   if (message.startsWith('TEAM_NOT_MAPPED')) return serviceError('invalid', 'Choose a team for every team in the files.');
   if (message.startsWith('PLAYER_NOT_IN_LEAGUE')) return serviceError('invalid', "A matched player isn't in this league.");
@@ -559,8 +576,16 @@ export async function analyzeHistoricalImport(
     })
     .eq('id', batchId);
   if (updateError) {
-    console.error(`[historical-import] batch update failed batch=${batchId}:`, updateError);
-    return serviceError('failed', GENERIC_FAILURE);
+    // The batch can't point at its files, so they would be orphaned: remove
+    // them and leave the batch failed. The admin uploads again.
+    reportError('service.failed', updateError, {
+      userId: actorUserId,
+      details: { area: 'historical-import.manifest', leagueId, batchId },
+    });
+    const { error: removeError } = await db.storage.from(IMPORTS_BUCKET).remove(stored.map((f) => f.path));
+    if (removeError) console.error(`[historical-import] upload cleanup failed batch=${batchId}:`, removeError);
+    await db.from('import_batches').update({ status: 'failed' }).eq('id', batchId);
+    return serviceError('failed', 'The files could not be saved. Please try again.');
   }
 
   return serviceOk({
@@ -687,9 +712,10 @@ async function resolveTeamTargets(
 /**
  * Phase B: write the import. Re-reads the stored files, rebuilds the lines
  * with the confirmed mappings, puts each team where the admin chose and each
- * player's stats on the matched player (or under the source name), all
- * through the database's import functions. Re-committing a failed batch
- * replaces what it wrote before.
+ * player's stats on the matched player (or under the source name). New
+ * historical teams are created first; the stat rows and the batch's
+ * completion are then one transaction (`fn_commit_historical_import`), so a
+ * failure writes nothing and the batch can be committed again.
  */
 export async function commitHistoricalImport(
   db: SupabaseClient,
@@ -729,29 +755,8 @@ export async function commitHistoricalImport(
     }
   }
 
-  // Claim the batch so two commits of it can't run at once.
-  const { data: claimed, error: claimError } = await db
-    .from('import_batches')
-    .update({ status: 'committing' })
-    .eq('id', batch.id)
-    .in('status', ['previewed', 'failed'])
-    .select('id');
-  if (claimError) {
-    console.error(`[historical-import] claim failed batch=${batch.id}:`, claimError);
-    return serviceError('failed', GENERIC_FAILURE);
-  }
-  if ((claimed ?? []).length === 0) {
-    return serviceError('conflict', 'This import is already being committed. Reload to see where it stands.');
-  }
-
-  const fail = async (message: string, result: ServiceResult<CommitResult>) => {
-    await db
-      .from('import_batches')
-      .update({ status: 'failed', error_log: [{ message }] })
-      .eq('id', batch.id);
-    return result;
-  };
-
+  // Historical teams are created first (reused by name, so a retry makes no
+  // duplicates); everything else is one transaction in the database.
   const teamsResult = await resolveTeamTargets(
     db,
     actorUserId,
@@ -759,9 +764,9 @@ export async function commitHistoricalImport(
     build.sourceTeams,
     new Map(input.teamMap.map((entry) => [entry.sourceTeamKey, entry.target])),
   );
-  if (!teamsResult.ok) return fail(teamsResult.error, teamsResult);
-  const teamFor = (name: string | null): ResolvedTeam =>
-    teamsResult.data.byKey.get(name ? sourceTeamKey(name) : '') ?? { teamId: null, opponentTeamId: null };
+  if (!teamsResult.ok) return teamsResult;
+  const teamFor = (key: string): ResolvedTeam =>
+    teamsResult.data.byKey.get(key) ?? { teamId: null, opponentTeamId: null };
 
   // The shape fn_commit_historical_player_stats reads.
   const playerRows = build.playerLines.map((line) => {
@@ -772,7 +777,7 @@ export async function commitHistoricalImport(
       playerName: line.playerName,
       jerseyNumber: line.jerseyNumber,
       sourceTeam: line.sourceTeam,
-      ...teamFor(line.sourceTeam),
+      ...teamFor(line.sourceTeamKey),
       seasonYear: line.seasonYear,
       seasonLabel: line.seasonLabel,
       externalGameId: line.externalGameId,
@@ -788,7 +793,7 @@ export async function commitHistoricalImport(
   // The shape fn_commit_historical_team_stats reads.
   const teamRows = build.teamLines.map((line) => ({
     teamName: line.teamName,
-    ...teamFor(line.teamName),
+    ...teamFor(sourceTeamKey(line.teamName)),
     seasonYear: line.seasonYear,
     seasonLabel: line.seasonLabel,
     externalGameId: line.externalGameId,
@@ -804,64 +809,44 @@ export async function commitHistoricalImport(
     teamStats: line.teamStats ?? {},
   }));
 
-  const { data: playerData, error: playerError } = await db.rpc('fn_commit_historical_player_stats', {
+  // Players, not lines: one matched player can have several game lines.
+  const matchedPlayers = new Set(playerRows.flatMap((row) => (row.playerId ? [row.playerId] : []))).size;
+  const categories = [
+    ...(playerRows.length > 0 ? ['player_stats'] : []),
+    ...(teamRows.length > 0 ? ['team_stats'] : []),
+  ];
+
+  const { data, error } = await db.rpc('fn_commit_historical_import', {
     p_batch_id: batch.id,
     p_actor: actorUserId,
-    p_rows: playerRows,
-  });
-  if (playerError) {
-    reportError('service.failed', playerError, {
-      userId: actorUserId,
-      details: { area: 'historical-import.commit.players', batchId: batch.id, leagueId: input.leagueId },
-    });
-    return fail(playerError.message, pgErrorResult(playerError.message));
-  }
-
-  let teamInserted = 0;
-  if (teamRows.length > 0) {
-    const { data: teamData, error: teamError } = await db.rpc('fn_commit_historical_team_stats', {
-      p_batch_id: batch.id,
-      p_actor: actorUserId,
-      p_rows: teamRows,
-    });
-    if (teamError) {
-      reportError('service.failed', teamError, {
-        userId: actorUserId,
-        details: { area: 'historical-import.commit.teams', batchId: batch.id, leagueId: input.leagueId },
-      });
-      return fail(teamError.message, pgErrorResult(teamError.message));
-    }
-    teamInserted = (teamData as { inserted: number }).inserted;
-  }
-
-  const players = playerData as { inserted: number; linked: number };
-  const result: CommitResult = {
-    playerLines: players.inserted,
-    matchedPlayers: players.linked,
-    teamLines: teamInserted,
-    historicalTeamsCreated: teamsResult.data.created,
-  };
-  const categories = Array.from(
-    new Set([...(build.playerLines.length > 0 ? ['player_stats'] : []), ...(teamRows.length > 0 ? ['team_stats'] : [])]),
-  );
-  const { error: doneError } = await db
-    .from('import_batches')
-    .update({
-      status: 'completed',
-      confirmed_categories: categories,
+    p_player_rows: playerRows,
+    p_team_rows: teamRows,
+    p_details: {
+      categories,
       mapping: { files: input.mappings, teams: input.teamMap, season: input.seasonContext },
-      counts: {
-        player_lines: result.playerLines,
-        players_matched: result.matchedPlayers,
-        team_lines: result.teamLines,
-        historical_teams_created: result.historicalTeamsCreated,
-      },
-      error_log: [],
-      committed_at: new Date().toISOString(),
-    })
-    .eq('id', batch.id);
-  if (doneError) console.error(`[historical-import] completion update failed batch=${batch.id}:`, doneError);
+      counts: { players_matched: matchedPlayers, historical_teams_created: teamsResult.data.created },
+    },
+  });
+  if (error) {
+    const result = pgErrorResult<CommitResult>(error.message);
+    if (result.ok === false && result.code === 'failed') {
+      reportError('service.failed', error, {
+        userId: actorUserId,
+        details: { area: 'historical-import.commit', batchId: batch.id, leagueId: input.leagueId },
+      });
+    }
+    // Nothing was written; note why on a batch that is still open (never on
+    // one a concurrent commit completed).
+    const { error: noteError } = await db
+      .from('import_batches')
+      .update({ status: 'failed', error_log: [{ message: error.message }] })
+      .eq('id', batch.id)
+      .in('status', ['previewed', 'failed']);
+    if (noteError) console.error(`[historical-import] failure note failed batch=${batch.id}:`, noteError);
+    return result;
+  }
 
+  const written = data as { playerLines: number; teamLines: number };
   // The raw files aren't needed once the rows are written (data minimization);
   // the batch row keeps the provenance.
   const stored = parseStoredFiles(batch.storage_path);
@@ -870,7 +855,12 @@ export async function commitHistoricalImport(
     if (removeError) console.error(`[historical-import] file cleanup failed batch=${batch.id}:`, removeError);
   }
 
-  return serviceOk(result);
+  return serviceOk({
+    playerLines: written.playerLines,
+    matchedPlayers,
+    teamLines: written.teamLines,
+    historicalTeamsCreated: teamsResult.data.created,
+  });
 }
 
 /** Undo a committed import: removes its stat rows; teams it created stay. */

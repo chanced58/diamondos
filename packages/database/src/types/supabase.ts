@@ -5855,6 +5855,16 @@ export type Database = {
         Returns: Json
       }
       find_auth_user_id_by_email: { Args: { p_email: string }; Returns: string }
+      fn_commit_historical_import: {
+        Args: {
+          p_actor: string
+          p_batch_id: string
+          p_details: Json
+          p_player_rows: Json
+          p_team_rows: Json
+        }
+        Returns: Json
+      }
       fn_commit_historical_player_stats: {
         Args: { p_actor: string; p_batch_id: string; p_rows: Json }
         Returns: Json

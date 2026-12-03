@@ -48,16 +48,25 @@ export function cleanSourceTeam(raw: string): { team: string; marked: boolean } 
   return { team, marked: team !== trimmed };
 }
 
-/** Case- and spacing-insensitive key for matching a source team name. */
-export function sourceTeamKey(team: string): string {
-  // Not normalizePersonName: that drops a trailing "II" or "Jr", which would
-  // fold "Expos II" into "Expos".
-  return team
+/**
+ * Case-, accent-, punctuation- and spacing-insensitive key for a name in a
+ * source file. Unlike normalizePersonName it keeps every script's letters
+ * ("東京" and "大阪" stay apart) and a generational suffix ("Expos II",
+ * "John Smith Jr." stay apart from "Expos" and "John Smith").
+ */
+export function sourceIdentityKey(text: string): string {
+  return text
     .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
     .trim()
     .replace(/\s+/g, ' ');
+}
+
+/** Key for matching a source team name to another spelling of it. */
+export function sourceTeamKey(team: string): string {
+  return sourceIdentityKey(team);
 }
 
 /** Split a raw name into first/last, handling "Last, First" and "First Last". */

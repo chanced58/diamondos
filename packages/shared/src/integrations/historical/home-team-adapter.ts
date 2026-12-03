@@ -40,7 +40,7 @@ import type {
 } from './types';
 import { applyMapping, normalizeHeader } from './mapping-engine';
 import { cleanSourceName, cleanSourceTeam, parseName } from './player-matching';
-import { parseCSV, csvHeaders, detectFileKind } from './parse';
+import { parseCSVWithLines, csvHeaders, detectFileKind } from './parse';
 
 const IDENTITY_ALIASES: FieldAliasTable = {
   externalPlayerId: ['playerid', 'id'],
@@ -292,12 +292,14 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
         });
         continue;
       }
+      const { rows, lines } = parseCSVWithLines(file.bytes);
       parsedFiles.push({
         fileName: file.name,
         category: fileClass.category,
         statKind: fileClass.statKind,
         columns,
-        rows: parseCSV(file.bytes),
+        rows,
+        lines,
       });
     }
 

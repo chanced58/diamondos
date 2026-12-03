@@ -10,6 +10,8 @@ import { ImportWizardClient } from '../../league/admin/import/ImportWizardClient
 
 export const metadata: Metadata = { title: 'Import Data — Platform Admin' };
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * The platform admin's import portal: pick any league, then import its history
  * through the same wizard league admins use on /league/admin/import.
@@ -32,7 +34,9 @@ export default async function PlatformImportPage({
     redirect('/admin');
   }
 
-  const leagueId = searchParams.leagueId;
+  // Only a well-formed id is looked up; anything else falls back to the picker.
+  const requestedLeagueId = searchParams.leagueId;
+  const leagueId = requestedLeagueId && UUID_PATTERN.test(requestedLeagueId) ? requestedLeagueId : undefined;
   if (leagueId) {
     const portal = await loadImportPortal(db, user.id, leagueId);
     if (portal.ok) {
@@ -65,7 +69,7 @@ export default async function PlatformImportPage({
         Bring a league&apos;s past seasons over from another platform. Create the league first if it isn&apos;t on
         DiamondOS yet, then pick it here.
       </p>
-      {leagueId && (
+      {requestedLeagueId && (
         <p role="alert" className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
           That league wasn&apos;t found.
         </p>

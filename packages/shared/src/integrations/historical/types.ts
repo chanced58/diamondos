@@ -41,6 +41,8 @@ export interface ParsedImportFile {
   statKind: HistoricalStatKind | null;
   columns: string[];
   rows: Record<string, string>[];
+  /** Spreadsheet line of each row (the header is line 1), parallel to rows. */
+  lines: number[];
 }
 
 export interface SkippedImportFile {

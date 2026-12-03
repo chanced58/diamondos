@@ -1,4 +1,5 @@
 import { homeTeamAdapter, ipToOuts, historicalImportAdapterFor } from '../home-team-adapter';
+import { parseCSVWithLines } from '../parse';
 import { autoDetectMapping } from '../mapping-engine';
 import type { ParsedImportFile } from '../types';
 import { HTO_BATTING_CSV, HTO_PITCHING_CSV } from '../__fixtures__/home-team-online';
@@ -236,5 +237,19 @@ describe('historicalImportAdapterFor', () => {
   it('returns the Home Team Online adapter and nothing for unknown platforms', () => {
     expect(historicalImportAdapterFor('home_team')).toBe(homeTeamAdapter);
     expect(historicalImportAdapterFor('gamechanger')).toBeNull();
+  });
+});
+
+describe('parseCSVWithLines', () => {
+  it('gives each row its spreadsheet line across blank lines and quoted line breaks', () => {
+    const { rows, lines } = parseCSVWithLines(
+      ['Name,Note', 'Ada,one', '', '"Alan","two', 'lines"', 'Grace,three', ''].join('\r\n'),
+    );
+    expect(rows).toEqual([
+      { Name: 'Ada', Note: 'one' },
+      { Name: 'Alan', Note: 'two\r\nlines' },
+      { Name: 'Grace', Note: 'three' },
+    ]);
+    expect(lines).toEqual([2, 4, 6]);
   });
 });

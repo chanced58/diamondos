@@ -13,6 +13,8 @@
 --    player_external_ids so the next season's import suggests it, and refuses
 --    a team that isn't the league's. fn_commit_historical_team_stats checks
 --    teams the same way.
+-- 4. fn_commit_historical_import: the app's one commit call. Player stats,
+--    team stats and the batch's completion in one transaction.
 --
 -- Production held no import batches when this was written, so the functions'
 -- old fallback (player from player_external_ids) has no rows depending on it.
@@ -468,6 +470,75 @@ begin
     where id = p_batch_id;
 end;
 $$;
+
+-- ── 4. One-transaction commit ────────────────────────────────────────────────
+-- Writes a batch's player and team stat rows and marks it completed in one
+-- transaction: a failure anywhere leaves no stat rows, no remembered matches
+-- and the batch as it was (previewed or failed), so it can simply be
+-- committed again. The row lock serializes two commits of the same batch; the
+-- second finds it completed and is refused.
+--
+-- p_details: { categories: import_category[], mapping: jsonb, counts: jsonb }
+create or replace function public.fn_commit_historical_import(
+  p_batch_id    uuid,
+  p_actor       uuid,
+  p_player_rows jsonb,
+  p_team_rows   jsonb,
+  p_details     jsonb
+) returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_league_id uuid;
+  v_status    public.import_status;
+  v_players   jsonb := '{"inserted": 0, "linked": 0}'::jsonb;
+  v_teams     jsonb := '{"inserted": 0}'::jsonb;
+begin
+  select league_id, status into v_league_id, v_status
+    from public.import_batches
+    where id = p_batch_id
+    for update;
+  if v_league_id is null then
+    raise exception 'BATCH_NOT_FOUND' using errcode = 'P0002';
+  end if;
+  if not public.can_manage_league_import(v_league_id, p_actor) then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
+  if v_status not in ('previewed', 'failed') then
+    raise exception 'BATCH_NOT_COMMITTABLE:%', v_status using errcode = '55000';
+  end if;
+
+  v_players := public.fn_commit_historical_player_stats(p_batch_id, p_actor, coalesce(p_player_rows, '[]'::jsonb));
+  if jsonb_array_length(coalesce(p_team_rows, '[]'::jsonb)) > 0 then
+    v_teams := public.fn_commit_historical_team_stats(p_batch_id, p_actor, p_team_rows);
+  else
+    delete from public.historical_team_game_stats where batch_id = p_batch_id;
+  end if;
+
+  update public.import_batches
+    set status = 'completed',
+        confirmed_categories = coalesce(
+          array(select jsonb_array_elements_text(coalesce(p_details->'categories', '[]'::jsonb)))::public.import_category[],
+          '{}'
+        ),
+        mapping = coalesce(p_details->'mapping', '{}'::jsonb),
+        counts = coalesce(p_details->'counts', '{}'::jsonb)
+          || jsonb_build_object('player_lines', v_players->'inserted', 'team_lines', v_teams->'inserted'),
+        error_log = '[]'::jsonb,
+        committed_at = now()
+    where id = p_batch_id;
+
+  return jsonb_build_object(
+    'playerLines', v_players->'inserted',
+    'linkedLines', v_players->'linked',
+    'teamLines', v_teams->'inserted'
+  );
+end;
+$$;
+
+revoke execute on function public.fn_commit_historical_import(uuid, uuid, jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.fn_commit_historical_import(uuid, uuid, jsonb, jsonb, jsonb) to service_role;
 
 -- create or replace keeps each function's grants (service_role only, from
 -- 20261021045944); restate them so this file stands on its own.

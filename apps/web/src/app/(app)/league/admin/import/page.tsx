@@ -43,7 +43,7 @@ export default async function LeagueImportPage({
       teams={portal.data.teams}
       historicalTeams={portal.data.historicalTeams}
       batches={portal.data.batches}
-      backHref="/league/admin"
+      backHref={`/league/admin?leagueId=${league.id}`}
       backLabel="League admin"
     />
   );
