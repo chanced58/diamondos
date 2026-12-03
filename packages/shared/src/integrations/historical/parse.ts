@@ -25,6 +25,57 @@ export function parseCSV(input: string | Uint8Array): Record<string, string>[] {
   return result.data.filter((row) => Object.keys(row).length > 0);
 }
 
+/**
+ * Parse CSV into rows keyed by header, each with the spreadsheet line it
+ * started on (the header is line 1), so a warning names the row the user sees
+ * even when blank lines were skipped or a quoted value spans lines.
+ */
+export function parseCSVWithLines(
+  input: string | Uint8Array,
+): { rows: Record<string, string>[]; lines: number[] } {
+  const text = toText(input);
+  const rows: Record<string, string>[] = [];
+  const lines: number[] = [];
+  let rowStart = 0;
+  let lineAtRowStart = 1;
+  let isHeader = true;
+  let headers: string[] = [];
+
+  // Count the line breaks in [rowStart, offset): \n, \r\n (once) and a lone \r.
+  const advanceTo = (offset: number) => {
+    for (let i = rowStart; i < offset && i < text.length; i += 1) {
+      if (text[i] === '\n' || (text[i] === '\r' && text[i + 1] !== '\n')) lineAtRowStart += 1;
+    }
+    rowStart = offset;
+  };
+
+  Papa.parse<string[]>(text, {
+    header: false,
+    skipEmptyLines: false,
+    step: (result) => {
+      const cells = result.data;
+      // Papa's cursor sits just past the record's own line break, and it
+      // reports every blank line as a record of its own, so the line a record
+      // starts on is the number of breaks before the previous cursor, plus one.
+      const line = lineAtRowStart;
+      advanceTo(result.meta.cursor);
+      if (isHeader) {
+        isHeader = false;
+        headers = cells.map((h) => h.trim());
+        return;
+      }
+      if (cells.every((cell) => cell.trim() === '')) return;
+      const row: Record<string, string> = {};
+      headers.forEach((header, index) => {
+        if (header) row[header] = (cells[index] ?? '').trim();
+      });
+      rows.push(row);
+      lines.push(line);
+    },
+  });
+  return { rows, lines };
+}
+
 /** Header columns of a CSV, in order, without parsing every row. */
 export function csvHeaders(input: string | Uint8Array): string[] {
   const text = toText(input);

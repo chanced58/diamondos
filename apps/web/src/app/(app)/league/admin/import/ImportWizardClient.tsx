@@ -1,761 +1,1370 @@
 'use client';
 
-import type { JSX } from 'react';
-import { useState } from 'react';
+import type { FormEvent, JSX } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { parseName, type HistoricalCategory, type ReconcileDecision, type SubjectTeam } from '@baseball/shared';
-import type { ImportBatchRow } from '@baseball/database';
+import {
+  HISTORICAL_IMPORT_PLATFORMS,
+  guessSeasonFromFileNames,
+  historicalImportPlatformLabel,
+  sourceTeamKey,
+  type ColumnMapping,
+  type HistoricalImportPlatform,
+  type PreviewImportInput,
+  type ReconcileDecision,
+  type SubjectTeam,
+} from '@baseball/shared';
 import { Button, Card } from '@/components/ui';
+import type {
+  AnalyzeResult,
+  AnalyzedFile,
+  CommitResult,
+  ImportBatchSummary,
+  ImportLeagueOption,
+  ImportTeamOption,
+  PlayerPreview,
+  PreviewResult,
+  SourceTeamPreview,
+} from '@/lib/services/historical-import/historical-import';
 import {
   analyzeImportAction,
   commitImportAction,
+  previewImportAction,
   rollbackImportAction,
-  type AnalyzeResult,
-  type CommitResult,
-  type PlayerMatchPreview,
 } from './actions';
 
-type Team = { id: string; name: string };
-type OpponentTeam = { id: string; name: string; is_historical: boolean };
-
 type Props = {
-  leagueId: string;
-  teams: Team[];
-  opponentTeams: OpponentTeam[];
-  batches: ImportBatchRow[];
+  /** The league being imported into; null until the admin picks one. */
+  leagueId: string | null;
+  leagueName: string | null;
+  /** The leagues the admin may import into, for the league choice. */
+  leagues: ImportLeagueOption[];
+  /** This page's path; choosing a league opens `${basePath}?leagueId=…`. */
+  basePath: string;
+  /** Why the requested league can't be opened, if it can't. */
+  leagueError?: string | null;
+  teams: ImportTeamOption[];
+  historicalTeams: ImportTeamOption[];
+  batches: ImportBatchSummary[];
+  /** History goes only into a league that has finished setup. */
+  setupComplete: boolean;
+  backHref: string;
+  backLabel: string;
 };
 
-type Step = 'upload' | 'mapping' | 'reconcile' | 'review' | 'results';
+/** How a source team lands in the league: already there, or created new. */
+type TeamStatus = 'league_team' | 'historical_team' | 'new_team';
 
-const CATEGORY_LABELS: Record<HistoricalCategory, string> = {
-  rosters: 'Rosters & players',
-  player_stats: 'Player stats',
-  team_stats: 'Team stats',
+type Step = 'upload' | 'columns' | 'teams' | 'players' | 'review' | 'done';
+/** A player's decision: the league player id they are matched to, or history only. */
+type PlayerDecision = string;
+const HISTORY_ONLY = 'history_only';
+
+/** Under the server action body limit; matches MAX_IMPORT_BYTES on the server. */
+const MAX_UPLOAD_BYTES = 900_000;
+
+const STEPS: { id: Step; label: string }[] = [
+  { id: 'upload', label: 'Upload' },
+  { id: 'columns', label: 'Columns' },
+  { id: 'teams', label: 'Teams' },
+  { id: 'players', label: 'Players' },
+  { id: 'review', label: 'Review' },
+  { id: 'done', label: 'Done' },
+];
+
+const FIELD_LABELS: Record<string, string> = {
+  externalPlayerId: 'Player ID',
+  fullName: 'Name',
+  firstName: 'First name',
+  lastName: 'Last name',
+  jerseyNumber: 'Jersey number',
+  teamName: 'Team',
+  externalGameId: 'Game ID',
+  gameDate: 'Game date',
+  opponentLabel: 'Opponent',
+  gamesPlayed: 'Games played',
+  bat_pa: 'Plate appearances',
+  bat_ab: 'At-bats',
+  bat_r: 'Runs',
+  bat_h: 'Hits',
+  bat_2b: 'Doubles',
+  bat_3b: 'Triples',
+  bat_hr: 'Home runs',
+  bat_rbi: 'RBI',
+  bat_bb: 'Walks',
+  bat_so: 'Strikeouts',
+  bat_hbp: 'Hit by pitch',
+  bat_sf: 'Sacrifice flies',
+  bat_sh: 'Sacrifice bunts',
+  bat_sb: 'Stolen bases',
+  bat_cs: 'Caught stealing',
+  check_avg: 'AVG (checked, not stored)',
+  pit_g: 'Games pitched',
+  pit_gs: 'Games started',
+  pit_cg: 'Complete games',
+  pit_w: 'Wins',
+  pit_l: 'Losses',
+  pit_sv: 'Saves',
+  pit_svo: 'Save opportunities',
+  pit_ip: 'Innings pitched',
+  pit_bf: 'Batters faced',
+  pit_pitches: 'Pitches',
+  pit_strikes: 'Strikes',
+  pit_balls: 'Balls',
+  pit_h: 'Hits allowed',
+  pit_r: 'Runs allowed',
+  pit_er: 'Earned runs',
+  pit_hr: 'Home runs allowed',
+  pit_bb: 'Walks allowed',
+  pit_ibb: 'Intentional walks',
+  pit_so: 'Strikeouts (pitching)',
+  pit_hbp: 'Hit batters',
+  pit_wp: 'Wild pitches',
+  check_whip: 'WHIP (checked, not stored)',
+  fld_po: 'Putouts',
+  fld_a: 'Assists',
+  fld_e: 'Errors',
+  wins: 'Wins',
+  losses: 'Losses',
+  ties: 'Ties',
+  runsFor: 'Runs for',
+  runsAgainst: 'Runs against',
+  primaryPosition: 'Position',
+  bats: 'Bats',
+  throws: 'Throws',
+  dateOfBirth: 'Date of birth',
+  graduationYear: 'Graduation year',
 };
 
-type SubjectChoice =
-  | { kind: 'team'; teamId: string }
-  | { kind: 'opponent'; opponentTeamId: string }
-  | { kind: 'new_historical'; name: string; abbreviation: string };
+function fieldLabel(field: string): string {
+  return FIELD_LABELS[field] ?? field;
+}
 
-export function ImportWizardClient({ leagueId, teams, opponentTeams, batches }: Props): JSX.Element {
+function fileKindLabel(file: AnalyzedFile): string {
+  if (file.category === 'team_stats') return 'Team standings';
+  if (file.category === 'rosters') return 'Roster';
+  if (file.statKind === 'batting') return 'Batting stats';
+  if (file.statKind === 'pitching') return 'Pitching stats';
+  return 'Batting and pitching stats';
+}
+
+function isImportable(file: AnalyzedFile): boolean {
+  return file.category !== 'rosters';
+}
+
+function targetValue(target: SubjectTeam): string {
+  if (target.kind === 'team') return `team:${target.teamId}`;
+  if (target.kind === 'opponent') return `opponent:${target.opponentTeamId}`;
+  return 'new';
+}
+
+/** A league total for the review table; '—' when the files don't report it. */
+function totalCell(value: number | null): string {
+  return value === null ? '—' : String(value);
+}
+
+function inningsFromOuts(outs: number | null): string {
+  return outs === null ? '—' : `${Math.floor(outs / 3)}.${outs % 3}`;
+}
+
+/** A four-digit season year in range, or null. */
+function parseSeasonYear(value: string): number | null {
+  if (!/^\d{4}$/.test(value.trim())) return null;
+  const year = Number(value.trim());
+  return year >= 1900 && year <= 2100 ? year : null;
+}
+
+export function ImportWizardClient(props: Props): JSX.Element {
+  const { leagueId } = props;
   const router = useRouter();
   const [step, setStep] = useState<Step>('upload');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [files, setFiles] = useState<FileList | null>(null);
+  const [platform, setPlatform] = useState<HistoricalImportPlatform>(HISTORICAL_IMPORT_PLATFORMS[0].id);
+  const [files, setFiles] = useState<File[]>([]);
   const [analysis, setAnalysis] = useState<AnalyzeResult | null>(null);
+  const [included, setIncluded] = useState<Set<string>>(new Set());
+  const [mappings, setMappings] = useState<Record<string, ColumnMapping>>({});
+  const [seasonYear, setSeasonYear] = useState('');
+  const [seasonLabel, setSeasonLabel] = useState('');
+  /** Whether the admin typed the year or name; untouched ones follow the file names. */
+  const [seasonEdited, setSeasonEdited] = useState({ year: false, label: false });
 
-  const [included, setIncluded] = useState<Set<HistoricalCategory>>(new Set());
-  const [mapping, setMapping] = useState<Partial<Record<HistoricalCategory, Record<string, string>>>>({});
-  const [seasonYear, setSeasonYear] = useState<string>('');
-  const [seasonLabel, setSeasonLabel] = useState<string>('');
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [teamTargets, setTeamTargets] = useState<Record<string, SubjectTeam>>({});
+  /** Teams whose name and destination the admin has confirmed. */
+  const [teamConfirmed, setTeamConfirmed] = useState<Record<string, boolean>>({});
+  const [decisions, setDecisions] = useState<Record<string, PlayerDecision>>({});
+  const [result, setResult] = useState<CommitResult | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** What the shown preview was built from; commit sends exactly this. */
+  const [previewRequest, setPreviewRequest] = useState<PreviewImportInput | null>(null);
+  /** Bumped by Start over, so a response to an abandoned request is dropped. */
+  const generation = useRef(0);
 
-  const [subject, setSubject] = useState<SubjectChoice>(
-    teams.length > 0 ? { kind: 'team', teamId: teams[0].id } : { kind: 'new_historical', name: '', abbreviation: '' },
-  );
+  const leagueReady = leagueId !== null && props.setupComplete;
 
-  const [decisions, setDecisions] = useState<Record<string, { action: 'match' | 'create' | 'skip'; playerId?: string }>>({});
-  const [commitResult, setCommitResult] = useState<CommitResult | null>(null);
+  function seasonContext(): { seasonYear: number; seasonLabel: string } | null {
+    const year = parseSeasonYear(seasonYear);
+    const label = seasonLabel.trim();
+    if (year === null || !label) return null;
+    return { seasonYear: year, seasonLabel: label };
+  }
 
-  // ── Phase A ────────────────────────────────────────────────────────────────
-  async function runAnalyze(e: React.FormEvent) {
-    e.preventDefault();
-    if (!files || files.length === 0) {
-      setError('Choose at least one CSV file.');
-      return;
-    }
+  function chooseFiles(chosen: File[]) {
+    setFiles(chosen);
+    // Fill the season from names like "MSBL_Summer_2009_Batting.csv", never over
+    // what the admin typed; a guess from earlier files gives way to the new one.
+    const guess = guessSeasonFromFileNames(chosen.map((f) => f.name));
+    if (!seasonEdited.year) setSeasonYear(guess.seasonYear ? String(guess.seasonYear) : '');
+    if (!seasonEdited.label) setSeasonLabel(guess.seasonLabel ?? '');
+  }
+
+  function chooseLeague(id: string) {
+    if (!id || id === leagueId) return;
+    router.push(`${props.basePath}?leagueId=${encodeURIComponent(id)}`);
+  }
+
+  /** Runs a request; null when it threw or Start over abandoned it meanwhile. */
+  async function run<T>(work: () => Promise<T>, failure: string): Promise<T | null> {
+    const startedIn = generation.current;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
+      const value = await work();
+      return generation.current === startedIn ? value : null;
+    } catch (err) {
+      console.error(`historical import: ${failure}`, { leagueId, err });
+      if (generation.current === startedIn) setError(failure);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function analyze(e: FormEvent) {
+    e.preventDefault();
+    if (!leagueId || !leagueReady) {
+      setError('Choose a league that has finished setup.');
+      return;
+    }
+    if (!seasonContext()) {
+      setError('Enter the season year (for example 2009) and the season name (for example Summer 2009).');
+      return;
+    }
+    if (files.length === 0) {
+      setError('Choose the CSV files to import.');
+      return;
+    }
+    if (files.reduce((sum, f) => sum + f.size, 0) > MAX_UPLOAD_BYTES) {
+      setError('These files are too large to import at once. Upload one season at a time.');
+      return;
+    }
+    const res = await run(async () => {
       const fd = new FormData();
       fd.set('leagueId', leagueId);
-      fd.set('sourcePlatform', 'home_team');
-      Array.from(files).forEach((f) => fd.append('files', f));
-      const res = await analyzeImportAction(fd);
-      if (!res.ok) {
-        setError(res.message || res.code);
-        return;
-      }
-      setAnalysis(res.data);
-      setIncluded(new Set(res.data.detectedCategories));
-      setMapping(res.data.proposedMapping);
-      // Default reconciliation: auto-matches confirmed, the rest created.
-      const initial: typeof decisions = {};
-      for (const p of res.data.matchPreview) {
-        if (!p.externalPlayerId) continue;
-        if (p.suggestion && p.suggestion.classification === 'auto') {
-          initial[p.externalPlayerId] = { action: 'match', playerId: p.suggestion.playerId };
-        } else {
-          initial[p.externalPlayerId] = { action: 'create' };
-        }
-      }
-      setDecisions(initial);
-      setStep('mapping');
-    } catch (err) {
-      console.error('analyze failed', err);
-      setError('Could not analyze the file. Please try again.');
-    } finally {
-      setBusy(false);
+      fd.set('sourcePlatform', platform);
+      files.forEach((f) => fd.append('files', f));
+      return analyzeImportAction(fd);
+    }, 'Could not read the files. Please try again.');
+    if (!res) return;
+    if (!res.ok) {
+      setError(res.error);
+      return;
     }
+    setAnalysis(res.data);
+    setIncluded(new Set(res.data.files.filter(isImportable).map((f) => f.fileName)));
+    setMappings(Object.fromEntries(res.data.files.map((f) => [f.fileName, f.proposedMapping])));
+    setStep('columns');
   }
 
-  function toggleCategory(cat: HistoricalCategory) {
-    setIncluded((prev) => {
-      const next = new Set(prev);
-      if (next.has(cat)) next.delete(cat);
-      else next.add(cat);
-      return next;
+  async function buildPreview() {
+    if (!analysis || !leagueId) return;
+    const season = seasonContext();
+    if (!season) {
+      setError('Enter the season year and name.');
+      setStep('upload');
+      return;
+    }
+    if (included.size === 0) {
+      setError('Choose at least one file to import.');
+      return;
+    }
+    const request: PreviewImportInput = {
+      batchId: analysis.batchId,
+      leagueId,
+      includedFiles: Array.from(included),
+      mappings: pickIncluded(mappings, included),
+      seasonContext: season,
+    };
+    const res = await run(() => previewImportAction(request), 'Could not build the preview. Please try again.');
+    if (!res) return;
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setPreviewRequest(request);
+    setPreview(res.data);
+    setTeamTargets(Object.fromEntries(res.data.sourceTeams.map((t) => [t.key, t.suggestion])));
+    setTeamConfirmed({});
+    setDecisions(
+      Object.fromEntries(
+        res.data.players.map((p) => [
+          p.externalPlayerId,
+          p.suggestion?.classification === 'auto' ? p.suggestion.playerId : HISTORY_ONLY,
+        ]),
+      ),
+    );
+    setStep('teams');
+  }
+
+  function reconciliation(): ReconcileDecision[] {
+    if (!preview) return [];
+    return preview.players.map((p): ReconcileDecision => {
+      const playerId = decisions[p.externalPlayerId];
+      return playerId && playerId !== HISTORY_ONLY && matchOptions(p).some((o) => o.playerId === playerId)
+        ? { action: 'match', externalPlayerId: p.externalPlayerId, playerId }
+        : { action: 'history_only', externalPlayerId: p.externalPlayerId };
     });
   }
 
-  function setColumnField(cat: HistoricalCategory, column: string, field: string) {
-    setMapping((prev) => {
-      const catMap = { ...(prev[cat] ?? {}) };
-      if (field === '') delete catMap[column];
-      else catMap[column] = field;
-      return { ...prev, [cat]: catMap };
-    });
-  }
-
-  const needsReconcile = included.has('rosters') || included.has('player_stats');
-
-  // ── Phase B ────────────────────────────────────────────────────────────────
-  function buildSubjectTeam(): SubjectTeam {
-    if (subject.kind === 'team') return { kind: 'team', teamId: subject.teamId };
-    if (subject.kind === 'opponent') return { kind: 'opponent', opponentTeamId: subject.opponentTeamId };
-    return { kind: 'new_historical', name: subject.name, abbreviation: subject.abbreviation || null };
-  }
-
-  function buildReconciliation(): ReconcileDecision[] {
-    if (!analysis || !needsReconcile) return [];
-    return analysis.matchPreview
-      .filter((p) => p.externalPlayerId)
-      .map((p) => {
-        const d = decisions[p.externalPlayerId!] ?? { action: 'create' as const };
-        if (d.action === 'match') {
-          return { action: 'match', externalPlayerId: p.externalPlayerId, playerId: d.playerId };
-        }
-        if (d.action === 'skip') {
-          return { action: 'skip', externalPlayerId: p.externalPlayerId };
-        }
-        const { first, last } = parseName(p.sourceName);
-        return {
-          action: 'create',
-          externalPlayerId: p.externalPlayerId,
-          firstName: first || undefined,
-          lastName: last || p.sourceName,
-          jerseyNumber: p.jerseyNumber,
-        };
-      });
-  }
-
-  async function runCommit() {
-    if (!analysis) return;
-    const yearNum = Number.parseInt(seasonYear, 10);
-    if (!Number.isFinite(yearNum)) {
-      setError('Enter a season year.');
+  async function commit() {
+    if (!preview || !previewRequest) return;
+    const missingName = Object.values(teamTargets).some((t) => t.kind === 'new_historical' && !t.name.trim());
+    if (missingName) {
+      setError('Name every new historical team.');
+      setStep('teams');
       return;
     }
-    if (subject.kind === 'new_historical' && !subject.name.trim()) {
-      setError('Name the historical team.');
+    if (preview.sourceTeams.some((t) => !teamConfirmed[t.key])) {
+      setError('Confirm every team before importing.');
+      setStep('teams');
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      const confirmedCategories = Array.from(included);
-      const mappingForConfirmed: Partial<Record<HistoricalCategory, Record<string, string>>> = {};
-      for (const c of confirmedCategories) mappingForConfirmed[c] = mapping[c] ?? {};
-
-      const res = await commitImportAction({
-        batchId: analysis.batchId,
-        leagueId,
-        confirmedCategories,
-        mapping: mappingForConfirmed,
-        reconciliation: buildReconciliation(),
-        seasonContext: { seasonYear: yearNum, seasonLabel: seasonLabel || null },
-        subjectTeam: buildSubjectTeam(),
-      });
-      if (!res.ok) {
-        setError(res.message || res.code);
-        if (res.meta?.result) setCommitResult(res.meta.result as CommitResult);
-        return;
-      }
-      setCommitResult(res.data);
-      setStep('results');
-      router.refresh();
-    } catch (err) {
-      console.error('commit failed', err);
-      setError('Could not commit the import. Please try again.');
-    } finally {
-      setBusy(false);
+    const res = await run(
+      () =>
+        commitImportAction({
+          ...previewRequest,
+          teamMap: Object.entries(teamTargets).map(([sourceTeamKey, target]) => ({
+            sourceTeamKey,
+            target,
+            confirmed: true as const,
+          })),
+          reconciliation: reconciliation(),
+        }),
+      'Could not import. Please try again.',
+    );
+    if (!res) return;
+    if (!res.ok) {
+      setError(res.error);
+      return;
     }
+    setResult(res.data);
+    setStep('done');
+    router.refresh();
   }
 
   async function rollback(batchId: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await rollbackImportAction({ batchId, leagueId });
-      if (!res.ok) setError(res.message || res.code);
-      else router.refresh();
-    } catch (err) {
-      console.error('rollback failed', { batchId, leagueId, err });
-      setError('Could not undo the import. Please try again.');
-    } finally {
-      setBusy(false);
+    if (!window.confirm('Remove every stat line this import added? Teams it created stay.')) return;
+    if (!leagueId) return;
+    const res = await run(
+      () => rollbackImportAction({ batchId, leagueId }),
+      'Could not undo the import. Please try again.',
+    );
+    if (!res) return;
+    if (!res.ok) {
+      setError(res.error);
+      return;
     }
+    // Undoing the import just finished leaves nothing to show as done.
+    if (step === 'done' && batchId === analysis?.batchId) {
+      startOver();
+      setNotice('The import was undone.');
+    }
+    router.refresh();
+  }
+
+  function startOver() {
+    generation.current += 1;
+    setStep('upload');
+    setFiles([]);
+    setAnalysis(null);
+    setPreview(null);
+    setPreviewRequest(null);
+    setTeamConfirmed({});
+    setResult(null);
+    setError(null);
+    setNotice(null);
+    // Guesses came from the files just cleared; what the admin typed stays.
+    if (!seasonEdited.year) setSeasonYear('');
+    if (!seasonEdited.label) setSeasonLabel('');
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-6">
-      <header className="flex items-center justify-between">
+    <div className="max-w-5xl mx-auto p-6 space-y-6">
+      <header className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Import Historical Data</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">Import historical data</h1>
           <p className="text-sm text-gray-500">
-            Bring rosters and stats from another platform into this league.
+            Bring a league&apos;s past seasons over from another platform. Imported stats are kept apart from games
+            scored in DiamondOS, and each import can be undone.
           </p>
         </div>
-        <Link href="/league/admin" className="text-sm text-blue-600 hover:underline">
-          ← Back to admin
+        <Link href={props.backHref} className="text-sm text-blue-600 hover:underline whitespace-nowrap">
+          ← {props.backLabel}
         </Link>
       </header>
 
       <Stepper step={step} />
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded px-3 py-2">
+        <div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded px-3 py-2">
           {error}
         </div>
+      )}
+      {notice && (
+        <div role="status" className="bg-green-50 border border-green-200 text-green-700 text-sm rounded px-3 py-2">
+          {notice}
+        </div>
+      )}
+
+      {/* The season can only change on the upload step, so it is fixed from here on. */}
+      {step !== 'upload' && props.leagueName && (
+        <ImportContext leagueName={props.leagueName} seasonLabel={seasonLabel.trim()} seasonYear={seasonYear.trim()} />
       )}
 
       {step === 'upload' && (
         <UploadStep
           busy={busy}
-          onFiles={setFiles}
-          onSubmit={runAnalyze}
-        />
-      )}
-
-      {step === 'mapping' && analysis && (
-        <MappingStep
-          analysis={analysis}
-          included={included}
-          mapping={mapping}
-          onToggle={toggleCategory}
-          onSetField={setColumnField}
+          leagues={props.leagues}
+          leagueId={leagueId}
+          leagueName={props.leagueName}
+          leagueError={props.leagueError ?? null}
+          leagueReady={leagueReady}
+          onLeague={chooseLeague}
           seasonYear={seasonYear}
           seasonLabel={seasonLabel}
-          onSeasonYear={setSeasonYear}
-          onSeasonLabel={setSeasonLabel}
-          teams={teams}
-          opponentTeams={opponentTeams}
-          subject={subject}
-          onSubject={setSubject}
-          onBack={() => setStep('upload')}
-          onNext={() => setStep(needsReconcile ? 'reconcile' : 'review')}
+          onSeasonYear={(value) => {
+            setSeasonYear(value);
+            setSeasonEdited((prev) => ({ ...prev, year: value.trim() !== '' }));
+          }}
+          onSeasonLabel={(value) => {
+            setSeasonLabel(value);
+            setSeasonEdited((prev) => ({ ...prev, label: value.trim() !== '' }));
+          }}
+          platform={platform}
+          onPlatform={setPlatform}
+          onFiles={chooseFiles}
+          onSubmit={analyze}
         />
       )}
 
-      {step === 'reconcile' && analysis && (
-        <ReconcileStep
-          preview={analysis.matchPreview}
+      {step === 'columns' && analysis && (
+        <ColumnsStep
+          analysis={analysis}
+          included={included}
+          mappings={mappings}
+          busy={busy}
+          onToggle={(name) =>
+            setIncluded((prev) => {
+              const next = new Set(prev);
+              if (next.has(name)) next.delete(name);
+              else next.add(name);
+              return next;
+            })
+          }
+          onSetField={(fileName, column, field) =>
+            setMappings((prev) => {
+              const fileMap = { ...(prev[fileName] ?? {}) };
+              if (field === '') delete fileMap[column];
+              else fileMap[column] = field;
+              return { ...prev, [fileName]: fileMap };
+            })
+          }
+          onBack={startOver}
+          onNext={buildPreview}
+        />
+      )}
+
+      {step === 'teams' && preview && (
+        <TeamsStep
+          sourceTeams={preview.sourceTeams}
+          teams={props.teams}
+          historicalTeams={props.historicalTeams}
+          targets={teamTargets}
+          confirmed={teamConfirmed}
+          onTarget={(key, target) => {
+            setTeamTargets((prev) => ({ ...prev, [key]: target }));
+            // A changed destination needs confirming again.
+            setTeamConfirmed((prev) => ({ ...prev, [key]: false }));
+          }}
+          onConfirm={(key, value) => setTeamConfirmed((prev) => ({ ...prev, [key]: value }))}
+          onConfirmAll={() =>
+            setTeamConfirmed(Object.fromEntries(preview.sourceTeams.map((t) => [t.key, true])))
+          }
+          onBack={() => setStep('columns')}
+          onNext={() => setStep('players')}
+        />
+      )}
+
+      {step === 'players' && preview && (
+        <PlayersStep
+          players={preview.players}
           decisions={decisions}
-          onDecision={(ext, d) => setDecisions((prev) => ({ ...prev, [ext]: d }))}
-          onBack={() => setStep('mapping')}
+          onDecision={(id, action) => setDecisions((prev) => ({ ...prev, [id]: action }))}
+          onBack={() => setStep('teams')}
           onNext={() => setStep('review')}
         />
       )}
 
-      {step === 'review' && analysis && (
+      {step === 'review' && preview && (
         <ReviewStep
-          analysis={analysis}
-          included={included}
-          subjectLabel={subjectLabel(subject, teams, opponentTeams)}
-          seasonYear={seasonYear}
-          decisions={decisions}
+          preview={preview}
+          platform={platform}
+          leagueName={props.leagueName ?? ''}
+          season={
+            previewRequest
+              ? `${previewRequest.seasonContext.seasonLabel} (${previewRequest.seasonContext.seasonYear})`
+              : ''
+          }
+          teamStatuses={preview.sourceTeams.map((t) => ({
+            name: t.name || 'Rows with no team',
+            target: teamTargets[t.key] ?? t.suggestion,
+            status: teamStatus(teamTargets[t.key] ?? t.suggestion),
+          }))}
+          teams={props.teams}
+          historicalTeams={props.historicalTeams}
+          fileCount={previewRequest?.includedFiles.length ?? 0}
+          matched={reconciliation().filter((d) => d.action === 'match').length}
+          newTeams={Object.values(teamTargets).filter((t) => t.kind === 'new_historical').length}
           busy={busy}
-          onBack={() => setStep(needsReconcile ? 'reconcile' : 'mapping')}
-          onCommit={runCommit}
+          onBack={() => setStep('players')}
+          onCommit={commit}
         />
       )}
 
-      {step === 'results' && commitResult && (
-        <ResultsStep
-          result={commitResult}
-          batchId={analysis?.batchId}
-          onRollback={analysis ? () => rollback(analysis.batchId) : undefined}
+      {step === 'done' && result && (
+        <DoneStep
+          result={result}
           busy={busy}
+          onUndo={analysis ? () => rollback(analysis.batchId) : undefined}
+          onAnother={startOver}
         />
       )}
 
-      <ImportHistoryTable batches={batches} onRollback={rollback} busy={busy} />
+      <ImportHistory batches={props.batches} busy={busy} onUndo={rollback} />
     </div>
   );
 }
 
-function subjectLabel(s: SubjectChoice, teams: Team[], opp: OpponentTeam[]): string {
-  if (s.kind === 'team') return teams.find((t) => t.id === s.teamId)?.name ?? 'Selected team';
-  if (s.kind === 'opponent') return opp.find((o) => o.id === s.opponentTeamId)?.name ?? 'Opponent team';
-  return `${s.name || 'New historical team'} (new)`;
+function pickIncluded(mappings: Record<string, ColumnMapping>, included: Set<string>): Record<string, ColumnMapping> {
+  return Object.fromEntries(Object.entries(mappings).filter(([name]) => included.has(name)));
 }
 
 function Stepper({ step }: { step: Step }): JSX.Element {
-  const steps: Step[] = ['upload', 'mapping', 'reconcile', 'review', 'results'];
-  const labels: Record<Step, string> = {
-    upload: 'Upload',
-    mapping: 'Confirm',
-    reconcile: 'Reconcile',
-    review: 'Review',
-    results: 'Done',
-  };
-  const idx = steps.indexOf(step);
+  const current = STEPS.findIndex((s) => s.id === step);
   return (
-    <ol className="flex gap-2 text-xs">
-      {steps.map((s, i) => (
+    <ol className="flex flex-wrap gap-2 text-xs">
+      {STEPS.map((s, i) => (
         <li
-          key={s}
+          key={s.id}
+          aria-current={i === current ? 'step' : undefined}
           className={[
             'px-3 py-1 rounded-full border',
-            i === idx
+            i === current
               ? 'bg-blue-600 text-white border-blue-600'
-              : i < idx
+              : i < current
                 ? 'bg-blue-50 text-blue-700 border-blue-200'
                 : 'bg-gray-50 text-gray-400 border-gray-200',
           ].join(' ')}
         >
-          {i + 1}. {labels[s]}
+          {i + 1}. {s.label}
         </li>
       ))}
     </ol>
   );
 }
 
-function UploadStep({
-  busy,
-  onFiles,
-  onSubmit,
-}: {
-  busy: boolean;
-  onFiles: (f: FileList | null) => void;
-  onSubmit: (e: React.FormEvent) => void;
+function StepActions(props: {
+  onBack?: () => void;
+  backLabel?: string;
+  onNext: () => void;
+  nextLabel: string;
+  disabled?: boolean;
+  /** Back is held while a request runs, so its answer can't land on a reset wizard. */
+  backDisabled?: boolean;
 }): JSX.Element {
   return (
+    <div className="flex justify-between pt-2">
+      {props.onBack ? (
+        <Button variant="ghost" onClick={props.onBack} disabled={props.backDisabled}>
+          {props.backLabel ?? 'Back'}
+        </Button>
+      ) : (
+        <span />
+      )}
+      <Button onClick={props.onNext} disabled={props.disabled}>
+        {props.nextLabel}
+      </Button>
+    </div>
+  );
+}
+
+function UploadStep(props: {
+  busy: boolean;
+  leagues: ImportLeagueOption[];
+  leagueId: string | null;
+  leagueName: string | null;
+  leagueError: string | null;
+  leagueReady: boolean;
+  onLeague: (id: string) => void;
+  seasonYear: string;
+  seasonLabel: string;
+  onSeasonYear: (v: string) => void;
+  onSeasonLabel: (v: string) => void;
+  platform: HistoricalImportPlatform;
+  onPlatform: (p: HistoricalImportPlatform) => void;
+  onFiles: (files: File[]) => void;
+  onSubmit: (e: FormEvent) => void;
+}): JSX.Element {
+  const info = HISTORICAL_IMPORT_PLATFORMS.find((p) => p.id === props.platform);
+  const locked = props.busy || !props.leagueReady;
+  return (
     <Card>
-      <form onSubmit={onSubmit} className="p-6 space-y-4">
-        <div>
-          <label htmlFor="import-source-platform" className="block text-sm font-medium mb-1">
-            Source platform
+      <form onSubmit={props.onSubmit} className="p-6 space-y-5">
+        <section className="space-y-1">
+          <label htmlFor="import-league" className="block text-sm font-medium text-gray-700">
+            Which league is this history for?
+          </label>
+          {props.leagues.length === 0 ? (
+            <p className="text-sm text-gray-500">There are no leagues you can import into.</p>
+          ) : (
+            <select
+              id="import-league"
+              value={props.leagueId ?? ''}
+              disabled={props.busy}
+              onChange={(e) => props.onLeague(e.target.value)}
+              className="w-full sm:w-96 text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white"
+            >
+              {props.leagueId === null && <option value="">Choose a league…</option>}
+              {props.leagues.map((league) => (
+                <option key={league.id} value={league.id} disabled={!league.setupComplete}>
+                  {league.name}
+                  {league.setupComplete ? '' : ' (not set up yet)'}
+                </option>
+              ))}
+            </select>
+          )}
+          {props.leagueError && <p className="text-sm text-red-700">{props.leagueError}</p>}
+          {props.leagueId !== null && !props.leagueReady && (
+            <p className="text-sm text-amber-800">
+              {props.leagueName ?? 'This league'} hasn&apos;t finished setup. History can only be imported into a
+              league that has completed its setup.
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-1">
+          <p className="text-sm font-medium text-gray-700">Which season is it?</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="import-season-year" className="block text-xs text-gray-500 mb-1">
+                Year
+              </label>
+              <input
+                id="import-season-year"
+                inputMode="numeric"
+                value={props.seasonYear}
+                disabled={locked}
+                onChange={(e) => props.onSeasonYear(e.target.value)}
+                placeholder="2009"
+                maxLength={4}
+                className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
+              />
+            </div>
+            <div>
+              <label htmlFor="import-season-label" className="block text-xs text-gray-500 mb-1">
+                Season name
+              </label>
+              <input
+                id="import-season-label"
+                value={props.seasonLabel}
+                disabled={locked}
+                onChange={(e) => props.onSeasonLabel(e.target.value)}
+                placeholder="Summer 2009"
+                maxLength={60}
+                className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">
+            Filled in from the file names when it can be; check it before reading the files.
+          </p>
+        </section>
+
+        <section className="space-y-1">
+          <label htmlFor="import-source-platform" className="block text-sm font-medium text-gray-700">
+            Where is the data coming from?
           </label>
           <select
             id="import-source-platform"
-            disabled
-            className="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-gray-50"
+            value={props.platform}
+            disabled={locked}
+            onChange={(e) => props.onPlatform(e.target.value as HistoricalImportPlatform)}
+            className="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white"
           >
-            <option>Home Team (GameChanger)</option>
+            {HISTORICAL_IMPORT_PLATFORMS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
           </select>
-        </div>
-        <div>
-          <label htmlFor="import-files" className="block text-sm font-medium mb-1">
-            CSV file(s)
+        </section>
+
+        <section className="space-y-1">
+          <label htmlFor="import-files" className="block text-sm font-medium text-gray-700">
+            Files
           </label>
           <input
             id="import-files"
             type="file"
-            accept=".csv,.xml,text/csv"
+            accept=".csv,text/csv"
             multiple
-            onChange={(e) => onFiles(e.target.files)}
+            disabled={locked}
+            onChange={(e) => props.onFiles(Array.from(e.target.files ?? []))}
             className="block w-full text-sm"
           />
-          <p className="text-xs text-gray-500 mt-1">
-            Export your roster and stats from Home Team as CSV, then upload here.
-          </p>
-        </div>
-        <Button type="submit" disabled={busy}>
-          {busy ? 'Analyzing…' : 'Analyze file'}
+          {info && <p className="text-xs text-gray-500">{info.exportHint}</p>}
+        </section>
+
+        <Button type="submit" disabled={locked}>
+          {props.busy ? 'Reading files…' : 'Read files'}
         </Button>
       </form>
     </Card>
   );
 }
 
-function MappingStep(props: {
+/** The league and season an import is for, shown on every step after upload. */
+function ImportContext(props: { leagueName: string; seasonLabel: string; seasonYear: string }): JSX.Element {
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm bg-gray-50 border border-gray-200 rounded-lg px-4 py-2">
+      <span>
+        <span className="text-gray-500">League:</span>{' '}
+        <span className="font-medium text-gray-900">{props.leagueName}</span>
+      </span>
+      <span>
+        <span className="text-gray-500">Season:</span>{' '}
+        <span className="font-medium text-gray-900">
+          {props.seasonLabel} ({props.seasonYear})
+        </span>
+      </span>
+    </div>
+  );
+}
+
+function ColumnsStep(props: {
   analysis: AnalyzeResult;
-  included: Set<HistoricalCategory>;
-  mapping: Partial<Record<HistoricalCategory, Record<string, string>>>;
-  onToggle: (c: HistoricalCategory) => void;
-  onSetField: (c: HistoricalCategory, col: string, field: string) => void;
-  seasonYear: string;
-  seasonLabel: string;
-  onSeasonYear: (v: string) => void;
-  onSeasonLabel: (v: string) => void;
-  teams: Team[];
-  opponentTeams: OpponentTeam[];
-  subject: SubjectChoice;
-  onSubject: (s: SubjectChoice) => void;
+  included: Set<string>;
+  mappings: Record<string, ColumnMapping>;
+  busy: boolean;
+  onToggle: (fileName: string) => void;
+  onSetField: (fileName: string, column: string, field: string) => void;
   onBack: () => void;
   onNext: () => void;
 }): JSX.Element {
-  const { analysis, included, mapping } = props;
+  const { analysis } = props;
   return (
     <Card>
       <div className="p-6 space-y-6">
-        <section className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="import-season-year" className="block text-sm font-medium mb-1">
-              Season year *
-            </label>
-            <input
-              id="import-season-year"
-              type="number"
-              value={props.seasonYear}
-              onChange={(e) => props.onSeasonYear(e.target.value)}
-              placeholder="2024"
-              className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-            />
-          </div>
-          <div>
-            <label htmlFor="import-season-label" className="block text-sm font-medium mb-1">
-              Season label
-            </label>
-            <input
-              id="import-season-label"
-              value={props.seasonLabel}
-              onChange={(e) => props.onSeasonLabel(e.target.value)}
-              placeholder="2024 Spring"
-              className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-            />
-          </div>
-        </section>
+        {analysis.skippedFiles.length > 0 && (
+          <ul className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 space-y-1">
+            {analysis.skippedFiles.map((f) => (
+              <li key={f.fileName}>
+                <span className="font-medium">{f.fileName}</span> was skipped: {f.reason}
+              </li>
+            ))}
+          </ul>
+        )}
 
-        <SubjectTeamPicker
-          teams={props.teams}
-          opponentTeams={props.opponentTeams}
-          subject={props.subject}
-          onSubject={props.onSubject}
-        />
-
-        {analysis.detectedCategories.map((cat) => (
-          <section key={cat} className="border-t pt-4">
-            <label className="flex items-center gap-2 font-medium">
-              <input
-                type="checkbox"
-                checked={included.has(cat)}
-                onChange={() => props.onToggle(cat)}
-              />
-              {CATEGORY_LABELS[cat]}
-            </label>
-            {included.has(cat) && (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {(analysis.columnsByCategory[cat] ?? []).map((col) => (
-                  <div key={col} className="flex items-center gap-2 text-sm">
-                    <span className="w-28 truncate text-gray-600" title={col}>
-                      {col}
-                    </span>
-                    <span className="text-gray-400">→</span>
-                    <select
-                      value={mapping[cat]?.[col] ?? ''}
-                      onChange={(e) => props.onSetField(cat, col, e.target.value)}
-                      className="flex-1 border border-gray-300 rounded px-2 py-1"
-                    >
-                      <option value="">— ignore —</option>
-                      {(analysis.fieldOptions[cat] ?? []).map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+        {analysis.files.map((file) => (
+          <FileMapping
+            key={file.fileName}
+            file={file}
+            included={props.included.has(file.fileName)}
+            mapping={props.mappings[file.fileName] ?? {}}
+            fieldOptions={analysis.fieldOptions[file.category] ?? []}
+            busy={props.busy}
+            onToggle={() => props.onToggle(file.fileName)}
+            onSetField={(column, field) => props.onSetField(file.fileName, column, field)}
+          />
         ))}
 
-        <div className="flex justify-between pt-2">
-          <Button variant="ghost" onClick={props.onBack}>
-            Back
-          </Button>
-          <Button onClick={props.onNext} disabled={included.size === 0}>
-            Continue
-          </Button>
-        </div>
+        <StepActions
+          onBack={props.onBack}
+          backLabel="Start over"
+          onNext={props.onNext}
+          nextLabel={props.busy ? 'Checking…' : 'Continue'}
+          disabled={props.busy || props.included.size === 0}
+          backDisabled={props.busy}
+        />
       </div>
     </Card>
   );
 }
 
-function SubjectTeamPicker(props: {
-  teams: Team[];
-  opponentTeams: OpponentTeam[];
-  subject: SubjectChoice;
-  onSubject: (s: SubjectChoice) => void;
+function FileMapping(props: {
+  file: AnalyzedFile;
+  included: boolean;
+  mapping: ColumnMapping;
+  fieldOptions: string[];
+  busy: boolean;
+  onToggle: () => void;
+  onSetField: (column: string, field: string) => void;
 }): JSX.Element {
-  const { subject } = props;
+  const { file } = props;
+  const idPrefix = useId();
+  const importable = isImportable(file);
+  const sample = file.sampleRows[0] ?? {};
   return (
-    <section className="space-y-2">
-      <fieldset>
-        <legend className="block text-sm font-medium">This import is for…</legend>
-        <div className="flex flex-wrap gap-3 text-sm mt-1">
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="subject-team-kind"
-              checked={subject.kind === 'team'}
-              onChange={() => props.onSubject({ kind: 'team', teamId: props.teams[0]?.id ?? '' })}
-              disabled={props.teams.length === 0}
-            />
-            A current team
-          </label>
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="subject-team-kind"
-              checked={subject.kind === 'opponent'}
-              onChange={() =>
-                props.onSubject({ kind: 'opponent', opponentTeamId: props.opponentTeams[0]?.id ?? '' })
-              }
-              disabled={props.opponentTeams.length === 0}
-            />
-            An existing historical team
-          </label>
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="subject-team-kind"
-              checked={subject.kind === 'new_historical'}
-              onChange={() => props.onSubject({ kind: 'new_historical', name: '', abbreviation: '' })}
-            />
-            A new historical team
-          </label>
-        </div>
-      </fieldset>
-
-      {subject.kind === 'team' && (
-        <>
-          <label htmlFor="subject-team-select" className="sr-only">
-            Current team
-          </label>
-          <select
-            id="subject-team-select"
-            value={subject.teamId}
-            onChange={(e) => props.onSubject({ kind: 'team', teamId: e.target.value })}
-            className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-          >
-            {props.teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </>
+    <section className="border-t border-gray-200 pt-4">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={props.included}
+          disabled={!importable || props.busy}
+          onChange={props.onToggle}
+        />
+        <span className="font-medium text-gray-900">{file.fileName}</span>
+        <span className="text-xs text-gray-500">
+          {fileKindLabel(file)} · {file.rowCount} rows
+        </span>
+      </label>
+      {!importable && (
+        <p className="text-xs text-gray-500 mt-1">
+          Roster files aren&apos;t imported yet. Players come from the stats files.
+        </p>
       )}
-      {subject.kind === 'opponent' && (
-        <>
-          <label htmlFor="subject-opponent-select" className="sr-only">
-            Existing historical team
-          </label>
-          <select
-            id="subject-opponent-select"
-            value={subject.opponentTeamId}
-            onChange={(e) => props.onSubject({ kind: 'opponent', opponentTeamId: e.target.value })}
-            className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-          >
-            {props.opponentTeams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
-      {subject.kind === 'new_historical' && (
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label htmlFor="subject-new-name" className="block text-xs text-gray-500 mb-1">
-              Team name
-            </label>
-            <input
-              id="subject-new-name"
-              value={subject.name}
-              onChange={(e) => props.onSubject({ ...subject, name: e.target.value })}
-              placeholder="Team name"
-              className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-            />
-          </div>
-          <div>
-            <label htmlFor="subject-new-abbrev" className="block text-xs text-gray-500 mb-1">
-              Abbreviation
-            </label>
-            <input
-              id="subject-new-abbrev"
-              value={subject.abbreviation}
-              onChange={(e) => props.onSubject({ ...subject, abbreviation: e.target.value })}
-              placeholder="Optional"
-              className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-            />
-          </div>
+      {importable && props.included && (
+        <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
+          {file.columns.map((column, columnIndex) => {
+            const selectId = `${idPrefix}-column-${columnIndex}`;
+            return (
+              <div key={column} className="flex items-center gap-2 text-sm">
+                <label htmlFor={selectId} className="w-32 shrink-0 truncate text-gray-700" title={column}>
+                  {column}
+                  {sample[column] ? <span className="text-gray-400"> ({sample[column]})</span> : null}
+                </label>
+                <select
+                  id={selectId}
+                  value={props.mapping[column] ?? ''}
+                  disabled={props.busy}
+                  onChange={(e) => props.onSetField(column, e.target.value)}
+                  className="flex-1 min-w-0 border border-gray-300 rounded px-2 py-1 bg-white"
+                >
+                  <option value="">Don&apos;t import</option>
+                  {props.fieldOptions.map((field) => (
+                    <option key={field} value={field}>
+                      {fieldLabel(field)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
         </div>
       )}
     </section>
   );
 }
 
-function ReconcileStep(props: {
-  preview: PlayerMatchPreview[];
-  decisions: Record<string, { action: 'match' | 'create' | 'skip'; playerId?: string }>;
-  onDecision: (ext: string, d: { action: 'match' | 'create' | 'skip'; playerId?: string }) => void;
+function teamStatus(target: SubjectTeam): TeamStatus {
+  if (target.kind === 'team') return 'league_team';
+  if (target.kind === 'opponent') return 'historical_team';
+  return 'new_team';
+}
+
+const TEAM_STATUS_LABELS: Record<TeamStatus, string> = {
+  league_team: 'Already in this league',
+  historical_team: 'Already a historical team',
+  new_team: 'New team, will be created',
+};
+
+const TEAM_STATUS_CLASSES: Record<TeamStatus, string> = {
+  league_team: 'bg-green-50 text-green-700 border-green-200',
+  historical_team: 'bg-blue-50 text-blue-700 border-blue-200',
+  new_team: 'bg-amber-50 text-amber-800 border-amber-200',
+};
+
+function TeamStatusBadge({ status }: { status: TeamStatus }): JSX.Element {
+  return (
+    <span className={`inline-block text-xs border rounded-full px-2 py-0.5 ${TEAM_STATUS_CLASSES[status]}`}>
+      {TEAM_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+/** A team already in the league (or a historical team) with this name, if any. */
+function existingTeamNamed(
+  name: string,
+  teams: ImportTeamOption[],
+  historicalTeams: ImportTeamOption[],
+): { target: SubjectTeam; name: string } | null {
+  const key = sourceTeamKey(name);
+  if (!key) return null;
+  const team = teams.find((t) => sourceTeamKey(t.name) === key);
+  if (team) return { target: { kind: 'team', teamId: team.id }, name: team.name };
+  const historical = historicalTeams.find((t) => sourceTeamKey(t.name) === key);
+  if (historical) return { target: { kind: 'opponent', opponentTeamId: historical.id }, name: historical.name };
+  return null;
+}
+
+function TeamsStep(props: {
+  sourceTeams: SourceTeamPreview[];
+  teams: ImportTeamOption[];
+  historicalTeams: ImportTeamOption[];
+  targets: Record<string, SubjectTeam>;
+  confirmed: Record<string, boolean>;
+  onTarget: (key: string, target: SubjectTeam) => void;
+  onConfirm: (key: string, value: boolean) => void;
+  onConfirmAll: () => void;
   onBack: () => void;
   onNext: () => void;
 }): JSX.Element {
+  const idPrefix = useId();
+  function choose(source: SourceTeamPreview, value: string) {
+    if (value === 'new') {
+      props.onTarget(source.key, { kind: 'new_historical', name: source.name, abbreviation: null });
+      return;
+    }
+    const [kind, id] = value.split(':');
+    props.onTarget(
+      source.key,
+      kind === 'team' ? { kind: 'team', teamId: id } : { kind: 'opponent', opponentTeamId: id },
+    );
+  }
+
+  const targets = props.sourceTeams.map((source) => props.targets[source.key] ?? source.suggestion);
+  const unnamed = targets.some((t) => t.kind === 'new_historical' && !t.name.trim());
+  const confirmedCount = props.sourceTeams.filter((t) => props.confirmed[t.key]).length;
+  const allConfirmed = confirmedCount === props.sourceTeams.length;
+  const existingCount = targets.filter((t) => t.kind !== 'new_historical').length;
+
   return (
     <Card>
       <div className="p-6 space-y-4">
-        <h2 className="font-medium">Reconcile players ({props.preview.length})</h2>
-        <p className="text-sm text-gray-500">
-          Confirm matches to existing league players, or create new ones.
-        </p>
-        <div className="divide-y">
-          {props.preview
-            .filter((p) => p.externalPlayerId)
-            .map((p) => {
-            const ext = p.externalPlayerId!;
-            const d = props.decisions[ext] ?? { action: 'create' as const };
+        <div>
+          <h2 className="font-medium text-gray-900">Confirm the teams ({props.sourceTeams.length})</h2>
+          <p className="text-sm text-gray-500">
+            Check each team name from the files and where it goes: a team already in this league, a historical
+            team already here, or a new historical team for a team that no longer plays. {existingCount} of{' '}
+            {props.sourceTeams.length} are already in the league.
+          </p>
+        </div>
+        <div className="divide-y divide-gray-100">
+          {props.sourceTeams.map((source, teamIndex) => {
+            const target = targets[teamIndex];
+            const status = teamStatus(target);
+            const selectId = `${idPrefix}-team-${teamIndex}`;
+            const confirmId = `${idPrefix}-confirm-${teamIndex}`;
+            const sameName =
+              target.kind === 'new_historical'
+                ? existingTeamNamed(target.name, props.teams, props.historicalTeams)
+                : null;
             return (
-              <div key={ext} className="py-2 flex items-center justify-between gap-3 text-sm">
-                <div>
-                  <div className="font-medium">
-                    {p.sourceName}
-                    {p.jerseyNumber != null && <span className="text-gray-400"> #{p.jerseyNumber}</span>}
-                  </div>
-                  {p.suggestion ? (
+              <div key={source.key} className="py-3 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                  <div className="sm:w-56">
+                    <label htmlFor={selectId} className="font-medium text-gray-900">
+                      {source.name || 'Rows with no team'}
+                    </label>
                     <div className="text-xs text-gray-500">
-                      Suggested: {p.suggestion.playerName} ({Math.round(p.suggestion.score * 100)}% ·{' '}
-                      {p.suggestion.reasons.join(', ')})
+                      {source.players > 0 && `${source.players} players`}
+                      {source.players > 0 && source.teamRows > 0 && ' · '}
+                      {source.teamRows > 0 && `${source.teamRows} team rows`}
+                      {source.marked && ' · marked * in the file'}
                     </div>
-                  ) : (
-                    <div className="text-xs text-gray-400">No existing match</div>
-                  )}
+                    <div className="mt-1">
+                      <TeamStatusBadge status={status} />
+                    </div>
+                  </div>
+                  <div className="flex-1 flex flex-col sm:flex-row gap-2">
+                    <select
+                      id={selectId}
+                      value={targetValue(target)}
+                      onChange={(e) => choose(source, e.target.value)}
+                      className="flex-1 text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white"
+                    >
+                      {props.teams.length > 0 && (
+                        <optgroup label="Teams in this league">
+                          {props.teams.map((t) => (
+                            <option key={t.id} value={`team:${t.id}`}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {props.historicalTeams.length > 0 && (
+                        <optgroup label="Historical teams">
+                          {props.historicalTeams.map((t) => (
+                            <option key={t.id} value={`opponent:${t.id}`}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="new">New historical team…</option>
+                    </select>
+                    {target.kind === 'new_historical' && (
+                      <input
+                        aria-label={`Name for the new historical team for ${source.name || 'rows with no team'}`}
+                        value={target.name}
+                        maxLength={100}
+                        onChange={(e) => props.onTarget(source.key, { ...target, name: e.target.value })}
+                        className="flex-1 text-sm border border-gray-300 rounded-lg px-3 py-2"
+                      />
+                    )}
+                  </div>
+                  <label htmlFor={confirmId} className="flex items-center gap-2 text-sm text-gray-700 sm:w-32">
+                    <input
+                      id={confirmId}
+                      type="checkbox"
+                      checked={props.confirmed[source.key] === true}
+                      disabled={target.kind === 'new_historical' && !target.name.trim()}
+                      onChange={(e) => props.onConfirm(source.key, e.target.checked)}
+                    />
+                    Confirmed
+                  </label>
                 </div>
-                <select
-                  value={d.action}
-                  onChange={(e) => {
-                    const action = e.target.value as 'match' | 'create' | 'skip';
-                    props.onDecision(ext, {
-                      action,
-                      playerId: action === 'match' ? p.suggestion?.playerId : undefined,
-                    });
-                  }}
-                  className="border border-gray-300 rounded px-2 py-1"
-                >
-                  {p.suggestion && <option value="match">Match existing</option>}
-                  <option value="create">Create new</option>
-                  <option value="skip">Skip</option>
-                </select>
+                {sameName && (
+                  <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                    A team named <span className="font-medium">{sameName.name}</span> is already in this league.{' '}
+                    <button
+                      type="button"
+                      onClick={() => props.onTarget(source.key, sameName.target)}
+                      className="underline"
+                    >
+                      Use it instead
+                    </button>{' '}
+                    so the league doesn&apos;t get two.
+                  </p>
+                )}
               </div>
             );
           })}
         </div>
-        <div className="flex justify-between pt-2">
-          <Button variant="ghost" onClick={props.onBack}>
-            Back
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-gray-600">
+            {confirmedCount} of {props.sourceTeams.length} confirmed
+          </span>
+          <Button variant="ghost" onClick={props.onConfirmAll} disabled={unnamed || allConfirmed}>
+            Confirm all
           </Button>
-          <Button onClick={props.onNext}>Continue</Button>
         </div>
+        <StepActions
+          onBack={props.onBack}
+          onNext={props.onNext}
+          nextLabel="Continue"
+          disabled={!allConfirmed || unnamed}
+        />
       </div>
     </Card>
   );
 }
 
+/** The league players a source player may be matched to: the suggestion and any equally good ones. */
+function matchOptions(player: PlayerPreview): { playerId: string; playerName: string }[] {
+  if (!player.suggestion) return [];
+  return [
+    { playerId: player.suggestion.playerId, playerName: player.suggestion.playerName },
+    ...player.suggestion.alternatives,
+  ];
+}
+
+function PlayersStep(props: {
+  players: PlayerPreview[];
+  decisions: Record<string, PlayerDecision>;
+  onDecision: (externalPlayerId: string, decision: PlayerDecision) => void;
+  onBack: () => void;
+  onNext: () => void;
+}): JSX.Element {
+  const sorted = useMemo(
+    () =>
+      [...props.players].sort(
+        (a, b) =>
+          Number(Boolean(b.suggestion)) - Number(Boolean(a.suggestion)) ||
+          (a.sourceTeam ?? '').localeCompare(b.sourceTeam ?? '') ||
+          a.playerName.localeCompare(b.playerName),
+      ),
+    [props.players],
+  );
+  const withSuggestion = props.players.filter((p) => p.suggestion).length;
+
+  return (
+    <Card>
+      <div className="p-6 space-y-4">
+        <div>
+          <h2 className="font-medium text-gray-900">Players ({props.players.length})</h2>
+          <p className="text-sm text-gray-500">
+            {withSuggestion === 0
+              ? 'No matches with players in the league were suggested, so each keeps their stats under the name in the file.'
+              : `${withSuggestion} may already be in the league. Match links their stats to that player; history only keeps them under the name in the file, with no player record.`}
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500 border-b border-gray-200">
+                <th className="py-2 pr-3 font-medium">Player</th>
+                <th className="py-2 pr-3 font-medium">Team</th>
+                <th className="py-2 pr-3 font-medium">Stats</th>
+                <th className="py-2 font-medium">Keep as</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((p) => {
+                const decision = props.decisions[p.externalPlayerId] ?? HISTORY_ONLY;
+                return (
+                  <tr key={p.externalPlayerId} className="border-b border-gray-100 align-top">
+                    <td className="py-2 pr-3 text-gray-900">
+                      {p.playerName}
+                      {p.jerseyNumber != null && <span className="text-gray-400"> #{p.jerseyNumber}</span>}
+                    </td>
+                    <td className="py-2 pr-3 text-gray-600">{p.sourceTeam ?? '—'}</td>
+                    <td className="py-2 pr-3 text-gray-600">
+                      {[p.hasBatting && 'Batting', p.hasPitching && 'Pitching'].filter(Boolean).join(', ')}
+                    </td>
+                    <td className="py-2">
+                      {p.suggestion ? (
+                        <select
+                          aria-label={`What to do with ${p.playerName}`}
+                          value={decision}
+                          onChange={(e) => props.onDecision(p.externalPlayerId, e.target.value)}
+                          className="border border-gray-300 rounded px-2 py-1 bg-white"
+                        >
+                          {matchOptions(p).map((option) => (
+                            <option key={option.playerId} value={option.playerId}>
+                              Match {option.playerName} ({p.suggestion?.reasons.join(', ')})
+                            </option>
+                          ))}
+                          <option value={HISTORY_ONLY}>History only</option>
+                        </select>
+                      ) : (
+                        <span className="text-gray-500">History only</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <StepActions onBack={props.onBack} onNext={props.onNext} nextLabel="Review" />
+      </div>
+    </Card>
+  );
+}
+
+/** Where a team goes, by name, for the review. */
+function targetName(target: SubjectTeam, teams: ImportTeamOption[], historicalTeams: ImportTeamOption[]): string {
+  if (target.kind === 'team') return teams.find((t) => t.id === target.teamId)?.name ?? 'League team';
+  if (target.kind === 'opponent') {
+    return historicalTeams.find((t) => t.id === target.opponentTeamId)?.name ?? 'Historical team';
+  }
+  return target.name;
+}
+
 function ReviewStep(props: {
-  analysis: AnalyzeResult;
-  included: Set<HistoricalCategory>;
-  subjectLabel: string;
-  seasonYear: string;
-  decisions: Record<string, { action: 'match' | 'create' | 'skip' }>;
+  preview: PreviewResult;
+  platform: HistoricalImportPlatform;
+  leagueName: string;
+  season: string;
+  teamStatuses: { name: string; target: SubjectTeam; status: TeamStatus }[];
+  teams: ImportTeamOption[];
+  historicalTeams: ImportTeamOption[];
+  fileCount: number;
+  matched: number;
+  newTeams: number;
   busy: boolean;
   onBack: () => void;
   onCommit: () => void;
 }): JSX.Element {
-  const decisionCounts = Object.values(props.decisions).reduce(
-    (acc, d) => {
-      acc[d.action] = (acc[d.action] ?? 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>,
-  );
+  const { preview } = props;
+  const warnings = preview.issues.filter((i) => i.severity === 'warning');
+  const notes = preview.issues.filter((i) => i.severity === 'note');
+  const { totals } = preview;
   return (
     <Card>
-      <div className="p-6 space-y-4">
-        <h2 className="font-medium">Review</h2>
-        <ul className="text-sm space-y-1">
-          <li>
-            <strong>Team:</strong> {props.subjectLabel}
-          </li>
-          <li>
-            <strong>Season:</strong> {props.seasonYear || '—'}
-          </li>
-          <li>
-            <strong>Categories:</strong>{' '}
-            {Array.from(props.included).map((c) => CATEGORY_LABELS[c]).join(', ')}
-          </li>
-          <li>
-            <strong>Players:</strong> {decisionCounts.match ?? 0} matched, {decisionCounts.create ?? 0}{' '}
-            new, {decisionCounts.skip ?? 0} skipped
-          </li>
-        </ul>
-        <p className="text-xs text-gray-500">
-          Imported stats are stored separately and badged as imported; they will not change any
-          live game data. You can undo this import afterward.
-        </p>
-        <div className="flex justify-between pt-2">
-          <Button variant="ghost" onClick={props.onBack}>
-            Back
-          </Button>
-          <Button onClick={props.onCommit} disabled={props.busy}>
-            {props.busy ? 'Importing…' : 'Import'}
-          </Button>
+      <div className="p-6 space-y-5">
+        <h2 className="font-medium text-gray-900">Review</h2>
+        <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+          <Fact label="League" value={props.leagueName} />
+          <Fact label="Season" value={props.season} />
+          <Fact label="Source" value={historicalImportPlatformLabel(props.platform)} />
+          <Fact label="Files" value={String(props.fileCount)} />
+          <Fact label="Teams" value={`${preview.sourceTeams.length}${props.newTeams > 0 ? ` (${props.newTeams} new)` : ''}`} />
+          <Fact label="Players" value={`${totals.players} (${props.matched} matched)`} />
+          {preview.teamLineCount > 0 && <Fact label="Team rows" value={String(preview.teamLineCount)} />}
+        </dl>
+
+        {preview.alreadyImportedLines > 0 && (
+          <p role="alert" className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded px-3 py-2">
+            {props.leagueName} already has {preview.alreadyImportedLines} imported stat lines for {props.season}.
+            Importing again adds a second copy; undo the earlier import first if this replaces it.
+          </p>
+        )}
+
+        <div>
+          <h3 className="text-xs font-medium text-gray-500 pb-1">Teams</h3>
+          <ul className="text-sm divide-y divide-gray-100 border border-gray-200 rounded-lg">
+            {props.teamStatuses.map((team) => (
+              <li key={team.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span className="text-gray-900">
+                  {team.name}
+                  <span className="text-gray-400"> → </span>
+                  {targetName(team.target, props.teams, props.historicalTeams)}
+                </span>
+                <TeamStatusBadge status={team.status} />
+              </li>
+            ))}
+          </ul>
         </div>
+
+        {totals.batters > 0 && totals.pitchers > 0 && (
+          <div className="overflow-x-auto">
+            <table className="text-sm">
+              <caption className="text-left text-xs font-medium text-gray-500 pb-1">League totals</caption>
+              <thead>
+                <tr className="text-gray-500">
+                  <th className="pr-4 text-left font-medium" />
+                  <th className="pr-4 text-right font-medium">H</th>
+                  <th className="pr-4 text-right font-medium">R</th>
+                  <th className="pr-4 text-right font-medium">HR</th>
+                  <th className="pr-4 text-right font-medium">BB</th>
+                  <th className="pr-4 text-right font-medium">SO</th>
+                  <th className="text-right font-medium">IP</th>
+                </tr>
+              </thead>
+              <tbody className="text-gray-700">
+                <tr>
+                  <th className="pr-4 text-left font-medium">Batters ({totals.batters})</th>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.h)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.r)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.hr)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.bb)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.batting.so)}</td>
+                  <td className="text-right">—</td>
+                </tr>
+                <tr>
+                  <th className="pr-4 text-left font-medium">Pitchers ({totals.pitchers})</th>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.h)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.r)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.hr)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.bb)}</td>
+                  <td className="pr-4 text-right">{totalCell(totals.pitching.so)}</td>
+                  <td className="text-right">{inningsFromOuts(totals.pitching.outs)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {preview.balanceWarnings.length > 0 && (
+          <div className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded px-3 py-2 space-y-1">
+            <p className="font-medium">Batting and pitching totals don&apos;t match</p>
+            <ul className="list-disc pl-5">
+              {preview.balanceWarnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            <p>
+              For a whole league they should. A gap usually means the source is missing some pitchers&apos; stats,
+              so imported pitching leaders and ERAs will be incomplete. You can still import.
+            </p>
+          </div>
+        )}
+
+        {warnings.length > 0 && (
+          <IssueList title={`Check these rows (${warnings.length})`} tone="warning" issues={warnings} />
+        )}
+        {notes.length > 0 && <IssueList title={`Notes (${notes.length})`} tone="note" issues={notes} />}
+        {warnings.length === 0 && (
+          <p className="text-sm text-green-700">Every row&apos;s numbers add up.</p>
+        )}
+
+        <StepActions
+          onBack={props.onBack}
+          onNext={props.onCommit}
+          nextLabel={props.busy ? 'Importing…' : 'Import'}
+          disabled={props.busy}
+          backDisabled={props.busy}
+        />
       </div>
     </Card>
   );
 }
 
-function ResultsStep(props: {
+function Fact({ label, value }: { label: string; value: string }): JSX.Element {
+  return (
+    <div>
+      <dt className="text-xs text-gray-500">{label}</dt>
+      <dd className="text-gray-900">{value}</dd>
+    </div>
+  );
+}
+
+function IssueList(props: {
+  title: string;
+  tone: 'warning' | 'note';
+  issues: PreviewResult['issues'];
+}): JSX.Element {
+  const box =
+    props.tone === 'warning'
+      ? 'bg-amber-50 border-amber-200 text-amber-800'
+      : 'bg-gray-50 border-gray-200 text-gray-700';
+  return (
+    <details open={props.tone === 'warning'} className={`text-sm border rounded px-3 py-2 ${box}`}>
+      <summary className="font-medium cursor-pointer">{props.title}</summary>
+      <ul className="mt-2 space-y-1 max-h-64 overflow-y-auto">
+        {props.issues.map((issue, i) => (
+          <li key={`${issue.fileName}-${issue.line}-${i}`}>
+            <span className="text-xs opacity-75">
+              {issue.fileName}
+              {issue.line != null && `, line ${issue.line}`}:
+            </span>{' '}
+            {issue.message}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function DoneStep(props: {
   result: CommitResult;
-  batchId?: string;
-  onRollback?: () => void;
   busy: boolean;
+  onUndo?: () => void;
+  onAnother: () => void;
 }): JSX.Element {
   const { result } = props;
   return (
     <Card>
       <div className="p-6 space-y-3">
         <h2 className="font-medium text-green-700">Import complete</h2>
-        <ul className="text-sm space-y-1">
-          {result.rosters && (
-            <li>
-              Players: {result.rosters.created} created, {result.rosters.matched} matched,{' '}
-              {result.rosters.skipped} skipped
-            </li>
-          )}
-          {result.playerStats && (
-            <li>
-              Player stat rows: {result.playerStats.inserted} imported ({result.playerStats.skipped}{' '}
-              duplicates skipped)
-            </li>
-          )}
-          {result.teamStats && <li>Team stat rows: {result.teamStats.inserted} imported</li>}
+        <ul className="text-sm text-gray-700 space-y-1">
+          <li>
+            {result.playerLines} player stat lines imported, {result.matchedPlayers} on existing players
+          </li>
+          {result.teamLines > 0 && <li>{result.teamLines} team rows imported</li>}
+          {result.historicalTeamsCreated > 0 && <li>{result.historicalTeamsCreated} historical teams created</li>}
         </ul>
         <div className="flex gap-2 pt-2">
-          <Link href="/league/admin/players">
-            <Button variant="turf">View players</Button>
-          </Link>
-          {props.onRollback && (
-            <Button variant="ghost" onClick={props.onRollback} disabled={props.busy}>
+          <Button onClick={props.onAnother}>Import another season</Button>
+          {props.onUndo && (
+            <Button variant="ghost" onClick={props.onUndo} disabled={props.busy}>
               Undo this import
             </Button>
           )}
@@ -765,53 +1374,79 @@ function ResultsStep(props: {
   );
 }
 
-function ImportHistoryTable({
-  batches,
-  onRollback,
-  busy,
-}: {
-  batches: ImportBatchRow[];
-  onRollback: (id: string) => void;
+const STATUS_LABELS: Record<string, string> = {
+  analyzing: 'Uploading',
+  previewed: 'Not imported',
+  committing: 'Importing',
+  completed: 'Imported',
+  failed: 'Failed',
+  rolled_back: 'Undone',
+};
+
+function ImportHistory(props: {
+  batches: ImportBatchSummary[];
   busy: boolean;
+  onUndo: (batchId: string) => void;
 }): JSX.Element | null {
-  if (batches.length === 0) return null;
+  if (props.batches.length === 0) return null;
   return (
     <Card>
       <div className="p-6">
-        <h2 className="font-medium mb-3">Import history</h2>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-gray-500">
-              <th className="py-1">File</th>
-              <th>Status</th>
-              <th>Date</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {batches.map((b) => (
-              <tr key={b.id} className="border-t">
-                <td className="py-1 truncate max-w-[200px]" title={b.file_name}>
-                  {b.file_name}
-                </td>
-                <td>{b.status}</td>
-                <td>{new Date(b.created_at).toLocaleDateString()}</td>
-                <td className="text-right">
-                  {b.status === 'completed' && (
-                    <button
-                      onClick={() => onRollback(b.id)}
-                      disabled={busy}
-                      className="text-red-600 hover:underline disabled:opacity-50"
-                    >
-                      Undo
-                    </button>
-                  )}
-                </td>
+        <h2 className="font-medium text-gray-900 mb-3">Earlier imports</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th className="py-1 pr-3 font-medium">Files</th>
+                <th className="py-1 pr-3 font-medium">Source</th>
+                <th className="py-1 pr-3 font-medium">Status</th>
+                <th className="py-1 pr-3 font-medium">Lines</th>
+                <th className="py-1 pr-3 font-medium">Date</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {props.batches.map((b) => (
+                <tr key={b.id} className="border-t border-gray-100 text-gray-700">
+                  <td className="py-1 pr-3 truncate max-w-[240px]" title={b.fileName}>
+                    {b.fileName}
+                  </td>
+                  <td className="py-1 pr-3">{historicalImportPlatformLabel(b.sourcePlatform)}</td>
+                  <td className="py-1 pr-3">{STATUS_LABELS[b.status] ?? b.status}</td>
+                  <td className="py-1 pr-3">{typeof b.counts.player_lines === 'number' ? b.counts.player_lines : '—'}</td>
+                  <td className="py-1 pr-3">
+                    <LocalDate iso={b.createdAt} />
+                  </td>
+                  <td className="py-1 text-right">
+                    {b.status === 'completed' && (
+                      <button
+                        type="button"
+                        onClick={() => props.onUndo(b.id)}
+                        disabled={props.busy}
+                        className="text-red-600 hover:underline disabled:opacity-50"
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </Card>
   );
+}
+
+/**
+ * A date in the viewer's own time zone. The server renders in UTC, so the
+ * local date is filled in after hydration rather than risk a mismatch.
+ */
+function LocalDate({ iso }: { iso: string }): JSX.Element {
+  const [text, setText] = useState(iso.slice(0, 10));
+  useEffect(() => {
+    setText(new Date(iso).toLocaleDateString());
+  }, [iso]);
+  return <time dateTime={iso}>{text}</time>;
 }

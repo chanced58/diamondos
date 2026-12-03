@@ -26,6 +26,49 @@ export function normalizePersonName(name: string): string {
   return tokens.join(' ');
 }
 
+/**
+ * Split a trailing parenthetical note off a source name:
+ * "Hammond, Dave (Coach)" → { name: "Hammond, Dave", note: "Coach" }.
+ */
+export function cleanSourceName(raw: string): { name: string; note: string | null } {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  const match = trimmed.match(/^(.*?)\s*\(([^()]*)\)$/);
+  if (!match || !match[1].trim()) return { name: trimmed, note: null };
+  return { name: match[1].trim(), note: match[2].trim() || null };
+}
+
+/**
+ * Strip the asterisks a source puts after a team name ("Dodgers*") and say
+ * whether there were any, so the import can show the mark without splitting
+ * one team in two.
+ */
+export function cleanSourceTeam(raw: string): { team: string; marked: boolean } {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  const team = trimmed.replace(/\s*\*+$/, '');
+  return { team, marked: team !== trimmed };
+}
+
+/**
+ * Case-, accent-, punctuation- and spacing-insensitive key for a name in a
+ * source file. Unlike normalizePersonName it keeps every script's letters
+ * ("東京" and "大阪" stay apart) and a generational suffix ("Expos II",
+ * "John Smith Jr." stay apart from "Expos" and "John Smith").
+ */
+export function sourceIdentityKey(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/** Key for matching a source team name to another spelling of it. */
+export function sourceTeamKey(team: string): string {
+  return sourceIdentityKey(team);
+}
+
 /** Split a raw name into first/last, handling "Last, First" and "First Last". */
 export function parseName(raw: string): { first: string; last: string } {
   const trimmed = raw.trim();

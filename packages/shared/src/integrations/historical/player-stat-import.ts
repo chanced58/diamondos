@@ -1,0 +1,565 @@
+/**
+ * The ingestion step shared by the preview and the commit: turn parsed files
+ * plus their confirmed column mappings into one stat line per player, team and
+ * season (or game), with data checks and the list of teams the files name.
+ *
+ * Pure, so the server runs the exact same merge when it previews an import and
+ * when it commits it from the stored files.
+ */
+import type {
+  BattingCounts,
+  ColumnMapping,
+  FieldingCounts,
+  HistoricalImportAdapter,
+  NormalizedPlayerGameStatRow,
+  NormalizedTeamGameStatRow,
+  ParsedImportFile,
+  PitchingCounts,
+  HistoricalSeasonContext,
+} from './types';
+import { sourceIdentityKey, sourceTeamKey } from './player-matching';
+
+export interface ImportIssue {
+  fileName: string;
+  /** Spreadsheet line number (the header is line 1); null for whole-file issues. */
+  line: number | null;
+  playerName: string | null;
+  /** `warning`: the numbers look wrong. `note`: worth knowing, nothing wrong. */
+  severity: 'warning' | 'note';
+  message: string;
+}
+
+/** One player's merged line: a season (or one game) for one team. */
+export interface ImportedPlayerLine {
+  /** The id stats link through: the source's player id, else derived from name and team. */
+  externalPlayerId: string;
+  playerName: string;
+  firstName: string;
+  lastName: string;
+  jerseyNumber: number | null;
+  sourceTeam: string | null;
+  /** sourceTeamKey of sourceTeam; '' when the row has no team. */
+  sourceTeamKey: string;
+  seasonYear: number;
+  seasonLabel: string | null;
+  externalGameId: string | null;
+  gameDate: string | null;
+  opponentLabel: string | null;
+  isSeasonSummary: boolean;
+  gamesPlayed: number;
+  batting?: BattingCounts;
+  pitching?: PitchingCounts;
+  fielding?: FieldingCounts;
+  sourceFiles: string[];
+}
+
+export interface ImportedTeamLine extends NormalizedTeamGameStatRow {
+  sourceFile: string;
+}
+
+/** A team named by the files, for mapping to a league team. */
+export interface SourceTeamSummary {
+  /** sourceTeamKey of the name; '' for rows with no team. */
+  key: string;
+  /** The name as the files spell it; '' for rows with no team. */
+  name: string;
+  players: number;
+  teamRows: number;
+  /** The source marked the team with an asterisk on at least one row. */
+  marked: boolean;
+}
+
+export interface HistoricalImportBuild {
+  playerLines: ImportedPlayerLine[];
+  teamLines: ImportedTeamLine[];
+  sourceTeams: SourceTeamSummary[];
+  issues: ImportIssue[];
+  /** Which league totals every contributing file maps a column for. */
+  coverage: ImportCoverage;
+}
+
+/**
+ * The id a player's stats link through. Exports without a player-id column
+ * get one from the name and team, so the same person on the same team gets
+ * the same id in every season's import.
+ */
+export function playerExternalId(row: {
+  externalPlayerId: string | null;
+  playerName: string;
+  sourceTeam: string | null;
+}): string {
+  if (row.externalPlayerId) return row.externalPlayerId;
+  const name = sourceIdentityKey(row.playerName);
+  return row.sourceTeam ? `syn:${name}@${sourceTeamKey(row.sourceTeam)}` : `syn:${name}`;
+}
+
+/**
+ * The longest source player id and team key the import carries end to end
+ * (`reconcileDecisionSchema`, `teamMapEntrySchema`). A row beyond them is left
+ * out with a warning rather than truncated, which could merge two players.
+ */
+export const MAX_IMPORT_PLAYER_ID_LENGTH = 300;
+export const MAX_IMPORT_TEAM_KEY_LENGTH = 150;
+
+const AVG_TOLERANCE = 0.0015;
+const WHIP_TOLERANCE = 0.011;
+
+/** Arithmetic checks on one normalized row; each message names what is off. */
+export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
+  const problems: string[] = [];
+  // Each check needs every count it compares: a column the file doesn't have
+  // is missing, not zero.
+  const b = row.batting;
+  if (b) {
+    if (b.h !== undefined && b.ab !== undefined && b.h > b.ab) {
+      problems.push(`more hits (${b.h}) than at-bats (${b.ab})`);
+    }
+    const extraBaseColumns = [b['2b'], b['3b'], b.hr].filter((v): v is number => v !== undefined);
+    const extraBaseHits = extraBaseColumns.reduce((sum, v) => sum + v, 0);
+    if (b.h !== undefined && extraBaseColumns.length > 0 && extraBaseHits > b.h) {
+      problems.push(`more extra-base hits (${extraBaseHits}) than hits (${b.h})`);
+    }
+    if (b.pa !== undefined && b.ab !== undefined && b.ab > b.pa) {
+      problems.push(`more at-bats (${b.ab}) than plate appearances (${b.pa})`);
+    }
+    const avg = row.published?.avg;
+    if (avg !== undefined && b.h !== undefined && b.ab !== undefined && b.ab > 0) {
+      const computed = b.h / b.ab;
+      if (Math.abs(computed - avg) > AVG_TOLERANCE) {
+        problems.push(`the file's AVG ${avg.toFixed(3)} doesn't match H/AB ${computed.toFixed(3)}`);
+      }
+    }
+  }
+  const p = row.pitching;
+  if (p) {
+    if (p.er !== undefined && p.r !== undefined && p.er > p.r) {
+      problems.push(`more earned runs (${p.er}) than runs (${p.r})`);
+    }
+    const whip = row.published?.whip;
+    if (whip !== undefined && p.h !== undefined && p.bb !== undefined && p.ipOuts !== undefined && p.ipOuts > 0) {
+      const computed = (p.h + p.bb) / (p.ipOuts / 3);
+      if (Math.abs(computed - whip) > WHIP_TOLERANCE) {
+        problems.push(`the file's WHIP ${whip.toFixed(2)} doesn't match (H+BB)/IP ${computed.toFixed(2)}`);
+      }
+    }
+  }
+  return problems;
+}
+
+function grainKey(row: { externalGameId: string | null; gameDate: string | null }): string {
+  return row.externalGameId ?? row.gameDate ?? 'season';
+}
+
+/** A row's spreadsheet line (the header is line 1). */
+function lineOf(file: ParsedImportFile, index: number): number {
+  return file.lines[index] ?? index + 2;
+}
+
+/** Two jersey numbers can belong to one player unless both are known and differ. */
+function jerseysAgree(a: number | null, b: number | null): boolean {
+  return a === null || b === null || a === b;
+}
+
+/** Room an id keeps for the `#<jersey>` that tells namesakes apart. */
+const NAMESAKE_SUFFIX_RESERVE = 8;
+
+/** A merged line while its games played may still be unknown. */
+type LineInProgress = Omit<ImportedPlayerLine, 'gamesPlayed'> & { gamesPlayed: number | null };
+
+/** One source player on one team: their jersey and a line per season or game. */
+interface PlayerIdentity {
+  jerseyNumber: number | null;
+  lines: Map<string, LineInProgress>;
+}
+
+function mergeInto(
+  line: LineInProgress,
+  row: NormalizedPlayerGameStatRow,
+  fileName: string,
+  sourceLine: number,
+  issues: ImportIssue[],
+): void {
+  const duplicate = (what: string) =>
+    issues.push({
+      fileName,
+      line: sourceLine,
+      playerName: row.playerName,
+      severity: 'warning',
+      message: `${row.playerName} has a second ${what} line${row.sourceTeam ? ` for ${row.sourceTeam}` : ''}; only the first is imported.`,
+    });
+
+  if (row.batting) {
+    if (line.batting) {
+      duplicate('batting');
+    } else {
+      line.batting = row.batting;
+      // A batting line's G is games played overall; it outranks any other G.
+      if (row.gamesPlayed !== null) line.gamesPlayed = row.gamesPlayed;
+    }
+  } else if (row.gamesPlayed !== null && line.gamesPlayed === null) {
+    line.gamesPlayed = row.gamesPlayed;
+  }
+  if (row.pitching) {
+    if (line.pitching) duplicate('pitching');
+    else line.pitching = row.pitching;
+  }
+  if (row.fielding && !line.fielding) line.fielding = row.fielding;
+  if (line.jerseyNumber === null) line.jerseyNumber = row.jerseyNumber;
+  if (!line.sourceFiles.includes(fileName)) line.sourceFiles.push(fileName);
+}
+
+function newLine(row: NormalizedPlayerGameStatRow, externalPlayerId: string, teamKey: string): LineInProgress {
+  return {
+    externalPlayerId,
+    playerName: row.playerName,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    jerseyNumber: row.jerseyNumber,
+    sourceTeam: row.sourceTeam,
+    sourceTeamKey: teamKey,
+    seasonYear: row.seasonYear,
+    seasonLabel: row.seasonLabel,
+    externalGameId: row.externalGameId,
+    gameDate: row.gameDate,
+    opponentLabel: row.opponentLabel,
+    isSeasonSummary: row.isSeasonSummary,
+    gamesPlayed: null,
+    sourceFiles: [],
+  };
+}
+
+function addSourceTeam(
+  teams: Map<string, SourceTeamSummary>,
+  name: string | null,
+  marked: boolean,
+): SourceTeamSummary {
+  const key = name ? sourceTeamKey(name) : '';
+  let team = teams.get(key);
+  if (!team) {
+    team = { key, name: name ?? '', players: 0, teamRows: 0, marked: false };
+    teams.set(key, team);
+  }
+  if (marked) team.marked = true;
+  return team;
+}
+
+/**
+ * Normalize, check and merge the player and team stat files.
+ *
+ * @param files    the parsed files to import (other categories are ignored)
+ * @param mappings each file's confirmed mapping, keyed by file name
+ */
+export function buildHistoricalImport(
+  adapter: HistoricalImportAdapter,
+  files: ParsedImportFile[],
+  mappings: Record<string, ColumnMapping>,
+  season: HistoricalSeasonContext,
+): HistoricalImportBuild {
+  const issues: ImportIssue[] = [];
+  // Players by source id and team. More than one only when a file without
+  // player ids names two players the same on one team with different jersey
+  // numbers; each keeps one line per season (or game).
+  const identities = new Map<string, PlayerIdentity[]>();
+  const teamLines: ImportedTeamLine[] = [];
+  const teams = new Map<string, SourceTeamSummary>();
+
+  for (const file of files) {
+    const mapping = mappings[file.fileName] ?? {};
+
+    if (file.category === 'player_stats') {
+      file.rows.forEach((raw, index) => {
+        const sourceLine = lineOf(file, index);
+        const row = adapter.normalizePlayerStat(raw, mapping, season);
+        if (!row) {
+          issues.push({
+            fileName: file.fileName,
+            line: sourceLine,
+            playerName: null,
+            severity: 'note',
+            message: 'Row has no player name and was left out.',
+          });
+          return;
+        }
+        const externalPlayerId = playerExternalId(row);
+        const teamKey = row.sourceTeam ? sourceTeamKey(row.sourceTeam) : '';
+        if (
+          externalPlayerId.length > MAX_IMPORT_PLAYER_ID_LENGTH - NAMESAKE_SUFFIX_RESERVE ||
+          teamKey.length > MAX_IMPORT_TEAM_KEY_LENGTH
+        ) {
+          issues.push({
+            fileName: file.fileName,
+            line: sourceLine,
+            playerName: row.playerName.slice(0, 60),
+            severity: 'warning',
+            message: "This row's player id, name or team is too long to import and was left out.",
+          });
+          return;
+        }
+        for (const problem of checkPlayerStatRow(row)) {
+          issues.push({
+            fileName: file.fileName,
+            line: sourceLine,
+            playerName: row.playerName,
+            severity: 'warning',
+            message: `${row.playerName}: ${problem}.`,
+          });
+        }
+        if (row.nameNote) {
+          issues.push({
+            fileName: file.fileName,
+            line: sourceLine,
+            playerName: row.playerName,
+            severity: 'note',
+            message: `${row.playerName} is listed with "(${row.nameNote})"; the note is left off the name.`,
+          });
+        }
+        addSourceTeam(teams, row.sourceTeam, row.sourceTeamMarked);
+
+        // One player per source id and team (a source id that played for two
+        // teams is two lines). A synthetic id is only a name: a different
+        // jersey number on the same team is a different player, across every
+        // game of the import. A blank number joins the first player.
+        const identityKey = `${externalPlayerId}|${teamKey}`;
+        const group = identities.get(identityKey) ?? [];
+        let identity = row.externalPlayerId
+          ? group[0]
+          : group.find((candidate) => jerseysAgree(candidate.jerseyNumber, row.jerseyNumber));
+        if (!identity) {
+          identity = { jerseyNumber: row.jerseyNumber, lines: new Map() };
+          group.push(identity);
+          identities.set(identityKey, group);
+        }
+        if (identity.jerseyNumber === null) identity.jerseyNumber = row.jerseyNumber;
+        const grain = grainKey(row);
+        let line = identity.lines.get(grain);
+        if (!line) {
+          line = newLine(row, externalPlayerId, teamKey);
+          identity.lines.set(grain, line);
+        }
+        mergeInto(line, row, file.fileName, sourceLine, issues);
+      });
+    }
+
+    if (file.category === 'team_stats') {
+      file.rows.forEach((raw, index) => {
+        const row = adapter.normalizeTeamStat(raw, mapping, season);
+        if (!row) {
+          issues.push({
+            fileName: file.fileName,
+            line: lineOf(file, index),
+            playerName: null,
+            severity: 'note',
+            message: 'Row has no team name and was left out.',
+          });
+          return;
+        }
+        if (sourceTeamKey(row.teamName).length > MAX_IMPORT_TEAM_KEY_LENGTH) {
+          issues.push({
+            fileName: file.fileName,
+            line: lineOf(file, index),
+            playerName: null,
+            severity: 'warning',
+            message: "This row's team name is too long to import and was left out.",
+          });
+          return;
+        }
+        addSourceTeam(teams, row.teamName, false).teamRows += 1;
+        teamLines.push({ ...row, sourceFile: file.fileName });
+      });
+    }
+  }
+
+  for (const group of identities.values()) {
+    for (const identity of group) {
+      for (const line of identity.lines.values()) {
+        if (line.jerseyNumber === null) line.jerseyNumber = identity.jerseyNumber;
+      }
+    }
+    if (group.length < 2) continue;
+    // Namesakes are told apart by number in their ids, the same way in every
+    // game and every season's import, whichever came first in the file.
+    for (const identity of group) {
+      for (const line of identity.lines.values()) {
+        line.externalPlayerId = `${line.externalPlayerId}#${identity.jerseyNumber ?? ''}`;
+      }
+    }
+    const first = group[0].lines.values().next().value as LineInProgress;
+    issues.push({
+      fileName: first.sourceFiles[0] ?? '',
+      line: null,
+      playerName: first.playerName,
+      severity: 'note',
+      message: `${group.length} players named ${first.playerName}${first.sourceTeam ? ` on ${first.sourceTeam}` : ''} have different jersey numbers (${group.map((i) => (i.jerseyNumber === null ? 'none' : `#${i.jerseyNumber}`)).join(', ')}) and are imported as different players.`,
+    });
+  }
+  // A line with no G anywhere falls back to games pitched, then to one.
+  const playerLines: ImportedPlayerLine[] = Array.from(identities.values()).flatMap((group) =>
+    group.flatMap((identity) =>
+      Array.from(identity.lines.values()).map((line) => ({
+        ...line,
+        gamesPlayed: line.gamesPlayed ?? line.pitching?.g ?? 1,
+      })),
+    ),
+  );
+  for (const line of playerLines) {
+    addSourceTeam(teams, line.sourceTeam, false).players += 1;
+  }
+
+  const sourceTeams = Array.from(teams.values()).sort((a, b) => a.name.localeCompare(b.name));
+  return { playerLines, teamLines, sourceTeams, issues, coverage: importCoverage(files, mappings) };
+}
+
+const BATTING_TOTAL_KEYS = ['ab', 'h', 'r', 'hr', 'bb', 'so'] as const;
+const PITCHING_TOTAL_KEYS = ['outs', 'h', 'r', 'hr', 'bb', 'so', 'w', 'l'] as const;
+type BattingTotalKey = (typeof BATTING_TOTAL_KEYS)[number];
+type PitchingTotalKey = (typeof PITCHING_TOTAL_KEYS)[number];
+
+/** For each league total, whether every file on that side maps its column. */
+export interface ImportCoverage {
+  batting: Record<BattingTotalKey, boolean>;
+  pitching: Record<PitchingTotalKey, boolean>;
+}
+
+function battingField(key: BattingTotalKey): string {
+  return `bat_${key}`;
+}
+
+function pitchingField(key: PitchingTotalKey): string {
+  return key === 'outs' ? 'pit_ip' : `pit_${key}`;
+}
+
+/**
+ * A total is covered when every player-stats file on its side (batting or
+ * pitching) maps its column. A total from only some files is partial, so it
+ * isn't shown or compared; a blank cell in a mapped column is just a blank.
+ */
+export function importCoverage(
+  files: ParsedImportFile[],
+  mappings: Record<string, ColumnMapping>,
+): ImportCoverage {
+  const statFiles = files.filter((f) => f.category === 'player_stats');
+  const fieldsOf = (file: ParsedImportFile) => new Set(Object.values(mappings[file.fileName] ?? {}));
+  const battingFiles = statFiles.filter((f) => f.statKind === 'batting' || f.statKind === 'mixed').map(fieldsOf);
+  const pitchingFiles = statFiles.filter((f) => f.statKind === 'pitching' || f.statKind === 'mixed').map(fieldsOf);
+  const covered = (sideFiles: Set<string>[], field: string) =>
+    sideFiles.length > 0 && sideFiles.every((fields) => fields.has(field));
+  return {
+    batting: Object.fromEntries(
+      BATTING_TOTAL_KEYS.map((key) => [key, covered(battingFiles, battingField(key))]),
+    ) as Record<BattingTotalKey, boolean>,
+    pitching: Object.fromEntries(
+      PITCHING_TOTAL_KEYS.map((key) => [key, covered(pitchingFiles, pitchingField(key))]),
+    ) as Record<PitchingTotalKey, boolean>,
+  };
+}
+
+/**
+ * League-wide sums of the merged lines, batters' and pitchers' sides. A
+ * metric is null when no line reported it (its column wasn't in the files or
+ * wasn't mapped), which is different from a total of zero.
+ */
+export interface ImportTotals {
+  players: number;
+  batters: number;
+  pitchers: number;
+  batting: Record<BattingTotalKey, number | null>;
+  pitching: Record<PitchingTotalKey, number | null>;
+}
+
+function addTo<K extends string>(totals: Record<K, number | null>, key: K, value: number | undefined): void {
+  if (value === undefined) return;
+  totals[key] = (totals[key] ?? 0) + value;
+}
+
+/**
+ * @param coverage from the build: a total that not every file on its side
+ *                 maps comes back null (partial), not as a misleading sum.
+ */
+export function summarizeImportTotals(lines: ImportedPlayerLine[], coverage?: ImportCoverage): ImportTotals {
+  const totals: ImportTotals = {
+    players: lines.length,
+    batters: 0,
+    pitchers: 0,
+    batting: { ab: null, h: null, r: null, hr: null, bb: null, so: null },
+    pitching: { outs: null, h: null, r: null, hr: null, bb: null, so: null, w: null, l: null },
+  };
+  for (const line of lines) {
+    const b = line.batting;
+    if (b) {
+      totals.batters += 1;
+      for (const key of BATTING_TOTAL_KEYS) addTo(totals.batting, key, b[key]);
+    }
+    const p = line.pitching;
+    if (p) {
+      totals.pitchers += 1;
+      addTo(totals.pitching, 'outs', p.ipOuts);
+      for (const key of PITCHING_TOTAL_KEYS) if (key !== 'outs') addTo(totals.pitching, key, p[key]);
+    }
+  }
+  if (coverage) {
+    for (const key of BATTING_TOTAL_KEYS) if (!coverage.batting[key]) totals.batting[key] = null;
+    for (const key of PITCHING_TOTAL_KEYS) if (!coverage.pitching[key]) totals.pitching[key] = null;
+  }
+  return totals;
+}
+
+const BALANCE_TOLERANCE = 0.05;
+
+/**
+ * In a whole league's export every hit, run and walk a batter gets is one a
+ * league pitcher allowed, and every win is someone's loss. A gap usually means
+ * the pitching file is missing pitchers (or a team's stats were never entered),
+ * so the imported pitching leaders and ERAs will be incomplete. Compares only
+ * metrics both sides report, and is only meaningful when the files cover the
+ * whole league.
+ */
+export function totalsBalanceWarnings(totals: ImportTotals): string[] {
+  const warnings: string[] = [];
+  const pairs: [string, number | null, number | null][] = [
+    ['hits', totals.batting.h, totals.pitching.h],
+    ['runs', totals.batting.r, totals.pitching.r],
+    ['walks', totals.batting.bb, totals.pitching.bb],
+    ['strikeouts', totals.batting.so, totals.pitching.so],
+  ];
+  for (const [label, batters, pitchers] of pairs) {
+    if (batters === null || pitchers === null) continue;
+    const larger = Math.max(batters, pitchers);
+    if (larger > 0 && Math.abs(batters - pitchers) / larger > BALANCE_TOLERANCE) {
+      warnings.push(`Batters have ${batters} ${label} but pitchers allowed ${pitchers}.`);
+    }
+  }
+  const { w, l } = totals.pitching;
+  if (w !== null && l !== null && w !== l) {
+    warnings.push(`Pitchers have ${w} wins but ${l} losses.`);
+  }
+  return warnings;
+}
+
+const SEASON_WORDS: Record<string, string> = {
+  spring: 'Spring',
+  summer: 'Summer',
+  fall: 'Fall',
+  autumn: 'Fall',
+  winter: 'Winter',
+};
+
+/**
+ * A starting season for the form from file names like
+ * "MSBL_Summer_2009_Batting_Stats.csv" → { 2009, "Summer 2009" }.
+ */
+export function guessSeasonFromFileNames(names: string[]): {
+  seasonYear: number | null;
+  seasonLabel: string | null;
+} {
+  for (const name of names) {
+    const tokens = name.toLowerCase().split(/[^a-z0-9]+/);
+    const year = tokens.find((t) => /^(19|20)\d{2}$/.test(t));
+    if (!year) continue;
+    const word = tokens.find((t) => t in SEASON_WORDS);
+    return {
+      seasonYear: Number(year),
+      seasonLabel: word ? `${SEASON_WORDS[word]} ${year}` : null,
+    };
+  }
+  return { seasonYear: null, seasonLabel: null };
+}

@@ -89,11 +89,12 @@ function pitching(overrides: Partial<PitchingStats>): PitchingStats {
 /** Parse a player-stats CSV through the import adapter (the oracle). */
 function parsePlayerCsv(csv: string) {
   const parsed = homeTeamAdapter.detectAndParse([{ name: 'player-stats.csv', bytes: csv }]);
+  const [file] = parsed.files;
   const mapping = autoDetectMapping(
-    parsed.columnsByCategory.player_stats!,
-    homeTeamAdapter.fieldAliases.player_stats!,
+    file.columns,
+    homeTeamAdapter.aliasesFor(file.category, file.statKind),
   );
-  return (parsed.rawRows.player_stats ?? []).map((row) =>
+  return file.rows.map((row) =>
     homeTeamAdapter.normalizePlayerStat(row, mapping, SEASON),
   );
 }
@@ -256,11 +257,10 @@ describe('toHomeTeamTeamStatsCsv', () => {
     });
 
     const parsed = homeTeamAdapter.detectAndParse([{ name: 'team-stats.csv', bytes: csv }]);
-    const mapping = autoDetectMapping(
-      parsed.columnsByCategory.team_stats!,
-      homeTeamAdapter.fieldAliases.team_stats!,
-    );
-    const row = homeTeamAdapter.normalizeTeamStat(parsed.rawRows.team_stats![0], mapping, SEASON);
+    const [file] = parsed.files;
+    expect(file.category).toBe('team_stats');
+    const mapping = autoDetectMapping(file.columns, homeTeamAdapter.aliasesFor(file.category, null));
+    const row = homeTeamAdapter.normalizeTeamStat(file.rows[0], mapping, SEASON);
     expect(row).toMatchObject({
       teamName: 'Hawks',
       gameDate: '2026-05-01',

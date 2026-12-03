@@ -1,84 +1,201 @@
-import { homeTeamAdapter, ipToOuts } from '../home-team-adapter';
+import { homeTeamAdapter, ipToOuts, historicalImportAdapterFor } from '../home-team-adapter';
+import { parseCSVWithLines } from '../parse';
 import { autoDetectMapping } from '../mapping-engine';
+import type { ParsedImportFile } from '../types';
+import { HTO_BATTING_CSV, HTO_PITCHING_CSV } from '../__fixtures__/home-team-online';
 
-const BATTING_CSV = [
-  'Number,Last,First,GP,PA,AB,R,H,2B,3B,HR,RBI,BB,SO,HBP,SF,SH',
-  '7,Lovelace,Ada,12,40,34,9,14,3,1,2,11,5,6,1,0,0',
-  '1,Turing,Alan,11,38,33,7,10,2,0,1,8,4,9,0,1,0',
-].join('\n');
+const SEASON = { seasonYear: 2009, seasonLabel: 'Summer 2009' };
 
-const ROSTER_CSV = [
-  'Number,Last,First,Position,Bats,Throws,DOB,Grad Year',
-  '7,Lovelace,Ada,SS,R,R,2008-12-10,2026',
-].join('\n');
+function parseOne(name: string, csv: string): ParsedImportFile {
+  const parsed = homeTeamAdapter.detectAndParse([{ name, bytes: csv }]);
+  expect(parsed.files).toHaveLength(1);
+  return parsed.files[0];
+}
 
-const TEAM_CSV = [
-  'Team,GP,W,L,T,RF,RA',
-  'Wildcats,20,14,6,0,142,98',
-].join('\n');
-
-const SEASON = { seasonYear: 2024, seasonLabel: '2024 Spring' };
+function mappingFor(file: ParsedImportFile) {
+  return autoDetectMapping(file.columns, homeTeamAdapter.aliasesFor(file.category, file.statKind));
+}
 
 describe('homeTeamAdapter.detectAndParse', () => {
-  it('classifies a batting stats file as player_stats + rosters', () => {
-    const parsed = homeTeamAdapter.detectAndParse([
-      { name: 'batting.csv', bytes: BATTING_CSV },
-    ]);
-    expect(parsed.detectedCategories.sort()).toEqual(['player_stats', 'rosters']);
-    expect(parsed.rawRows.player_stats).toHaveLength(2);
-    expect(parsed.columnsByCategory.player_stats).toContain('PA');
+  it('classifies a Home Team Online batting export as batting player stats', () => {
+    const file = parseOne('MSBL_Summer_2009_Batting_Stats.csv', HTO_BATTING_CSV);
+    expect(file).toMatchObject({ category: 'player_stats', statKind: 'batting' });
+    expect(file.rows).toHaveLength(4);
   });
 
-  it('classifies a pure roster file as rosters only', () => {
-    const parsed = homeTeamAdapter.detectAndParse([
-      { name: 'roster.csv', bytes: ROSTER_CSV },
-    ]);
-    expect(parsed.detectedCategories).toEqual(['rosters']);
+  it('classifies a Home Team Online pitching export as pitching player stats', () => {
+    const file = parseOne('MSBL_Summer_2009_Pitching_Stats.csv', HTO_PITCHING_CSV);
+    expect(file).toMatchObject({ category: 'player_stats', statKind: 'pitching' });
   });
 
-  it('classifies a team record file as team_stats', () => {
-    const parsed = homeTeamAdapter.detectAndParse([{ name: 'teams.csv', bytes: TEAM_CSV }]);
-    expect(parsed.detectedCategories).toEqual(['team_stats']);
+  it('keeps each uploaded file separate so batting and pitching get their own mapping', () => {
+    const parsed = homeTeamAdapter.detectAndParse([
+      { name: 'batting.csv', bytes: HTO_BATTING_CSV },
+      { name: 'pitching.csv', bytes: HTO_PITCHING_CSV },
+    ]);
+    expect(parsed.files.map((f) => [f.fileName, f.statKind])).toEqual([
+      ['batting.csv', 'batting'],
+      ['pitching.csv', 'pitching'],
+    ]);
+    expect(parsed.detectedCategories).toEqual(['player_stats']);
+  });
+
+  it('classifies a roster file and a standings file', () => {
+    const parsed = homeTeamAdapter.detectAndParse([
+      { name: 'roster.csv', bytes: 'Number,Last,First,Position\n7,Lovelace,Ada,SS' },
+      { name: 'teams.csv', bytes: 'Team,GP,W,L,T,RF,RA\nComets,20,14,6,0,142,98' },
+    ]);
+    expect(parsed.files.map((f) => f.category)).toEqual(['rosters', 'team_stats']);
+  });
+
+  it('skips files it cannot read and says why', () => {
+    const parsed = homeTeamAdapter.detectAndParse([
+      { name: 'notes.csv', bytes: 'Foo,Bar\n1,2' },
+      { name: 'box.xml', bytes: '<game />' },
+    ]);
+    expect(parsed.files).toHaveLength(0);
+    expect(parsed.skippedFiles.map((f) => f.fileName)).toEqual(['notes.csv', 'box.xml']);
+  });
+});
+
+describe('homeTeamAdapter mapping proposals', () => {
+  it('maps every batting column to its batting field', () => {
+    const mapping = mappingFor(parseOne('batting.csv', HTO_BATTING_CSV));
+    expect(mapping).toEqual({
+      No: 'jerseyNumber',
+      Name: 'fullName',
+      Team: 'teamName',
+      G: 'gamesPlayed',
+      PA: 'bat_pa',
+      AB: 'bat_ab',
+      R: 'bat_r',
+      H: 'bat_h',
+      '2B': 'bat_2b',
+      '3B': 'bat_3b',
+      HR: 'bat_hr',
+      RBI: 'bat_rbi',
+      HBP: 'bat_hbp',
+      BB: 'bat_bb',
+      SO: 'bat_so',
+      SacB: 'bat_sh',
+      SacF: 'bat_sf',
+      SB: 'bat_sb',
+      CS: 'bat_cs',
+      AVG: 'check_avg',
+    });
+  });
+
+  it('maps the pitching file’s H, R, HR, BB, SO and HBP to pitching fields, not batting', () => {
+    const mapping = mappingFor(parseOne('pitching.csv', HTO_PITCHING_CSV));
+    expect(mapping).toEqual({
+      No: 'jerseyNumber',
+      Name: 'fullName',
+      Team: 'teamName',
+      G: 'pit_g',
+      GS: 'pit_gs',
+      CG: 'pit_cg',
+      W: 'pit_w',
+      L: 'pit_l',
+      SV: 'pit_sv',
+      SVO: 'pit_svo',
+      INN: 'pit_ip',
+      BF: 'pit_bf',
+      H: 'pit_h',
+      R: 'pit_r',
+      ER: 'pit_er',
+      HR: 'pit_hr',
+      HBP: 'pit_hbp',
+      BB: 'pit_bb',
+      IBB: 'pit_ibb',
+      SO: 'pit_so',
+      WHIP: 'check_whip',
+      WP: 'pit_wp',
+    });
+  });
+
+  it('offers every player-stat field for manual correction', () => {
+    const options = homeTeamAdapter.fieldOptions('player_stats');
+    expect(options).toEqual(expect.arrayContaining(['teamName', 'bat_sb', 'pit_g', 'pit_ip', 'fld_e']));
   });
 });
 
 describe('homeTeamAdapter.normalizePlayerStat', () => {
-  it('maps a batting row to normalized counts with the auto-detected mapping', () => {
-    const parsed = homeTeamAdapter.detectAndParse([
-      { name: 'batting.csv', bytes: BATTING_CSV },
-    ]);
-    const mapping = autoDetectMapping(
-      parsed.columnsByCategory.player_stats!,
-      homeTeamAdapter.fieldAliases.player_stats!,
-    );
-    const normalized = homeTeamAdapter.normalizePlayerStat(
-      parsed.rawRows.player_stats![0],
-      mapping,
-      SEASON,
-    );
-    expect(normalized).toMatchObject({
+  it('normalizes a batting season line with its team', () => {
+    const file = parseOne('batting.csv', HTO_BATTING_CSV);
+    const row = homeTeamAdapter.normalizePlayerStat(file.rows[1], mappingFor(file), SEASON);
+    expect(row).toEqual({
+      externalPlayerId: null,
+      externalGameId: null,
       playerName: 'Ada Lovelace',
-      jerseyNumber: 7,
-      seasonYear: 2024,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      nameNote: null,
+      jerseyNumber: 5,
+      sourceTeam: 'Rockets',
+      sourceTeamMarked: false,
+      seasonYear: 2009,
+      seasonLabel: 'Summer 2009',
+      gameDate: null,
+      opponentLabel: null,
       isSeasonSummary: true,
-      gamesPlayed: 12,
-      batting: { pa: 40, ab: 34, r: 9, h: 14, '2b': 3, '3b': 1, hr: 2, rbi: 11, bb: 5, so: 6, hbp: 1 },
+      gamesPlayed: 17,
+      batting: {
+        pa: 74, ab: 45, r: 18, h: 20, '2b': 0, '3b': 2, hr: 1, rbi: 13,
+        hbp: 3, bb: 17, so: 7, sh: 2, sf: 7, sb: 2, cs: 0,
+      },
+      published: { avg: 0.444 },
     });
-    expect(normalized?.pitching).toBeUndefined();
+  });
+
+  it('strips the asterisk from a team and remembers it', () => {
+    const file = parseOne('batting.csv', HTO_BATTING_CSV);
+    const row = homeTeamAdapter.normalizePlayerStat(file.rows[2], mappingFor(file), SEASON);
+    expect(row).toMatchObject({ sourceTeam: 'Rockets', sourceTeamMarked: true });
+  });
+
+  it('splits a "(Coach)" note off the name', () => {
+    const file = parseOne('batting.csv', HTO_BATTING_CSV);
+    const row = homeTeamAdapter.normalizePlayerStat(file.rows[3], mappingFor(file), SEASON);
+    expect(row).toMatchObject({ playerName: 'Grace Hopper', nameNote: 'Coach', jerseyNumber: 12 });
+  });
+
+  it('keeps a one-word name and a blank jersey number', () => {
+    const file = parseOne('batting.csv', HTO_BATTING_CSV);
+    const row = homeTeamAdapter.normalizePlayerStat(file.rows[0], mappingFor(file), SEASON);
+    expect(row).toMatchObject({ playerName: 'Zed', lastName: 'Zed', jerseyNumber: null });
+  });
+
+  it('normalizes a pitching season line, innings in baseball notation', () => {
+    const file = parseOne('pitching.csv', HTO_PITCHING_CSV);
+    const row = homeTeamAdapter.normalizePlayerStat(file.rows[0], mappingFor(file), SEASON);
+    expect(row).toMatchObject({
+      playerName: 'Ada Lovelace',
+      sourceTeam: 'Rockets',
+      gamesPlayed: null,
+      pitching: {
+        g: 3, gs: 3, cg: 0, w: 0, l: 2, sv: 0, svo: 0, ipOuts: 19, bf: 33,
+        h: 6, r: 8, er: 6, hr: 0, hbp: 2, bb: 6, ibb: 0, so: 3, wp: 1,
+      },
+      published: { whip: 1.89 },
+    });
+    expect(row?.batting).toBeUndefined();
+  });
+
+  it('leaves innings out when INN is blank', () => {
+    const file = parseOne('pitching.csv', HTO_PITCHING_CSV);
+    const row = homeTeamAdapter.normalizePlayerStat(file.rows[1], mappingFor(file), SEASON);
+    expect(row?.pitching?.ipOuts).toBeUndefined();
+    expect(row?.pitching).toMatchObject({ bf: 2, bb: 2, r: 1 });
   });
 });
 
 describe('homeTeamAdapter.normalizeRoster', () => {
   it('maps a roster row including DOB and grad year', () => {
-    const parsed = homeTeamAdapter.detectAndParse([
-      { name: 'roster.csv', bytes: ROSTER_CSV },
-    ]);
-    const mapping = autoDetectMapping(
-      parsed.columnsByCategory.rosters!,
-      homeTeamAdapter.fieldAliases.rosters!,
+    const file = parseOne(
+      'roster.csv',
+      ['Number,Last,First,Position,Bats,Throws,DOB,Grad Year', '7,Lovelace,Ada,SS,R,R,2008-12-10,2026'].join('\n'),
     );
-    const normalized = homeTeamAdapter.normalizeRoster(parsed.rawRows.rosters![0], mapping);
-    expect(normalized).toEqual({
+    expect(homeTeamAdapter.normalizeRoster(file.rows[0], mappingFor(file))).toEqual({
       externalPlayerId: null,
       firstName: 'Ada',
       lastName: 'Lovelace',
@@ -94,18 +211,9 @@ describe('homeTeamAdapter.normalizeRoster', () => {
 
 describe('homeTeamAdapter.normalizeTeamStat', () => {
   it('maps a team record row', () => {
-    const parsed = homeTeamAdapter.detectAndParse([{ name: 'teams.csv', bytes: TEAM_CSV }]);
-    const mapping = autoDetectMapping(
-      parsed.columnsByCategory.team_stats!,
-      homeTeamAdapter.fieldAliases.team_stats!,
-    );
-    const normalized = homeTeamAdapter.normalizeTeamStat(
-      parsed.rawRows.team_stats![0],
-      mapping,
-      SEASON,
-    );
-    expect(normalized).toMatchObject({
-      teamName: 'Wildcats',
+    const file = parseOne('teams.csv', 'Team,GP,W,L,T,RF,RA\nComets*,20,14,6,0,142,98');
+    expect(homeTeamAdapter.normalizeTeamStat(file.rows[0], mappingFor(file), SEASON)).toMatchObject({
+      teamName: 'Comets',
       wins: 14,
       losses: 6,
       ties: 0,
@@ -116,31 +224,49 @@ describe('homeTeamAdapter.normalizeTeamStat', () => {
   });
 });
 
-describe('normalizePlayerStat name canonicalization', () => {
-  // A "Last, First" fullName column must be reordered to "First Last" so the
-  // synthetic link id matches the match-preview path (which reparses names).
-  const NAME_CSV = ['Name,PA,AB,H', '"Lovelace, Ada",10,9,4'].join('\n');
-
-  it('reorders a "Last, First" name column to First Last', () => {
-    const parsed = homeTeamAdapter.detectAndParse([{ name: 'stats.csv', bytes: NAME_CSV }]);
-    const mapping = autoDetectMapping(
-      parsed.columnsByCategory.player_stats!,
-      homeTeamAdapter.fieldAliases.player_stats!,
-    );
-    const normalized = homeTeamAdapter.normalizePlayerStat(
-      parsed.rawRows.player_stats![0],
-      mapping,
-      SEASON,
-    );
-    expect(normalized?.playerName).toBe('Ada Lovelace');
-  });
-});
-
 describe('ipToOuts', () => {
   it('converts innings-pitched decimal notation to outs', () => {
-    expect(ipToOuts('5.2')).toBe(17); // 5 innings (15 outs) + 2
+    expect(ipToOuts('5.2')).toBe(17);
     expect(ipToOuts('6')).toBe(18);
     expect(ipToOuts('0.1')).toBe(1);
     expect(ipToOuts('')).toBeUndefined();
+  });
+});
+
+describe('historicalImportAdapterFor', () => {
+  it('returns the Home Team Online adapter and nothing for unknown platforms', () => {
+    expect(historicalImportAdapterFor('home_team')).toBe(homeTeamAdapter);
+    expect(historicalImportAdapterFor('gamechanger')).toBeNull();
+  });
+});
+
+describe('parseCSVWithLines', () => {
+  it('gives each row its spreadsheet line across blank lines and quoted line breaks', () => {
+    const { rows, lines } = parseCSVWithLines(
+      ['Name,Note', 'Ada,one', '', '"Alan","two', 'lines"', 'Grace,three', ''].join('\r\n'),
+    );
+    expect(rows).toEqual([
+      { Name: 'Ada', Note: 'one' },
+      { Name: 'Alan', Note: 'two\r\nlines' },
+      { Name: 'Grace', Note: 'three' },
+    ]);
+    expect(lines).toEqual([2, 4, 6]);
+  });
+
+  it('counts each of several blank lines once', () => {
+    const { rows, lines } = parseCSVWithLines('Name,AB,H\n\n\nAda,1,2\n\nGrace,1,2');
+    expect(rows.map((r) => r.Name)).toEqual(['Ada', 'Grace']);
+    expect(lines).toEqual([4, 6]);
+  });
+
+  it('counts line breaks made of a carriage return alone', () => {
+    const { rows, lines } = parseCSVWithLines('Name,AB,H\rAda,1,2\rGrace,1,2');
+    expect(rows.map((r) => r.Name)).toEqual(['Ada', 'Grace']);
+    expect(lines).toEqual([2, 3]);
+  });
+
+  it('keeps a quoted line break inside one row with plain newlines', () => {
+    const { lines } = parseCSVWithLines('Name,Note\n"Alan","two\nlines"\n\nGrace,three');
+    expect(lines).toEqual([2, 5]);
   });
 });

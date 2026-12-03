@@ -1,0 +1,289 @@
+/** @jest-environment jsdom */
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type {
+  AnalyzeResult,
+  ImportLeagueOption,
+  PreviewResult,
+} from '@/lib/services/historical-import/historical-import';
+import { ImportWizardClient } from '../ImportWizardClient';
+import { analyzeImportAction, commitImportAction, previewImportAction } from '../actions';
+
+jest.mock('../actions', () => ({
+  analyzeImportAction: jest.fn(),
+  previewImportAction: jest.fn(),
+  commitImportAction: jest.fn(),
+  rollbackImportAction: jest.fn(),
+}));
+
+const push = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: jest.fn() }) }));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+}));
+
+const LEAGUE_ID = '22222222-2222-4222-8222-222222222222';
+const TEAM_ID = '44444444-4444-4444-8444-444444444444';
+
+const leagues: ImportLeagueOption[] = [
+  { id: LEAGUE_ID, name: 'Valley MSBL', setupComplete: true },
+  { id: 'unready', name: 'New League', setupComplete: false },
+];
+
+const analysis: AnalyzeResult = {
+  batchId: '33333333-3333-4333-8333-333333333333',
+  files: [
+    {
+      fileName: 'MSBL_Summer_2009_Batting_Stats.csv',
+      category: 'player_stats',
+      statKind: 'batting',
+      rowCount: 2,
+      columns: ['Name', 'Team', 'AB', 'H'],
+      proposedMapping: { Name: 'fullName', Team: 'teamName', AB: 'bat_ab', H: 'bat_h' },
+      sampleRows: [{ Name: 'Lovelace, Ada', Team: 'Comets', AB: '45', H: '20' }],
+    },
+  ],
+  skippedFiles: [],
+  fieldOptions: { rosters: [], player_stats: ['fullName', 'teamName', 'bat_ab', 'bat_h'], team_stats: [] },
+  seasonGuess: { seasonYear: 2009, seasonLabel: 'Summer 2009' },
+};
+
+function preview(alreadyImportedLines = 0): PreviewResult {
+  return {
+    alreadyImportedLines,
+    sourceTeams: [
+      {
+        key: 'comets',
+        name: 'Comets',
+        players: 1,
+        teamRows: 0,
+        marked: false,
+        suggestion: { kind: 'team', teamId: TEAM_ID },
+      },
+      {
+        key: 'rockets',
+        name: 'Rockets',
+        players: 1,
+        teamRows: 0,
+        marked: true,
+        suggestion: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
+      },
+    ],
+    players: [
+      {
+        externalPlayerId: 'syn:ada lovelace@comets',
+        playerName: 'Ada Lovelace',
+        jerseyNumber: 5,
+        sourceTeam: 'Comets',
+        hasBatting: true,
+        hasPitching: false,
+        suggestion: null,
+      },
+    ],
+    issues: [],
+    totals: {
+      players: 1,
+      batters: 1,
+      pitchers: 0,
+      batting: { ab: 45, h: 20, r: null, hr: null, bb: null, so: null },
+      pitching: { outs: null, h: null, r: null, hr: null, bb: null, so: null, w: null, l: null },
+    },
+    balanceWarnings: [],
+    teamLineCount: 0,
+  };
+}
+
+function renderWizard(overrides: Partial<React.ComponentProps<typeof ImportWizardClient>> = {}) {
+  return render(
+    <ImportWizardClient
+      leagueId={LEAGUE_ID}
+      leagueName="Valley MSBL"
+      leagues={leagues}
+      basePath="/admin/imports"
+      teams={[{ id: TEAM_ID, name: 'Comets' }]}
+      historicalTeams={[]}
+      batches={[]}
+      setupComplete
+      backHref="/admin"
+      backLabel="Admin"
+      {...overrides}
+    />,
+  );
+}
+
+function chooseFiles(name = 'MSBL_Summer_2009_Batting_Stats.csv') {
+  const file = new File(['Name,Team,AB,H\n'], name, { type: 'text/csv' });
+  fireEvent.change(screen.getByLabelText('Files'), { target: { files: [file] } });
+}
+
+/** Upload, map and preview, landing on the Teams step. */
+async function reachTeams(previewResult = preview()) {
+  jest.mocked(analyzeImportAction).mockResolvedValue({ ok: true, data: analysis });
+  jest.mocked(previewImportAction).mockResolvedValue({ ok: true, data: previewResult });
+  renderWizard();
+  chooseFiles();
+  fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await screen.findByText('Confirm the teams (2)');
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+describe('ImportWizardClient league and season', () => {
+  it('asks for the league first and opens the one chosen', () => {
+    renderWizard({ leagueId: null, leagueName: null, setupComplete: false });
+
+    const select = screen.getByLabelText('Which league is this history for?') as HTMLSelectElement;
+    expect(within(select).getByText('Choose a league…')).toBeTruthy();
+    expect((within(select).getByText('New League (not set up yet)') as HTMLOptionElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Files') as HTMLInputElement).disabled).toBe(true);
+
+    fireEvent.change(select, { target: { value: LEAGUE_ID } });
+    expect(push).toHaveBeenCalledWith(`/admin/imports?leagueId=${LEAGUE_ID}`);
+  });
+
+  it('fills the season from the file names and requires both year and name', async () => {
+    renderWizard();
+    chooseFiles();
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2009');
+    expect((screen.getByLabelText('Season name') as HTMLInputElement).value).toBe('Summer 2009');
+
+    fireEvent.change(screen.getByLabelText('Season name'), { target: { value: ' ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
+
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Enter the season year (for example 2009) and the season name (for example Summer 2009).',
+    );
+    expect(analyzeImportAction).not.toHaveBeenCalled();
+  });
+
+  it('follows new files with its guess, but keeps what the admin typed', () => {
+    renderWizard();
+    chooseFiles();
+    chooseFiles('MSBL_Summer_2010_Batting_Stats.csv');
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2010');
+    expect((screen.getByLabelText('Season name') as HTMLInputElement).value).toBe('Summer 2010');
+
+    fireEvent.change(screen.getByLabelText('Season name'), { target: { value: 'Summer league' } });
+    chooseFiles('MSBL_Fall_2011_Batting_Stats.csv');
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2011');
+    expect((screen.getByLabelText('Season name') as HTMLInputElement).value).toBe('Summer league');
+  });
+
+  it('shows the league and season on every later step', async () => {
+    await reachTeams();
+    expect(screen.getByText('League:').parentElement?.textContent).toBe('League: Valley MSBL');
+    expect(screen.getByText('Season:').parentElement?.textContent).toBe('Season: Summer 2009 (2009)');
+  });
+});
+
+describe('ImportWizardClient players', () => {
+  it('lets the admin pick either of two league players who match equally well', async () => {
+    const OTHER = '77777777-7777-4777-8777-777777777777';
+    const tied = preview();
+    tied.players[0].suggestion = {
+      playerId: TEAM_ID,
+      playerName: 'Ada Lovelace #5, born 1990-04-02',
+      reasons: ['same name', 'another league player matches as well'],
+      classification: 'suggest',
+      alternatives: [{ playerId: OTHER, playerName: 'Ada Lovelace #5, born 1992-11-30' }],
+    };
+    jest.mocked(commitImportAction).mockResolvedValue({
+      ok: true,
+      data: { playerLines: 1, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1 },
+    });
+    await reachTeams(tied);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const select = (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
+    expect(select.value).toBe('history_only');
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      'Match Ada Lovelace #5, born 1990-04-02 (same name, another league player matches as well)',
+      'Match Ada Lovelace #5, born 1992-11-30 (same name, another league player matches as well)',
+      'History only',
+    ]);
+    fireEvent.change(select, { target: { value: OTHER } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+
+    await waitFor(() => expect(commitImportAction).toHaveBeenCalled());
+    expect(jest.mocked(commitImportAction).mock.calls[0][0].reconciliation).toEqual([
+      { action: 'match', externalPlayerId: 'syn:ada lovelace@comets', playerId: OTHER },
+    ]);
+  });
+});
+
+describe('ImportWizardClient team confirmation', () => {
+  it('marks which teams are already in the league and which are new', async () => {
+    await reachTeams();
+    expect(screen.getByText('Already in this league')).toBeTruthy();
+    expect(screen.getByText('New team, will be created')).toBeTruthy();
+  });
+
+  it('holds Continue until every team is confirmed', async () => {
+    await reachTeams();
+    const next = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    expect(screen.getByText('0 of 2 confirmed')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByLabelText('Confirmed')[0]);
+    expect(next.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    expect(screen.getByText('2 of 2 confirmed')).toBeTruthy();
+    expect(next.disabled).toBe(false);
+  });
+
+  it('asks again after a team is changed', async () => {
+    await reachTeams();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.change(screen.getByLabelText('Rockets'), { target: { value: `team:${TEAM_ID}` } });
+    expect(screen.getByText('1 of 2 confirmed')).toBeTruthy();
+  });
+
+  it('warns when a new team is named like a team already in the league, and swaps to it', async () => {
+    await reachTeams();
+    fireEvent.change(screen.getByLabelText('Name for the new historical team for Rockets'), {
+      target: { value: 'COMETS' },
+    });
+    expect(screen.getByText(/is already in this league\./)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use it instead' }));
+    expect(screen.getAllByText('Already in this league')).toHaveLength(2);
+  });
+
+  it('commits the confirmed teams with the league and season, and shows them on the review', async () => {
+    jest.mocked(commitImportAction).mockResolvedValue({
+      ok: true,
+      data: { playerLines: 1, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 1 },
+    });
+    await reachTeams(preview(12));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+
+    expect(await screen.findByText(/already has 12 imported stat lines for Summer 2009 \(2009\)/)).toBeTruthy();
+    const teamRows = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(teamRows).toContain('Comets → CometsAlready in this league');
+    expect(teamRows).toContain('Rockets → RocketsNew team, will be created');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(commitImportAction).toHaveBeenCalled());
+    expect(jest.mocked(commitImportAction).mock.calls[0][0]).toMatchObject({
+      leagueId: LEAGUE_ID,
+      seasonContext: { seasonYear: 2009, seasonLabel: 'Summer 2009' },
+      teamMap: [
+        { sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID }, confirmed: true },
+        {
+          sourceTeamKey: 'rockets',
+          target: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
+          confirmed: true,
+        },
+      ],
+    });
+  });
+});

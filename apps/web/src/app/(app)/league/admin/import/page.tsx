@@ -4,10 +4,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
-import {
-  getLeagueTeamsAll,
-  getImportBatches,
-} from '@baseball/database';
+import { listImportLeagues, loadImportPortal } from '@/lib/services/historical-import/historical-import';
 import { ImportWizardClient } from './ImportWizardClient';
 
 export const metadata: Metadata = { title: 'Import Historical Data' };
@@ -23,10 +20,7 @@ export default async function LeagueImportPage({
   } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
-  const db = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  );
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
   // Import is admin-only: without a ?leagueId= it prefers a league the user
   // admins; a league manager of the resolved league goes back.
@@ -34,35 +28,30 @@ export default async function LeagueImportPage({
     preferAdmin: true,
   });
   if (!league || !league.isLeagueAdmin) redirect('/dashboard');
-  const leagueId = league.id;
 
-  const [teams, batches] = await Promise.all([
-    getLeagueTeamsAll(db, leagueId),
-    getImportBatches(db, leagueId),
+  const [portal, leagues] = await Promise.all([
+    loadImportPortal(db, user.id, league.id),
+    listImportLeagues(db, user.id, { seatsOnly: true }),
   ]);
-
-  // League-owned opponent teams (existing, incl. historical) for subject-team choice.
-  const { data: opponentTeams, error: opponentError } = await db
-    .from('opponent_teams')
-    .select('id, name, is_historical')
-    .eq('league_id', leagueId)
-    .order('name');
-  if (opponentError) {
-    console.error('Failed to load league opponent teams for import', { leagueId, error: opponentError });
-    throw new Error('Unable to load league teams. Please try again.');
+  if (!portal.ok) {
+    if (portal.code === 'failed') throw new Error('Unable to load the import page. Please try again.');
+    redirect('/dashboard');
   }
-
-  const platformTeams = (teams ?? [])
-    .filter((m) => m.teams)
-    .map((m) => ({ id: m.teams!.id, name: m.teams!.name }));
+  if (!leagues.ok) throw new Error('Unable to load the import page. Please try again.');
 
   return (
     <ImportWizardClient
-      key={leagueId}
-      leagueId={leagueId}
-      teams={platformTeams}
-      opponentTeams={(opponentTeams ?? []) as { id: string; name: string; is_historical: boolean }[]}
-      batches={batches}
+      key={league.id}
+      leagueId={league.id}
+      leagueName={portal.data.league.name}
+      leagues={leagues.data}
+      basePath="/league/admin/import"
+      teams={portal.data.teams}
+      historicalTeams={portal.data.historicalTeams}
+      batches={portal.data.batches}
+      setupComplete={portal.data.league.setupComplete}
+      backHref={`/league/admin?leagueId=${league.id}`}
+      backLabel="League admin"
     />
   );
 }
