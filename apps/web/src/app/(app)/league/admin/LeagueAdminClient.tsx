@@ -231,6 +231,8 @@ export function LeagueAdminClient({
       setNewOpponentAbbreviation('');
       setNewOpponentCity('');
       setNewOpponentState('');
+      // The browser made these rows, so the cached team list doesn't know about them.
+      router.refresh();
       // Stay in the saving state through the navigation so the form can't be submitted twice.
       router.push(`/league/admin/opponent-teams/${newTeam.id}/add?leagueId=${encodeURIComponent(leagueId)}&new=1`);
     } catch (err) {
@@ -509,7 +511,7 @@ export function LeagueAdminClient({
                 {teams.map((t) => (
                   <tr key={t.id} className={t.isActive ? '' : 'opacity-60'}>
                     <td className="py-3">
-                      {t.isOpponentTeam || isAdmin ? (
+                      {t.isOpponentTeam || (isAdmin && t.isActive) ? (
                         <Link
                           href={
                             t.isOpponentTeam

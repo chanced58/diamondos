@@ -6,6 +6,7 @@
 -- id is already on the team with the same name and jersey, nothing is written
 -- and the count is returned. Both functions lock the team row before they look,
 -- so two requests with the same ids run one after the other.
+-- A retry is recognized by team, name and jersey only; other fields are not compared.
 --
 -- Service role only: the calling service authorizes the actor first.
 

@@ -69,6 +69,7 @@ const HAND_BY_TEXT: Record<string, BatsThrows> = {
 
 const BYTE_ORDER_MARK = 0xfeff;
 const JERSEY_MAX = 99;
+const NAME_MAX_LENGTH = 50;
 const GRADUATION_YEAR_MIN = 2000;
 const GRADUATION_YEAR_MAX = 2100;
 
@@ -103,28 +104,52 @@ function isBlankCells(cells: string[]): boolean {
   return cells.every((cell) => cell.trim() === '');
 }
 
-function rowCells(text: string): string[][] {
+function rowCells(text: string): { table: string[][]; hasTabs: boolean } {
   const withoutBom = text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
   const firstLine = withoutBom.split(/\r?\n/, 1)[0] ?? '';
+  const hasTabs = firstLine.includes('\t');
   const result = Papa.parse<string[]>(withoutBom, {
-    delimiter: firstLine.includes('\t') ? '\t' : ',',
+    delimiter: hasTabs ? '\t' : ',',
     skipEmptyLines: 'greedy',
   });
-  return result.data;
+  return { table: result.data, hasTabs };
+}
+
+const NAME_FIELDS: Field[] = ['name', 'firstName', 'lastName'];
+
+/** Two known columns make a header; so does a lone column, or one known column when it holds names. */
+function isHeaderRow(fields: (Field | undefined)[]): boolean {
+  const known = fields.filter((field): field is Field => field !== undefined);
+  if (known.length >= 2) return true;
+  if (known.length === 0) return false;
+  return fields.length === 1 || NAME_FIELDS.includes(known[0]);
+}
+
+/** A whole comma-text line as one name: "Lee, Sam" or "Sam Lee". */
+function nameLine(cells: string[]): string {
+  return cells.join(',');
+}
+
+/** At most one comma, with a space after it. "Sam,Lee" is two columns instead. */
+function looksLikeNameLine(cells: string[]): boolean {
+  return /^[^,]*(,\s[^,]*)?$/.test(nameLine(cells));
 }
 
 /** Parse typed, pasted or CSV text into rows. Never throws; problems come back as warnings. */
 export function parseRosterText(text: string, kind: RosterEntryKind): ParsedRosterText {
-  const table = rowCells(text);
+  const { table, hasTabs } = rowCells(text);
   const result: ParsedRosterText = { rows: [], ignoredColumns: [], warnings: [] };
   if (table.length === 0) return result;
 
   const firstFields = table[0].map(headerField);
-  const matches = firstFields.filter(Boolean).length;
-  const hasHeader = matches >= 2 || (table[0].length === 1 && matches === 1);
+  const hasHeader = isHeaderRow(firstFields);
+  const bareNames = !hasHeader && !hasTabs && table.every(looksLikeNameLine);
+  const oneNamePerLine = bareNames || (!hasTabs && firstFields.length === 1 && firstFields[0] === 'name');
 
   let columns: (Field | undefined)[];
-  if (hasHeader) {
+  if (oneNamePerLine) {
+    columns = ['name'];
+  } else if (hasHeader) {
     const seen = new Set<Field>();
     columns = firstFields.map((field, index) => {
       const usable = field !== undefined && !seen.has(field) && !(kind === 'opponent' && field === 'graduationYear');
@@ -137,14 +162,16 @@ export function parseRosterText(text: string, kind: RosterEntryKind): ParsedRost
   }
 
   let playerRow = 0;
-  for (const cells of table.slice(hasHeader ? 1 : 0)) {
-    if (isBlankCells(cells)) continue;
+  for (const lineCells of table.slice(hasHeader ? 1 : 0)) {
+    if (isBlankCells(lineCells)) continue;
     playerRow += 1;
+    const cells = oneNamePerLine ? [nameLine(lineCells)] : lineCells;
     const values: Partial<Record<Field, string>> = {};
     columns.forEach((field, index) => {
       if (field) values[field] = (cells[index] ?? '').trim();
     });
     const warn = (message: string) => result.warnings.push({ row: playerRow, message });
+    if (bareNames && cells[0].includes(',')) warn('Read as last name, first name.');
 
     let { firstName = '', lastName = '' } = values;
     if (values.name && (!firstName || !lastName)) {
@@ -213,6 +240,9 @@ function valueIssues(row: RosterEntryRow, kind: RosterEntryKind): string[] {
   const problems: string[] = [];
   if (row.firstName.trim() === '') problems.push('First name is required.');
   if (row.lastName.trim() === '') problems.push('Last name is required.');
+  if ([row.firstName, row.lastName].some((name) => name.trim().length > NAME_MAX_LENGTH)) {
+    problems.push(`Names can be up to ${NAME_MAX_LENGTH} characters.`);
+  }
   if (kind === 'team' && row.jersey.trim() !== '' && teamJerseyNumber(row.jersey) === undefined) {
     problems.push('Jersey numbers run 0–99.');
   }

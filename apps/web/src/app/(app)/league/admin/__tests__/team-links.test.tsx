@@ -71,6 +71,22 @@ describe('league admin team links', () => {
     expect(screen.getByText('Falcons')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Rivals' })).toBeTruthy();
   });
+
+  it('shows an inactive real team as plain text and keeps an inactive opponent link', () => {
+    render(
+      <LeagueAdminClient
+        leagueId={L}
+        teams={teams.map((team) => ({ ...team, isActive: false }))}
+        divisions={[]}
+        staff={[]}
+        isAdmin
+        schedulesGames
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Falcons' })).toBeNull();
+    expect(screen.getByText('Falcons')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Rivals' })).toBeTruthy();
+  });
 });
 
 describe('creating a team', () => {
@@ -103,5 +119,7 @@ describe('creating a team', () => {
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith(`/league/admin/opponent-teams/${OPP}/add?leagueId=${L}&new=1`),
     );
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRefresh.mock.invocationCallOrder[0]).toBeLessThan(mockPush.mock.invocationCallOrder[0]);
   });
 });

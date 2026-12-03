@@ -134,6 +134,14 @@ describe('RosterEntryTable', () => {
     expect((screen.getByLabelText('Last name, row 3') as HTMLInputElement).value).toBe('Ng');
   });
 
+  it('reads pasted last, first lines as names and says so', () => {
+    setup();
+    paste('First name, row 1', 'Lee, Sam\nDoe, Jane\n');
+    expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).value).toBe('Sam');
+    expect((screen.getByLabelText('Last name, row 2') as HTMLInputElement).value).toBe('Doe');
+    expect(screen.getByText('Row 1: Read as last name, first name.')).toBeTruthy();
+  });
+
   it('lets a single pasted cell (with Excel trailing newline) paste normally', () => {
     setup();
     const event = new Event('paste', { bubbles: true, cancelable: true }) as Event & {

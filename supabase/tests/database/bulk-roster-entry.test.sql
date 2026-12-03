@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(44);
+SELECT plan(47);
 
 -- Email-provider signups pass enforce_invite_only_signup.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -242,6 +242,27 @@ SELECT is(
   'a linked, historical, team-owned or unowned opponent team is refused');
 SELECT is(pg_temp.error_of('SELECT pg_temp.add_opp(9, pg_temp.player(25))'),
   'P0002/team_not_found/', 'a missing opponent team is refused');
+
+-- ── D. The largest save ──────────────────────────────────────────────────────
+
+-- Team 1 is in league 1, which schedules its games and keeps a roster record.
+SELECT is(
+  pg_temp.add(1, VARIADIC (SELECT array_agg(pg_temp.player(n) ORDER BY n) FROM generate_series(301, 400) AS n)),
+  100, 'a save of 100 players returns 100');
+SELECT is(
+  (SELECT count(*)::int FROM public.players
+   WHERE team_id = 'd3000000-0000-4000-8000-000000000001'
+     AND id IN (SELECT pg_temp.pid(n) FROM generate_series(301, 400) AS n)),
+  100, 'all 100 players are saved');
+SELECT is(
+  (SELECT array_agg(op.linked_player_id ORDER BY op.linked_player_id)
+   FROM public.opponent_players op
+   JOIN public.opponent_teams ot ON ot.id = op.opponent_team_id
+   WHERE ot.league_id = 'd2000000-0000-4000-8000-000000000001'
+     AND ot.linked_team_id = 'd3000000-0000-4000-8000-000000000001' AND op.is_active
+     AND op.linked_player_id IN (SELECT pg_temp.pid(n) FROM generate_series(301, 400) AS n)),
+  (SELECT array_agg(pg_temp.pid(n) ORDER BY n) FROM generate_series(301, 400) AS n),
+  'the league roster record gets one row for each of the 100 players');
 
 -- ── Privileges ───────────────────────────────────────────────────────────────
 

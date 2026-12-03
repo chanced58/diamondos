@@ -95,6 +95,86 @@ describe('parseRosterText', () => {
     const parsed = parseRosterText('First,Last\n,\nSam,Lee\n\n', 'team');
     expect(parsed.rows).toHaveLength(1);
   });
+
+  describe('names pasted one to a line', () => {
+    const names = (text: string) => parseRosterText(text, 'team').rows.map((r) => [r.firstName, r.lastName]);
+    const LAST_FIRST = 'Read as last name, first name.';
+
+    it('should read each line under a single name header as one whole name', () => {
+      expect(names('Player\nLee, Sam\nAl Ng\n"Doe, Jane"')).toEqual([
+        ['Sam', 'Lee'],
+        ['Al', 'Ng'],
+        ['Jane', 'Doe'],
+      ]);
+    });
+
+    it('should read unquoted last, first lines with no header and warn on those rows only', () => {
+      const text = 'Lee, Sam\r\n\r\nAl Ng\r\nDoe, Jane\r\n';
+      expect(names(text)).toEqual([
+        ['Sam', 'Lee'],
+        ['Al', 'Ng'],
+        ['Jane', 'Doe'],
+      ]);
+      expect(parseRosterText(text, 'team').warnings).toEqual([
+        { row: 1, message: LAST_FIRST },
+        { row: 3, message: LAST_FIRST },
+      ]);
+    });
+
+    it('should split lines with no commas at the last space without warning', () => {
+      expect(names('Sam Van Lee\nAl Ng')).toEqual([
+        ['Sam Van', 'Lee'],
+        ['Al', 'Ng'],
+      ]);
+      expect(parseRosterText('Sam Lee', 'team').warnings).toEqual([]);
+    });
+
+    it('should put a one-word line in the first name only', () => {
+      expect(names('Sam\nAl Ng')).toEqual([
+        ['Sam', ''],
+        ['Al', 'Ng'],
+      ]);
+    });
+
+    it('should read a quoted last, first name with no header', () => {
+      expect(names('"Lee, Sam"\n"Doe, Jane"')).toEqual([
+        ['Sam', 'Lee'],
+        ['Jane', 'Doe'],
+      ]);
+    });
+
+    it('should keep first, last columns when a comma has no space after it', () => {
+      expect(names('Sam,Lee')).toEqual([['Sam', 'Lee']]);
+      expect(names('Sam,Lee\nAl, Ng')).toEqual([
+        ['Sam', 'Lee'],
+        ['Al', 'Ng'],
+      ]);
+    });
+
+    it('should keep columns when a row has more than one comma', () => {
+      const parsed = parseRosterText('Sam, Lee, 7\nAl, Ng', 'team');
+      expect(parsed.rows.map((r) => [r.firstName, r.lastName, r.jersey])).toEqual([
+        ['Sam', 'Lee', '7'],
+        ['Al', 'Ng', ''],
+      ]);
+      expect(parsed.warnings).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['Player Name,Team', 'Sam Lee,Hawks', 'Sam', 'Lee'],
+    ['Team,First', 'Hawks,Sam', 'Sam', ''],
+    ['Team,Last Name', 'Hawks,Lee', '', 'Lee'],
+  ])('should treat %s as a header with one known column', (header, line, firstName, lastName) => {
+    const parsed = parseRosterText(`${header}\n${line}`, 'team');
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({ firstName, lastName, jersey: '' });
+    expect(parsed.ignoredColumns).toEqual(['Team']);
+  });
+
+  it('should not treat a row as a header for one known cell that is not a name', () => {
+    expect(parseRosterText('Sam,No', 'team').rows).toHaveLength(1);
+  });
 });
 
 describe('isBlankRosterRow', () => {
@@ -145,6 +225,15 @@ describe('checkRosterRows', () => {
   it('should error on a missing last name and a team jersey of 100', () => {
     const issues = checkRosterRows([row({ lastName: '', jersey: '100' })], 'team', []);
     expect(messages(issues, 'error')).toHaveLength(2);
+  });
+
+  it('should error once on a row whose names pass 50 characters', () => {
+    const long = 'x'.repeat(51);
+    const rows = [row({ id: 'a', firstName: long, lastName: long }), row({ id: 'b', lastName: 'y'.repeat(51) })];
+    const issue = (rowId: string) => ({ rowId, level: 'error', message: 'Names can be up to 50 characters.' });
+    expect(checkRosterRows(rows, 'team', [])).toEqual([issue('a'), issue('b')]);
+    expect(checkRosterRows(rows, 'opponent', [])).toEqual([issue('a'), issue('b')]);
+    expect(checkRosterRows([row({ firstName: ` ${'x'.repeat(50)} ` })], 'team', [])).toEqual([]);
   });
 
   it('should error on invalid cell values typed into a table row', () => {

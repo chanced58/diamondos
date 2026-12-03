@@ -5834,6 +5834,10 @@ export type Database = {
           last_success_at: string
         }[]
       }
+      check_roster_entry_players: {
+        Args: { p_players: Json }
+        Returns: undefined
+      }
       create_league_games: {
         Args: {
           p_actor: string
