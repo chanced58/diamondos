@@ -435,21 +435,15 @@ async function previewPlayers(
 const COMMIT_OUTCOME_UNKNOWN_MESSAGE =
   'This import may have gone through even though the reply was lost. Check Import history before importing again.';
 
-/** A batch's status as stored now, or null when it can't be read. */
-async function readBatchStatus(db: SupabaseClient, batchId: string): Promise<string | null> {
-  const { data, error } = await db.from('import_batches').select('status').eq('id', batchId).maybeSingle();
-  if (error) {
-    console.error(`[historical-import] batch status read failed batch=${batchId}:`, error);
-    return null;
-  }
-  return (data as { status?: string } | null)?.status ?? null;
-}
-
 function pgErrorResult<T>(message: string): ServiceResult<T> {
   if (message.startsWith('FORBIDDEN')) return serviceError('forbidden', 'You cannot import data for this league.');
   if (message.startsWith('LEAGUE_NOT_SET_UP')) return serviceError('conflict', LEAGUE_NOT_SET_UP_MESSAGE);
+  if (message.startsWith('BATCH_NOT_COMMITTABLE:completed')) {
+    // A retry after a reply that was lost: the first try went through.
+    return serviceError('conflict', 'This import already went through. Check Import history before importing again.');
+  }
   if (message.startsWith('BATCH_NOT_COMMITTABLE')) {
-    return serviceError('conflict', 'This import was already committed or undone. Start a new one.');
+    return serviceError('conflict', 'This import was undone or can no longer be committed. Start a new one.');
   }
   if (message.startsWith('TEAM_NOT_IN_LEAGUE')) return serviceError('invalid', "A chosen team isn't in this league.");
   if (message.startsWith('TEAM_NOT_MAPPED')) return serviceError('invalid', 'Choose a team for every team in the files.');
@@ -982,26 +976,31 @@ export async function commitHistoricalImport(
   });
   if (error) {
     const result = pgErrorResult<CommitResult>(error.message);
-    if (result.ok === false && result.code === 'failed') {
+    const unexplained = result.ok === false && result.code === 'failed';
+    if (unexplained) {
       reportError('service.failed', error, {
         userId: actorUserId,
         details: { area: 'historical-import.commit', batchId: batch.id, leagueId: input.leagueId },
       });
-      // An error the database didn't name may be a lost reply to a commit
-      // that went through: the batch says which. A completed batch keeps its
-      // files and isn't reported as this request's success.
-      if ((await readBatchStatus(db, batch.id)) === 'completed') {
-        return serviceError('conflict', COMMIT_OUTCOME_UNKNOWN_MESSAGE);
-      }
     }
-    // Nothing was written; note why on a batch that is still open (never on
-    // one a concurrent commit completed).
-    const { error: noteError } = await db
+    // Note why on a batch that is still open, never on one a commit completed.
+    // The commit function holds the batch row (FOR UPDATE) until it ends, so
+    // this write waits for a commit still running and then sees its outcome:
+    // a batch it marks failed was not committed.
+    const { data: noted, error: noteError } = await db
       .from('import_batches')
       .update({ status: 'failed', error_log: [{ message: error.message }] })
       .eq('id', batch.id)
-      .in('status', ['previewed', 'failed']);
+      .in('status', ['previewed', 'failed'])
+      .select('id');
     if (noteError) console.error(`[historical-import] failure note failed batch=${batch.id}:`, noteError);
+    // An error the database didn't name may be a lost reply to a commit that
+    // went through. Unless the batch was just marked failed, the outcome is
+    // unknown: point to the history, keep the files, and report no success.
+    const confirmedNotCommitted = !noteError && Array.isArray(noted) && noted.length > 0;
+    if (unexplained && !confirmedNotCommitted) {
+      return serviceError('conflict', COMMIT_OUTCOME_UNKNOWN_MESSAGE);
+    }
     return result;
   }
 

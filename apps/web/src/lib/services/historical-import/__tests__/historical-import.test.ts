@@ -558,35 +558,55 @@ describe('commitHistoricalImport', () => {
     expect(removed).toEqual([]);
   });
 
-  it('checks the batch after an unexplained error, and points to the history when the commit went through', async () => {
-    const { db, removed } = importDb(
-      { ...leagueResults(), 'import_batches.select': [{ data: BATCH }, { data: { status: 'completed' } }] },
-      {
-        fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
-        fn_commit_historical_import: { error: { message: 'Failed to fetch' } },
-      },
-    );
+  const LOST_REPLY = {
+    fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+    fn_commit_historical_import: { error: { message: 'Failed to fetch' } },
+  };
+  const UNKNOWN_OUTCOME = {
+    ok: false,
+    code: 'conflict',
+    error: 'This import may have gone through even though the reply was lost. Check Import history before importing again.',
+  };
 
-    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
-      ok: false,
-      code: 'conflict',
-      error: expect.stringContaining('Check Import history before importing again'),
+  it('points to the history when an unexplained error leaves the batch completed', async () => {
+    // The failure note's status filter matches nothing: the commit went through.
+    const { db, calls, removed } = importDb({ ...leagueResults(), 'import_batches.update': { data: [] } }, LOST_REPLY);
+
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual(UNKNOWN_OUTCOME);
+    expect(calls.find((c) => c.table === 'import_batches' && c.op === 'update')?.filters).toMatchObject({
+      id: BATCH_ID,
+      status: ['previewed', 'failed'],
     });
     expect(removed).toEqual([]);
   });
 
-  it('reports a plain failure when the batch shows the commit did not go through', async () => {
-    const { db, calls } = importDb(
-      { ...leagueResults(), 'import_batches.select': [{ data: BATCH }, { data: { status: 'previewed' } }] },
-      {
-        fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
-        fn_commit_historical_import: { error: { message: 'Failed to fetch' } },
-      },
+  it('treats the outcome as unknown when the batch cannot be checked', async () => {
+    const { db, removed } = importDb(
+      { ...leagueResults(), 'import_batches.update': { error: { message: 'connection reset' } } },
+      LOST_REPLY,
     );
 
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual(UNKNOWN_OUTCOME);
+    expect(removed).toEqual([]);
+  });
+
+  it('asks for a retry only once the batch is marked failed, which waits out a commit still running', async () => {
+    // The note matched the open batch, so no commit completed it.
+    const { db } = importDb({ ...leagueResults(), 'import_batches.update': { data: [{ id: BATCH_ID }] } }, LOST_REPLY);
+
     await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toMatchObject({ ok: false, code: 'failed' });
-    expect(calls.find((c) => c.table === 'import_batches' && c.op === 'update')?.payload).toMatchObject({
-      status: 'failed',
+  });
+
+  it('points a retry of an import that went through to the history, not to a new import', async () => {
+    const { db } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { error: { message: 'BATCH_NOT_COMMITTABLE:completed' } },
+    });
+
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This import already went through. Check Import history before importing again.',
     });
   });
 
