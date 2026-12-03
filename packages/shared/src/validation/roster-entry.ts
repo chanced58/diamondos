@@ -4,7 +4,7 @@ import { MAX_ROSTER_ENTRY_ROWS } from '../utils/roster-entry';
 import { rosterPlayerFieldsSchema } from './roster-admin';
 
 
-const entryId = z.string().min(1).max(100);
+const entryId = z.string().uuid();
 const blankToNull = (value: unknown) => (value === '' || value === undefined ? null : value);
 
 const teamPlayerEntrySchema = rosterPlayerFieldsSchema

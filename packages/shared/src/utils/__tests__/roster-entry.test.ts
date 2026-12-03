@@ -176,8 +176,9 @@ describe('row conversion', () => {
 });
 
 describe('add players schemas', () => {
+  const uid = (i: number, prefix = 'a') => `${prefix}0000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
   const player = (i: number, extra: Record<string, unknown> = {}) => ({
-    id: `p${i}`, firstName: 'A', lastName: `B${i}`, jerseyNumber: i % 100, primaryPosition: null, bats: null, throws: null, graduationYear: null, ...extra,
+    id: uid(i), firstName: 'A', lastName: `B${i}`, jerseyNumber: i % 100, primaryPosition: null, bats: null, throws: null, graduationYear: null, ...extra,
   });
 
   it('should accept 100 players and refuse 101 or none', () => {
@@ -189,8 +190,13 @@ describe('add players schemas', () => {
   });
 
   it('should refuse repeated ids and repeated team jerseys', () => {
-    expect(addRosterPlayersInputSchema.safeParse({ teamId: TEAM, players: [player(1), player(2, { id: 'p1' })] }).success).toBe(false);
+    expect(addRosterPlayersInputSchema.safeParse({ teamId: TEAM, players: [player(1), player(2, { id: uid(1) })] }).success).toBe(false);
     expect(addRosterPlayersInputSchema.safeParse({ teamId: TEAM, players: [player(1), player(2, { jerseyNumber: 1 })] }).success).toBe(false);
+  });
+
+  it('should refuse an id that is not a uuid', () => {
+    expect(addRosterPlayersInputSchema.safeParse({ teamId: TEAM, players: [player(1, { id: 'p1' })] }).success).toBe(false);
+    expect(addOpponentRosterPlayersInputSchema.safeParse({ opponentTeamId: TEAM, players: [{ id: 'o1', firstName: 'A', lastName: 'B', jerseyNumber: null, primaryPosition: null, bats: null, throws: null }] }).success).toBe(false);
   });
 
   it('should reuse the single-player field rules', () => {
@@ -200,7 +206,7 @@ describe('add players schemas', () => {
 
   it('should allow repeated opponent jerseys but only left or right throws', () => {
     const opp = (i: number, extra: Record<string, unknown> = {}) => ({
-      id: `o${i}`, firstName: 'A', lastName: 'B', jerseyNumber: '7', primaryPosition: null, bats: null, throws: null, ...extra,
+      id: uid(i, 'b'), firstName: 'A', lastName: 'B', jerseyNumber: '7', primaryPosition: null, bats: null, throws: null, ...extra,
     });
     const base = { opponentTeamId: TEAM };
     expect(addOpponentRosterPlayersInputSchema.safeParse({ ...base, players: [opp(1), opp(2)] }).success).toBe(true);
