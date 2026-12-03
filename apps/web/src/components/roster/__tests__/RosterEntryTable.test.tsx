@@ -249,8 +249,12 @@ describe('RosterEntryTable', () => {
     expect((saveButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('locks the rows after a save with no answer, resends them unchanged, and unlocks on a refusal', async () => {
-    onSave.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: false, error: 'Refused.' });
+  it('locks the rows after a save with no answer until a retry proves nothing was saved', async () => {
+    onSave
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ ok: false, error: 'Try later.', uncertain: true })
+      .mockResolvedValueOnce({ ok: false, error: 'Refused.' })
+      .mockImplementationOnce(async (rows: RosterEntryRow[]) => ({ ok: false, error: 'Taken.', playerId: rows[0].id }));
     setup();
     type('First name, row 1', 'Sam');
     type('Last name, row 1', 'Lee');
@@ -259,9 +263,25 @@ describe('RosterEntryTable', () => {
     const first = () => screen.getByLabelText('First name, row 1') as HTMLInputElement;
     expect(first().disabled).toBe(true);
     fireEvent.click(saveButton());
+    await screen.findByText('Try later.');
+    expect(first().disabled).toBe(true);
+    fireEvent.click(saveButton());
     await screen.findByText('Refused.');
-    expect(onSave.mock.calls[1][0]).toEqual(onSave.mock.calls[0][0]);
+    expect(first().disabled).toBe(true);
+    fireEvent.click(saveButton());
+    await screen.findByText('Taken.');
+    expect(onSave.mock.calls[3][0]).toEqual(onSave.mock.calls[0][0]);
     expect(first().disabled).toBe(false);
+  });
+
+  it('locks the rows when the first save fails without saying whether it saved', async () => {
+    onSave.mockResolvedValueOnce({ ok: false, error: 'Try later.', uncertain: true });
+    setup();
+    type('First name, row 1', 'Sam');
+    type('Last name, row 1', 'Lee');
+    fireEvent.click(saveButton());
+    await screen.findByText('Try later.');
+    expect((screen.getByLabelText('First name, row 1') as HTMLInputElement).disabled).toBe(true);
   });
 
   it('marks names as required only on rows in use', () => {
@@ -318,6 +338,25 @@ describe('RosterEntryTable', () => {
       (window.confirm as jest.Mock).mockReturnValue(true);
       fireEvent.popState(window);
       expect(back).toHaveBeenCalledTimes(1);
+      pushState.mockRestore();
+      back.mockRestore();
+    });
+
+    it('guards Back again after the rows were cleared and the extra entry was left', () => {
+      const pushState = jest.spyOn(window.history, 'pushState');
+      const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+      setup();
+      type('First name, row 1', 'Sam');
+      type('First name, row 1', '');
+      fireEvent.popState(window);
+      expect(window.confirm).not.toHaveBeenCalled();
+      expect(back).toHaveBeenCalledTimes(1);
+      type('First name, row 1', 'Al');
+      expect(pushState).toHaveBeenCalledTimes(2);
+      (window.confirm as jest.Mock).mockReturnValue(false);
+      fireEvent.popState(window);
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(pushState).toHaveBeenCalledTimes(3);
       pushState.mockRestore();
       back.mockRestore();
     });

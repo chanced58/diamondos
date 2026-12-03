@@ -16,7 +16,7 @@ import {
 import { RosterEntryRowFields } from './RosterEntryRowFields';
 import { useUnsavedGuard } from './use-unsaved-guard';
 
-export type RosterSaveResult = { ok: true } | { ok: false; error: string; playerId?: string };
+export type RosterSaveResult = { ok: true } | { ok: false; error: string; playerId?: string; uncertain?: true };
 
 interface Props {
   kind: RosterEntryKind;
@@ -184,7 +184,8 @@ export function RosterEntryTable({ kind, teamName, isNewTeam, existing, onSave, 
     setServerMark(null);
     try {
       const result = await onSave(filled);
-      setUnanswered(false);
+      // A jersey clash proves none of these players were saved; other refusals after a lost answer prove nothing.
+      setUnanswered((was) => !result.ok && (result.uncertain === true || (was && !result.playerId)));
       if (result.ok) {
         setSaved(true);
         router.push(doneHref);

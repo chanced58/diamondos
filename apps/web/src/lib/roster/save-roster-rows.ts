@@ -43,6 +43,8 @@ export async function saveRosterRows(
   const { teamId, rows } = args.data;
   const result = await save(rosterServiceClient(), user.id, teamId, rows);
   if (!result.ok) {
+    // A failed call may still have saved (a timeout, say), so the table must not treat it as a refusal.
+    if (result.code === 'failed') return { ok: false, error: result.error, uncertain: true };
     return result.playerId === undefined
       ? { ok: false, error: result.error }
       : { ok: false, error: result.error, playerId: result.playerId };

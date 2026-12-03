@@ -51,6 +51,11 @@ describe.each(cases)('the %s save action', (_name, action, service, input, path)
     expect(mockRevalidate).not.toHaveBeenCalled();
   });
 
+  it('should say when a failed save may still have gone through', async () => {
+    service.mockResolvedValue({ ok: false, code: 'failed', error: 'Try later.' });
+    expect(await action(TEAM, [row])).toEqual({ ok: false, error: 'Try later.', uncertain: true });
+  });
+
   it('should refuse a signed-out caller', async () => {
     mockUser.current = null;
     expect(await action(TEAM, [row])).toMatchObject({ ok: false, error: expect.stringContaining('log in') });
