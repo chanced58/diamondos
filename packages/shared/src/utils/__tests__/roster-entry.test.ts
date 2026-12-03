@@ -236,6 +236,13 @@ describe('checkRosterRows', () => {
     expect(checkRosterRows([row({ firstName: ` ${'x'.repeat(50)} ` })], 'team', [])).toEqual([]);
   });
 
+  it('should error once on a row with a name made only of digits', () => {
+    const error = [{ rowId: 'a', level: 'error', message: 'Names need at least one letter, not just numbers.' }];
+    expect(checkRosterRows([row({ id: 'a', firstName: ' 7 ', lastName: '12' })], 'team', [])).toEqual(error);
+    expect(checkRosterRows([row({ id: 'a', firstName: '7' })], 'opponent', [])).toEqual(error);
+    expect(checkRosterRows([row({ lastName: 'Lee 2nd' })], 'team', [])).toEqual([]);
+  });
+
   it('should error on invalid cell values typed into a table row', () => {
     const issues = checkRosterRows(
       [row({ position: 'nope', bats: 'x', throws: 'switch', graduationYear: '1999' })],

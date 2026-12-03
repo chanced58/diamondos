@@ -243,6 +243,9 @@ function valueIssues(row: RosterEntryRow, kind: RosterEntryKind): string[] {
   if ([row.firstName, row.lastName].some((name) => name.trim().length > NAME_MAX_LENGTH)) {
     problems.push(`Names can be up to ${NAME_MAX_LENGTH} characters.`);
   }
+  if ([row.firstName, row.lastName].some((name) => /^\d+$/.test(name.trim()))) {
+    problems.push('Names need at least one letter, not just numbers.');
+  }
   if (kind === 'team' && row.jersey.trim() !== '' && teamJerseyNumber(row.jersey) === undefined) {
     problems.push('Jersey numbers run 0–99.');
   }
