@@ -74,42 +74,6 @@ export async function createOrganization(
   return serviceOk({ organizationId, slug });
 }
 
-export async function listOrganizations(
-  db: SupabaseClient,
-  actorUserId: string,
-): Promise<ServiceResult<Array<{ id: string; name: string; slug: string; leagueCount: number; adminCount: number }>>> {
-  const access = await authorizePlatformAdmin(db, actorUserId);
-  if (!access.ok) return access;
-
-  const [organizationsRead, leaguesRead, staffRead] = await Promise.all([
-    db.from('organizations').select('id, name, slug').order('name'),
-    db.from('leagues').select('organization_id').not('organization_id', 'is', null),
-    db.from('organization_staff').select('organization_id').eq('is_active', true),
-  ]);
-  const readError = organizationsRead.error ?? leaguesRead.error ?? staffRead.error;
-  if (readError) return failed('listOrganizations', '', actorUserId, readError);
-
-  const count = (rows: unknown) => {
-    const counts = new Map<string, number>();
-    for (const row of (rows ?? []) as Array<{ organization_id: string | null }>) {
-      if (row.organization_id) counts.set(row.organization_id, (counts.get(row.organization_id) ?? 0) + 1);
-    }
-    return counts;
-  };
-  const leagueCounts = count(leaguesRead.data);
-  const adminCounts = count(staffRead.data);
-
-  return serviceOk(
-    ((organizationsRead.data ?? []) as Array<{ id: string; name: string; slug: string }>).map((organization) => ({
-      id: organization.id,
-      name: organization.name,
-      slug: organization.slug,
-      leagueCount: leagueCounts.get(organization.id) ?? 0,
-      adminCount: adminCounts.get(organization.id) ?? 0,
-    })),
-  );
-}
-
 /** Moves a league to another organization, or into a new one of its own when `organizationId` is null. */
 export async function moveLeague(
   db: SupabaseClient,

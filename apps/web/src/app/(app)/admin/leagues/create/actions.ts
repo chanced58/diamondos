@@ -22,6 +22,8 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
   const adminEmail = ((formData.get('adminEmail') as string) || '').trim().toLowerCase();
   const adminFirstName = ((formData.get('adminFirstName') as string) || '').trim();
   const adminLastName = ((formData.get('adminLastName') as string) || '').trim();
+  const organizationId = ((formData.get('organizationId') as string) || '').trim() || null;
+  const schedulesGames = formData.get('schedulesGames') === 'on';
   const assignDifferentAdmin = adminEmail.length > 0;
 
   const parsed = createLeagueSchema.safeParse(raw);
@@ -54,6 +56,8 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
       description: parsed.data.description ?? null,
       state_code: parsed.data.stateCode ?? null,
       created_by: user.id,
+      organization_id: organizationId,
+      schedules_games: schedulesGames,
     })
     .select()
     .single();
@@ -64,6 +68,10 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
     await db.from('league_channel_members').delete().eq('league_channel_id', league.id);
     await db.from('league_channels').delete().eq('league_id', league.id);
     await db.from('leagues').delete().eq('id', league.id);
+    // The trigger gave a league created with no organization an automatic one; drop it when nothing else uses it.
+    if (league.organization_id) {
+      await db.from('organizations').delete().eq('id', league.organization_id).eq('auto_created', true);
+    }
   }
 
   // 2. Resolve the league admin (invite if needed, after league exists). A

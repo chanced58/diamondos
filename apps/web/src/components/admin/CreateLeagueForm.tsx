@@ -17,7 +17,18 @@ function SubmitButton() {
   );
 }
 
-export function CreateLeagueForm(): JSX.Element | null {
+export interface OrganizationOption {
+  id: string;
+  name: string;
+}
+
+export function CreateLeagueForm({
+  organizations,
+  defaultOrganizationId,
+}: {
+  organizations: OrganizationOption[];
+  defaultOrganizationId?: string;
+}): JSX.Element | null {
   const [error, formAction] = useFormState(createLeagueAction, null);
 
   return (
@@ -33,6 +44,23 @@ export function CreateLeagueForm(): JSX.Element | null {
           required
           className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
         />
+      </div>
+
+      <div>
+        <label htmlFor="league-organization" className="block text-sm font-medium text-gray-700 mb-1">Organization</label>
+        <select
+          id="league-organization"
+          name="organizationId"
+          defaultValue={defaultOrganizationId ?? ''}
+          className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          <option value="">New organization (same name as the league)</option>
+          {organizations.map((organization) => (
+            <option key={organization.id} value={organization.id}>
+              {organization.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div>
@@ -55,6 +83,20 @@ export function CreateLeagueForm(): JSX.Element | null {
           className="w-24 border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
       </div>
+
+      <label className="flex items-start gap-2 text-sm text-gray-700">
+        <input
+          type="checkbox"
+          name="schedulesGames"
+          className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+        />
+        <span>
+          <span className="font-medium text-gray-900">League schedules games</span>
+          <span className="block text-xs text-gray-500">
+            The league creates and scores games between its teams; both teams share one game.
+          </span>
+        </span>
+      </label>
 
       {/* Assign League Admin (optional) */}
       <div className="border-t border-gray-200 pt-5 mt-5">

@@ -53,7 +53,7 @@ export default async function PlatformAdminOrganizationPage({
 
       <div className="flex items-center justify-between mb-3">
         <h2 className={`${SECTION_HEADING} mb-0`}>Leagues</h2>
-        <Link href="/admin/leagues/create" className="text-sm text-brand-700 hover:underline">
+        <Link href={`/admin/leagues/create?organizationId=${organization.id}`} className="text-sm text-brand-700 hover:underline">
           + Create league
         </Link>
       </div>

@@ -85,6 +85,7 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
   if (leagueError) return `League creation failed: ${leagueError.message}`;
 
   const leagueId = league.id;
+  const autoOrganizationId = league.organization_id;
 
   // Rollback helper
   async function rollbackLeague() {
@@ -92,6 +93,10 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
     await db.from('league_channel_members').delete().eq('league_channel_id', leagueId);
     await db.from('league_channels').delete().eq('league_id', leagueId);
     await db.from('leagues').delete().eq('id', leagueId);
+    // The trigger gave the league an automatic organization; drop it when nothing else uses it.
+    if (autoOrganizationId) {
+      await db.from('organizations').delete().eq('id', autoOrganizationId).eq('auto_created', true);
+    }
   }
 
   // 2. Resolve user (existing or invite new)

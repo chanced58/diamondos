@@ -1,4 +1,4 @@
-import { createOrganization, listOrganizations, moveLeague } from '../platform-organizations';
+import { createOrganization, moveLeague } from '../platform-organizations';
 import type { FakeCall, FakeResult } from '../../__tests__/fake-db';
 import { ACTOR, LEAGUE_ID, ORG_ID, orgDb } from './helpers';
 
@@ -96,36 +96,6 @@ describe('createOrganization', () => {
   it('rejects a bad email', async () => {
     const { db } = orgDb({ 'user_profiles.select': profiles() });
     expect(await createOrganization(db, ACTOR, { ...createInput, adminEmail: 'nope' })).toMatchObject({ code: 'invalid' });
-  });
-});
-
-describe('listOrganizations', () => {
-  it('counts each organization’s leagues and active admins', async () => {
-    const { db, calls } = orgDb({
-      'user_profiles.select': profiles(),
-      'organizations.select': {
-        data: [
-          { id: 'o1', name: 'Alpha', slug: 'alpha' },
-          { id: 'o2', name: 'Beta', slug: 'beta' },
-        ],
-      },
-      'leagues.select': { data: [{ organization_id: 'o1' }, { organization_id: 'o1' }, { organization_id: 'o2' }] },
-      'organization_staff.select': { data: [{ organization_id: 'o2' }, { organization_id: 'o2' }] },
-    });
-
-    expect(await listOrganizations(db, ACTOR)).toEqual({
-      ok: true,
-      data: [
-        { id: 'o1', name: 'Alpha', slug: 'alpha', leagueCount: 2, adminCount: 0 },
-        { id: 'o2', name: 'Beta', slug: 'beta', leagueCount: 1, adminCount: 2 },
-      ],
-    });
-    expect(calls.find((c) => c.table === 'organization_staff')?.filters).toEqual({ is_active: true });
-  });
-
-  it('refuses a non-platform-admin', async () => {
-    const { db } = orgDb({ 'user_profiles.select': profiles({ isPlatformAdmin: false }) });
-    expect(await listOrganizations(db, ACTOR)).toMatchObject({ ok: false, code: 'forbidden' });
   });
 });
 
