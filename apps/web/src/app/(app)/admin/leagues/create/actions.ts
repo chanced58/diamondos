@@ -65,12 +65,22 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
 
   // Helper to clean up the league and all related records on failure
   async function rollbackLeague() {
-    await db.from('league_channel_members').delete().eq('league_channel_id', league.id);
-    await db.from('league_channels').delete().eq('league_id', league.id);
-    await db.from('leagues').delete().eq('id', league.id);
+    const steps = [
+      { step: 'league_channel_members', result: await db.from('league_channel_members').delete().eq('league_channel_id', league.id) },
+      { step: 'league_channels', result: await db.from('league_channels').delete().eq('league_id', league.id) },
+      { step: 'leagues', result: await db.from('leagues').delete().eq('id', league.id) },
+    ];
     // The trigger gave a league created with no organization an automatic one; drop it when nothing else uses it.
     if (league.organization_id) {
-      await db.from('organizations').delete().eq('id', league.organization_id).eq('auto_created', true);
+      steps.push({
+        step: 'organizations',
+        result: await db.from('organizations').delete().eq('id', league.organization_id).eq('auto_created', true),
+      });
+    }
+    for (const { step, result } of steps) {
+      if (result.error) {
+        console.error(`createLeagueAction rollback failed at ${step}`, { leagueId: league.id, organizationId: league.organization_id, error: result.error });
+      }
     }
   }
 

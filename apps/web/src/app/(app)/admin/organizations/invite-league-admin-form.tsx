@@ -95,6 +95,19 @@ export function InviteLeagueAdminForm(): JSX.Element {
             ))}
           </select>
         </div>
+        <label className="flex items-start gap-2 text-sm text-gray-700 basis-full">
+          <input
+            type="checkbox"
+            name="schedulesGames"
+            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+          />
+          <span>
+            <span className="font-medium text-gray-900">League schedules games</span>
+            <span className="block text-xs text-gray-500">
+              The league creates and scores games between its teams; both teams share one game.
+            </span>
+          </span>
+        </label>
         <SubmitButton />
       </form>
 
