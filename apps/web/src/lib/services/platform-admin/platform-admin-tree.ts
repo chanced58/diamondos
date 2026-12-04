@@ -178,11 +178,19 @@ export async function loadOrganizationTree(
     ]);
     const input = await readAssignmentInput(db, leagues);
     const assignments = buildPlayerAssignments(input);
+    // Teams in a league are real teams and league-owned opponent teams alike.
+    const members = await readAll<{ league_id: string; team_id: string | null; opponent_team_id: string | null }>((from, to) =>
+      db.from('league_members').select('league_id, team_id, opponent_team_id').eq('is_active', true).order('id').range(from, to),
+    );
 
     return serviceOk(
       organizations.map((organization) => {
         const leagueIds = new Set(leagues.filter((league) => league.organization_id === organization.id).map((league) => league.id));
-        const teamIds = new Set(input.memberTeams.filter((team) => leagueIds.has(team.leagueId)).map((team) => team.teamId));
+        const teamIds = new Set(
+          members
+            .filter((member) => leagueIds.has(member.league_id))
+            .map((member) => member.team_id ?? member.opponent_team_id),
+        );
         const playerIds = new Set(assignments.filter((row) => leagueIds.has(row.leagueId)).map((row) => row.playerId));
         return {
           id: organization.id,

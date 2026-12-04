@@ -41,6 +41,12 @@ export function buildPlayerAssignments(input: PlayerAssignmentInput): PlayerAssi
     teams.set(membership.teamId, membership.jerseyNumber);
     membershipsByPlayer.set(membership.playerId, teams);
   }
+  const playersByTeam = new Map<string, string[]>();
+  for (const membership of input.memberships) {
+    const onTeam = playersByTeam.get(membership.teamId) ?? [];
+    onTeam.push(membership.playerId);
+    playersByTeam.set(membership.teamId, onTeam);
+  }
   const registeredByLeague = new Map<string, Set<string>>();
   for (const registration of input.registrations) {
     const players = registeredByLeague.get(registration.leagueId) ?? new Set<string>();
@@ -55,7 +61,7 @@ export function buildPlayerAssignments(input: PlayerAssignmentInput): PlayerAssi
       .sort((a, b) => a.teamName.localeCompare(b.teamName));
     const playerIds = new Set(registeredByLeague.get(league.id) ?? []);
     for (const team of teams) {
-      for (const [playerId, held] of membershipsByPlayer) if (held.has(team.teamId)) playerIds.add(playerId);
+      for (const playerId of playersByTeam.get(team.teamId) ?? []) playerIds.add(playerId);
     }
 
     for (const playerId of playerIds) {

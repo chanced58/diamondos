@@ -213,7 +213,7 @@ describe('loadOrganizationTree and loadOrganizationDetail', () => {
       'user_profiles.select': admin,
       'organizations.select': { data: [{ id: ORG, name: 'Valley', slug: 'valley', auto_created: false }, { id: 'org-2', name: 'Solo', slug: 'solo', auto_created: true }] },
       'leagues.select': { data: [{ id: LEAGUE, name: 'North', organization_id: ORG }, { id: 'league-2', name: 'Solo', organization_id: 'org-2' }] },
-      'league_members.select': { data: [{ league_id: LEAGUE, team_id: TEAM }] },
+      'league_members.select': { data: [{ league_id: LEAGUE, team_id: TEAM, opponent_team_id: null }, { league_id: LEAGUE, team_id: null, opponent_team_id: 'opp-1' }] },
       'teams.select': { data: [{ id: TEAM, name: 'Eagles' }] },
       'player_team_memberships.select': { data: [{ player_id: 'p1', team_id: TEAM, jersey_number: 3 }] },
       'league_players.select': { data: [{ player_id: 'p2', league_id: LEAGUE }, { player_id: 'p9', league_id: 'league-2' }] },
@@ -227,7 +227,7 @@ describe('loadOrganizationTree and loadOrganizationDetail', () => {
     expect(result).toEqual({
       ok: true,
       data: [
-        { id: ORG, name: 'Valley', slug: 'valley', autoCreated: false, leagueCount: 1, teamCount: 1, playerCount: 2 },
+        { id: ORG, name: 'Valley', slug: 'valley', autoCreated: false, leagueCount: 1, teamCount: 2, playerCount: 2 },
         { id: 'org-2', name: 'Solo', slug: 'solo', autoCreated: true, leagueCount: 1, teamCount: 0, playerCount: 0 },
       ],
     });
