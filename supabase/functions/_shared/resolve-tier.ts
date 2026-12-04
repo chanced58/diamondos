@@ -1,4 +1,17 @@
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+/**
+ * The client calls this module makes. Structural rather than esm.sh's
+ * SupabaseClient, whose types pull in npm:@types/node and break `deno test`.
+ */
+interface TierQuery {
+  select(columns: string): TierQuery;
+  eq(column: string, value: unknown): TierQuery;
+  in(column: string, values: unknown[]): TierQuery;
+  limit(count: number): TierQuery;
+  maybeSingle<Row>(): PromiseLike<{ data: Row | null; error: unknown }>;
+}
+export interface TierClient {
+  from(table: string): TierQuery;
+}
 
 /** Canonical tier values used by the application. */
 type AppTier = 'free' | 'starter' | 'pro';
@@ -25,7 +38,7 @@ function higherAppTier(a: AppTier, b: AppTier): AppTier {
  * 3. Default → 'free'
  */
 export async function resolveEffectiveTier(
-  supabase: SupabaseClient,
+  supabase: TierClient,
   teamId: string,
 ): Promise<AppTier> {
   // 1. Check direct team subscription
@@ -36,7 +49,7 @@ export async function resolveEffectiveTier(
     .eq('team_id', teamId)
     .in('status', ['active', 'trial'])
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<{ tier: string }>();
 
   if (teamSub?.tier) return normalizeTier(teamSub.tier);
 
@@ -47,7 +60,7 @@ export async function resolveEffectiveTier(
     .eq('team_id', teamId)
     .eq('is_active', true)
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<{ league_id: string }>();
 
   if (leagueMember) {
     const { data: leagueSub } = await supabase
@@ -57,13 +70,13 @@ export async function resolveEffectiveTier(
       .eq('league_id', leagueMember.league_id)
       .in('status', ['active', 'trial'])
       .limit(1)
-      .maybeSingle();
+      .maybeSingle<{ tier: string }>();
 
     const { data: league } = await supabase
       .from('leagues')
       .select('organization_id')
       .eq('id', leagueMember.league_id)
-      .maybeSingle();
+      .maybeSingle<{ organization_id: string | null }>();
 
     let organizationSub: { tier: string } | null = null;
     if (league?.organization_id) {
@@ -74,7 +87,7 @@ export async function resolveEffectiveTier(
         .eq('organization_id', league.organization_id)
         .in('status', ['active', 'trial'])
         .limit(1)
-        .maybeSingle();
+        .maybeSingle<{ tier: string }>();
       organizationSub = data;
     }
 

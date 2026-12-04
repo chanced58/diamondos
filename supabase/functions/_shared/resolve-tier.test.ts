@@ -1,12 +1,11 @@
 // Run with: deno test supabase/functions/_shared/resolve-tier.test.ts
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { resolveEffectiveTier } from './resolve-tier.ts';
+import { resolveEffectiveTier, type TierClient } from './resolve-tier.ts';
 
 type Plans = { team?: string; league?: string; organization?: string };
 
 /** A team in a league in an organization, with the given plans. */
-function stubClient(plans: Plans): SupabaseClient {
+function stubClient(plans: Plans): TierClient {
   return {
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
@@ -26,7 +25,7 @@ function stubClient(plans: Plans): SupabaseClient {
       };
       return builder;
     },
-  } as unknown as SupabaseClient;
+  } as unknown as TierClient;
 }
 
 Deno.test("a team with no plan gets its league's organization plan", async () =>
