@@ -66,8 +66,10 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
     await db.from('leagues').delete().eq('id', league.id);
   }
 
-  // 2. Resolve league admin user ID (invite if needed, after league exists)
-  let leagueAdminUserId = user.id;
+  // 2. Resolve the league admin (invite if needed, after league exists). A
+  // platform admin holds no league seat, so with no admin email the league
+  // has no admin until one is invited.
+  let leagueAdminUserId: string | null = null;
 
   if (assignDifferentAdmin) {
     const { data: existingProfile } = await supabase
@@ -109,18 +111,20 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
   }
 
   // 3. Add league admin
-  const { error: staffError } = await db.from('league_staff').insert({
-    league_id: league.id,
-    user_id: leagueAdminUserId,
-    role: 'league_admin',
-  });
-  if (staffError) {
-    await rollbackLeague();
-    return `Staff insert failed: ${staffError.message}`;
+  if (leagueAdminUserId) {
+    const { error: staffError } = await db.from('league_staff').insert({
+      league_id: league.id,
+      user_id: leagueAdminUserId,
+      role: 'league_admin',
+    });
+    if (staffError) {
+      await rollbackLeague();
+      return `Staff insert failed: ${staffError.message}`;
+    }
   }
 
   // 4. Create default Announcements channel. A trigger adds its members: the
-  // league admin (with post permission) and coaches of member teams.
+  // league admin, if any (with post permission), and coaches of member teams.
   const { error: channelError } = await db
     .from('league_channels')
     .insert({

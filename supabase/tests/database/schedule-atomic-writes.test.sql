@@ -10,7 +10,8 @@ SELECT ('c1000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0
 FROM generate_series(1, 2) AS n
 ON CONFLICT (id) DO NOTHING;
 
--- Standalone leagues: L (drafts, games, fields), L2 (no draft), LX (joins O).
+-- Leagues: L (drafts, games, fields), L2 (no draft), LX (joins O). None names
+-- an organization, so each gets its own automatic one.
 INSERT INTO public.leagues (id, name, slug, created_by, schedules_games) VALUES
   ('c2000000-0000-4000-8000-000000000001', 'SAW League', 'saw-league-test',
    'c1000000-0000-4000-8000-000000000001', true),
@@ -38,16 +39,20 @@ SELECT ('c5000000-0000-4000-8000-00000000000' || n)::uuid, 'c2000000-0000-4000-8
        ('c3000000-0000-4000-8000-00000000000' || n)::uuid, 'SAW Team ' || n, NULL
 FROM generate_series(1, 6) AS n;
 
--- Fields of L (America/Chicago): F1-F9, F3 inactive.
-INSERT INTO public.playing_fields (id, league_id, name, time_zone, is_active)
-SELECT ('c6000000-0000-4000-8000-00000000000' || n)::uuid, 'c2000000-0000-4000-8000-000000000001',
+-- Fields of L's organization (America/Chicago): F1-F9, F3 inactive.
+INSERT INTO public.playing_fields (id, organization_id, name, time_zone, is_active)
+SELECT ('c6000000-0000-4000-8000-00000000000' || n)::uuid,
+       (SELECT organization_id FROM public.leagues WHERE id = 'c2000000-0000-4000-8000-000000000001'),
        'Field ' || n, 'America/Chicago', n <> 3
 FROM generate_series(1, 9) AS n;
-INSERT INTO public.playing_fields (id, league_id, name, time_zone)
-VALUES ('c6000000-0000-4000-8000-000000000010', 'c2000000-0000-4000-8000-000000000001', 'Field 10', 'America/Chicago');
+INSERT INTO public.playing_fields (id, organization_id, name, time_zone)
+VALUES ('c6000000-0000-4000-8000-000000000010',
+        (SELECT organization_id FROM public.leagues WHERE id = 'c2000000-0000-4000-8000-000000000001'),
+        'Field 10', 'America/Chicago');
 
--- Organization O with fields "Field 1" and "Field 1 (Attach League)"; LX owns
--- "Field 1", "Field 1 (Attach League) 2" and "Field 3".
+-- Organization O with fields "Field 1" and "Field 1 (Attach League)"; LX itself
+-- owns "Field 1", "Field 1 (Attach League) 2" and "Field 3", as fields were
+-- before every league had an organization.
 INSERT INTO public.organizations (id, name, created_by)
 VALUES ('c9000000-0000-4000-8000-000000000001', 'SAW Organization', 'c1000000-0000-4000-8000-000000000002');
 INSERT INTO public.playing_fields (id, organization_id, league_id, name, time_zone) VALUES

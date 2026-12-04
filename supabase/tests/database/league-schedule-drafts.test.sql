@@ -10,7 +10,7 @@ SELECT ('b1000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0
 FROM generate_series(1, 2) AS n
 ON CONFLICT (id) DO NOTHING;
 
--- Standalone league L that schedules its own games.
+-- League L that schedules its own games, in its own automatic organization.
 INSERT INTO public.leagues (id, name, slug, created_by, schedules_games)
 VALUES ('b2000000-0000-4000-8000-000000000001', 'SD League', 'sd-league-test',
         'b1000000-0000-4000-8000-000000000001', true);
@@ -35,9 +35,11 @@ SELECT ('b5000000-0000-4000-8000-00000000000' || n)::uuid, 'b2000000-0000-4000-8
        ('b3000000-0000-4000-8000-00000000000' || n)::uuid, 'SD Team ' || n, NULL
 FROM generate_series(1, 4) AS n;
 
--- Field F of L, booked 2030-07-01 12:00-14:00 by teams 5 and 6.
-INSERT INTO public.playing_fields (id, league_id, name, time_zone)
-VALUES ('b6000000-0000-4000-8000-000000000001', 'b2000000-0000-4000-8000-000000000001', 'Field 1', 'America/Chicago');
+-- Field F of L's organization, booked 2030-07-01 12:00-14:00 by teams 5 and 6.
+INSERT INTO public.playing_fields (id, organization_id, name, time_zone)
+VALUES ('b6000000-0000-4000-8000-000000000001',
+        (SELECT organization_id FROM public.leagues WHERE id = 'b2000000-0000-4000-8000-000000000001'),
+        'Field 1', 'America/Chicago');
 
 INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
 VALUES ('b2000000-0000-4000-8000-000000000001', 'booking',

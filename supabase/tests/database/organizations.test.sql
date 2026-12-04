@@ -19,6 +19,7 @@ INSERT INTO public.organization_staff (organization_id, user_id) VALUES
   ('72000000-0000-4000-8000-000000000002', '71000000-0000-4000-8000-000000000001');
 
 -- League 1 counts team-created games (schedules_games false); leagues 2 and 3 schedule their own.
+-- None names an organization, so each gets its own automatic one.
 INSERT INTO public.leagues (id, name, slug, created_by, schedules_games) VALUES
   ('73000000-0000-4000-8000-000000000001', 'Org Team Game League', 'org-team-game-league-test', '71000000-0000-4000-8000-000000000001', false),
   ('73000000-0000-4000-8000-000000000002', 'Org Scheduled League', 'org-scheduled-league-test', '71000000-0000-4000-8000-000000000001', true),
@@ -55,25 +56,22 @@ SELECT lives_ok(
   $$DELETE FROM public.organizations WHERE id = '72000000-0000-4000-8000-000000000002'$$,
   'deleting an organization with no leagues removes its staff');
 
--- Organization league rule.
-SELECT throws_ok(
+-- Being in an organization does not decide who schedules games.
+SELECT lives_ok(
   $$UPDATE public.leagues SET organization_id = '72000000-0000-4000-8000-000000000001'
     WHERE id = '73000000-0000-4000-8000-000000000001'$$,
-  'P0001', 'A league in an organization schedules its own games with real teams.',
-  'a league that does not schedule its own games cannot join an organization');
+  'a league that counts team-created games joins an organization');
 SELECT lives_ok(
   $$UPDATE public.leagues SET organization_id = '72000000-0000-4000-8000-000000000001'
     WHERE id = '73000000-0000-4000-8000-000000000002'$$,
   'a league that schedules its own games joins an organization');
-SELECT throws_ok(
+SELECT lives_ok(
   $$UPDATE public.leagues SET schedules_games = false WHERE id = '73000000-0000-4000-8000-000000000002'$$,
-  'P0001', 'A league in an organization schedules its own games with real teams.',
-  'a league in an organization cannot stop scheduling its own games');
-SELECT throws_ok(
+  'a league in an organization can stop scheduling its own games');
+SELECT lives_ok(
   $$INSERT INTO public.league_members (league_id, opponent_team_id)
-    VALUES ('73000000-0000-4000-8000-000000000002', '74000000-0000-4000-8000-000000000001')$$,
-  'P0001', 'A league in an organization schedules its own games with real teams.',
-  'a league in an organization cannot take an opponent-team member');
+    VALUES ('73000000-0000-4000-8000-000000000001', '74000000-0000-4000-8000-000000000001')$$,
+  'a league in an organization can take an opponent-team member');
 
 -- RLS.
 SET LOCAL ROLE authenticated;

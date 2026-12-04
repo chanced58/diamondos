@@ -60,7 +60,7 @@ export function CreateLeagueForm(): JSX.Element | null {
       <div className="border-t border-gray-200 pt-5 mt-5">
         <h3 className="text-sm font-semibold text-gray-900 mb-1">Assign League Admin</h3>
         <p className="text-xs text-gray-500 mb-4">
-          Optionally invite someone as league admin. Leave blank to assign yourself.
+          Optionally invite someone as league admin. Leave blank to create the league with no admin until one is invited.
         </p>
 
         <div className="space-y-3">
