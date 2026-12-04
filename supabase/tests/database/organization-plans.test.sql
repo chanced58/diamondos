@@ -1,0 +1,133 @@
+BEGIN;
+SELECT plan(21);
+
+-- The detail of the error a statement raises, null when it succeeds.
+CREATE FUNCTION pg_temp.error_detail(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_detail text;
+BEGIN
+  EXECUTE p_sql;
+  RETURN NULL;
+EXCEPTION WHEN others THEN
+  GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+  RETURN v_detail;
+END $$;
+
+INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
+VALUES ('c1000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
+        'organization-plans-1@example.test', 'authenticated', 'authenticated',
+        '{"provider":"email","providers":["email"]}'::jsonb, now(), now())
+ON CONFLICT (id) DO NOTHING;
+
+-- Multi Org holds leagues A and B; the Solo league gets its own automatic organization.
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('c2000000-0000-4000-8000-000000000001', 'Plans Multi Org', 'c1000000-0000-4000-8000-000000000001');
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
+  ('c3000000-0000-4000-8000-000000000001', 'Multi A', 'plans-multi-a', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000001'),
+  ('c3000000-0000-4000-8000-000000000002', 'Multi B', 'plans-multi-b', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000001');
+INSERT INTO public.leagues (id, name, slug, created_by) VALUES
+  ('c3000000-0000-4000-8000-000000000003', 'Solo League', 'plans-solo-league', 'c1000000-0000-4000-8000-000000000001');
+CREATE TEMP TABLE solo_org AS
+  SELECT organization_id AS id FROM public.leagues WHERE id = 'c3000000-0000-4000-8000-000000000003';
+
+-- Records.
+SELECT throws_ok(
+  $$INSERT INTO public.subscriptions (entity_type, organization_id, league_id, tier, status)
+    VALUES ('organization', 'c2000000-0000-4000-8000-000000000001', 'c3000000-0000-4000-8000-000000000001', 'pro', 'active')$$,
+  '23514', NULL, 'an organization record cannot also name a league');
+SELECT throws_ok(
+  $$INSERT INTO public.subscriptions (entity_type, organization_id, tier, status) VALUES
+    ('organization', 'c2000000-0000-4000-8000-000000000001', 'pro', 'active'),
+    ('organization', 'c2000000-0000-4000-8000-000000000001', 'starter', 'trial')$$,
+  '23505', NULL, 'an organization has at most one open record');
+
+-- A league cannot be made paid while its multi-league organization is unpaid.
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000001', 'pro', 'active')$$,
+  'P0001', 'Put the organization on a paid plan first.', 'a league cannot be paid in an unpaid organization');
+
+-- A league that was already paid can still be maintained, but not raised.
+INSERT INTO public.subscriptions (entity_type, league_id, tier, status) VALUES
+  ('league', 'c3000000-0000-4000-8000-000000000001', 'pro', 'active'),
+  ('league', 'c3000000-0000-4000-8000-000000000002', 'starter', 'active');
+SELECT lives_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000001', 'pro', 'trial', '{"notes":"x"}')$$,
+  'a grandfathered paid league can change status and notes at its tier');
+SELECT lives_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000001', 'starter', 'active')$$,
+  'a grandfathered paid league can be lowered');
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000002', 'pro', 'active')$$,
+  'P0001', 'Put the organization on a paid plan first.', 'a grandfathered paid league cannot be raised');
+
+-- Once the organization is paid, its leagues can be.
+SELECT lives_ok(
+  $$SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000001', 'pro', 'active')$$,
+  'a multi-league organization gets a plan');
+SELECT lives_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000002', 'pro', 'active')$$,
+  'a league in a paid organization can be raised');
+
+-- The organization cannot drop below its paid leagues.
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000001', 'free', 'active')$$,
+  'P0001', 'Drop the organization''s paid leagues to Free first.', 'an organization with paid leagues cannot go free');
+SELECT is(
+  pg_temp.error_detail($$SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000001', 'free', 'active')$$),
+  'Multi A, Multi B', 'the refusal names the paid leagues');
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000001', 'pro', 'past_due')$$,
+  'P0001', 'Drop the organization''s paid leagues to Free first.', 'a past due organization plan does not count as paid');
+
+-- A single-league organization's plan is its league's.
+SELECT lives_ok(
+  format($$SELECT public.set_subscription_plan('organization', %L, 'starter', 'active', '{"notes":"keep"}')$$, (SELECT id FROM solo_org)),
+  'a single-league organization gets a plan');
+SELECT is(
+  (SELECT count(*)::int FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000003' AND status NOT IN ('cancelled', 'expired') AND tier = 'starter'),
+  1, 'the plan is written on the league');
+SELECT is(
+  (SELECT count(*)::int FROM public.subscriptions s, solo_org o WHERE s.organization_id = o.id),
+  0, 'the single-league organization has no record of its own');
+
+-- A stray organization record merges into the league's plan.
+INSERT INTO public.subscriptions (entity_type, organization_id, tier, status, billing_contact_name)
+SELECT 'organization', id, 'pro', 'active', 'Pat Payer' FROM solo_org;
+SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000003', 'starter', 'active');
+SELECT is(
+  (SELECT tier::text || '/' || coalesce(billing_contact_name, '') FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000003' AND status NOT IN ('cancelled', 'expired')),
+  'starter/Pat Payer', 'the league keeps one plan at the tier set, with the organization record''s contact');
+SELECT is(
+  (SELECT s.status::text FROM public.subscriptions s, solo_org o WHERE s.organization_id = o.id),
+  'cancelled', 'the organization record is closed');
+
+-- Details: a key left out is unchanged, null clears.
+SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000003', 'starter', 'active', '{"monthly_price_cents":1500}');
+SELECT is(
+  (SELECT monthly_price_cents || '/' || notes FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000003' AND status NOT IN ('cancelled', 'expired')),
+  '1500/keep', 'a price change leaves the notes alone');
+SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000003', 'starter', 'active', '{"notes":null}');
+SELECT is(
+  (SELECT notes FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000003' AND status NOT IN ('cancelled', 'expired')),
+  NULL, 'a null clears the notes');
+
+-- Bad calls.
+SELECT throws_ok(
+  format($$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000001', 'starter', 'active', '{}', %L)$$,
+    (SELECT id FROM public.subscriptions WHERE league_id = 'c3000000-0000-4000-8000-000000000003' AND status = 'active')),
+  'P0001', 'That subscription belongs to something else.', 'a record of another entity is refused');
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('player', 'c1000000-0000-4000-8000-000000000001', 'pro', 'active')$$,
+  '22023', NULL, 'player plans are not set here');
+
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000003', 'pro', 'active')$$,
+  '42501', NULL, 'signed-in users cannot set plans');
+RESET ROLE;
+
+SELECT * FROM finish();
+ROLLBACK;
