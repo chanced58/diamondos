@@ -38,7 +38,7 @@ export default async function PlatformAdminLeagueDetailPage({
   // Fetch the league itself
   const { data: league, error: leagueError } = await db
     .from('leagues')
-    .select('id, name, description, state_code')
+    .select('id, name, description, state_code, schedules_games')
     .eq('id', leagueId)
     .single();
 
@@ -79,6 +79,7 @@ export default async function PlatformAdminLeagueDetailPage({
 
       <LeagueAdminClient
         leagueId={leagueId}
+        schedulesGames={league.schedules_games ?? false}
         canChangeScheduling
         leagueName={league.name}
         leagueDescription={league.description}
