@@ -144,6 +144,18 @@ describe('ImportWizardClient league and season', () => {
     expect(push).toHaveBeenCalledWith(`/admin/imports?leagueId=${LEAGUE_ID}`);
   });
 
+  it('explains why leagues that have not finished setup cannot be chosen', () => {
+    renderWizard({ leagueId: null, leagueName: null, setupComplete: false });
+
+    expect(screen.getByText(/Leagues marked “not set up yet” can’t take history/)).toBeTruthy();
+  });
+
+  it('says nothing about setup when every league has finished it', () => {
+    renderWizard({ leagues: [leagues[0]!] });
+
+    expect(screen.queryByText(/can’t take history/)).toBeNull();
+  });
+
   it('fills the season from the file names and requires both year and name', async () => {
     renderWizard();
     chooseFiles();

@@ -172,6 +172,7 @@ describe('statTierForLevel', () => {
     expect(statTierForLevel('middle_school')).toBe('youth');
     expect(statTierForLevel('pro')).toBe('college');
     expect(statTierForLevel('high_school')).toBe('high_school');
+    expect(statTierForLevel('adult_recreation')).toBe('high_school');
     expect(statTierForLevel(null)).toBe('high_school');
   });
 });

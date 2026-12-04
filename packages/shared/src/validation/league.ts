@@ -29,6 +29,7 @@ export const LEAGUE_LEVELS = [
   { value: 'middle_school', label: 'Middle School' },
   { value: 'high_school', label: 'High School' },
   { value: 'college', label: 'College' },
+  { value: 'adult_recreation', label: 'Adult Recreation' },
   { value: 'pro', label: 'Pro' },
 ] as const;
 
@@ -39,7 +40,7 @@ export const leagueSetupStep1Schema = z.object({
   leagueType: z.enum(['recreational', 'travel', 'high_school', 'college', 'adult', 'tournament'], {
     required_error: 'League type is required',
   }),
-  level: z.enum(['youth', 'middle_school', 'high_school', 'college', 'pro'], {
+  level: z.enum(['youth', 'middle_school', 'high_school', 'college', 'adult_recreation', 'pro'], {
     required_error: 'Competitive level is required',
   }),
   stateCode: z

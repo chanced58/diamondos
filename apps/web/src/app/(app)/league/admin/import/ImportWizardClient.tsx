@@ -658,7 +658,13 @@ function UploadStep(props: {
               ))}
             </select>
           )}
-          {props.leagueError && <p className="text-sm text-red-700">{props.leagueError}</p>}
+          {props.leagues.some((league) => !league.setupComplete) && (
+            <p className="text-xs text-gray-500">
+              Leagues marked “not set up yet” can’t take history until one of their league admins finishes league
+              setup.
+            </p>
+          )}
+          {props.leagueError &&<p className="text-sm text-red-700">{props.leagueError}</p>}
           {props.leagueId !== null && !props.leagueReady && (
             <p className="text-sm text-amber-800">
               {props.leagueName ?? 'This league'} hasn&apos;t finished setup. History can only be imported into a
