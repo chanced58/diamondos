@@ -1,11 +1,13 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLeagueDivisions, getLeagueStaff, getLeagueTeamsAll } from '@baseball/database';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadLeagueInOrganization } from '@/lib/services/platform-admin/platform-admin-tree';
 import { LeagueAdminClient } from '@/app/(app)/league/admin/LeagueAdminClient';
 import { leagueHref, organizationHref, pageData, platformAdminSession, readCrumbNames } from '@/app/(app)/admin/platform-admin-page';
+import { LeagueAdmins, type LeagueAdminLine } from './league-admins';
 
 export const metadata: Metadata = { title: 'Manage League — Platform Admin' };
 
@@ -40,6 +42,26 @@ export default async function PlatformAdminLeaguePage({
     description?: string | null;
     state_code?: string | null;
   };
+
+  const staffLines = staff.map((seat) => {
+    // Supabase may return joined relations as an object or array depending
+    // on the relationship cardinality; normalize to a single profile.
+    const profile = Array.isArray(seat.user_profiles) ? seat.user_profiles[0] : seat.user_profiles;
+    return {
+      id: seat.id,
+      userId: seat.user_id,
+      role: seat.role,
+      orgGranted: seat.org_granted === true,
+      name: profile
+        ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.email || 'Unknown'
+        : 'Unknown',
+    };
+  });
+  const leagueAdmins = await readLeagueAdmins(
+    db,
+    leagueId,
+    staffLines.filter((seat) => seat.role === 'league_admin'),
+  );
 
   const availableTeams = ((allTeamsResult.data ?? []) as Array<{ id: string; name: string; organization: string | null }>).map(
     (team) => ({ id: team.id, name: team.name, organization: team.organization }),
@@ -95,6 +117,8 @@ export default async function PlatformAdminLeaguePage({
         </div>
       )}
 
+      <LeagueAdmins admins={leagueAdmins} />
+
       <LeagueAdminClient
         leagueId={leagueId}
         schedulesGames={league.schedulesGames}
@@ -111,24 +135,34 @@ export default async function PlatformAdminLeaguePage({
           isActive: member.is_active,
         }))}
         divisions={divisions}
-        staff={staff.map((seat) => {
-          // Supabase may return joined relations as an object or array depending
-          // on the relationship cardinality; normalize to a single profile.
-          const profile = Array.isArray(seat.user_profiles) ? seat.user_profiles[0] : seat.user_profiles;
-          return {
-            id: seat.id,
-            userId: seat.user_id,
-            role: seat.role,
-            orgGranted: seat.org_granted === true,
-            name: profile
-              ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.email || 'Unknown'
-              : 'Unknown',
-          };
-        })}
+        staff={staffLines}
         isAdmin={true}
         availableTeams={availableTeams}
         availableOpponentTeams={availableOpponentTeams}
       />
     </div>
   );
+}
+
+/** The league's active league admins with whether each has signed in (`has_set_password`). Throws on a read error. */
+async function readLeagueAdmins(
+  db: SupabaseClient,
+  leagueId: string,
+  admins: Array<{ userId: string; name: string }>,
+): Promise<LeagueAdminLine[]> {
+  if (admins.length === 0) return [];
+  const { data, error } = await db
+    .from('user_profiles')
+    .select('id, has_set_password')
+    .in('id', admins.map((admin) => admin.userId));
+  if (error) {
+    console.error(`[platform-admin] league admin profiles read failed league=${leagueId}:`, error);
+    throw new Error('Could not load the league admins.');
+  }
+  const signedIn = new Set(
+    ((data ?? []) as Array<{ id: string; has_set_password: boolean | null }>)
+      .filter((profile) => profile.has_set_password === true)
+      .map((profile) => profile.id),
+  );
+  return admins.map((admin) => ({ userId: admin.userId, name: admin.name, hasSignedIn: signedIn.has(admin.userId) }));
 }

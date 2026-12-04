@@ -33,7 +33,8 @@ export async function markInviteAcceptedAction(formData: FormData): Promise<void
     .update({ has_set_password: true })
     .eq('id', adminUserId);
 
-  revalidatePath('/admin/leagues');
+  // League admins are listed on the nested league pages under /admin/organizations.
+  revalidatePath('/admin/organizations', 'layout');
 }
 
 export async function inviteLeagueAdminAction(_prevState: string | null | undefined, formData: FormData) {
