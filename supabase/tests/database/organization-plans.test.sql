@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(36);
+SELECT plan(37);
 
 -- The detail of the error a statement raises, null when it succeeds.
 CREATE FUNCTION pg_temp.error_detail(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
@@ -178,14 +178,21 @@ INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
   ('c3000000-0000-4000-8000-000000000011', 'Paid F', 'plans-paid-f', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000004'),
   ('c3000000-0000-4000-8000-000000000012', 'Paid G', 'plans-paid-g', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000004'),
   ('c3000000-0000-4000-8000-000000000013', 'Paid H', 'plans-paid-h', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000005'),
-  ('c3000000-0000-4000-8000-000000000014', 'Paid I', 'plans-paid-i', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000005');
-SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000004', 'pro', 'active');
+  ('c3000000-0000-4000-8000-000000000014', 'Paid I', 'plans-paid-i', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000005'),
+  ('c3000000-0000-4000-8000-000000000015', 'Paid J', 'plans-paid-j', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000004');
+SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000004', 'pro', 'trial', '{"trial_ends_at":"2027-06-30T00:00:00Z"}');
+SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000015', 'starter', 'active');
+SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000015', NULL);
+SELECT is(
+  (SELECT tier::text || '/' || status::text || '/' || to_char(trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000015' AND status NOT IN ('cancelled', 'expired')),
+  'pro/trial/2027-06-30', 'a league''s own lower plan is raised to the organization''s, with its dates');
 SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000005', 'pro', 'active');
 SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000010', NULL);
 SELECT is(
   (SELECT tier::text || '/' || status::text FROM public.subscriptions
    WHERE league_id = 'c3000000-0000-4000-8000-000000000010' AND status NOT IN ('cancelled', 'expired')),
-  'pro/active', 'a league with no plan of its own keeps its organization''s when it leaves');
+  'pro/trial', 'a league with no plan of its own keeps its organization''s when it leaves');
 SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000011', 'c2000000-0000-4000-8000-000000000005');
 SELECT is(
   (SELECT count(*)::int FROM public.subscriptions
