@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { appliedLeagueTier, type PlanRecord } from '@baseball/shared';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
@@ -7,6 +8,7 @@ import { leagueHref, pageData, platformAdminSession } from '@/app/(app)/admin/pl
 import { AddExistingLeagueForm, MoveLeagueForm } from './league-controls';
 import { OrganizationTabs } from './organization-tabs';
 import { SchedulingSwitch } from './scheduling-switch';
+import { PlanControl } from './plan-control';
 
 export const metadata: Metadata = { title: 'Organization — Platform Admin' };
 
@@ -18,7 +20,7 @@ export default async function PlatformAdminOrganizationPage({
   params: { organizationId: string };
 }): Promise<JSX.Element> {
   const { db, userId } = await platformAdminSession();
-  const { organization, leagues, admins } = pageData(
+  const { organization, leagues, admins, plan } = pageData(
     await loadOrganizationDetail(db, userId, params.organizationId),
     'the organization',
   );
@@ -35,6 +37,7 @@ export default async function PlatformAdminOrganizationPage({
   }
   const otherLeagues = (otherLeaguesRead.data ?? []) as Array<{ id: string; name: string }>;
   const otherOrganizations = (organizationsRead.data ?? []) as Array<{ id: string; name: string }>;
+  const singleLeague = plan.singleLeagueId ? leagues.find((league) => league.id === plan.singleLeagueId) : undefined;
 
   return (
     <div className="p-8 max-w-4xl">
@@ -50,6 +53,26 @@ export default async function PlatformAdminOrganizationPage({
       </div>
 
       <OrganizationTabs organizationId={organization.id} active="leagues" />
+
+      <h2 className={SECTION_HEADING}>Plan</h2>
+      <div className="bg-white border border-gray-200 rounded-xl p-5 mb-8">
+        {singleLeague ? (
+          <>
+            <p className="text-xs text-gray-500 mb-2">
+              This organization has one league, so its plan is the plan of {singleLeague.name}.
+            </p>
+            <PlanControl entityType="league" entityId={singleLeague.id} entityLabel={singleLeague.name} current={singleLeague.ownPlan} />
+          </>
+        ) : (
+          <PlanControl entityType="organization" entityId={organization.id} entityLabel={organization.name} current={plan.organization} />
+        )}
+        {plan.needsOrganizationPlan && (
+          <p className="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Some leagues here have their own paid plan while the organization has none. Put the organization on a paid
+            plan; until then those leagues can&apos;t be raised.
+          </p>
+        )}
+      </div>
 
       <div className="flex items-center justify-between mb-3">
         <h2 className={`${SECTION_HEADING} mb-0`}>Leagues</h2>
@@ -70,6 +93,11 @@ export default async function PlatformAdminOrganizationPage({
                 <p className="text-xs text-gray-500 mt-0.5">
                   {league.teamCount} team{league.teamCount === 1 ? '' : 's'}
                   {!league.setupDone && ' · Setup not finished'}
+                </p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Plan: <span className="capitalize">{league.appliedTier}</span>
+                  {league.ownPlan && <> (own: <span className="capitalize">{league.ownPlan.tier}</span>)</>}
+                  {appliedFromOrganization(league.ownPlan, plan.organization) && ' — from the organization'}
                 </p>
                 <div className="mt-2">
                   <SchedulingSwitch leagueId={league.id} leagueName={league.name} schedulesGames={league.schedulesGames} />
@@ -109,4 +137,9 @@ export default async function PlatformAdminOrganizationPage({
       )}
     </div>
   );
+}
+
+/** True when the organization's plan raises the league above its own. */
+function appliedFromOrganization(own: PlanRecord | null, organization: PlanRecord | null): boolean {
+  return appliedLeagueTier(own, null) !== appliedLeagueTier(own, organization);
 }

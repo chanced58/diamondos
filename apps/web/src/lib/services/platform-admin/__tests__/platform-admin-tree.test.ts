@@ -64,7 +64,10 @@ describe('loadLeagueInOrganization', () => {
   it('lists teams and league rosters with their player counts', async () => {
     const { db } = fakeDb({
       'user_profiles.select': admin,
-      'leagues.select': { data: { id: LEAGUE, name: 'North', schedules_games: true } },
+      'leagues.select': (call) =>
+        call.filters.id ? { data: { id: LEAGUE, name: 'North', schedules_games: true } } : { count: 2 },
+      'subscriptions.select': (call) =>
+        call.filters.organization_id ? { data: { tier: 'pro', status: 'active' } } : { data: null },
       'league_members.select': { data: [{ team_id: TEAM, opponent_team_id: null }, { team_id: null, opponent_team_id: 'opp-1' }] },
       'teams.select': { data: [{ id: TEAM, name: 'Eagles' }] },
       'player_team_memberships.select': { data: [{ team_id: TEAM }, { team_id: TEAM }] },
@@ -82,8 +85,85 @@ describe('loadLeagueInOrganization', () => {
           { kind: 'league_roster', id: 'opp-1', name: 'Aces', playerCount: 1 },
           { kind: 'team', id: TEAM, name: 'Eagles', playerCount: 2 },
         ],
+        plan: { own: null, organization: { tier: 'pro', status: 'active' }, appliedTier: 'pro', singleLeague: false },
       },
     });
+  });
+
+  it("marks a single-league organization's league and keeps its own plan", async () => {
+    const { db } = fakeDb({
+      'user_profiles.select': admin,
+      'leagues.select': (call) =>
+        call.filters.id ? { data: { id: LEAGUE, name: 'North', schedules_games: false } } : { count: 1 },
+      'subscriptions.select': (call) =>
+        call.filters.league_id ? { data: { tier: 'starter', status: 'trial' } } : { data: null },
+      'league_members.select': { data: [] },
+    });
+
+    const result = await loadLeagueInOrganization(db, ACTOR, ORG, LEAGUE);
+
+    expect(result.ok && result.data.plan).toEqual({
+      own: { tier: 'starter', status: 'trial' },
+      organization: null,
+      appliedTier: 'starter',
+      singleLeague: true,
+    });
+  });
+});
+
+describe('loadOrganizationDetail plans', () => {
+  function orgDetailDb(options: { organizationPlan: unknown; leagues: Array<{ id: string; name: string }>; leaguePlans: unknown[] }) {
+    return fakeDb({
+      'user_profiles.select': (call) => (call.filters.id === ACTOR ? admin : { data: [] }),
+      'organizations.select': { data: { id: ORG, name: 'Valley', state_code: null, auto_created: false } },
+      'leagues.select': {
+        data: options.leagues.map((league) => ({ ...league, schedules_games: false, setup_completed_at: null })),
+      },
+      'organization_staff.select': { data: [] },
+      'league_members.select': { data: [] },
+      'subscriptions.select': (call) =>
+        call.filters.organization_id ? { data: options.organizationPlan } : { data: options.leaguePlans },
+    });
+  }
+
+  it("gives each league the higher of its own and the organization's plan", async () => {
+    const { db } = orgDetailDb({
+      organizationPlan: { tier: 'pro', status: 'active' },
+      leagues: [{ id: 'league-a', name: 'A' }, { id: 'league-b', name: 'B' }],
+      leaguePlans: [{ league_id: 'league-a', tier: 'starter', status: 'active' }],
+    });
+
+    const result = await loadOrganizationDetail(db, ACTOR, ORG);
+
+    expect(result.ok && result.data.plan).toEqual({
+      organization: { tier: 'pro', status: 'active' },
+      singleLeagueId: null,
+      needsOrganizationPlan: false,
+    });
+    expect(result.ok && result.data.leagues.map((league) => [league.id, league.ownPlan, league.appliedTier])).toEqual([
+      ['league-a', { tier: 'starter', status: 'active' }, 'pro'],
+      ['league-b', null, 'pro'],
+    ]);
+  });
+
+  it('flags a paid league in an unpaid organization with several leagues', async () => {
+    const { db } = orgDetailDb({
+      organizationPlan: null,
+      leagues: [{ id: 'league-a', name: 'A' }, { id: 'league-b', name: 'B' }],
+      leaguePlans: [{ league_id: 'league-a', tier: 'pro', status: 'active' }],
+    });
+
+    const result = await loadOrganizationDetail(db, ACTOR, ORG);
+
+    expect(result.ok && result.data.plan.needsOrganizationPlan).toBe(true);
+  });
+
+  it("names the only league of a single-league organization", async () => {
+    const { db } = orgDetailDb({ organizationPlan: null, leagues: [{ id: 'league-a', name: 'A' }], leaguePlans: [] });
+
+    const result = await loadOrganizationDetail(db, ACTOR, ORG);
+
+    expect(result.ok && result.data.plan.singleLeagueId).toBe('league-a');
   });
 });
 

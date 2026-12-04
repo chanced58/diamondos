@@ -8,6 +8,7 @@ import { loadLeagueInOrganization } from '@/lib/services/platform-admin/platform
 import { LeagueAdminClient } from '@/app/(app)/league/admin/LeagueAdminClient';
 import { leagueHref, organizationHref, pageData, platformAdminSession, readCrumbNames } from '@/app/(app)/admin/platform-admin-page';
 import { LeagueAdmins, type LeagueAdminLine } from './league-admins';
+import { PlanControl } from '../../plan-control';
 
 export const metadata: Metadata = { title: 'Manage League — Platform Admin' };
 
@@ -20,7 +21,7 @@ export default async function PlatformAdminLeaguePage({
 }): Promise<JSX.Element> {
   const { organizationId, leagueId } = params;
   const { db, userId } = await platformAdminSession();
-  const { league, teams: leagueTeams } = pageData(
+  const { league, teams: leagueTeams, plan } = pageData(
     await loadLeagueInOrganization(db, userId, organizationId, leagueId),
     'the league',
   );
@@ -82,6 +83,20 @@ export default async function PlatformAdminLeaguePage({
       />
       <h1 className="text-2xl font-bold text-gray-900 mb-1">{league.name}</h1>
       <p className="text-gray-500 mb-6">{[description, stateCode].filter(Boolean).join(' · ') || 'League administration'}</p>
+
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Plan</h2>
+      <div className="bg-white border border-gray-200 rounded-xl p-5 mb-8 space-y-2">
+        <p className="text-sm text-gray-700">
+          Plan that applies: <span className="font-medium capitalize">{plan.appliedTier}</span>
+          {!plan.singleLeague && (
+            <span className="text-gray-500">
+              {' '}(organization: <span className="capitalize">{plan.organization?.tier ?? 'none'}</span>)
+            </span>
+          )}
+        </p>
+        <PlanControl entityType="league" entityId={league.id} entityLabel={league.name} current={plan.own} />
+        {plan.singleLeague && <p className="text-xs text-gray-500">This is also the organization&apos;s plan.</p>}
+      </div>
 
       <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Teams</h2>
       {leagueTeams.length === 0 ? (
