@@ -101,5 +101,10 @@ export async function removeTeamAction(_prevState: string | null | undefined, fo
     if (deleteError) return `Failed to delete team: ${deleteError.message}`;
   }
 
-  redirect('/admin/teams');
+  redirect(removedTeamDestination(formData.get('returnTo')));
+}
+
+/** The requested platform admin page, else Organizations; never a page outside /admin. */
+function removedTeamDestination(returnTo: FormDataEntryValue | null): string {
+  return typeof returnTo === 'string' && /^\/admin\/[\w\-/]*$/.test(returnTo) ? returnTo : '/admin/organizations';
 }

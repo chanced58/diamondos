@@ -5,7 +5,7 @@ import { useFormState, useFormStatus } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { APP_TIERS } from '@baseball/shared';
-import { inviteLeagueAdminAction } from './actions';
+import { inviteLeagueAdminAction } from '../leagues/actions';
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -38,9 +38,9 @@ export function InviteLeagueAdminForm(): JSX.Element {
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-5 mb-6">
-      <h2 className="text-sm font-semibold text-gray-900 mb-1">Invite League Admin</h2>
+      <h2 className="text-sm font-semibold text-gray-900 mb-1">Create league and invite admin</h2>
       <p className="text-xs text-gray-500 mb-4">
-        Send an invite to a new league admin. They will set up their league on first login.
+        Creates a league in its own organization and invites its admin. They will set up their league on first login.
       </p>
 
       <form ref={formRef} action={formAction} className="flex items-end gap-3 flex-wrap">
