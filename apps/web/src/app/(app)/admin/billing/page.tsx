@@ -29,7 +29,7 @@ export default async function BillingPage(): Promise<JSX.Element> {
   // Fetch subscriptions with entity names
   const { data: subscriptions } = await db
     .from('subscriptions')
-    .select('*, teams(id, name), leagues(id, name)')
+    .select('*, teams(id, name), leagues(id, name), organizations(id, name)')
     .order('created_at', { ascending: false });
 
   // Fetch teams, leagues, and player profiles for the create form dropdowns.
@@ -37,9 +37,10 @@ export default async function BillingPage(): Promise<JSX.Element> {
   // with a server-backed typeahead. `hasMorePlayers` surfaces the truncation
   // to the UI so admins know to search more narrowly.
   const PLAYER_DROPDOWN_LIMIT = 500;
-  const [teamsResult, leaguesResult, playerProfilesResult] = await Promise.all([
+  const [teamsResult, leaguesResult, organizationsResult, playerProfilesResult] = await Promise.all([
     db.from('teams').select('id, name').order('name'),
     db.from('leagues').select('id, name').order('name'),
+    db.from('organizations').select('id, name').order('name'),
     db
       .from('player_profiles')
       .select('user_id, handle')
@@ -153,24 +154,28 @@ export default async function BillingPage(): Promise<JSX.Element> {
   return (
     <div className="p-8 max-w-6xl">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">Billing</h1>
-      <p className="text-gray-500 mb-8">Manage subscriptions for teams, leagues, and players.</p>
+      <p className="text-gray-500 mb-8">Manage subscriptions for teams, leagues, organizations, and players.</p>
 
       <BillingClient
         subscriptions={(subscriptions ?? []).map((s) => {
           // subscriptions_entity_check requires the ID matching entity_type.
-          const entityType = s.entity_type as 'team' | 'league' | 'player';
+          const entityType = s.entity_type as 'team' | 'league' | 'organization' | 'player';
           const entityName =
             entityType === 'team'
               ? (s.teams?.name ?? 'Unknown Team')
               : entityType === 'league'
                 ? (s.leagues?.name ?? 'Unknown League')
-                : playerDisplayName(s.user_id!);
+                : entityType === 'organization'
+                  ? (s.organizations?.name ?? 'Unknown Organization')
+                  : playerDisplayName(s.user_id!);
           const entityId =
             entityType === 'team'
               ? s.team_id!
               : entityType === 'league'
                 ? s.league_id!
-                : s.user_id!;
+                : entityType === 'organization'
+                  ? s.organization_id!
+                  : s.user_id!;
           return {
             id: s.id,
             entityType,
@@ -196,6 +201,7 @@ export default async function BillingPage(): Promise<JSX.Element> {
         })}
         teams={(teamsResult.data ?? []).map((t) => ({ id: t.id, name: t.name }))}
         leagues={(leaguesResult.data ?? []).map((l) => ({ id: l.id, name: l.name }))}
+        organizations={(organizationsResult.data ?? []).map((o) => ({ id: o.id, name: o.name }))}
         players={playersForDropdown}
         hasMorePlayers={hasMorePlayers}
       />

@@ -7,6 +7,8 @@ const mockRevalidate = jest.fn();
 jest.mock('@supabase/supabase-js', () => ({ createClient: () => mockDb.db }));
 jest.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ auth: { getUser: mockGetUser } }) }));
 jest.mock('next/cache', () => ({ revalidatePath: (...args: unknown[]) => mockRevalidate(...args) }));
+const mockSetPlan = jest.fn();
+jest.mock('@/lib/services/billing/plans', () => ({ setPlan: (...args: unknown[]) => mockSetPlan(...args) }));
 
 function setup(overrides: Record<string, unknown> = {}) {
   mockDb = fakeDb({
@@ -14,7 +16,6 @@ function setup(overrides: Record<string, unknown> = {}) {
     'leagues.insert': { data: { id: 'league-1', organization_id: 'auto-org' } },
     'league_staff.insert': {},
     'league_channels.insert': {},
-    'subscriptions.insert': {},
     ...overrides,
   } as never);
 }
@@ -31,6 +32,7 @@ const callsOn = (table: string, op: FakeCall['op']) => mockDb.calls.filter((c) =
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: 'admin-1' } }, error: null });
+  mockSetPlan.mockResolvedValue({ ok: true, data: { subscriptionId: 'sub-1' } });
   setup();
 });
 
@@ -41,13 +43,23 @@ describe('inviteLeagueAdminAction', () => {
     expect(mockRevalidate).toHaveBeenCalledWith('/admin/organizations', 'layout');
   });
 
+  it("should set the league's plan through setPlan", async () => {
+    await inviteLeagueAdminAction(null, form({ tier: 'pro' }));
+    expect(mockSetPlan).toHaveBeenCalledWith(mockDb.db, 'admin-1', {
+      entityType: 'league',
+      entityId: 'league-1',
+      tier: 'pro',
+      status: 'active',
+    });
+  });
+
   it('should insert schedules_games true when the checkbox is on', async () => {
     await inviteLeagueAdminAction(null, form({ schedulesGames: 'on' }));
     expect(callsOn('leagues', 'insert')[0].payload).toMatchObject({ schedules_games: true });
   });
 
   it('should delete the league and then its automatic organization when a later step fails', async () => {
-    setup({ 'subscriptions.insert': { error: { message: 'boom' } } });
+    mockSetPlan.mockResolvedValue({ ok: false, code: 'failed', error: 'boom' });
     expect(await inviteLeagueAdminAction(null, form())).toBe('Subscription creation failed: boom');
     const leagueDelete = mockDb.calls.findIndex((c) => c.table === 'leagues' && c.op === 'delete');
     const orgDelete = mockDb.calls.findIndex((c) => c.table === 'organizations' && c.op === 'delete');
