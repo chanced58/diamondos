@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(33);
+SELECT plan(36);
 
 -- The detail of the error a statement raises, null when it succeeds.
 CREATE FUNCTION pg_temp.error_detail(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
@@ -163,6 +163,34 @@ SELECT is(
   (SELECT count(*)::int || '/' || max(tier::text) FROM public.subscriptions
    WHERE league_id = 'c3000000-0000-4000-8000-000000000002' AND status NOT IN ('cancelled', 'expired')),
   '1/pro', 'the remaining league holds one plan at the higher tier');
+SELECT is(
+  (SELECT tier::text || '/' || status::text FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000001' AND status NOT IN ('cancelled', 'expired')),
+  'pro/active', 'the league that left is raised to the plan it had from the organization');
+
+-- A league leaving a paid organization keeps the plan it inherited, unless
+-- the organization it joins already gives it that plan.
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('c2000000-0000-4000-8000-000000000004', 'Plans Paid Four', 'c1000000-0000-4000-8000-000000000001'),
+  ('c2000000-0000-4000-8000-000000000005', 'Plans Paid Five', 'c1000000-0000-4000-8000-000000000001');
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
+  ('c3000000-0000-4000-8000-000000000010', 'Paid E', 'plans-paid-e', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000004'),
+  ('c3000000-0000-4000-8000-000000000011', 'Paid F', 'plans-paid-f', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000004'),
+  ('c3000000-0000-4000-8000-000000000012', 'Paid G', 'plans-paid-g', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000004'),
+  ('c3000000-0000-4000-8000-000000000013', 'Paid H', 'plans-paid-h', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000005'),
+  ('c3000000-0000-4000-8000-000000000014', 'Paid I', 'plans-paid-i', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000005');
+SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000004', 'pro', 'active');
+SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000005', 'pro', 'active');
+SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000010', NULL);
+SELECT is(
+  (SELECT tier::text || '/' || status::text FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000010' AND status NOT IN ('cancelled', 'expired')),
+  'pro/active', 'a league with no plan of its own keeps its organization''s when it leaves');
+SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000011', 'c2000000-0000-4000-8000-000000000005');
+SELECT is(
+  (SELECT count(*)::int FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000011' AND status NOT IN ('cancelled', 'expired')),
+  0, 'a league joining an organization on the same plan gets no record of its own');
 
 -- A closed organization record is history: editing it leaves the league's plan alone.
 SELECT lives_ok(

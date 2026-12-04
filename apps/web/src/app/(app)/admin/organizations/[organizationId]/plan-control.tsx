@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PLAN_STATUSES, PLAN_TIERS, type PlanRecord } from '@baseball/shared';
 import { setPlanAction } from '../actions';
+import { planDraft } from './plan-draft';
 
 const SELECT = 'text-sm border border-gray-300 rounded-lg px-2 py-1';
 
@@ -26,8 +27,8 @@ export function PlanControl({
 }): JSX.Element {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
-  const [tier, setTier] = useState<string>(current?.tier ?? 'free');
-  const [status, setStatus] = useState<string>(current?.status ?? 'active');
+  const [tier, setTier] = useState<string>(() => planDraft(current).tier);
+  const [status, setStatus] = useState<string>(() => planDraft(current).status);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,7 +59,12 @@ export function PlanControl({
         </span>
         <button
           type="button"
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            const draft = planDraft(current);
+            setTier(draft.tier);
+            setStatus(draft.status);
+            setEditing(true);
+          }}
           className="text-brand-700 hover:underline"
           aria-label={`Change the plan of ${entityLabel}`}
         >
