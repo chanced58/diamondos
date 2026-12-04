@@ -5,9 +5,8 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import {
-  attachLeague,
   createOrganization,
-  detachLeague,
+  moveLeague,
 } from '@/lib/services/organizations/platform-organizations';
 
 function serviceDb() {
@@ -49,37 +48,23 @@ export async function createOrganizationAction(
   redirect(`/admin/organizations/${result.data.organizationId}`);
 }
 
-export async function attachLeagueAction(
+/** `organizationId` may be empty (move the league into an organization of its own). */
+export async function moveLeagueAction(
   _prevState: { error?: string } | null | undefined,
   formData: FormData,
 ): Promise<{ error?: string }> {
   const actor = await currentUserId();
   if ('error' in actor) return { error: actor.error };
 
-  const organizationId = text(formData, 'organizationId') ?? '';
-  const result = await attachLeague(serviceDb(), actor.userId, {
-    organizationId,
+  const result = await moveLeague(serviceDb(), actor.userId, {
     leagueId: text(formData, 'leagueId') ?? '',
+    organizationId: text(formData, 'organizationId') ?? null,
   });
   if (!result.ok) return { error: result.error };
 
-  revalidatePath(`/admin/organizations/${organizationId}`);
-  revalidatePath('/admin/organizations');
-  return {};
-}
-
-export async function detachLeagueAction(
-  _prevState: { error?: string } | null | undefined,
-  formData: FormData,
-): Promise<{ error?: string }> {
-  const actor = await currentUserId();
-  if ('error' in actor) return { error: actor.error };
-
-  const organizationId = text(formData, 'organizationId') ?? '';
-  const result = await detachLeague(serviceDb(), actor.userId, { leagueId: text(formData, 'leagueId') ?? '' });
-  if (!result.ok) return { error: result.error };
-
-  revalidatePath(`/admin/organizations/${organizationId}`);
+  const fromOrganizationId = text(formData, 'currentOrganizationId');
+  if (fromOrganizationId) revalidatePath(`/admin/organizations/${fromOrganizationId}`);
+  revalidatePath(`/admin/organizations/${result.data.organizationId}`);
   revalidatePath('/admin/organizations');
   return {};
 }

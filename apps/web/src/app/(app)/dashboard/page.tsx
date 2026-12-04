@@ -3,7 +3,14 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@supabase/supabase-js';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { getActiveTeam } from '@/lib/active-team';
+import {
+  ACTIVE_TEAM_COOKIE,
+  isPlatformAdmin,
+  platformAdminLanding,
+} from '@/lib/auth/platform-admin-landing';
 import { formatInTimeZone, formatTime, type DashboardUpcomingItem } from '@baseball/shared';
 import { NewAnnouncementForm } from '../messages/NewAnnouncementForm';
 import type { Database } from '@baseball/database';
@@ -58,6 +65,15 @@ export default async function DashboardPage({
   const supabase = createServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
+
+  const landing = platformAdminLanding({
+    isPlatformAdmin: await isPlatformAdmin(
+      createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!),
+      user.id,
+    ),
+    activeTeamId: cookies().get(ACTIVE_TEAM_COOKIE)?.value,
+  });
+  if (landing) redirect(landing);
 
   const activeTeam = await getActiveTeam(supabase, user.id);
 

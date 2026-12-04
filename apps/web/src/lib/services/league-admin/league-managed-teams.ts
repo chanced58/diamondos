@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createLeagueManagedTeamInputSchema, setLeagueSchedulesGamesInputSchema } from '@baseball/shared';
 import { authorizeLeagueStaff } from './authorize';
+import { canChangeLeagueScheduling } from './scheduling-control';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
@@ -11,6 +12,7 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
  */
 
 const ADMIN_ONLY = 'Only league admins can change this.';
+const SCHEDULING_ADMIN_ONLY = "Only the organization's admins can change who schedules games.";
 const DEFAULT_LEVEL = 'high_school';
 
 function failed<T>(action: string, leagueId: string, actorUserId: string, error: unknown): ServiceResult<T> {
@@ -65,13 +67,11 @@ export async function setLeagueSchedulesGames(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, schedulesGames } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
-  if (!access.ok) return access;
+  const allowed = await canChangeLeagueScheduling(db, actorUserId, leagueId);
+  if (!allowed.ok) return allowed;
+  if (!allowed.data) return serviceError('forbidden', SCHEDULING_ADMIN_ONLY);
 
   const { error } = await db.from('leagues').update({ schedules_games: schedulesGames }).eq('id', leagueId);
-  if ((error as { hint?: string } | null)?.hint === 'organization_league_requires_scheduled_games') {
-    return serviceError('conflict', 'A league in an organization always schedules its own games.');
-  }
   if (error) return failed('setLeagueSchedulesGames', leagueId, actorUserId, error);
   return serviceOk({ schedulesGames });
 }

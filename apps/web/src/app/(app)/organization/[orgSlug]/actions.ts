@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { setLeagueSchedulesGames } from '@/lib/services/league-admin/league-managed-teams';
 import { setActiveLeagueAction } from '@/lib/league-admin/active-league-actions';
 import {
   createOrganizationLeague,
@@ -76,7 +77,7 @@ export async function removeOrganizationAdminAction(
 
 export async function createOrganizationLeagueAction(
   orgSlug: string,
-  input: { organizationId: string; name: string },
+  input: { organizationId: string; name: string; schedulesGames?: boolean },
 ): Promise<OrganizationActionResult> {
   const outcome = await call((db, userId) => createOrganizationLeague(db, userId, input));
   if ('error' in outcome) return outcome;
@@ -100,6 +101,18 @@ export async function createOrganizationLeagueAction(
     );
   }
   redirect(`/league/setup?leagueId=${encodeURIComponent(leagueId)}`);
+}
+
+export async function setOrganizationLeagueSchedulesGamesAction(
+  orgSlug: string,
+  input: { leagueId: string; schedulesGames: boolean },
+): Promise<OrganizationActionResult> {
+  const outcome = await call((db, userId) => setLeagueSchedulesGames(db, userId, input));
+  if ('error' in outcome) return outcome;
+  if (!outcome.result.ok) return { error: outcome.result.error };
+  revalidatePath(pagePath(orgSlug));
+  revalidatePath('/league/admin');
+  return {};
 }
 
 // The Fields card acts through a league of the organization (an organization

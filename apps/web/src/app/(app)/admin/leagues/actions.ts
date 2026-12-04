@@ -33,7 +33,8 @@ export async function markInviteAcceptedAction(formData: FormData): Promise<void
     .update({ has_set_password: true })
     .eq('id', adminUserId);
 
-  revalidatePath('/admin/leagues');
+  // League admins are listed on the nested league pages under /admin/organizations.
+  revalidatePath('/admin/organizations', 'layout');
 }
 
 export async function inviteLeagueAdminAction(_prevState: string | null | undefined, formData: FormData) {
@@ -77,6 +78,7 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
     .insert({
       name: placeholderName,
       created_by: user.id,
+      schedules_games: formData.get('schedulesGames') === 'on',
     })
     .select()
     .single();
@@ -84,13 +86,28 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
   if (leagueError) return `League creation failed: ${leagueError.message}`;
 
   const leagueId = league.id;
+  const autoOrganizationId = league.organization_id;
 
   // Rollback helper
   async function rollbackLeague() {
-    await db.from('subscriptions').delete().eq('league_id', leagueId);
-    await db.from('league_channel_members').delete().eq('league_channel_id', leagueId);
-    await db.from('league_channels').delete().eq('league_id', leagueId);
-    await db.from('leagues').delete().eq('id', leagueId);
+    const steps = [
+      { step: 'subscriptions', result: await db.from('subscriptions').delete().eq('league_id', leagueId) },
+      { step: 'league_channel_members', result: await db.from('league_channel_members').delete().eq('league_channel_id', leagueId) },
+      { step: 'league_channels', result: await db.from('league_channels').delete().eq('league_id', leagueId) },
+      { step: 'leagues', result: await db.from('leagues').delete().eq('id', leagueId) },
+    ];
+    // The trigger gave the league an automatic organization; drop it when nothing else uses it.
+    if (autoOrganizationId) {
+      steps.push({
+        step: 'organizations',
+        result: await db.from('organizations').delete().eq('id', autoOrganizationId).eq('auto_created', true),
+      });
+    }
+    for (const { step, result } of steps) {
+      if (result.error) {
+        console.error(`inviteLeagueAdminAction rollback failed at ${step}`, { leagueId, organizationId: autoOrganizationId, error: result.error });
+      }
+    }
   }
 
   // 2. Resolve user (existing or invite new)
@@ -171,6 +188,8 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
     await rollbackLeague();
     return `Subscription creation failed: ${subError.message}`;
   }
+
+  revalidatePath('/admin/organizations', 'layout');
 
   // Return success message (prefixed with "ok:" so the form can detect it)
   const action = existingProfile ? 'added' : 'invited';

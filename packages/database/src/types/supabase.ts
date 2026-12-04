@@ -2433,7 +2433,7 @@ export type Database = {
           level: string | null
           logo_url: string | null
           name: string
-          organization_id: string | null
+          organization_id: string
           scoring_settings: Json
           setup_completed_at: string | null
           slug: string
@@ -2937,6 +2937,7 @@ export type Database = {
       }
       organizations: {
         Row: {
+          auto_created: boolean
           created_at: string
           created_by: string
           id: string
@@ -2947,6 +2948,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          auto_created?: boolean
           created_at?: string
           created_by: string
           id?: string
@@ -2957,6 +2959,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          auto_created?: boolean
           created_at?: string
           created_by?: string
           id?: string
@@ -6200,6 +6203,10 @@ export type Database = {
       }
       match_player_by_external_id: {
         Args: { p_external_id: string; p_service: string }
+        Returns: string
+      }
+      move_league_to_organization: {
+        Args: { p_league_id: string; p_organization_id?: string }
         Returns: string
       }
       player_documents_path_uuid: {

@@ -2,7 +2,7 @@
 import type { JSX } from 'react';
 
 import { useFormState, useFormStatus } from 'react-dom';
-import { attachLeagueAction, detachLeagueAction } from '../actions';
+import { moveLeagueAction } from '../actions';
 
 type LeagueOption = { id: string; name: string };
 
@@ -22,17 +22,17 @@ function ErrorMessage({ error }: { error?: string }): JSX.Element | null {
   );
 }
 
-export function AttachLeagueForm({
+export function AddExistingLeagueForm({
   organizationId,
   leagues,
 }: {
   organizationId: string;
   leagues: LeagueOption[];
 }): JSX.Element {
-  const [state, formAction] = useFormState(attachLeagueAction, null);
+  const [state, formAction] = useFormState(moveLeagueAction, null);
 
   if (leagues.length === 0) {
-    return <p className="text-sm text-gray-400">Every league is already in an organization.</p>;
+    return <p className="text-sm text-gray-400">No leagues in other organizations.</p>;
   }
 
   return (
@@ -66,31 +66,46 @@ export function AttachLeagueForm({
   );
 }
 
-export function DetachLeagueForm({
-  organizationId,
+const OWN_ORGANIZATION = '';
+
+export function MoveLeagueForm({
   leagueId,
   leagueName,
+  currentOrganizationId,
+  organizations,
 }: {
-  organizationId: string;
   leagueId: string;
   leagueName: string;
+  currentOrganizationId: string;
+  organizations: Array<{ id: string; name: string }>;
 }): JSX.Element {
-  const [state, formAction] = useFormState(detachLeagueAction, null);
+  const [state, formAction] = useFormState(moveLeagueAction, null);
 
   return (
     <form
       action={formAction}
       onSubmit={(event) => {
-        if (!window.confirm(`Remove ${leagueName} from this organization?`)) event.preventDefault();
+        if (!window.confirm(`Move ${leagueName}?`)) event.preventDefault();
       }}
     >
-      <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="leagueId" value={leagueId} />
-      <SubmitButton
-        label="Remove from organization"
-        pendingLabel="Removing..."
-        className="text-xs text-red-600 hover:underline"
-      />
+      <input type="hidden" name="currentOrganizationId" value={currentOrganizationId} />
+      <div className="flex items-center gap-2">
+        <select
+          name="organizationId"
+          aria-label={`Move ${leagueName} to`}
+          defaultValue={OWN_ORGANIZATION}
+          className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          <option value={OWN_ORGANIZATION}>Its own new organization</option>
+          {organizations.map((organization) => (
+            <option key={organization.id} value={organization.id}>
+              {organization.name}
+            </option>
+          ))}
+        </select>
+        <SubmitButton label="Move" pendingLabel="Moving..." className="text-xs text-brand-700 hover:underline" />
+      </div>
       <ErrorMessage error={state?.error} />
     </form>
   );

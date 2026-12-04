@@ -134,14 +134,15 @@ export function Sidebar({
   ];
 
   const adminNavItems: NavItem[] = [
-    { href: '/admin',             label: 'Overview',    icon: <Icon.dash /> },
-    { href: '/admin/teams',       label: 'All Teams',   icon: <Icon.team /> },
-    { href: '/admin/leagues',     label: 'All Leagues', icon: <Icon.admin /> },
-    { href: '/admin/users',       label: 'All Users',   icon: <Icon.team /> },
-    { href: '/admin/players',     label: 'Player Pro',  icon: <Icon.team /> },
-    { href: '/admin/create-team', label: 'Create Team', icon: <Icon.plus /> },
-    { href: '/admin/billing',     label: 'Billing',     icon: <Icon.stats /> },
-    { href: '/admin/errors',      label: 'Errors',      icon: <Icon.gear /> },
+    { href: '/admin',                   label: 'Overview',          icon: <Icon.dash /> },
+    { href: '/admin/organizations',     label: 'Organizations',     icon: <Icon.admin /> },
+    { href: '/admin/independent-teams', label: 'Independent teams', icon: <Icon.team /> },
+    { href: '/admin/users',             label: 'All Users',         icon: <Icon.team /> },
+    { href: '/admin/players',           label: 'Player Pro',        icon: <Icon.team /> },
+    { href: '/admin/imports',           label: 'Import Data',       icon: <Icon.plus /> },
+    { href: '/admin/billing',           label: 'Billing',           icon: <Icon.stats /> },
+    { href: '/admin/errors',            label: 'Errors',            icon: <Icon.gear /> },
+    { href: '/admin/branding',          label: 'Site Branding',     icon: <Icon.gear /> },
   ];
 
   const navItems = isAdminPanel ? adminNavItems : teamNavItems;

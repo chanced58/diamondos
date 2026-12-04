@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(27);
+SELECT plan(26);
 
 -- Users: 1 creator, 2 league manager of LA, 3 coach (no league seat),
 -- 4 league admin of LA.
@@ -11,18 +11,21 @@ SELECT ('a1000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0
 FROM generate_series(1, 4) AS n
 ON CONFLICT (id) DO NOTHING;
 
--- Organization O (no organization admins, so no derived seats to manage).
-INSERT INTO public.organizations (id, name, created_by)
-VALUES ('a2000000-0000-4000-8000-000000000001', 'Fields Test Organization', 'a1000000-0000-4000-8000-000000000001');
+-- Organizations O and OC (no organization admins, so no derived seats to
+-- manage).
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('a2000000-0000-4000-8000-000000000001', 'Fields Test Organization', 'a1000000-0000-4000-8000-000000000001'),
+  ('a2000000-0000-4000-8000-000000000002', 'Fields Test Organization C', 'a1000000-0000-4000-8000-000000000001');
 
--- LA and LB are in O; LC and LD are standalone. All schedule their own games.
+-- LA and LB are in O; LC is in OC; LD names none, so it gets its own
+-- automatic organization. All schedule their own games.
 INSERT INTO public.leagues (id, name, slug, created_by, schedules_games, organization_id) VALUES
   ('a3000000-0000-4000-8000-000000000001', 'PF League A', 'pf-league-a-test',
    'a1000000-0000-4000-8000-000000000001', true, 'a2000000-0000-4000-8000-000000000001'),
   ('a3000000-0000-4000-8000-000000000002', 'PF League B', 'pf-league-b-test',
    'a1000000-0000-4000-8000-000000000001', true, 'a2000000-0000-4000-8000-000000000001'),
   ('a3000000-0000-4000-8000-000000000003', 'PF League C', 'pf-league-c-test',
-   'a1000000-0000-4000-8000-000000000001', true, NULL),
+   'a1000000-0000-4000-8000-000000000001', true, 'a2000000-0000-4000-8000-000000000002'),
   ('a3000000-0000-4000-8000-000000000004', 'PF League D', 'pf-league-d-test',
    'a1000000-0000-4000-8000-000000000001', true, NULL);
 
@@ -37,12 +40,15 @@ INSERT INTO public.teams (id, name, created_by) VALUES
 INSERT INTO public.team_members (team_id, user_id, role)
 VALUES ('a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000003', 'head_coach');
 
--- Fields: F1 owned by O; F2 by LD; F3 and F4 by LC (F3 clashes with F1's name).
+-- Fields: F1 owned by O; F3 by OC. F2 is owned by LD itself, and F4 and F5
+-- by LC, as fields were before every league had an organization (F5 clashes
+-- with F1's name).
 INSERT INTO public.playing_fields (id, organization_id, league_id, name, time_zone) VALUES
   ('a5000000-0000-4000-8000-000000000001', 'a2000000-0000-4000-8000-000000000001', NULL, 'Field 1', 'America/Chicago'),
   ('a5000000-0000-4000-8000-000000000002', NULL, 'a3000000-0000-4000-8000-000000000004', 'Field 1', 'America/Chicago'),
-  ('a5000000-0000-4000-8000-000000000003', NULL, 'a3000000-0000-4000-8000-000000000003', 'Field 1', 'America/Chicago'),
-  ('a5000000-0000-4000-8000-000000000004', NULL, 'a3000000-0000-4000-8000-000000000003', 'Field 9', 'America/Chicago');
+  ('a5000000-0000-4000-8000-000000000003', 'a2000000-0000-4000-8000-000000000002', NULL, 'Field 1', 'America/Chicago'),
+  ('a5000000-0000-4000-8000-000000000004', NULL, 'a3000000-0000-4000-8000-000000000003', 'Field 9', 'America/Chicago'),
+  ('a5000000-0000-4000-8000-000000000005', NULL, 'a3000000-0000-4000-8000-000000000003', 'Field 1', 'America/Chicago');
 
 -- HINT of the error a statement raises, NULL when it succeeds.
 CREATE FUNCTION pg_temp.error_hint(p_sql text)
@@ -143,7 +149,7 @@ SELECT is(
               'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
               '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000002', 'America/Chicago')$$),
   'field_not_usable_by_league',
-  'a standalone league''s game cannot use another league''s field');
+  'a league''s game cannot use another league''s field');
 SELECT is(
   pg_temp.error_hint(
     $$INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
@@ -151,36 +157,19 @@ SELECT is(
               'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
               '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000001', 'America/Chicago')$$),
   'field_not_usable_by_league',
-  'a standalone league''s game cannot use an organization''s field');
+  'a league''s game cannot use a field of an organization it is not in');
 SELECT lives_ok(
   $$INSERT INTO public.league_games (id, league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
     VALUES ('a6000000-0000-4000-8000-000000000003', 'a3000000-0000-4000-8000-000000000003', '2030',
             'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
             '2030-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000003', 'America/Chicago')$$,
-  'a standalone league books its own field');
+  'a league books its organization''s field');
 
--- Attach LC to O: its fields become O's, the clashing one renamed.
-SELECT lives_ok(
-  $$UPDATE public.leagues SET organization_id = 'a2000000-0000-4000-8000-000000000001'
-    WHERE id = 'a3000000-0000-4000-8000-000000000003'$$,
-  'a league with fields joins an organization');
-SELECT is(
-  (SELECT name FROM public.playing_fields
-   WHERE id = 'a5000000-0000-4000-8000-000000000003'
-     AND organization_id = 'a2000000-0000-4000-8000-000000000001' AND league_id IS NULL),
-  'Field 1 (PF League C)',
-  'a joining league''s field moves to the organization, a name clash renamed');
-SELECT is(
-  (SELECT name FROM public.playing_fields
-   WHERE id = 'a5000000-0000-4000-8000-000000000004'
-     AND organization_id = 'a2000000-0000-4000-8000-000000000001' AND league_id IS NULL),
-  'Field 9',
-  'a field with no clash moves under its own name');
-
--- Detach LC: refused while it has a scheduled future game on a field.
+-- Move LC to O: refused while it has a scheduled future game on a field.
 SELECT is(
   pg_temp.error_hint(
-    $$UPDATE public.leagues SET organization_id = NULL WHERE id = 'a3000000-0000-4000-8000-000000000003'$$),
+    $$UPDATE public.leagues SET organization_id = 'a2000000-0000-4000-8000-000000000001'
+      WHERE id = 'a3000000-0000-4000-8000-000000000003'$$),
   'league_has_games_on_organization_fields',
   'leaving is refused while a scheduled future game is on an organization field');
 
@@ -189,22 +178,33 @@ UPDATE public.league_games SET status = 'completed' WHERE id = 'a6000000-0000-40
 INSERT INTO public.league_games (league_id, season, home_team_id, away_team_id, scheduled_at, field_id, time_zone)
 VALUES ('a3000000-0000-4000-8000-000000000003', '2020',
         'a4000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000002',
-        '2020-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000004', 'America/Chicago');
+        '2020-06-01 09:00:00+00', 'a5000000-0000-4000-8000-000000000003', 'America/Chicago');
 
 SELECT lives_ok(
-  $$UPDATE public.leagues SET organization_id = NULL WHERE id = 'a3000000-0000-4000-8000-000000000003'$$,
-  'a league with only past or completed games on fields leaves its organization');
+  $$UPDATE public.leagues SET organization_id = 'a2000000-0000-4000-8000-000000000001'
+    WHERE id = 'a3000000-0000-4000-8000-000000000003'$$,
+  'a league with only past or completed games on fields moves to another organization');
 SELECT is(
   (SELECT count(*)::int FROM public.league_games
    WHERE league_id = 'a3000000-0000-4000-8000-000000000003' AND field_id IS NOT NULL),
   0,
   'leaving clears the field on the league''s games');
 SELECT is(
-  (SELECT count(*)::int FROM public.playing_fields
-   WHERE organization_id = 'a2000000-0000-4000-8000-000000000001'
-     AND id IN ('a5000000-0000-4000-8000-000000000003', 'a5000000-0000-4000-8000-000000000004')),
-  2,
-  'the fields stay with the organization');
+  (SELECT organization_id FROM public.playing_fields WHERE id = 'a5000000-0000-4000-8000-000000000003'),
+  'a2000000-0000-4000-8000-000000000002'::uuid,
+  'the field of the organization it left stays there');
+SELECT is(
+  (SELECT name FROM public.playing_fields
+   WHERE id = 'a5000000-0000-4000-8000-000000000005'
+     AND organization_id = 'a2000000-0000-4000-8000-000000000001' AND league_id IS NULL),
+  'Field 1 (PF League C)',
+  'the league''s own field moves to the organization, a name clash renamed');
+SELECT is(
+  (SELECT name FROM public.playing_fields
+   WHERE id = 'a5000000-0000-4000-8000-000000000004'
+     AND organization_id = 'a2000000-0000-4000-8000-000000000001' AND league_id IS NULL),
+  'Field 9',
+  'a field with no clash moves under its own name');
 
 -- RLS.
 SET LOCAL ROLE authenticated;

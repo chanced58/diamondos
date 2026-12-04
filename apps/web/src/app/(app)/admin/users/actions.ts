@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { seatsBlockingPromotion } from '@/lib/services/platform-admin/promotion-seats';
 
 async function requirePlatformAdmin() {
   const authClient = createServerClient();
@@ -69,10 +70,15 @@ export async function togglePlatformAdminAction(
 
   const currentValue = formData.get('currentValue') === 'true';
 
-  // When promoting to platform admin, remove all team memberships first.
-  // Platform admins access teams implicitly and must not hold team_members rows,
-  // except as head coach of a tournament-only team they created.
+  // When promoting to platform admin, refuse while the user holds an
+  // organization or league seat (platform admins hold none), then remove all
+  // team memberships. Platform admins access teams implicitly and must not hold
+  // team_members rows, except as head coach of a tournament-only team they created.
   if (!currentValue) {
+    const seats = await seatsBlockingPromotion(supabase, userId);
+    if (!seats.ok) return seats.error;
+    if (seats.refusal) return seats.refusal;
+
     const { data: createdTournamentTeams, error: tournamentError } = await supabase
       .from('tournament_teams')
       .select('team_id, tournaments!inner(created_by)')

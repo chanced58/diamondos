@@ -5,7 +5,8 @@ import { useFormState, useFormStatus } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { APP_TIERS } from '@baseball/shared';
-import { inviteLeagueAdminAction } from './actions';
+import { inviteLeagueAdminAction } from '../leagues/actions';
+import { SCHEDULES_GAMES_TRADE_OFF } from '@/lib/league-admin/schedules-games-copy';
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -38,9 +39,9 @@ export function InviteLeagueAdminForm(): JSX.Element {
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-5 mb-6">
-      <h2 className="text-sm font-semibold text-gray-900 mb-1">Invite League Admin</h2>
+      <h2 className="text-sm font-semibold text-gray-900 mb-1">Create league and invite admin</h2>
       <p className="text-xs text-gray-500 mb-4">
-        Send an invite to a new league admin. They will set up their league on first login.
+        Creates a league in its own organization and invites its admin. They will set up their league on first login.
       </p>
 
       <form ref={formRef} action={formAction} className="flex items-end gap-3 flex-wrap">
@@ -95,6 +96,20 @@ export function InviteLeagueAdminForm(): JSX.Element {
             ))}
           </select>
         </div>
+        <label className="flex items-start gap-2 text-sm text-gray-700 basis-full">
+          <input
+            type="checkbox"
+            name="schedulesGames"
+            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+          />
+          <span>
+            <span className="font-medium text-gray-900">League schedules games</span>
+            <span className="block text-xs text-gray-500">
+              The league creates and scores games between its teams; both teams share one game.
+            </span>
+            <span className="block text-xs text-gray-500">{SCHEDULES_GAMES_TRADE_OFF}</span>
+          </span>
+        </label>
         <SubmitButton />
       </form>
 

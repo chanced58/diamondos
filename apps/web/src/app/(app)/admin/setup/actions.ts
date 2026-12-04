@@ -2,6 +2,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { seatsBlockingPromotion } from '@/lib/services/platform-admin/promotion-seats';
 
 type SetupResult = {
   success: boolean;
@@ -142,10 +143,16 @@ export async function runSetupAction(): Promise<SetupResult> {
     if (error) errors.push(`Create admin profile: ${error.message}`);
     else steps.push(`Created user_profiles row for admin`);
   } else {
-    await db.from('user_profiles')
-      .update({ is_platform_admin: true, email: adminEmail })
-      .eq('id', adminUserId);
-    steps.push(`Set is_platform_admin = true on admin profile`);
+    // Platform admins hold no organization or league seat.
+    const seats = await seatsBlockingPromotion(db, adminUserId);
+    if (!seats.ok) errors.push(`Check admin seats: ${seats.error}`);
+    else if (seats.refusal) errors.push(`Make ${adminEmail} platform admin: ${seats.refusal}`);
+    else {
+      await db.from('user_profiles')
+        .update({ is_platform_admin: true, email: adminEmail })
+        .eq('id', adminUserId);
+      steps.push(`Set is_platform_admin = true on admin profile`);
+    }
   }
 
   // ── Step 5: Add admin to ALL existing teams as head_coach ──

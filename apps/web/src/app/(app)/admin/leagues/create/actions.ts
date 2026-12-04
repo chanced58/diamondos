@@ -22,6 +22,8 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
   const adminEmail = ((formData.get('adminEmail') as string) || '').trim().toLowerCase();
   const adminFirstName = ((formData.get('adminFirstName') as string) || '').trim();
   const adminLastName = ((formData.get('adminLastName') as string) || '').trim();
+  const organizationId = ((formData.get('organizationId') as string) || '').trim() || null;
+  const schedulesGames = formData.get('schedulesGames') === 'on';
   const assignDifferentAdmin = adminEmail.length > 0;
 
   const parsed = createLeagueSchema.safeParse(raw);
@@ -54,6 +56,8 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
       description: parsed.data.description ?? null,
       state_code: parsed.data.stateCode ?? null,
       created_by: user.id,
+      organization_id: organizationId,
+      schedules_games: schedulesGames,
     })
     .select()
     .single();
@@ -61,13 +65,30 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
 
   // Helper to clean up the league and all related records on failure
   async function rollbackLeague() {
-    await db.from('league_channel_members').delete().eq('league_channel_id', league.id);
-    await db.from('league_channels').delete().eq('league_id', league.id);
-    await db.from('leagues').delete().eq('id', league.id);
+    const steps = [
+      { step: 'league_channel_members', result: await db.from('league_channel_members').delete().eq('league_channel_id', league.id) },
+      { step: 'league_channels', result: await db.from('league_channels').delete().eq('league_id', league.id) },
+      { step: 'leagues', result: await db.from('leagues').delete().eq('id', league.id) },
+    ];
+    // The trigger gave a league created with no organization an automatic one;
+    // drop it then. A picked organization stays, even an automatic one.
+    if (!organizationId && league.organization_id) {
+      steps.push({
+        step: 'organizations',
+        result: await db.from('organizations').delete().eq('id', league.organization_id).eq('auto_created', true),
+      });
+    }
+    for (const { step, result } of steps) {
+      if (result.error) {
+        console.error(`createLeagueAction rollback failed at ${step}`, { leagueId: league.id, organizationId: league.organization_id, error: result.error });
+      }
+    }
   }
 
-  // 2. Resolve league admin user ID (invite if needed, after league exists)
-  let leagueAdminUserId = user.id;
+  // 2. Resolve the league admin (invite if needed, after league exists). A
+  // platform admin holds no league seat, so with no admin email the league
+  // has no admin until one is invited.
+  let leagueAdminUserId: string | null = null;
 
   if (assignDifferentAdmin) {
     const { data: existingProfile } = await supabase
@@ -109,18 +130,20 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
   }
 
   // 3. Add league admin
-  const { error: staffError } = await db.from('league_staff').insert({
-    league_id: league.id,
-    user_id: leagueAdminUserId,
-    role: 'league_admin',
-  });
-  if (staffError) {
-    await rollbackLeague();
-    return `Staff insert failed: ${staffError.message}`;
+  if (leagueAdminUserId) {
+    const { error: staffError } = await db.from('league_staff').insert({
+      league_id: league.id,
+      user_id: leagueAdminUserId,
+      role: 'league_admin',
+    });
+    if (staffError) {
+      await rollbackLeague();
+      return `Staff insert failed: ${staffError.message}`;
+    }
   }
 
   // 4. Create default Announcements channel. A trigger adds its members: the
-  // league admin (with post permission) and coaches of member teams.
+  // league admin, if any (with post permission), and coaches of member teams.
   const { error: channelError } = await db
     .from('league_channels')
     .insert({

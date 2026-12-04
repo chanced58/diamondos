@@ -28,6 +28,7 @@ type LeagueRow = {
   league_type: string | null;
   current_season: string | null;
   setup_completed_at: string | null;
+  schedules_games: boolean;
 };
 type StaffRow = { id: string; user_id: string };
 type ProfileRow = { id: string; first_name: string | null; last_name: string | null; email: string | null };
@@ -62,7 +63,7 @@ export async function loadOrganizationOverview(
     db.from('organizations').select('id, name, slug, logo_url, state_code').eq('id', organizationId).maybeSingle(),
     db
       .from('leagues')
-      .select('id, name, slug, league_type, current_season, setup_completed_at')
+      .select('id, name, slug, league_type, current_season, setup_completed_at, schedules_games')
       .eq('organization_id', organizationId)
       .order('name'),
     db.from('organization_staff').select('id, user_id, joined_at').eq('organization_id', organizationId).eq('is_active', true).order('joined_at'),
@@ -107,6 +108,7 @@ export async function loadOrganizationOverview(
       leagueType: league.league_type,
       currentSeason: league.current_season,
       setupCompleted: league.setup_completed_at !== null,
+      schedulesGames: league.schedules_games === true,
       teamCount: teamCounts.get(league.id) ?? 0,
     })),
     admins: staff.map((seat) => {
@@ -151,7 +153,7 @@ export async function createOrganizationLeague(
 ): Promise<ServiceResult<{ leagueId: string }>> {
   const parsed = createOrganizationLeagueInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { organizationId, name } = parsed.data;
+  const { organizationId, name, schedulesGames } = parsed.data;
 
   const access = await authorizeOrganizationAdmin(db, actorUserId, organizationId);
   if (!access.ok) return access;
@@ -166,7 +168,7 @@ export async function createOrganizationLeague(
 
   const { data: league, error: leagueError } = await db
     .from('leagues')
-    .insert({ name, organization_id: organizationId, schedules_games: true, state_code: stateCode, created_by: actorUserId })
+    .insert({ name, organization_id: organizationId, schedules_games: schedulesGames, state_code: stateCode, created_by: actorUserId })
     .select('id')
     .single();
   if (leagueError || !league) return failed('createOrganizationLeague', organizationId, actorUserId, leagueError);

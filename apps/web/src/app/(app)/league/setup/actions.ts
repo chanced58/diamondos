@@ -44,7 +44,7 @@ export async function completeLeagueSetupAction(input: SetupInput): Promise<{ er
   // Verify setup hasn't already been completed
   const { data: league, error: leagueError } = await db
     .from('leagues')
-    .select('setup_completed_at, scoring_settings, organization_id')
+    .select('setup_completed_at, scoring_settings, schedules_games')
     .eq('id', input.leagueId)
     .maybeSingle();
 
@@ -62,11 +62,9 @@ export async function completeLeagueSetupAction(input: SetupInput): Promise<{ er
   if (cleanTeamNames.length < 2) return { error: 'At least 2 team names are required' };
 
   // Adult leagues run their own schedule with league-managed teams, and so do
-  // an organization's leagues (created with schedules_games on, which the
-  // database keeps on for them).
+  // leagues an organization already switched to scheduling their own games.
   const isAdultLeague = input.leagueType === 'adult';
-  const isOrganizationLeague = league.organization_id != null;
-  const usesLeagueManagedTeams = isAdultLeague || isOrganizationLeague;
+  const usesLeagueManagedTeams = isAdultLeague || league.schedules_games === true;
 
   // 1. Update the league row (without setup_completed_at — set only after all steps succeed)
   const { error: updateError } = await db
@@ -78,10 +76,11 @@ export async function completeLeagueSetupAction(input: SetupInput): Promise<{ er
       state_code: input.stateCode || null,
       current_season: input.currentSeason,
       logo_url: input.logoUrl,
-      // Adult leagues play nine innings: ERA, K/9 and BB/9 are per nine. An
-      // organization league's schedules_games is already on and left alone.
-      ...(isAdultLeague ? { scoring_settings: adultLeagueScoringSettings(league.scoring_settings) } : {}),
-      ...(isAdultLeague && !isOrganizationLeague ? { schedules_games: true } : {}),
+      // Adult leagues play nine innings: ERA, K/9 and BB/9 are per nine, and
+      // they schedule their own games.
+      ...(isAdultLeague
+        ? { scoring_settings: adultLeagueScoringSettings(league.scoring_settings), schedules_games: true }
+        : {}),
     })
     .eq('id', input.leagueId);
 
@@ -102,9 +101,8 @@ export async function completeLeagueSetupAction(input: SetupInput): Promise<{ er
     }
   }
 
-  // 3. Create each team: a league-managed team for adult and organization
-  // leagues, otherwise a
-  // league-owned opponent_team, plus its league_members row
+  // 3. Create each team: a league-managed team for leagues that schedule their
+  // own games, otherwise a league-owned opponent_team, plus its league_members row
   for (let i = 0; i < cleanTeamNames.length; i++) {
     const teamName = cleanTeamNames[i];
 

@@ -6,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { getLeagueTeamsAll, getLeagueDivisions, getLeagueStaff } from '@baseball/database';
 import { pitchRuleOptionLabel } from '@baseball/shared';
+import { canChangeLeagueScheduling } from '@/lib/services/league-admin/scheduling-control';
 import { LeagueAdminClient } from './LeagueAdminClient';
 import { HomePageSettingsForm } from './HomePageSettingsForm';
 
@@ -78,6 +79,10 @@ export default async function LeagueAdminPage({
   }
   const pitchRuleOptions = (systemPitchRules ?? []).map((r) => ({ id: r.id, label: pitchRuleOptionLabel(r) }));
 
+  // A failed check leaves the switch locked; the service refuses the write anyway.
+  const schedulingControl = await canChangeLeagueScheduling(db, user.id, league.id);
+  const canChangeScheduling = schedulingControl.ok && schedulingControl.data;
+
   return (
     <div className="p-8 max-w-4xl">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">Manage League</h1>
@@ -113,6 +118,7 @@ export default async function LeagueAdminPage({
         isAdmin={resolved.isLeagueAdmin}
         scoringSettings={scoringSettings}
         schedulesGames={scoringRow?.schedules_games ?? false}
+        canChangeScheduling={canChangeScheduling}
         pitchRuleOptions={pitchRuleOptions}
         availableOpponentTeams={(availableOpponentTeams ?? []).map((t) => ({
           id: t.id,

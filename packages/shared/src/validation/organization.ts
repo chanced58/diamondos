@@ -44,7 +44,7 @@ export const updateOrganizationInputSchema = z.object({
 });
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInputSchema>;
 
-export const createOrganizationLeagueInputSchema = z.object({ organizationId: uuid, name });
+export const createOrganizationLeagueInputSchema = z.object({ organizationId: uuid, name, schedulesGames: z.boolean().default(false) });
 export type CreateOrganizationLeagueInput = z.infer<typeof createOrganizationLeagueInputSchema>;
 
 export const addOrganizationAdminInputSchema = z.object({
@@ -61,11 +61,9 @@ export const removeOrganizationAdminInputSchema = z.object({
 });
 export type RemoveOrganizationAdminInput = z.infer<typeof removeOrganizationAdminInputSchema>;
 
-export const attachLeagueInputSchema = z.object({ organizationId: uuid, leagueId: uuid });
-export type AttachLeagueInput = z.infer<typeof attachLeagueInputSchema>;
-
-export const detachLeagueInputSchema = z.object({ leagueId: uuid });
-export type DetachLeagueInput = z.infer<typeof detachLeagueInputSchema>;
+/** `organizationId: null` moves the league into a new organization of its own. */
+export const moveLeagueInputSchema = z.object({ leagueId: uuid, organizationId: uuid.nullable() });
+export type MoveLeagueInput = z.infer<typeof moveLeagueInputSchema>;
 
 export type OrganizationOverview = {
   organization: {
@@ -82,6 +80,7 @@ export type OrganizationOverview = {
     leagueType: string | null;
     currentSeason: string | null;
     setupCompleted: boolean;
+    schedulesGames: boolean;
     teamCount: number;
   }>;
   admins: Array<{

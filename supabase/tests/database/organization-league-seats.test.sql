@@ -11,14 +11,16 @@ SELECT ('81000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0
 FROM generate_series(1, 5) AS n
 ON CONFLICT (id) DO NOTHING;
 
--- Organization O with admins A1 and A2.
-INSERT INTO public.organizations (id, name, created_by)
-VALUES ('82000000-0000-4000-8000-000000000001', 'Seat Test Organization', '81000000-0000-4000-8000-000000000001');
+-- Organization O with admins A1 and A2; organization O2 with none.
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('82000000-0000-4000-8000-000000000001', 'Seat Test Organization', '81000000-0000-4000-8000-000000000001'),
+  ('82000000-0000-4000-8000-000000000002', 'Seat Test Second Organization', '81000000-0000-4000-8000-000000000001');
 INSERT INTO public.organization_staff (organization_id, user_id) VALUES
   ('82000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001'),
   ('82000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000002');
 
--- L1 and L3 are in O; L2 is not. All schedule their own games.
+-- L1 and L3 are in O; L2 is not (it gets its own automatic organization).
+-- All schedule their own games.
 INSERT INTO public.leagues (id, name, slug, created_by, schedules_games, organization_id) VALUES
   ('83000000-0000-4000-8000-000000000001', 'Seat League One', 'seat-league-one-test',
    '81000000-0000-4000-8000-000000000001', true, '82000000-0000-4000-8000-000000000001'),
@@ -91,22 +93,23 @@ SELECT throws_ok(
   'P0001', 'This seat comes from the organization and is managed there.',
   'an org-granted seat cannot be demoted from the league');
 
--- Detach L1.
-UPDATE public.leagues SET organization_id = NULL
+-- Move L1 to O2.
+UPDATE public.leagues SET organization_id = '82000000-0000-4000-8000-000000000002'
 WHERE id = '83000000-0000-4000-8000-000000000001';
 SELECT is(pg_temp.seat('83000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001'),
-  NULL, 'detaching removes org-granted seats');
+  NULL, 'moving to another organization removes the old one''s seats');
 SELECT is(pg_temp.seat('83000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000003'),
   'league_admin/direct', 'and leaves the league''s own admin');
 
--- L3 has only org-granted admins (A1 now): detaching it would leave no admin.
+-- L3 has only org-granted admins (A1 now): moving it to O2, which has no
+-- admins, would leave it with none.
 SELECT throws_ok(
-  $$UPDATE public.leagues SET organization_id = NULL
+  $$UPDATE public.leagues SET organization_id = '82000000-0000-4000-8000-000000000002'
     WHERE id = '83000000-0000-4000-8000-000000000003'$$,
   'P0001', 'A league must keep at least one league admin.',
-  'a league with no admin of its own cannot leave its organization');
+  'a league with no admin of its own cannot leave for an organization with no admins');
 SELECT is(pg_temp.seat('83000000-0000-4000-8000-000000000003', '81000000-0000-4000-8000-000000000001'),
-  'league_admin/granted', 'the refused detach changed nothing');
+  'league_admin/granted', 'the refused move changed nothing');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createBrowserClient } from '@/lib/supabase/client';
 import { LeagueScoringSettingsForm } from './LeagueScoringSettingsForm';
+import { SCHEDULES_GAMES_TRADE_OFF, confirmSchedulesGamesChange } from '@/lib/league-admin/schedules-games-copy';
 import {
   addLeagueDivisionAction,
   createLeagueManagedTeamAction,
@@ -65,6 +66,8 @@ interface LeagueAdminClientProps {
   isAdmin: boolean;
   scoringSettings?: unknown;
   schedulesGames?: boolean;
+  /** Only organization and platform admins change who schedules games. */
+  canChangeScheduling: boolean;
   pitchRuleOptions?: Array<{ id: string; label: string }>;
   availableTeams?: AvailableTeam[];
   availableOpponentTeams?: AvailableOpponentTeam[];
@@ -80,6 +83,7 @@ export function LeagueAdminClient({
   isAdmin,
   scoringSettings,
   schedulesGames = false,
+  canChangeScheduling,
   pitchRuleOptions,
   availableTeams,
   availableOpponentTeams,
@@ -260,6 +264,7 @@ export function LeagueAdminClient({
   }
 
   async function handleToggleSchedulesGames(next: boolean) {
+    if (!confirmSchedulesGamesChange(next, initialName ?? 'this league')) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -431,7 +436,7 @@ export function LeagueAdminClient({
                 type="checkbox"
                 role="switch"
                 checked={schedulesGames}
-                disabled={saving}
+                disabled={saving || !canChangeScheduling}
                 onChange={(e) => handleToggleSchedulesGames(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
               />
@@ -440,6 +445,10 @@ export function LeagueAdminClient({
                 <span className="block text-xs text-gray-500">
                   The league creates and scores games between its teams; both teams share one game.
                 </span>
+                <span className="block text-xs text-gray-500">{SCHEDULES_GAMES_TRADE_OFF}</span>
+                {!canChangeScheduling && (
+                  <span className="block text-xs text-gray-500">Set by your organization's admins.</span>
+                )}
               </span>
             </label>
           </div>
