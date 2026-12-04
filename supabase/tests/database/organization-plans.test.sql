@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(26);
+SELECT plan(33);
 
 -- The detail of the error a statement raises, null when it succeeds.
 CREATE FUNCTION pg_temp.error_detail(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
@@ -163,6 +163,44 @@ SELECT is(
   (SELECT count(*)::int || '/' || max(tier::text) FROM public.subscriptions
    WHERE league_id = 'c3000000-0000-4000-8000-000000000002' AND status NOT IN ('cancelled', 'expired')),
   '1/pro', 'the remaining league holds one plan at the higher tier');
+
+-- A closed organization record is history: editing it leaves the league's plan alone.
+SELECT lives_ok(
+  format($$SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000001', 'pro', 'cancelled', '{"notes":"fixed"}', %L)$$,
+    (SELECT id FROM public.subscriptions WHERE organization_id = 'c2000000-0000-4000-8000-000000000001')),
+  'a closed organization record can be edited');
+SELECT is(
+  (SELECT tier::text || '/' || status::text FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000002' AND status NOT IN ('cancelled', 'expired')),
+  'pro/active', 'editing it leaves the league plan alone');
+SELECT is(
+  (SELECT notes FROM public.subscriptions WHERE organization_id = 'c2000000-0000-4000-8000-000000000001'),
+  'fixed', 'the closed record itself is edited');
+
+-- Creating refuses to overwrite an open plan.
+SELECT throws_ok(
+  $$SELECT public.set_subscription_plan('league', 'c3000000-0000-4000-8000-000000000002', 'starter', 'active', '{}', NULL, true)$$,
+  'P0001', 'This already has an open plan. Edit that one instead.', 'creating refuses an existing open plan');
+
+-- An organization's plan made before it had leagues becomes its first league's.
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('c2000000-0000-4000-8000-000000000003', 'Plans Empty Org', 'c1000000-0000-4000-8000-000000000001');
+SELECT lives_ok(
+  $$SELECT public.set_subscription_plan('organization', 'c2000000-0000-4000-8000-000000000003', 'pro', 'active')$$,
+  'an organization with no leagues gets a plan of its own');
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
+  ('c3000000-0000-4000-8000-000000000008', 'First League', 'plans-first-league', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000003');
+SELECT is(
+  (SELECT tier::text || '/' || entity_type::text FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000008' AND status NOT IN ('cancelled', 'expired')),
+  'pro/league', 'its first league takes the plan');
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
+  ('c3000000-0000-4000-8000-000000000009', 'Second League', 'plans-second-league', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000003');
+SELECT is(
+  (SELECT count(*)::int FROM public.subscriptions
+   WHERE (league_id = 'c3000000-0000-4000-8000-000000000009' OR organization_id = 'c2000000-0000-4000-8000-000000000003')
+     AND status NOT IN ('cancelled', 'expired')),
+  0, 'a second league starts on Free');
 
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(

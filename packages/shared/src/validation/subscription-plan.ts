@@ -25,6 +25,8 @@ export const setPlanInputSchema = z.object({
   tier: z.enum(PLAN_TIERS),
   status: z.enum(PLAN_STATUSES),
   subscriptionId: z.string().uuid().optional(),
+  /** Refuse instead of editing when the entity already has an open plan (Billing's New subscription). */
+  createOnly: z.boolean().optional(),
   details: planDetailsSchema.optional(),
 });
 export type SetPlanInput = z.infer<typeof setPlanInputSchema>;

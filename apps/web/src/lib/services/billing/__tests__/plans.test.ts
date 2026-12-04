@@ -48,7 +48,17 @@ describe('setPlan', () => {
       p_status: 'active',
       p_details: {},
       p_subscription_id: null,
+      p_create_only: false,
     });
+  });
+
+  it('asks the database to refuse an existing open plan when creating', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValueOnce({ data: SUBSCRIPTION_ID, error: null });
+
+    await setPlan(db, ACTOR, { ...input, createOnly: true });
+
+    expect(rpc).toHaveBeenCalledWith('set_subscription_plan', expect.objectContaining({ p_create_only: true }));
   });
 
   it('sends only the billing details given, null included', async () => {
@@ -69,6 +79,7 @@ describe('setPlan', () => {
     [{ hint: 'plan_entity_not_found' }, 'not_found', 'Not found.'],
     [{ hint: 'plan_subscription_mismatch' }, 'invalid', 'That subscription belongs to something else.'],
     [{ code: '23505' }, 'conflict', 'This already has an open plan. Edit that one instead.'],
+    [{ hint: 'plan_already_open' }, 'conflict', 'This already has an open plan. Edit that one instead.'],
     [{ code: '40001' }, 'conflict', 'Someone else changed this at the same time. Try again.'],
     [{ message: 'boom' }, 'failed', 'Something went wrong. Please try again.'],
   ])('maps database error %j to %s', async (error, code, message) => {

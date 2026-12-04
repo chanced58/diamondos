@@ -96,6 +96,7 @@ export async function createSubscription(formData: FormData) {
         tier,
         status,
         details,
+        createOnly: true,
       });
       if (!result.ok) return { error: result.error };
       revalidatePlans();

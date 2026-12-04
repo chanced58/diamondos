@@ -36,7 +36,7 @@ function refusal(error: unknown): ServiceResult<never> | null {
   }
   if (hint === 'plan_entity_not_found') return serviceError('not_found', 'Not found.');
   if (hint === 'plan_subscription_mismatch') return serviceError('invalid', 'That subscription belongs to something else.');
-  if (code === '23505') return serviceError('conflict', 'This already has an open plan. Edit that one instead.');
+  if (hint === 'plan_already_open' || code === '23505') return serviceError('conflict', 'This already has an open plan. Edit that one instead.');
   return concurrentWriteRefusal<never>(error);
 }
 
@@ -65,6 +65,7 @@ export async function setPlan(
     p_status: input.status,
     p_details: detailsPayload(input.details),
     p_subscription_id: input.subscriptionId ?? null,
+    p_create_only: input.createOnly ?? false,
   });
   if (error) {
     const refused = refusal(error);

@@ -10,7 +10,9 @@
 --   * a multi-league organization can't drop below paid while a league in it
 --     has a paid plan of its own.
 -- "Paid" = a tier other than free that is active or on trial. "Open" = not
--- cancelled or expired (one open record per entity).
+-- cancelled or expired (one open record per entity). A trigger on leagues
+-- keeps a single-league organization's plan on its league whenever a league
+-- is added, removed or moved.
 
 -- 1. Organization records.
 alter table public.subscriptions
@@ -115,14 +117,45 @@ comment on function private.merge_single_league_organization_plan(uuid) is
 
 revoke execute on function private.merge_single_league_organization_plan(uuid) from public;
 
--- 3. The one way team, league and organization plans are written.
+-- 3. Tier, status, and each billing field the details name (null clears).
+create or replace function private.write_plan_fields(
+  p_id      uuid,
+  p_tier    public.subscription_tier,
+  p_status  public.subscription_status,
+  p_details jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.subscriptions s
+  set tier                  = p_tier,
+      status                = p_status,
+      billing_contact_name  = case when p_details ? 'billing_contact_name' then p_details->>'billing_contact_name' else s.billing_contact_name end,
+      billing_contact_email = case when p_details ? 'billing_contact_email' then p_details->>'billing_contact_email' else s.billing_contact_email end,
+      trial_starts_at       = case when p_details ? 'trial_starts_at' then (p_details->>'trial_starts_at')::timestamptz else s.trial_starts_at end,
+      trial_ends_at         = case when p_details ? 'trial_ends_at' then (p_details->>'trial_ends_at')::timestamptz else s.trial_ends_at end,
+      starts_at             = case when p_details ? 'starts_at' then (p_details->>'starts_at')::timestamptz else s.starts_at end,
+      ends_at               = case when p_details ? 'ends_at' then (p_details->>'ends_at')::timestamptz else s.ends_at end,
+      monthly_price_cents   = case when p_details ? 'monthly_price_cents' then (p_details->>'monthly_price_cents')::integer else s.monthly_price_cents end,
+      notes                 = case when p_details ? 'notes' then p_details->>'notes' else s.notes end
+  where s.id = p_id;
+end;
+$$;
+
+revoke execute on function private.write_plan_fields(uuid, public.subscription_tier, public.subscription_status, jsonb) from public;
+
+-- 4. The one way team, league and organization plans are written.
 create or replace function public.set_subscription_plan(
   p_entity_type     text,
   p_entity_id       uuid,
   p_tier            public.subscription_tier,
   p_status          public.subscription_status,
   p_details         jsonb default '{}'::jsonb,
-  p_subscription_id uuid default null
+  p_subscription_id uuid default null,
+  p_create_only     boolean default false
 )
 returns uuid
 language plpgsql
@@ -142,9 +175,29 @@ declare
   v_paid_leagues    text;
   v_id              uuid;
 begin
-  if v_entity not in ('team', 'league', 'organization') then
+  if v_entity is null or v_entity not in ('team', 'league', 'organization') then
     raise exception 'Plans can be set for teams, leagues and organizations.'
       using errcode = '22023', hint = 'invalid_plan_entity';
+  end if;
+
+  -- 0. A closed record kept closed is history: it is edited in place, with no
+  --    redirect and no rule checks, since nothing it says counts.
+  if v_subscription_id is not null and p_status in ('cancelled', 'expired') then
+    select s.id into v_id
+    from public.subscriptions s
+    where s.id = v_subscription_id
+      and s.status in ('cancelled', 'expired')
+      and s.entity_type::text = v_entity
+      and case v_entity
+            when 'team' then s.team_id = v_entity_id
+            when 'league' then s.league_id = v_entity_id
+            else s.organization_id = v_entity_id
+          end
+    for update;
+    if v_id is not null then
+      perform private.write_plan_fields(v_id, p_tier, p_status, v_details);
+      return v_id;
+    end if;
   end if;
 
   -- 1. The entity, and for leagues and organizations the organization, locked.
@@ -247,6 +300,10 @@ begin
             else s.organization_id = v_entity_id
           end
     for update;
+    if v_id is not null and p_create_only then
+      raise exception 'This already has an open plan. Edit that one instead.'
+        using errcode = 'P0001', hint = 'plan_already_open';
+    end if;
   end if;
 
   if v_id is null then
@@ -262,28 +319,56 @@ begin
     returning id into v_id;
   end if;
 
-  -- 6. Tier, status, and each billing field the details name (null clears).
-  update public.subscriptions s
-  set tier                  = p_tier,
-      status                = p_status,
-      billing_contact_name  = case when v_details ? 'billing_contact_name' then v_details->>'billing_contact_name' else s.billing_contact_name end,
-      billing_contact_email = case when v_details ? 'billing_contact_email' then v_details->>'billing_contact_email' else s.billing_contact_email end,
-      trial_starts_at       = case when v_details ? 'trial_starts_at' then (v_details->>'trial_starts_at')::timestamptz else s.trial_starts_at end,
-      trial_ends_at         = case when v_details ? 'trial_ends_at' then (v_details->>'trial_ends_at')::timestamptz else s.trial_ends_at end,
-      starts_at             = case when v_details ? 'starts_at' then (v_details->>'starts_at')::timestamptz else s.starts_at end,
-      ends_at               = case when v_details ? 'ends_at' then (v_details->>'ends_at')::timestamptz else s.ends_at end,
-      monthly_price_cents   = case when v_details ? 'monthly_price_cents' then (v_details->>'monthly_price_cents')::integer else s.monthly_price_cents end,
-      notes                 = case when v_details ? 'notes' then v_details->>'notes' else s.notes end
-  where s.id = v_id;
+  -- 6. Tier, status and the named billing fields.
+  perform private.write_plan_fields(v_id, p_tier, p_status, v_details);
 
   return v_id;
 end;
 $$;
 
-comment on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid) is
-  'Sets a team''s, league''s or organization''s plan under the organization plan rules (a single-league organization''s plan is its league''s; a league is made paid only in a paid organization; an organization stays paid while a league has its own paid plan). Returns the record id. Service role only.';
+comment on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid, boolean) is
+  'Sets a team''s, league''s or organization''s plan under the organization plan rules (a single-league organization''s plan is its league''s; a league is made paid only in a paid organization; an organization stays paid while a league has its own paid plan). A closed record kept closed is edited in place; p_create_only refuses an existing open plan (HINT plan_already_open). Returns the record id. Service role only.';
 
-revoke execute on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid)
+revoke execute on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid, boolean)
   from public, anon, authenticated;
-grant execute on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid)
+grant execute on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid, boolean)
   to service_role;
+
+-- 5. Adding, removing or moving a league keeps a single-league organization's
+--    plan on its league: an organization plan made while it had no leagues
+--    becomes its first league's (so a second league starts on Free), and one
+--    left when it drops back to one league merges into that league's.
+create or replace function private.leagues_merge_organization_plan()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_organization_ids uuid[];
+  v_organization_id  uuid;
+begin
+  if tg_op = 'INSERT' then
+    v_organization_ids := array[new.organization_id];
+  elsif tg_op = 'DELETE' then
+    v_organization_ids := array[old.organization_id];
+  else
+    v_organization_ids := array[old.organization_id, new.organization_id];
+  end if;
+
+  foreach v_organization_id in array v_organization_ids
+  loop
+    continue when v_organization_id is null;
+    perform 1 from public.organizations o where o.id = v_organization_id for update;
+    perform private.merge_single_league_organization_plan(v_organization_id);
+  end loop;
+  return null;
+end;
+$$;
+
+revoke execute on function private.leagues_merge_organization_plan() from public;
+
+drop trigger if exists leagues_merge_organization_plan on public.leagues;
+create trigger leagues_merge_organization_plan
+  after insert or delete or update of organization_id on public.leagues
+  for each row execute function private.leagues_merge_organization_plan();

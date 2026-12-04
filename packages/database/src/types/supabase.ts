@@ -6270,6 +6270,7 @@ export type Database = {
       }
       set_subscription_plan: {
         Args: {
+          p_create_only?: boolean
           p_details?: Json
           p_entity_id: string
           p_entity_type: string

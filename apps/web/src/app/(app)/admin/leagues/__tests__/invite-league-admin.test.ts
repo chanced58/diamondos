@@ -50,6 +50,7 @@ describe('inviteLeagueAdminAction', () => {
       entityId: 'league-1',
       tier: 'pro',
       status: 'active',
+      createOnly: true,
     });
   });
 

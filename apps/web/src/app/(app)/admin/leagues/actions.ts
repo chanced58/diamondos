@@ -184,6 +184,7 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
     entityId: league.id,
     tier,
     status: 'active',
+    createOnly: true,
   });
   if (!plan.ok) {
     await rollbackLeague();
