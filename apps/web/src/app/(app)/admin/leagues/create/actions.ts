@@ -129,8 +129,27 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
     }
   }
 
-  // 3. Add league admin
-  if (leagueAdminUserId) {
+  // 3. Add league admin. An admin of the league's organization already holds a
+  // league_admin seat here: the seat sync made it when the league was inserted
+  // (org_granted), so a second insert would hit league_staff's unique key.
+  const { data: existingSeat, error: seatReadError } = leagueAdminUserId
+    ? await db
+        .from('league_staff')
+        .select('id, org_granted')
+        .eq('league_id', league.id)
+        .eq('user_id', leagueAdminUserId)
+        .maybeSingle()
+    : { data: null, error: null };
+  if (seatReadError) {
+    console.error(
+      `[admin-leagues] league_staff read failed league=${league.id} user=${leagueAdminUserId} actor=${user.id}:`,
+      seatReadError,
+    );
+    await rollbackLeague();
+    return `Staff lookup failed: ${seatReadError.message}`;
+  }
+
+  if (leagueAdminUserId && !existingSeat) {
     const { error: staffError } = await db.from('league_staff').insert({
       league_id: league.id,
       user_id: leagueAdminUserId,

@@ -45,6 +45,51 @@ describe('createLeagueAction', () => {
     expect(callsOn('league_staff', 'insert')).toHaveLength(0);
   });
 
+  describe('when an admin email is given for an existing account', () => {
+    const OWNER = 'owner-1';
+    const profiles = (call: FakeCall) =>
+      call.filters.email ? { data: { id: OWNER } } : { data: { is_platform_admin: true } };
+    const adminForm = () =>
+      form({ name: 'MSBL 18+', organizationId: ORG, adminEmail: 'owner@example.test', adminFirstName: 'Pat', adminLastName: 'Lee' });
+
+    it('should not add a second seat when the person is already admin through the organization', async () => {
+      setup({
+        'user_profiles.select': profiles,
+        'leagues.insert': { data: { id: 'league-1', organization_id: ORG } },
+        'league_staff.select': { data: { id: 'seat-1', org_granted: true } },
+      });
+      await expect(createLeagueAction(null, adminForm())).rejects.toThrow('REDIRECT:/admin/leagues/league-1');
+      expect(callsOn('league_staff', 'select')[0].filters).toMatchObject({ league_id: 'league-1', user_id: OWNER });
+      expect(callsOn('league_staff', 'insert')).toHaveLength(0);
+      expect(callsOn('leagues', 'delete')).toHaveLength(0);
+    });
+
+    it('should add the league admin seat when the person holds none yet', async () => {
+      setup({
+        'user_profiles.select': profiles,
+        'leagues.insert': { data: { id: 'league-1', organization_id: ORG } },
+        'league_staff.select': { data: null },
+      });
+      await expect(createLeagueAction(null, adminForm())).rejects.toThrow('REDIRECT:/admin/leagues/league-1');
+      expect(callsOn('league_staff', 'insert')[0].payload).toMatchObject({
+        league_id: 'league-1',
+        user_id: OWNER,
+        role: 'league_admin',
+      });
+    });
+
+    it('should delete the league and report it when reading the seat fails', async () => {
+      setup({
+        'user_profiles.select': profiles,
+        'leagues.insert': { data: { id: 'league-1', organization_id: ORG } },
+        'league_staff.select': { error: { message: 'read failed' } },
+      });
+      expect(await createLeagueAction(null, adminForm())).toBe('Staff lookup failed: read failed');
+      expect(callsOn('league_staff', 'insert')).toHaveLength(0);
+      expect(callsOn('leagues', 'delete')).toHaveLength(1);
+    });
+  });
+
   it('should put the league in the picked organization and leave scheduling off', async () => {
     await expect(createLeagueAction(null, form({ name: 'Metro League', organizationId: ORG }))).rejects.toThrow('REDIRECT');
     expect(callsOn('leagues', 'insert')[0].payload).toMatchObject({ organization_id: ORG, schedules_games: false });
