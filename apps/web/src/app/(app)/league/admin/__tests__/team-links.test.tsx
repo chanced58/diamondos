@@ -48,7 +48,15 @@ const teams = [
 
 function renderClient(isAdmin: boolean, schedulesGames = true) {
   return render(
-    <LeagueAdminClient leagueId={L} teams={teams} divisions={[]} staff={[]} isAdmin={isAdmin} schedulesGames={schedulesGames} />,
+    <LeagueAdminClient
+      leagueId={L}
+      teams={teams}
+      divisions={[]}
+      staff={[]}
+      isAdmin={isAdmin}
+      schedulesGames={schedulesGames}
+      canChangeScheduling
+    />,
   );
 }
 
@@ -79,6 +87,7 @@ describe('league admin team links', () => {
         teams={teams.map((team) => ({ ...team, isActive: false }))}
         divisions={[]}
         staff={[]}
+        canChangeScheduling
         isAdmin
         schedulesGames
       />,

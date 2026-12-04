@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fakeDb as fakeDbShared } from '../../__tests__/fake-db';
 import { createLeagueManagedTeam, setLeagueSchedulesGames } from '../league-managed-teams';
 
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
@@ -8,10 +9,9 @@ interface FakeOptions {
   role?: 'league_admin' | 'league_manager';
   leagueLevel?: string | null;
   memberError?: { message: string; code?: string } | null;
-  leagueUpdateError?: { message: string; code?: string; hint?: string } | null;
 }
 
-function fakeDb({ role = 'league_admin', leagueLevel = 'college', memberError = null, leagueUpdateError = null }: FakeOptions = {}) {
+function fakeDb({ role = 'league_admin', leagueLevel = 'college', memberError = null }: FakeOptions = {}) {
   const inserts: Array<[string, unknown]> = [];
   const updates: Array<[string, unknown]> = [];
   const deletes: Array<[string, string, unknown]> = [];
@@ -38,9 +38,7 @@ function fakeDb({ role = 'league_admin', leagueLevel = 'college', memberError = 
           const error =
             table === 'league_members' && mode === 'insert'
               ? memberError
-              : table === 'leagues' && mode === 'update'
-                ? leagueUpdateError
-                : null;
+              : null;
           return Promise.resolve({ data: null, error }).then(resolve);
         },
       };
@@ -101,35 +99,44 @@ describe('createLeagueManagedTeam', () => {
 });
 
 describe('setLeagueSchedulesGames', () => {
-  it('should turn the setting on for a league admin', async () => {
-    const { db, updates } = fakeDb();
+  function schedulingDb(seat: boolean, platformAdmin = false) {
+    return fakeDbShared({
+      'leagues.select': { data: { organization_id: 'org-1' } },
+      'user_profiles.select': { data: { is_platform_admin: platformAdmin } },
+      'organization_staff.select': { data: seat ? { id: 'seat-1' } : null },
+    });
+  }
+  const updatesOf = (calls: Array<{ table: string; op: string; payload?: unknown }>) =>
+    calls.filter((c) => c.table === 'leagues' && c.op === 'update').map((c) => c.payload);
+
+  it('should turn the setting on for an organization admin', async () => {
+    const { db, calls } = schedulingDb(true);
+
+    const result = await setLeagueSchedulesGames(db, 'org-admin-1', { leagueId: LEAGUE_ID, schedulesGames: true });
+
+    expect(result).toEqual({ ok: true, data: { schedulesGames: true } });
+    expect(updatesOf(calls)).toEqual([{ schedules_games: true }]);
+  });
+
+  it('should turn the setting off for a platform admin', async () => {
+    const { db, calls } = schedulingDb(false, true);
+
+    const result = await setLeagueSchedulesGames(db, 'platform-1', { leagueId: LEAGUE_ID, schedulesGames: false });
+
+    expect(result).toEqual({ ok: true, data: { schedulesGames: false } });
+    expect(updatesOf(calls)).toEqual([{ schedules_games: false }]);
+  });
+
+  it('should refuse a league admin who has no organization seat', async () => {
+    const { db, calls } = schedulingDb(false);
 
     const result = await setLeagueSchedulesGames(db, 'admin-1', { leagueId: LEAGUE_ID, schedulesGames: true });
 
-    expect(result).toEqual({ ok: true, data: { schedulesGames: true } });
-    expect(updates).toEqual([['leagues', { schedules_games: true }]]);
-  });
-
-  it('should refuse a league manager', async () => {
-    const { db, updates } = fakeDb({ role: 'league_manager' });
-
-    const result = await setLeagueSchedulesGames(db, 'manager-1', { leagueId: LEAGUE_ID, schedulesGames: true });
-
-    expect(result).toMatchObject({ ok: false, code: 'forbidden' });
-    expect(updates).toEqual([]);
-  });
-
-  it('maps the organization rule to conflict when turning scheduled games off', async () => {
-    const { db } = fakeDb({
-      leagueUpdateError: {
-        code: 'P0001',
-        hint: 'organization_league_requires_scheduled_games',
-        message: 'A league in an organization schedules its own games with real teams.',
-      },
+    expect(result).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "Only the organization's admins can change who schedules games.",
     });
-
-    const result = await setLeagueSchedulesGames(db, 'admin-1', { leagueId: LEAGUE_ID, schedulesGames: false });
-
-    expect(result).toEqual({ ok: false, code: 'conflict', error: 'A league in an organization always schedules its own games.' });
+    expect(updatesOf(calls)).toEqual([]);
   });
 });

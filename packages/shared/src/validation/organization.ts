@@ -44,7 +44,7 @@ export const updateOrganizationInputSchema = z.object({
 });
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInputSchema>;
 
-export const createOrganizationLeagueInputSchema = z.object({ organizationId: uuid, name });
+export const createOrganizationLeagueInputSchema = z.object({ organizationId: uuid, name, schedulesGames: z.boolean().default(false) });
 export type CreateOrganizationLeagueInput = z.infer<typeof createOrganizationLeagueInputSchema>;
 
 export const addOrganizationAdminInputSchema = z.object({
@@ -80,6 +80,7 @@ export type OrganizationOverview = {
     leagueType: string | null;
     currentSeason: string | null;
     setupCompleted: boolean;
+    schedulesGames: boolean;
     teamCount: number;
   }>;
   admins: Array<{

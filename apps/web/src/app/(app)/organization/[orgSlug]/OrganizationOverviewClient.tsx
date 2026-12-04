@@ -14,6 +14,7 @@ import {
   createOrganizationLeagueAction,
   deactivateOrganizationFieldAction,
   removeOrganizationAdminAction,
+  setOrganizationLeagueSchedulesGamesAction,
   updateOrganizationAction,
   updateOrganizationFieldAction,
 } from './actions';
@@ -51,6 +52,7 @@ export function OrganizationOverviewClient({
   const [stateCode, setStateCode] = useState(organization.stateCode ?? '');
   const [logoUrl, setLogoUrl] = useState(organization.logoUrl ?? '');
   const [leagueName, setLeagueName] = useState('');
+  const [newLeagueSchedulesGames, setNewLeagueSchedulesGames] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminFirstName, setAdminFirstName] = useState('');
   const [adminLastName, setAdminLastName] = useState('');
@@ -110,12 +112,29 @@ export function OrganizationOverviewClient({
     startTransition(async () => {
       try {
         // On success the action redirects to the setup wizard and never returns.
-        const result = await createOrganizationLeagueAction(orgSlug, { organizationId, name: leagueName });
+        const result = await createOrganizationLeagueAction(orgSlug, {
+          organizationId,
+          name: leagueName,
+          schedulesGames: newLeagueSchedulesGames,
+        });
         if (result?.error) setError(result.error);
       } catch (thrown) {
         // A redirect from the action is navigation, not a failure.
         if (isRedirect(thrown)) return;
         logActionFailure('add league', organizationId, thrown);
+        setError('Something went wrong. Please try again.');
+      }
+    });
+  }
+
+  function handleToggleSchedulesGames(leagueId: string, schedulesGames: boolean): void {
+    begin();
+    startTransition(async () => {
+      try {
+        const result = await setOrganizationLeagueSchedulesGamesAction(orgSlug, { leagueId, schedulesGames });
+        if (result.error) setError(result.error);
+      } catch (thrown) {
+        logActionFailure('set schedules games', organizationId, thrown);
         setError('Something went wrong. Please try again.');
       }
     });
@@ -230,6 +249,17 @@ export function OrganizationOverviewClient({
                       {` · ${league.teamCount} ${league.teamCount === 1 ? 'team' : 'teams'}`}
                     </p>
                   </div>
+                  <label className="flex items-center gap-2 text-xs text-gray-700 shrink-0">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={league.schedulesGames}
+                      disabled={isPending}
+                      onChange={(e) => handleToggleSchedulesGames(league.id, e.target.checked)}
+                      className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                    />
+                    <span>Schedules games</span>
+                  </label>
                   {league.setupCompleted ? (
                     <button
                       type="button"
@@ -262,6 +292,16 @@ export function OrganizationOverviewClient({
                 className={INPUT}
               />
             </div>
+            <label className="flex items-center gap-2 text-xs text-gray-700 pb-2">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={newLeagueSchedulesGames}
+                onChange={(e) => setNewLeagueSchedulesGames(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+              />
+              <span>Schedules games</span>
+            </label>
             <button type="submit" disabled={isPending} className={PRIMARY_BUTTON}>Add league</button>
           </form>
         </div>

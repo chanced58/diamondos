@@ -34,8 +34,8 @@ describe('loadOrganizationOverview', () => {
       'organizations.select': { data: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball', logo_url: null, state_code: 'CA' } },
       'leagues.select': {
         data: [
-          { id: LEAGUE_ID, name: 'Adult A', slug: 'adult-a', league_type: 'adult', current_season: '2026', setup_completed_at: '2026-01-01' },
-          { id: 'l2', name: 'Adult B', slug: 'adult-b', league_type: null, current_season: null, setup_completed_at: null },
+          { id: LEAGUE_ID, name: 'Adult A', slug: 'adult-a', league_type: 'adult', current_season: '2026', setup_completed_at: '2026-01-01', schedules_games: true },
+          { id: 'l2', name: 'Adult B', slug: 'adult-b', league_type: null, current_season: null, setup_completed_at: null, schedules_games: false },
         ],
       },
       'league_members.select': { data: [{ league_id: LEAGUE_ID, team_id: 't1' }, { league_id: LEAGUE_ID, team_id: 't2' }, { league_id: LEAGUE_ID, team_id: null }] },
@@ -52,8 +52,8 @@ describe('loadOrganizationOverview', () => {
       data: {
         organization: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball', logoUrl: null, stateCode: 'CA' },
         leagues: [
-          { id: LEAGUE_ID, name: 'Adult A', slug: 'adult-a', leagueType: 'adult', currentSeason: '2026', setupCompleted: true, teamCount: 2 },
-          { id: 'l2', name: 'Adult B', slug: 'adult-b', leagueType: null, currentSeason: null, setupCompleted: false, teamCount: 0 },
+          { id: LEAGUE_ID, name: 'Adult A', slug: 'adult-a', leagueType: 'adult', currentSeason: '2026', setupCompleted: true, schedulesGames: true, teamCount: 2 },
+          { id: 'l2', name: 'Adult B', slug: 'adult-b', leagueType: null, currentSeason: null, setupCompleted: false, schedulesGames: false, teamCount: 0 },
         ],
         admins: [
           { staffId: 's2', userId: 'u2', name: 'ann@example.com', email: 'ann@example.com', isSelf: false },
@@ -97,14 +97,13 @@ describe('createOrganizationLeague', () => {
     'leagues.insert': { data: { id: LEAGUE_ID } },
   };
 
-  it('creates a league that schedules games and inserts no league_staff row', async () => {
+  it('creates a league that does not schedule games unless asked, and inserts no league_staff row', async () => {
     const { db, insertedInto } = orgDb({ ...base, 'league_channels.insert': { data: null } });
 
     const result = await createOrganizationLeague(db, ACTOR, { organizationId: ORG_ID, name: 'Adult A' });
 
     expect(result).toEqual({ ok: true, data: { leagueId: LEAGUE_ID } });
-    expect(insertedInto('leagues')[0]).toMatchObject({ organization_id: ORG_ID, schedules_games: true });
-    expect(insertedInto('leagues')[0]).toEqual({ name: 'Adult A', organization_id: ORG_ID, schedules_games: true, state_code: 'CA', created_by: ACTOR });
+    expect(insertedInto('leagues')[0]).toEqual({ name: 'Adult A', organization_id: ORG_ID, schedules_games: false, state_code: 'CA', created_by: ACTOR });
     expect(insertedInto('league_staff')).toEqual([]);
     expect(insertedInto('league_channels')).toEqual([
       {
@@ -115,6 +114,14 @@ describe('createOrganizationLeague', () => {
         created_by: ACTOR,
       },
     ]);
+  });
+
+  it('creates a league that schedules games when asked', async () => {
+    const { db, insertedInto } = orgDb({ ...base, 'league_channels.insert': { data: null } });
+
+    await createOrganizationLeague(db, ACTOR, { organizationId: ORG_ID, name: 'Adult A', schedulesGames: true });
+
+    expect(insertedInto('leagues')[0]).toMatchObject({ schedules_games: true });
   });
 
   it('removes the league when its announcement channel cannot be created', async () => {

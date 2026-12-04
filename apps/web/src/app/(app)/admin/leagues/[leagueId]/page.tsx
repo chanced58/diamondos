@@ -79,6 +79,7 @@ export default async function PlatformAdminLeagueDetailPage({
 
       <LeagueAdminClient
         leagueId={leagueId}
+        canChangeScheduling
         leagueName={league.name}
         leagueDescription={league.description}
         teams={teams.map((t) => ({

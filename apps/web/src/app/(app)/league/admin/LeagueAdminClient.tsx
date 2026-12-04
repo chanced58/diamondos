@@ -65,6 +65,8 @@ interface LeagueAdminClientProps {
   isAdmin: boolean;
   scoringSettings?: unknown;
   schedulesGames?: boolean;
+  /** Only organization and platform admins change who schedules games. */
+  canChangeScheduling: boolean;
   pitchRuleOptions?: Array<{ id: string; label: string }>;
   availableTeams?: AvailableTeam[];
   availableOpponentTeams?: AvailableOpponentTeam[];
@@ -80,6 +82,7 @@ export function LeagueAdminClient({
   isAdmin,
   scoringSettings,
   schedulesGames = false,
+  canChangeScheduling,
   pitchRuleOptions,
   availableTeams,
   availableOpponentTeams,
@@ -431,7 +434,7 @@ export function LeagueAdminClient({
                 type="checkbox"
                 role="switch"
                 checked={schedulesGames}
-                disabled={saving}
+                disabled={saving || !canChangeScheduling}
                 onChange={(e) => handleToggleSchedulesGames(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
               />
@@ -440,6 +443,9 @@ export function LeagueAdminClient({
                 <span className="block text-xs text-gray-500">
                   The league creates and scores games between its teams; both teams share one game.
                 </span>
+                {!canChangeScheduling && (
+                  <span className="block text-xs text-gray-500">Set by your organization's admins.</span>
+                )}
               </span>
             </label>
           </div>
