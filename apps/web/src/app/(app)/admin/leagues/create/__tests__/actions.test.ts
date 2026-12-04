@@ -69,4 +69,16 @@ describe('createLeagueAction', () => {
     expect(orgDelete).toBeGreaterThan(leagueDelete);
     expect(mockDb.calls[orgDelete].filters).toEqual({ id: 'auto-org', auto_created: true });
   });
+
+  it('should keep a picked organization when a later step fails, even an automatic one', async () => {
+    setup({
+      'leagues.insert': { data: { id: 'league-1', organization_id: ORG } },
+      'league_channels.insert': { error: { message: 'boom' } },
+    });
+    expect(await createLeagueAction(null, form({ name: 'Metro League', organizationId: ORG }))).toBe(
+      'Channel insert failed: boom',
+    );
+    expect(callsOn('leagues', 'delete')).toHaveLength(1);
+    expect(callsOn('organizations', 'delete')).toHaveLength(0);
+  });
 });

@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 
 import { useFormState, useFormStatus } from 'react-dom';
 import { createLeagueAction } from '@/app/(app)/admin/leagues/create/actions';
+import { SCHEDULES_GAMES_TRADE_OFF } from '@/lib/league-admin/schedules-games-copy';
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -95,6 +96,7 @@ export function CreateLeagueForm({
           <span className="block text-xs text-gray-500">
             The league creates and scores games between its teams; both teams share one game.
           </span>
+          <span className="block text-xs text-gray-500">{SCHEDULES_GAMES_TRADE_OFF}</span>
         </span>
       </label>
 

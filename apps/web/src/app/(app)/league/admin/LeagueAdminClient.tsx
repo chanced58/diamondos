@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createBrowserClient } from '@/lib/supabase/client';
 import { LeagueScoringSettingsForm } from './LeagueScoringSettingsForm';
+import { SCHEDULES_GAMES_TRADE_OFF, confirmSchedulesGamesChange } from '@/lib/league-admin/schedules-games-copy';
 import {
   addLeagueDivisionAction,
   createLeagueManagedTeamAction,
@@ -263,6 +264,7 @@ export function LeagueAdminClient({
   }
 
   async function handleToggleSchedulesGames(next: boolean) {
+    if (!confirmSchedulesGamesChange(next, initialName ?? 'this league')) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -443,6 +445,7 @@ export function LeagueAdminClient({
                 <span className="block text-xs text-gray-500">
                   The league creates and scores games between its teams; both teams share one game.
                 </span>
+                <span className="block text-xs text-gray-500">{SCHEDULES_GAMES_TRADE_OFF}</span>
                 {!canChangeScheduling && (
                   <span className="block text-xs text-gray-500">Set by your organization's admins.</span>
                 )}

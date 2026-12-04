@@ -87,6 +87,45 @@ describe('loadLeagueInOrganization', () => {
   });
 });
 
+describe('loadLeagueRoster', () => {
+  it('is not_found when the opponent team is not an active member of the league', async () => {
+    const { db, calls } = fakeDb({
+      'user_profiles.select': admin,
+      'leagues.select': { data: { id: LEAGUE, name: 'North', schedules_games: false } },
+      'league_members.select': { data: [] },
+    });
+
+    const result = await loadLeagueRoster(db, ACTOR, ORG, LEAGUE, 'opp-1');
+
+    expect(result).toMatchObject({ ok: false, code: 'not_found' });
+    expect(calls.find((call) => call.table === 'league_members')?.filters).toEqual({
+      league_id: LEAGUE,
+      opponent_team_id: 'opp-1',
+      is_active: true,
+    });
+    expect(calls.some((call) => call.table === 'opponent_players')).toBe(false);
+  });
+
+  it('lists the roster of a member opponent team the league does not own', async () => {
+    const { db, calls } = fakeDb({
+      'user_profiles.select': admin,
+      'leagues.select': { data: { id: LEAGUE, name: 'North', schedules_games: false } },
+      'league_members.select': { data: [{ id: 'member-1' }] },
+      'opponent_teams.select': { data: { id: 'opp-1', name: 'Aces' } },
+      'opponent_players.select': { data: [{ id: 'op-1', first_name: 'Sam', last_name: 'Ace', jersey_number: '7' }] },
+    });
+
+    const result = await loadLeagueRoster(db, ACTOR, ORG, LEAGUE, 'opp-1');
+
+    expect(result).toEqual({
+      ok: true,
+      data: { team: { id: 'opp-1', name: 'Aces' }, roster: [{ id: 'op-1', name: 'Sam Ace', jerseyNumber: '7' }] },
+    });
+    expect(calls.find((call) => call.table === 'opponent_teams')?.filters).toEqual({ id: 'opp-1' });
+    expect(calls.find((call) => call.table === 'leagues')?.filters).toMatchObject({ id: LEAGUE, organization_id: ORG });
+  });
+});
+
 describe('loadTeamDetail', () => {
   it('is not_found with a league scope when the team is not a member of that league', async () => {
     const { db, calls } = fakeDb({
@@ -179,6 +218,34 @@ describe('listOrganizationPlayers', () => {
     expect(result.ok && result.data.rows).toHaveLength(100);
     expect(result.ok && result.data.rows[0].name).toBe('Pat L0100');
     expect(result.ok && result.data.rows[99].name).toBe('Pat L0199');
+  });
+
+  it('shows the last page for a page past the end', async () => {
+    const { db } = organizationDb(150);
+
+    const result = await listOrganizationPlayers(db, ACTOR, { organizationId: ORG, page: 9 });
+
+    expect(result.ok && result.data.page).toBe(2);
+    expect(result.ok && result.data.rows.map((row) => row.name)[0]).toBe('Pat L0100');
+    expect(result.ok && result.data.rows).toHaveLength(50);
+  });
+
+  it('shows page 1 with no rows when nothing matches, whatever page was asked for', async () => {
+    const { db } = organizationDb(0);
+
+    const result = await listOrganizationPlayers(db, ACTOR, { organizationId: ORG, page: 4 });
+
+    expect(result).toMatchObject({ ok: true, data: { page: 1, total: 0, rows: [] } });
+  });
+
+  it('pages league registrations in a unique order', async () => {
+    const { db, calls } = organizationDb(3);
+
+    await listOrganizationPlayers(db, ACTOR, { organizationId: ORG });
+
+    const registrationReads = calls.filter((call) => call.table === 'league_players');
+    expect(registrationReads.length).toBeGreaterThan(0);
+    for (const read of registrationReads) expect(read.orders).toEqual(['league_id', 'player_id']);
   });
 
   it('filters by status and search', async () => {

@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { setLeagueSchedulesGamesAction } from '@/app/(app)/league/admin/actions';
+import { SCHEDULES_GAMES_TRADE_OFF, confirmSchedulesGamesChange } from '@/lib/league-admin/schedules-games-copy';
 
 /** A league's "League schedules games" switch, on the platform admin organization page. */
 export function SchedulingSwitch({
@@ -20,6 +21,7 @@ export function SchedulingSwitch({
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(next: boolean): Promise<void> {
+    if (!confirmSchedulesGamesChange(next, leagueName)) return;
     setSaving(true);
     setError(null);
     try {
@@ -29,6 +31,9 @@ export function SchedulingSwitch({
         return;
       }
       router.refresh();
+    } catch (thrown) {
+      console.error(`[admin-organizations] set schedules games failed league=${leagueId}:`, thrown);
+      setError('Something went wrong. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -48,6 +53,7 @@ export function SchedulingSwitch({
         />
         League schedules games
       </label>
+      <p className="mt-1 text-xs text-gray-500">{SCHEDULES_GAMES_TRADE_OFF}</p>
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </div>
   );

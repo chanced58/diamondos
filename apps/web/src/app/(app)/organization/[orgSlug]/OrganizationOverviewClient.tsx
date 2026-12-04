@@ -8,6 +8,7 @@ import type { OrganizationOverview } from '@baseball/shared';
 import type { PlayingField } from '@/lib/services/playing-fields/playing-fields';
 import { FieldList } from '@/components/fields/FieldList';
 import { setActiveLeagueAction } from '@/lib/league-admin/active-league-actions';
+import { SCHEDULES_GAMES_TRADE_OFF, confirmSchedulesGamesChange } from '@/lib/league-admin/schedules-games-copy';
 import {
   addOrganizationAdminAction,
   createOrganizationFieldAction,
@@ -127,7 +128,8 @@ export function OrganizationOverviewClient({
     });
   }
 
-  function handleToggleSchedulesGames(leagueId: string, schedulesGames: boolean): void {
+  function handleToggleSchedulesGames(leagueId: string, switchedLeagueName: string, schedulesGames: boolean): void {
+    if (!confirmSchedulesGamesChange(schedulesGames, switchedLeagueName)) return;
     begin();
     startTransition(async () => {
       try {
@@ -233,6 +235,7 @@ export function OrganizationOverviewClient({
       <section className={CARD}>
         <div className={CARD_HEADER}>
           <h2 className="font-semibold text-gray-900">Leagues</h2>
+          <p className="text-xs text-gray-500">Schedules games: {SCHEDULES_GAMES_TRADE_OFF}</p>
         </div>
         <div className="p-6 space-y-4">
           {leagues.length === 0 ? (
@@ -255,7 +258,7 @@ export function OrganizationOverviewClient({
                       role="switch"
                       checked={league.schedulesGames}
                       disabled={isPending}
-                      onChange={(e) => handleToggleSchedulesGames(league.id, e.target.checked)}
+                      onChange={(e) => handleToggleSchedulesGames(league.id, league.name, e.target.checked)}
                       className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                     />
                     <span>Schedules games</span>

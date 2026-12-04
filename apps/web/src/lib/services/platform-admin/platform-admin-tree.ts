@@ -113,7 +113,15 @@ async function readAssignmentInput(db: SupabaseClient, leagues: LeagueRef[]) {
         .range(from, to),
     ),
     readByIds<{ player_id: string; league_id: string }>(leagueIds, (chunk, from, to) =>
-      db.from('league_players').select('player_id, league_id').in('league_id', chunk).order('player_id').range(from, to),
+      // The primary key (league_id, player_id): a player is in several leagues,
+      // so player_id alone would let pages repeat or skip rows.
+      db
+        .from('league_players')
+        .select('player_id, league_id')
+        .in('league_id', chunk)
+        .order('league_id')
+        .order('player_id')
+        .range(from, to),
     ),
   ]);
 
@@ -493,12 +501,9 @@ export async function loadLeagueRoster(
     if (!league || !(await isActiveLeagueMember(db, leagueId, 'opponent_team_id', opponentTeamId))) {
       return serviceError('not_found', 'Team not found.');
     }
-    const { data: team, error } = await db
-      .from('opponent_teams')
-      .select('id, name')
-      .eq('id', opponentTeamId)
-      .eq('league_id', leagueId)
-      .maybeSingle();
+    // Any opponent team that is an active member of the league, as the league
+    // page lists them, not only one the league owns.
+    const { data: team, error } = await db.from('opponent_teams').select('id, name').eq('id', opponentTeamId).maybeSingle();
     if (error) throw new ReadFailure(error);
     if (!team) return serviceError('not_found', 'Team not found.');
 
@@ -548,8 +553,15 @@ export async function listOrganizationPlayers(
         (!input.status || (input.status === 'assigned') === (row.teamId !== null)) &&
         (!needle || row.name.toLowerCase().includes(needle)),
     );
-    const start = (page - 1) * PLAYER_PAGE_SIZE;
-    return serviceOk({ rows: matching.slice(start, start + PLAYER_PAGE_SIZE), total: matching.length, page, pageSize: PLAYER_PAGE_SIZE });
+    // A page past the end (an old link, a narrower filter) shows the last page.
+    const shownPage = Math.min(page, Math.max(1, Math.ceil(matching.length / PLAYER_PAGE_SIZE)));
+    const start = (shownPage - 1) * PLAYER_PAGE_SIZE;
+    return serviceOk({
+      rows: matching.slice(start, start + PLAYER_PAGE_SIZE),
+      total: matching.length,
+      page: shownPage,
+      pageSize: PLAYER_PAGE_SIZE,
+    });
   } catch (error) {
     return failed('listOrganizationPlayers', `organization=${input.organizationId}`, actorUserId, error);
   }

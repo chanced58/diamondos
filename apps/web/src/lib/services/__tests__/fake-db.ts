@@ -17,6 +17,8 @@ export interface FakeCall {
   payload?: unknown;
   /** The `.range(from, to)` a paged read asked for, when it asked for one. */
   range?: [number, number];
+  /** The columns of the `.order()` calls, in call order, when there were any. */
+  orders?: string[];
 }
 export type FakeResult = { data?: unknown; error?: unknown; count?: number };
 export type FakeResultFor = (call: FakeCall) => FakeResult;
@@ -71,7 +73,7 @@ export function fakeDb(
         // A PostgREST `or` expression records as-is under `or`.
         or: (expression: string) => { call.filters.or = expression; return builder; },
         not: () => builder,
-        order: () => builder,
+        order: (col: string) => { (call.orders ??= []).push(col); return builder; },
         limit: () => builder,
         range: (from: number, to: number) => { call.range = [from, to]; return builder; },
         single: resolve,

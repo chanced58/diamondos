@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { APP_TIERS } from '@baseball/shared';
 import { inviteLeagueAdminAction } from '../leagues/actions';
+import { SCHEDULES_GAMES_TRADE_OFF } from '@/lib/league-admin/schedules-games-copy';
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -106,6 +107,7 @@ export function InviteLeagueAdminForm(): JSX.Element {
             <span className="block text-xs text-gray-500">
               The league creates and scores games between its teams; both teams share one game.
             </span>
+            <span className="block text-xs text-gray-500">{SCHEDULES_GAMES_TRADE_OFF}</span>
           </span>
         </label>
         <SubmitButton />

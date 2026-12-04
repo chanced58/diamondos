@@ -70,8 +70,9 @@ export async function createLeagueAction(_prevState: string | null | undefined, 
       { step: 'league_channels', result: await db.from('league_channels').delete().eq('league_id', league.id) },
       { step: 'leagues', result: await db.from('leagues').delete().eq('id', league.id) },
     ];
-    // The trigger gave a league created with no organization an automatic one; drop it when nothing else uses it.
-    if (league.organization_id) {
+    // The trigger gave a league created with no organization an automatic one;
+    // drop it then. A picked organization stays, even an automatic one.
+    if (!organizationId && league.organization_id) {
       steps.push({
         step: 'organizations',
         result: await db.from('organizations').delete().eq('id', league.organization_id).eq('auto_created', true),
