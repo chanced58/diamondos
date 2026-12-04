@@ -10,12 +10,18 @@ function normalizeTier(dbTier: string): AppTier {
   return 'free';
 }
 
+const APP_TIER_ORDER: AppTier[] = ['free', 'starter', 'pro'];
+
+function higherAppTier(a: AppTier, b: AppTier): AppTier {
+  return APP_TIER_ORDER.indexOf(a) >= APP_TIER_ORDER.indexOf(b) ? a : b;
+}
+
 /**
  * Resolves the effective subscription tier for a team.
  *
  * Resolution order:
  * 1. Direct team subscription (active/trial)
- * 2. League subscription inheritance (if team belongs to a league)
+ * 2. The team's league's plan: the higher of the league's and its organization's
  * 3. Default → 'free'
  */
 export async function resolveEffectiveTier(
@@ -34,7 +40,7 @@ export async function resolveEffectiveTier(
 
   if (teamSub?.tier) return normalizeTier(teamSub.tier);
 
-  // 2. Check league subscription inheritance
+  // 2. The team's league: the higher of the league's plan and its organization's
   const { data: leagueMember } = await supabase
     .from('league_members')
     .select('league_id')
@@ -52,7 +58,30 @@ export async function resolveEffectiveTier(
       .in('status', ['active', 'trial'])
       .limit(1)
       .maybeSingle();
-    if (leagueSub?.tier) return normalizeTier(leagueSub.tier);
+
+    const { data: league } = await supabase
+      .from('leagues')
+      .select('organization_id')
+      .eq('id', leagueMember.league_id)
+      .maybeSingle();
+
+    let organizationSub: { tier: string } | null = null;
+    if (league?.organization_id) {
+      const { data } = await supabase
+        .from('subscriptions')
+        .select('tier')
+        .eq('entity_type', 'organization')
+        .eq('organization_id', league.organization_id)
+        .in('status', ['active', 'trial'])
+        .limit(1)
+        .maybeSingle();
+      organizationSub = data;
+    }
+
+    return higherAppTier(
+      leagueSub?.tier ? normalizeTier(leagueSub.tier) : 'free',
+      organizationSub?.tier ? normalizeTier(organizationSub.tier) : 'free',
+    );
   }
 
   // 3. Default
