@@ -3,6 +3,7 @@ import { createClient, type EmailOtpType } from '@supabase/supabase-js';
 import { type NextRequest, NextResponse } from 'next/server';
 import { processInvite } from '@/lib/auth/process-invite';
 import { getAppOrigin } from '@/lib/auth/app-url';
+import { ACTIVE_TEAM_COOKIE, isPlatformAdmin } from '@/lib/auth/platform-admin-landing';
 
 /**
  * Server-side auth callback route handler.
@@ -129,6 +130,14 @@ export async function GET(request: NextRequest) {
 
   if (user) {
     await processInvite(user, { teamId, role, playerId, playersParam });
+
+    // A platform admin starts outside any team; the dashboard then sends them
+    // to /admin. Deep links in `next` are untouched.
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (serviceKey) {
+      const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey);
+      if (await isPlatformAdmin(db, user.id)) response.cookies.delete(ACTIVE_TEAM_COOKIE);
+    }
   }
 
   // --- Provision Player Pro profile on first login ---

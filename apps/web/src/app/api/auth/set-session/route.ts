@@ -1,7 +1,9 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { processInvite } from '@/lib/auth/process-invite';
+import { createClient } from '@supabase/supabase-js';
 import { getAppOrigin } from '@/lib/auth/app-url';
+import { ACTIVE_TEAM_COOKIE, isPlatformAdmin } from '@/lib/auth/platform-admin-landing';
 
 /**
  * Accepts an access/refresh token pair extracted from an implicit-flow URL
@@ -88,6 +90,12 @@ export async function POST(request: NextRequest) {
       playerId: typeof body.player === 'string' ? body.player : null,
       playersParam: typeof body.players === 'string' ? body.players : null,
     });
+
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (serviceKey) {
+      const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey);
+      if (await isPlatformAdmin(db, user.id)) response.cookies.delete(ACTIVE_TEAM_COOKIE);
+    }
   }
 
   return response;
