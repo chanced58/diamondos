@@ -1,4 +1,4 @@
-import { attachLeague, createOrganization, detachLeague, listOrganizations } from '../platform-organizations';
+import { createOrganization, listOrganizations, moveLeague } from '../platform-organizations';
 import type { FakeCall, FakeResult } from '../../__tests__/fake-db';
 import { ACTOR, LEAGUE_ID, ORG_ID, orgDb } from './helpers';
 
@@ -129,118 +129,67 @@ describe('listOrganizations', () => {
   });
 });
 
-describe('attachLeague', () => {
-  const input = { organizationId: ORG_ID, leagueId: LEAGUE_ID };
+describe('moveLeague', () => {
+  const input = { leagueId: LEAGUE_ID, organizationId: ORG_ID };
+  const rpcError = (hint: string, code = 'P0001') => ({ code, hint, message: hint });
 
-  it('moves the league into the organization', async () => {
-    const { db, updatedIn } = orgDb({
-      'user_profiles.select': profiles(),
-      'organizations.select': { data: { id: ORG_ID } },
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: null } },
-      'leagues.update': { data: [{ id: LEAGUE_ID }] },
-    });
-
-    expect(await attachLeague(db, ACTOR, input)).toEqual({ ok: true, data: { leagueId: LEAGUE_ID } });
-    expect(updatedIn('leagues')).toEqual([{ payload: { organization_id: ORG_ID }, filters: { id: LEAGUE_ID, 'organization_id is': null } }]);
+  it('refuses a non-platform-admin without calling the database function', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles({ isPlatformAdmin: false }) });
+    expect(await moveLeague(db, ACTOR, input)).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('answers conflict when the league does not schedule its own games', async () => {
-    const { db } = orgDb({
-      'user_profiles.select': profiles(),
-      'organizations.select': { data: { id: ORG_ID } },
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: null } },
-      'leagues.update': {
-        error: { code: 'P0001', hint: 'organization_league_requires_scheduled_games', message: 'A league in an organization schedules its own games with real teams.' },
-      },
-    });
+  it('moves the league and returns the organization it landed in', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValue({ data: ORG_ID, error: null });
 
-    expect(await attachLeague(db, ACTOR, input)).toEqual({
+    expect(await moveLeague(db, ACTOR, input)).toEqual({ ok: true, data: { leagueId: LEAGUE_ID, organizationId: ORG_ID } });
+    expect(rpc).toHaveBeenCalledWith('move_league_to_organization', { p_league_id: LEAGUE_ID, p_organization_id: ORG_ID });
+  });
+
+  it('passes a null organization to make the league its own', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValue({ data: 'new-org', error: null });
+
+    expect(await moveLeague(db, ACTOR, { leagueId: LEAGUE_ID, organizationId: null })).toEqual({
+      ok: true,
+      data: { leagueId: LEAGUE_ID, organizationId: 'new-org' },
+    });
+    expect(rpc).toHaveBeenCalledWith('move_league_to_organization', { p_league_id: LEAGUE_ID, p_organization_id: null });
+  });
+
+  it.each([
+    ['league_has_games_on_organization_fields', 'conflict', "This league has scheduled games on the organization's fields. Move or cancel them first."],
+    ['last_league_admin', 'conflict', 'Give the league its own league admin before moving it.'],
+    ['league_not_found', 'not_found', 'League not found.'],
+    ['organization_not_found', 'not_found', 'Organization not found.'],
+  ])('maps %s to %s', async (hint, code, error) => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValue({ data: null, error: rpcError(hint) });
+    expect(await moveLeague(db, ACTOR, input)).toEqual({ ok: false, code, error });
+  });
+
+  it.each(['40001', '40P01'])('answers conflict for concurrent write %s', async (code) => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValue({ data: null, error: { code, message: 'deadlock' } });
+    expect(await moveLeague(db, ACTOR, input)).toMatchObject({
       ok: false,
       code: 'conflict',
-      error: 'This league has to schedule its own games with real teams before it can join an organization.',
+      error: 'Someone else changed this at the same time. Try again.',
     });
   });
 
-  it('answers conflict when the league is already in another organization', async () => {
-    const { db, updatedIn } = orgDb({
-      'user_profiles.select': profiles(),
-      'organizations.select': { data: { id: ORG_ID } },
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: 'other-org' } },
-    });
-
-    expect(await attachLeague(db, ACTOR, input)).toEqual({ ok: false, code: 'conflict', error: 'This league is already in an organization.' });
-    expect(updatedIn('leagues')).toEqual([]);
+  it('answers failed for anything else', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValue({ data: null, error: { code: 'XX000', message: 'boom' } });
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await moveLeague(db, ACTOR, input)).toMatchObject({ ok: false, code: 'failed' });
+    consoleError.mockRestore();
   });
 
-  it('answers not_found for an unknown league or organization', async () => {
-    const noLeague = orgDb({
-      'user_profiles.select': profiles(),
-      'organizations.select': { data: { id: ORG_ID } },
-      'leagues.select': { data: null },
-    });
-    expect(await attachLeague(noLeague.db, ACTOR, input)).toMatchObject({ code: 'not_found' });
-
-    const noOrg = orgDb({ 'user_profiles.select': profiles(), 'organizations.select': { data: null } });
-    expect(await attachLeague(noOrg.db, ACTOR, input)).toMatchObject({ code: 'not_found' });
-  });
-});
-
-describe('detachLeague', () => {
-  it('takes the league out of its organization', async () => {
-    const { db, updatedIn } = orgDb({
-      'user_profiles.select': profiles(),
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: ORG_ID } },
-      'leagues.update': { data: [{ id: LEAGUE_ID }] },
-    });
-
-    expect(await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID })).toEqual({ ok: true, data: { leagueId: LEAGUE_ID } });
-    expect(updatedIn('leagues')).toEqual([{ payload: { organization_id: null }, filters: { id: LEAGUE_ID, organization_id: ORG_ID } }]);
-  });
-
-  it('answers conflict when the league moved to another organization since it was read', async () => {
-    const { db } = orgDb({
-      'user_profiles.select': profiles(),
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: ORG_ID } },
-      'leagues.update': { data: [] },
-    });
-
-    expect(await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID })).toEqual({
-      ok: false,
-      code: 'conflict',
-      error: 'This league changed. Refresh and try again.',
-    });
-  });
-
-  it('answers conflict when detaching would leave the league without an admin', async () => {
-    const { db } = orgDb({
-      'user_profiles.select': profiles(),
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: ORG_ID } },
-      'leagues.update': { error: { code: 'P0001', hint: 'last_league_admin', message: 'A league must keep at least one league admin.' } },
-    });
-
-    const result = await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID });
-
-    expect(result).toEqual({ ok: false, code: 'conflict', error: 'Give the league its own league admin before removing it from the organization.' });
-  });
-
-  it('answers conflict when the league has scheduled games on the organization fields', async () => {
-    const { db } = orgDb({
-      'user_profiles.select': profiles(),
-      'leagues.select': { data: { id: LEAGUE_ID, organization_id: ORG_ID } },
-      'leagues.update': { error: { code: 'P0001', hint: 'league_has_games_on_organization_fields', message: 'games on fields' } },
-    });
-
-    const result = await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID });
-
-    expect(result).toEqual({
-      ok: false,
-      code: 'conflict',
-      error: "This league has scheduled games on the organization's fields. Move or cancel them first.",
-    });
-  });
-
-  it('refuses a non-platform-admin', async () => {
-    const { db } = orgDb({ 'user_profiles.select': profiles({ isPlatformAdmin: false }) });
-    expect(await detachLeague(db, ACTOR, { leagueId: LEAGUE_ID })).toMatchObject({ ok: false, code: 'forbidden' });
+  it('answers invalid for a malformed league id', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    expect(await moveLeague(db, ACTOR, { leagueId: 'x', organizationId: ORG_ID })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

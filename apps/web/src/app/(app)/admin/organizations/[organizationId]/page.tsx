@@ -5,7 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getLeaguesForOrganization } from '@baseball/database';
-import { AttachLeagueForm, DetachLeagueForm } from './league-controls';
+import { AddExistingLeagueForm, MoveLeagueForm } from './league-controls';
 
 export const metadata: Metadata = { title: 'Organization — Platform Admin' };
 
@@ -46,14 +46,19 @@ export default async function PlatformAdminOrganizationPage({
   }
   if (!organization) notFound();
 
-  const [leagues, unattachedRead] = await Promise.all([
+  const [leagues, otherLeaguesRead, organizationsRead] = await Promise.all([
     getLeaguesForOrganization(db, organization.id),
-    db.from('leagues').select('id, name').is('organization_id', null).order('name'),
+    db.from('leagues').select('id, name').neq('organization_id', organization.id).order('name'),
+    db.from('organizations').select('id, name').neq('id', organization.id).order('name'),
   ]);
-  if (unattachedRead.error) {
-    console.error(`[admin-organizations] unattached leagues read failed organization=${organization.id}:`, unattachedRead.error);
+  if (otherLeaguesRead.error) {
+    console.error(`[admin-organizations] other leagues read failed organization=${organization.id}:`, otherLeaguesRead.error);
   }
-  const unattached = (unattachedRead.data ?? []) as Array<{ id: string; name: string }>;
+  if (organizationsRead.error) {
+    console.error(`[admin-organizations] other organizations read failed organization=${organization.id}:`, organizationsRead.error);
+  }
+  const otherLeagues = (otherLeaguesRead.data ?? []) as Array<{ id: string; name: string }>;
+  const otherOrganizations = (organizationsRead.data ?? []) as Array<{ id: string; name: string }>;
 
   return (
     <div className="p-8 max-w-4xl">
@@ -75,10 +80,11 @@ export default async function PlatformAdminOrganizationPage({
               <Link href={`/admin/leagues/${league.id}`} className="font-medium text-gray-900 hover:underline">
                 {league.name}
               </Link>
-              <DetachLeagueForm
-                organizationId={organization.id}
+              <MoveLeagueForm
                 leagueId={league.id}
                 leagueName={league.name}
+                currentOrganizationId={organization.id}
+                organizations={otherOrganizations}
               />
             </div>
           ))}
@@ -89,10 +95,10 @@ export default async function PlatformAdminOrganizationPage({
         Add existing league
       </h2>
       <div className="bg-white border border-gray-200 rounded-xl p-5">
-        {unattachedRead.error ? (
+        {otherLeaguesRead.error ? (
           <p className="text-sm text-red-600">Couldn&apos;t load leagues. Refresh to try again.</p>
         ) : (
-          <AttachLeagueForm organizationId={organization.id} leagues={unattached} />
+          <AddExistingLeagueForm organizationId={organization.id} leagues={otherLeagues} />
         )}
       </div>
     </div>

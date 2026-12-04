@@ -1,6 +1,7 @@
 import {
   createOrganizationInputSchema,
   createOrganizationLeagueInputSchema,
+  moveLeagueInputSchema,
   updateOrganizationInputSchema,
 } from '../organization';
 import { meResponseSchema } from '../mobile-me';
@@ -15,6 +16,12 @@ const ME_WITHOUT_ORG_ROLES = {
 };
 
 describe('organization schemas', () => {
+  it('moveLeagueInputSchema accepts a null organization and rejects a bad league id', () => {
+    expect(moveLeagueInputSchema.safeParse({ leagueId: UUID, organizationId: null }).success).toBe(true);
+    expect(moveLeagueInputSchema.safeParse({ leagueId: UUID, organizationId: UUID }).success).toBe(true);
+    expect(moveLeagueInputSchema.safeParse({ leagueId: 'x', organizationId: UUID }).success).toBe(false);
+    expect(moveLeagueInputSchema.safeParse({ leagueId: UUID }).success).toBe(false);
+  });
   it('lowercases and trims the admin email', () =>
     expect(
       createOrganizationInputSchema.parse({ name: 'Boise Little League', adminEmail: ' Pat@Example.COM ' })

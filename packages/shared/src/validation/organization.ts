@@ -61,11 +61,9 @@ export const removeOrganizationAdminInputSchema = z.object({
 });
 export type RemoveOrganizationAdminInput = z.infer<typeof removeOrganizationAdminInputSchema>;
 
-export const attachLeagueInputSchema = z.object({ organizationId: uuid, leagueId: uuid });
-export type AttachLeagueInput = z.infer<typeof attachLeagueInputSchema>;
-
-export const detachLeagueInputSchema = z.object({ leagueId: uuid });
-export type DetachLeagueInput = z.infer<typeof detachLeagueInputSchema>;
+/** `organizationId: null` moves the league into a new organization of its own. */
+export const moveLeagueInputSchema = z.object({ leagueId: uuid, organizationId: uuid.nullable() });
+export type MoveLeagueInput = z.infer<typeof moveLeagueInputSchema>;
 
 export type OrganizationOverview = {
   organization: {

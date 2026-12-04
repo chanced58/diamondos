@@ -1,21 +1,21 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { attachLeagueInputSchema, createOrganizationInputSchema, detachLeagueInputSchema } from '@baseball/shared';
+import { createOrganizationInputSchema, moveLeagueInputSchema } from '@baseball/shared';
 import { authorizePlatformAdmin } from './authorize';
 import { resolveOrInviteUser } from './organization-staff';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { concurrentWriteRefusal } from '../write-conflict';
 
 /**
  * What DiamondOS (platform admins) does with organizations: create one with
- * its first admin, list them, and move leagues in and out. Moving a league
- * runs the organization's admin-seat sync in the database; a league that
- * doesn't schedule its own games with real teams can't join, and one whose
- * only admins came from the organization can't leave.
+ * its first admin, list them, and move leagues between them. Moving a league
+ * runs the organization's admin-seat sync in the database; one whose only
+ * admins came from its organization can't move.
  */
 
-const SCHEDULED_GAMES_HINT = 'organization_league_requires_scheduled_games';
 const LAST_LEAGUE_ADMIN_HINT = 'last_league_admin';
 const GAMES_ON_ORGANIZATION_FIELDS_HINT = 'league_has_games_on_organization_fields';
-const ALREADY_IN_ORGANIZATION = 'This league is already in an organization.';
+const LEAGUE_NOT_FOUND_HINT = 'league_not_found';
+const ORGANIZATION_NOT_FOUND_HINT = 'organization_not_found';
 
 /** Logs `[organizations] <action> failed <ids> actor=<id>`; `subject` names the ids (`organization=new` before one exists). */
 function failed<T>(action: string, subject: string, actorUserId: string, error: unknown): ServiceResult<T> {
@@ -110,89 +110,36 @@ export async function listOrganizations(
   );
 }
 
-async function readLeague(db: SupabaseClient, leagueId: string) {
-  const { data, error } = await db.from('leagues').select('id, organization_id').eq('id', leagueId).maybeSingle();
-  return { league: data as { id: string; organization_id: string | null } | null, error };
-}
-
-export async function attachLeague(
+/** Moves a league to another organization, or into a new one of its own when `organizationId` is null. */
+export async function moveLeague(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ leagueId: string }>> {
-  const parsed = attachLeagueInputSchema.safeParse(rawInput);
+): Promise<ServiceResult<{ leagueId: string; organizationId: string }>> {
+  const parsed = moveLeagueInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { organizationId, leagueId } = parsed.data;
+  const { leagueId, organizationId } = parsed.data;
 
   const access = await authorizePlatformAdmin(db, actorUserId);
   if (!access.ok) return access;
 
-  const subject = `organization=${organizationId} league=${leagueId}`;
-  const { data: organization, error: organizationError } = await db.from('organizations').select('id').eq('id', organizationId).maybeSingle();
-  if (organizationError) return failed('attachLeague', subject, actorUserId, organizationError);
-  if (!organization) return serviceError('not_found', 'Organization not found.');
-
-  const { league, error: leagueError } = await readLeague(db, leagueId);
-  if (leagueError) return failed('attachLeague', subject, actorUserId, leagueError);
-  if (!league) return serviceError('not_found', 'League not found.');
-  if (league.organization_id === organizationId) return serviceOk({ leagueId });
-  if (league.organization_id) return serviceError('conflict', ALREADY_IN_ORGANIZATION);
-
-  // Only while the league is still in no organization, so two attaches at once can't both win.
-  const { data, error } = await db
-    .from('leagues')
-    .update({ organization_id: organizationId })
-    .eq('id', leagueId)
-    .is('organization_id', null)
-    .select('id');
+  const { data, error } = await db.rpc('move_league_to_organization', {
+    p_league_id: leagueId,
+    p_organization_id: organizationId,
+  });
   if (error) {
-    if (hintOf(error) === SCHEDULED_GAMES_HINT) {
-      return serviceError('conflict', 'This league has to schedule its own games with real teams before it can join an organization.');
-    }
-    return failed('attachLeague', subject, actorUserId, error);
-  }
-  if (!data || (data as unknown[]).length === 0) return serviceError('conflict', ALREADY_IN_ORGANIZATION);
-  return serviceOk({ leagueId });
-}
-
-export async function detachLeague(
-  db: SupabaseClient,
-  actorUserId: string,
-  rawInput: unknown,
-): Promise<ServiceResult<{ leagueId: string }>> {
-  const parsed = detachLeagueInputSchema.safeParse(rawInput);
-  if (!parsed.success) return invalidInput(parsed.error);
-  const { leagueId } = parsed.data;
-
-  const access = await authorizePlatformAdmin(db, actorUserId);
-  if (!access.ok) return access;
-
-  const subject = `league=${leagueId}`;
-  const { league, error: leagueError } = await readLeague(db, leagueId);
-  if (leagueError) return failed('detachLeague', subject, actorUserId, leagueError);
-  if (!league) return serviceError('not_found', 'League not found.');
-  if (!league.organization_id) return serviceOk({ leagueId });
-
-  // Clear only the attachment read above, so a concurrent move to another organization survives.
-  const { data, error } = await db
-    .from('leagues')
-    .update({ organization_id: null })
-    .eq('id', leagueId)
-    .eq('organization_id', league.organization_id)
-    .select('id');
-  if (error) {
-    // The seat sync would remove the league's last admin: its only admins came from the organization.
-    if (hintOf(error) === LAST_LEAGUE_ADMIN_HINT) {
-      return serviceError('conflict', 'Give the league its own league admin before removing it from the organization.');
-    }
-    // The league still has future scheduled games on fields the organization owns.
-    if (hintOf(error) === GAMES_ON_ORGANIZATION_FIELDS_HINT) {
+    const hint = hintOf(error);
+    if (hint === GAMES_ON_ORGANIZATION_FIELDS_HINT) {
       return serviceError('conflict', "This league has scheduled games on the organization's fields. Move or cancel them first.");
     }
-    return failed('detachLeague', subject, actorUserId, error);
+    if (hint === LAST_LEAGUE_ADMIN_HINT) {
+      return serviceError('conflict', 'Give the league its own league admin before moving it.');
+    }
+    if (hint === LEAGUE_NOT_FOUND_HINT) return serviceError('not_found', 'League not found.');
+    if (hint === ORGANIZATION_NOT_FOUND_HINT) return serviceError('not_found', 'Organization not found.');
+    const concurrent = concurrentWriteRefusal<{ leagueId: string; organizationId: string }>(error);
+    if (concurrent) return concurrent;
+    return failed('moveLeague', `league=${leagueId} organization=${organizationId ?? 'new'}`, actorUserId, error);
   }
-  if (!data || (data as unknown[]).length === 0) {
-    return serviceError('conflict', 'This league changed. Refresh and try again.');
-  }
-  return serviceOk({ leagueId });
+  return serviceOk({ leagueId, organizationId: data as string });
 }
