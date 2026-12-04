@@ -29,7 +29,7 @@ export async function createLeagueManagedTeam(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, name, divisionId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
   if (!access.ok) return access;
 
   const { data: league, error: leagueError } = await db.from('leagues').select('level').eq('id', leagueId).maybeSingle();

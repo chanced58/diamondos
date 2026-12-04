@@ -40,7 +40,7 @@ export async function loadLeagueTeams(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: false });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: false });
   if (!access.ok) return access;
 
   try {
@@ -76,7 +76,7 @@ export async function addLeagueDivision(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, name } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: false });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: false });
   if (!access.ok) return access;
 
   const { data, error } = await db.from('league_divisions').insert({ league_id: leagueId, name }).select('id').single();
@@ -97,7 +97,7 @@ export async function removeLeagueDivision(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, divisionId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: false });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: false });
   if (!access.ok) return access;
 
   const { data, error } = await db.from('league_divisions').delete().eq('id', divisionId).eq('league_id', leagueId).select('id');
@@ -116,7 +116,7 @@ export async function setLeagueTeamDivision(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, membershipId, divisionId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: TEAMS_ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: TEAMS_ADMIN_ONLY });
   if (!access.ok) return access;
 
   // Only a division of this league, never another league's.
@@ -144,7 +144,7 @@ export async function setLeagueTeamActive(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, membershipId, isActive } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: TEAMS_ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: TEAMS_ADMIN_ONLY });
   if (!access.ok) return access;
 
   return updateMembership(db, actorUserId, leagueId, membershipId, { is_active: isActive }, 'setLeagueTeamActive');
@@ -160,7 +160,7 @@ export async function removeLeagueTeam(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, membershipId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: TEAMS_ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: TEAMS_ADMIN_ONLY });
   if (!access.ok) return access;
 
   const { data, error } = await db.from('league_members').delete().eq('id', membershipId).eq('league_id', leagueId).select('id');

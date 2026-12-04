@@ -82,6 +82,18 @@ describe('saveLeagueScoringSettings', () => {
     expect(calls.find((c) => c.table === 'pitch_compliance_rules')?.filters).toEqual({ id: RULE, 'team_id is': null });
   });
 
+  it('should save for a platform admin, who holds no league seat (the platform admin league page)', async () => {
+    const settings = settingsWith();
+    const { db, calls } = fakeDb({
+      'league_staff.select': staff(null),
+      'user_profiles.select': { data: { is_platform_admin: true } },
+      'leagues.select': { data: { id: LEAGUE, name: 'Valley League' } },
+      'leagues.update': { data: [{ id: LEAGUE }] },
+    });
+    expect(await saveLeagueScoringSettings(db, 'u1', { leagueId: LEAGUE, settings })).toEqual({ ok: true, data: { settings } });
+    expect(calls.find((c) => c.op === 'update')?.filters).toEqual({ id: LEAGUE });
+  });
+
   it('should refuse league managers without touching the league', async () => {
     const { db, calls } = fakeDb({ 'league_staff.select': staff('league_manager') });
     expect(await saveLeagueScoringSettings(db, 'u1', { leagueId: LEAGUE, settings: settingsWith() })).toMatchObject({
