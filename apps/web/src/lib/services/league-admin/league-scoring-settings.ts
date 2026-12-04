@@ -34,7 +34,7 @@ export async function loadLeagueScoringSettings(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: false });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: false });
   if (!access.ok) return access;
 
   const [league, rules] = await Promise.all([
@@ -69,7 +69,7 @@ export async function saveLeagueScoringSettings(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, settings } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
   if (!access.ok) return access;
 
   const pitchRuleId = settings.compliance.defaultPitchRuleId;

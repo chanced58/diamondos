@@ -52,7 +52,7 @@ export async function loadLeagueStaff(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: STAFF_ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: STAFF_ADMIN_ONLY });
   if (!access.ok) return access;
 
   try {
@@ -89,7 +89,7 @@ export async function removeLeagueStaff(
   if (!parsed.success) return invalidInput(parsed.error);
   const { leagueId, staffId } = parsed.data;
 
-  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: STAFF_ADMIN_ONLY });
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { allowPlatformAdmin: true, requireAdmin: true, forbiddenMessage: STAFF_ADMIN_ONLY });
   if (!access.ok) return access;
 
   const { data: seat, error: seatError } = await db
