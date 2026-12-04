@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(21);
+SELECT plan(26);
 
 -- The detail of the error a statement raises, null when it succeeds.
 CREATE FUNCTION pg_temp.error_detail(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
@@ -122,6 +122,47 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$SELECT public.set_subscription_plan('player', 'c1000000-0000-4000-8000-000000000001', 'pro', 'active')$$,
   '22023', NULL, 'player plans are not set here');
+
+-- Moves keep plans with leagues.
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('c2000000-0000-4000-8000-000000000002', 'Plans Unpaid Two', 'c1000000-0000-4000-8000-000000000001');
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
+  ('c3000000-0000-4000-8000-000000000004', 'Unpaid C', 'plans-unpaid-c', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000002'),
+  ('c3000000-0000-4000-8000-000000000005', 'Unpaid D', 'plans-unpaid-d', 'c1000000-0000-4000-8000-000000000001', 'c2000000-0000-4000-8000-000000000002');
+INSERT INTO public.leagues (id, name, slug, created_by) VALUES
+  ('c3000000-0000-4000-8000-000000000006', 'Mover League', 'plans-mover-league', 'c1000000-0000-4000-8000-000000000001'),
+  ('c3000000-0000-4000-8000-000000000007', 'Stray League', 'plans-stray-league', 'c1000000-0000-4000-8000-000000000001');
+INSERT INTO public.subscriptions (entity_type, league_id, tier, status)
+VALUES ('league', 'c3000000-0000-4000-8000-000000000006', 'pro', 'active');
+CREATE TEMP TABLE stray_org AS
+  SELECT organization_id AS id FROM public.leagues WHERE id = 'c3000000-0000-4000-8000-000000000007';
+INSERT INTO public.subscriptions (entity_type, organization_id, tier, status)
+SELECT 'organization', id, 'pro', 'active' FROM stray_org;
+
+-- A paid league moves into an unpaid organization with its plan.
+SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000006', 'c2000000-0000-4000-8000-000000000002');
+SELECT is(
+  (SELECT tier::text || '/' || status::text FROM public.subscriptions WHERE league_id = 'c3000000-0000-4000-8000-000000000006'),
+  'pro/active', 'a moved league keeps its own plan');
+
+-- A stray organization record of a one-league automatic organization follows its league.
+SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000007', 'c2000000-0000-4000-8000-000000000002');
+SELECT is((SELECT count(*)::int FROM public.organizations o, stray_org s WHERE o.id = s.id), 0,
+  'the emptied automatic organization is gone');
+SELECT is(
+  (SELECT tier::text || '/' || status::text FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000007' AND status NOT IN ('cancelled', 'expired')),
+  'pro/active', 'its organization''s plan became the league''s');
+
+-- An organization left with one league merges its own plan into that league's.
+SELECT public.move_league_to_organization('c3000000-0000-4000-8000-000000000001', NULL);
+SELECT is(
+  (SELECT status::text FROM public.subscriptions WHERE organization_id = 'c2000000-0000-4000-8000-000000000001'),
+  'cancelled', 'the organization''s own record is closed');
+SELECT is(
+  (SELECT count(*)::int || '/' || max(tier::text) FROM public.subscriptions
+   WHERE league_id = 'c3000000-0000-4000-8000-000000000002' AND status NOT IN ('cancelled', 'expired')),
+  '1/pro', 'the remaining league holds one plan at the higher tier');
 
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
