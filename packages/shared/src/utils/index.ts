@@ -47,3 +47,4 @@ export * from './event-clock';
 export * from './playing-field';
 export * from './league-schedule';
 export * from './roster-entry';
+export * from './subscription-plan';
