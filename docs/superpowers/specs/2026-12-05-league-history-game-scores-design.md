@@ -1,7 +1,7 @@
 # League history from imported game scores — design
 
 Date: 2026-12-05
-Status: draft, awaiting approval
+Status: approved 2026-12-05
 
 ## Intent
 
