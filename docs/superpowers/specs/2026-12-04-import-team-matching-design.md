@@ -114,23 +114,28 @@ offered.
 **What (new) creates** (my calls), in the same transaction as the stat rows, so
 a failed import leaves no players behind:
 
-- *For a league app team*: a `players` row (first and last name from the file,
-  jersey, `team_id` null, `is_active` false) with a past membership on the team
-  (`player_team_memberships`, `is_active` false, `joined_at` and `left_at` in the
-  season's year), a `league_players` registration and a `player_transfers`
-  initial assignment. They are not on the current roster. They do show in League
-  Players under no team; filtering inactive imported players out of the
-  free-agent list is part of this work.
-- *For an opponent-team member or a historical team*: a `players` row (`team_id`
-  null, `is_active` false) with no membership and no `league_players` row, so it
-  never shows as a free agent or guest.
+- *For any team*: a `players` row (first and last name and jersey from the
+  file, `team_id` null, `is_active` false, `is_guest_only` false) with no
+  `league_players` registration and no `player_team_memberships` row. Their team
+  history is the import's stat rows (`team_id` / `opponent_team_id`), which is
+  also how the next season's import offers them for that team. So they are on no
+  current roster and never show in League Players, as free agents, or in guest
+  pickers, and nothing else needs filtering. (Revised during planning: the
+  first version registered them in the league and gave league-team players a
+  past membership, which would have put every old player in the free-agent list
+  and in readers of all memberships, such as league game side maps and the
+  platform admin Players panel.)
+- The stat writer today refuses a player not in `league_players`
+  (`PLAYER_NOT_IN_LEAGUE`). It will also accept a player this league's imports
+  already know: one with a `player_external_ids` link under this import's
+  service, or with stat rows from an earlier import of this league.
 - Every created or matched player gets a `player_external_ids` link (service
   `<platform>:<league>`), so the next season's import suggests them.
 - A retried commit reuses the player its first try created for the same source
   player, never a second one.
 
-This needs a migration: `fn_commit_historical_import` (or a function it calls)
-takes rows marked new, with their team destination, and creates the players
+This needs a migration: `fn_commit_historical_player_stats` (called by
+`fn_commit_historical_import`) takes rows marked new and creates the players
 before writing the stat rows. Undoing an import removes its stat lines; players
 it created stay, as historical teams do today.
 
