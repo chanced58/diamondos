@@ -3,10 +3,15 @@ import { GET } from '../route';
 import { reportError } from '@/lib/errors/report-error';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { listLeagueSeasons } from '@/lib/league-snapshot/season';
+import { listImportedSeasons, rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/league-snapshot/recompute', () => ({ recomputeLeagueSnapshot: jest.fn() }));
 jest.mock('@/lib/league-snapshot/season', () => ({ listLeagueSeasons: jest.fn() }));
+jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({
+  listImportedSeasons: jest.fn().mockResolvedValue([]),
+  rebuildImportedSeasonSnapshot: jest.fn(),
+}));
 
 /** A chainable query: `.eq()` returns itself and awaiting it yields the result. */
 function query(result: unknown) {
@@ -49,5 +54,24 @@ describe('GET /api/cron/rebuild-league-snapshots', () => {
       details: { leagueId: 'league-1' },
     });
     expect(await res.json()).toEqual({ ok: true, rebuilt: 1 });
+  });
+
+  it('should rebuild every imported season of each league', async () => {
+    (listLeagueSeasons as jest.Mock).mockResolvedValue([]);
+    (listImportedSeasons as jest.Mock).mockImplementation(async (_db: unknown, leagueId: string) =>
+      leagueId === 'league-1' ? ['Summer 2009', 'Summer 2008'] : [],
+    );
+
+    const res = await GET(
+      new NextRequest('https://example.com/api/cron/rebuild-league-snapshots', {
+        headers: { authorization: 'Bearer secret' },
+      }),
+    );
+
+    expect((rebuildImportedSeasonSnapshot as jest.Mock).mock.calls.map((call) => call.slice(1))).toEqual([
+      ['league-1', 'Summer 2009'],
+      ['league-1', 'Summer 2008'],
+    ]);
+    expect(await res.json()).toEqual({ ok: true, rebuilt: 2 });
   });
 });

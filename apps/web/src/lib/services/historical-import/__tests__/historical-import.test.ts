@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 import { authorizeImportActor } from '../authorize';
+import { reportError } from '@/lib/errors/report-error';
+import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
 import {
   analyzeHistoricalImport,
   commitHistoricalImport,
@@ -12,6 +14,7 @@ import {
 } from '../historical-import';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({ rebuildImportedSeasonSnapshot: jest.fn() }));
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
 const LEAGUE_ID = '22222222-2222-4222-8222-222222222222';
@@ -676,6 +679,28 @@ describe('commitHistoricalImport', () => {
     expect(removed).toEqual([[`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`, `${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]]);
   });
 
+  it('should rebuild the imported season after a commit', async () => {
+    const { db } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 1, teamLines: 0 } },
+    });
+    await commitHistoricalImport(db, ACTOR, commitInput);
+    expect(rebuildImportedSeasonSnapshot).toHaveBeenCalledWith(db, LEAGUE_ID, 'Summer 2009');
+  });
+
+  it('should still succeed when the rebuild fails', async () => {
+    (rebuildImportedSeasonSnapshot as jest.Mock).mockRejectedValueOnce(new Error('snapshot down'));
+    const { db } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 1, teamLines: 0 } },
+    });
+    const result = await commitHistoricalImport(db, ACTOR, commitInput);
+    expect(result.ok).toBe(true);
+    expect(reportError).toHaveBeenCalledWith('league.snapshot', expect.objectContaining({ message: 'snapshot down' }), {
+      details: { leagueId: LEAGUE_ID, season: 'Summer 2009', batchId: BATCH_ID },
+    });
+  });
+
   it('creates a new historical team rather than reuse a roster record of the same name', async () => {
     const results = leagueResults();
     results['opponent_teams.select'] = {
@@ -883,6 +908,12 @@ describe('rollbackHistoricalImport', () => {
       data: null,
     });
     expect(rpcCall('fn_rollback_import_batch')).toEqual({ p_batch_id: BATCH_ID, p_actor: ACTOR });
+  });
+
+  it('should rebuild the season after an undo', async () => {
+    const { db } = importDb(leagueResults({ ...BATCH, status: 'completed', mapping: { season: SEASON } }));
+    await rollbackHistoricalImport(db, ACTOR, { batchId: BATCH_ID, leagueId: LEAGUE_ID });
+    expect(rebuildImportedSeasonSnapshot).toHaveBeenCalledWith(db, LEAGUE_ID, 'Summer 2009');
   });
 
   it('refuses an import that is not completed', async () => {

@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  importedSeasonName,
+  seasonContextSchema,
   analyzeImportInputSchema,
   autoDetectMapping,
   buildHistoricalImport,
@@ -30,6 +32,7 @@ import {
   type SubjectTeam,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
+import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeImportActor, LEAGUE_NOT_SET_UP_MESSAGE, refuseUnreadyLeague } from './authorize';
 
@@ -158,6 +161,22 @@ interface BatchRow {
   source_platform: string;
   storage_path: string | null;
   status: string;
+  /** What the commit used: `{ files, teams, season }`. Null before a commit. */
+  mapping?: unknown;
+}
+
+/**
+ * Rebuild the league home's rows for an imported season after a commit or an
+ * undo. A failure is reported, never returned: the import itself succeeded,
+ * and the scheduled rebuild heals the snapshot.
+ */
+async function rebuildImportedSeason(db: SupabaseClient, leagueId: string, season: string, batchId: string): Promise<void> {
+  try {
+    await rebuildImportedSeasonSnapshot(db, leagueId, season);
+  } catch (err) {
+    console.error(`[historical-import] imported season rebuild failed league=${leagueId} season=${season} batch=${batchId}:`, err);
+    reportError('league.snapshot', err, { details: { leagueId, season, batchId } });
+  }
 }
 
 const GENERIC_FAILURE = 'Something went wrong. Please try again.';
@@ -189,7 +208,7 @@ function adapterOrError(platform: string): ServiceResult<HistoricalImportAdapter
 async function loadBatch(db: SupabaseClient, batchId: string, leagueId: string): Promise<ServiceResult<BatchRow>> {
   const { data, error } = await db
     .from('import_batches')
-    .select('id, league_id, source_platform, storage_path, status')
+    .select('id, league_id, source_platform, storage_path, status, mapping')
     .eq('id', batchId)
     .maybeSingle();
   if (error) {
@@ -1253,6 +1272,13 @@ export async function commitHistoricalImport(
     if (removeError) console.error(`[historical-import] file cleanup failed batch=${batch.id}:`, removeError);
   }
 
+  await rebuildImportedSeason(
+    db,
+    input.leagueId,
+    importedSeasonName(input.seasonContext.seasonLabel, input.seasonContext.seasonYear),
+    batch.id,
+  );
+
   return serviceOk({
     playerLines: written.playerLines,
     matchedPlayers,
@@ -1288,6 +1314,13 @@ export async function rollbackHistoricalImport(
       details: { area: 'historical-import.rollback', batchId, leagueId },
     });
     return pgErrorResult(error.message);
+  }
+
+  // Batches committed before the season was saved on them have none: the
+  // scheduled rebuild covers those.
+  const season = seasonContextSchema.safeParse((batchResult.data.mapping as { season?: unknown } | null)?.season);
+  if (season.success) {
+    await rebuildImportedSeason(db, leagueId, importedSeasonName(season.data.seasonLabel, season.data.seasonYear), batchId);
   }
   return serviceOk(null);
 }
