@@ -94,11 +94,17 @@ export interface FieldingCounts {
 /**
  * Rate stats as the source file printed them. Never stored: the importer
  * recomputes them from the counts and flags rows that disagree, which catches
- * a column mapped to the wrong field.
+ * a column mapped to the wrong field. ERA also fills in a row's missing ER.
  */
 export interface PublishedRates {
   avg?: number;
+  obp?: number;
+  slg?: number;
+  ops?: number;
   whip?: number;
+  /** Opponents' batting average. */
+  oba?: number;
+  era?: number;
 }
 
 export interface NormalizedPlayerGameStatRow {

@@ -56,6 +56,7 @@ const analysis: AnalyzeResult = {
 function preview(alreadyImportedLines = 0): PreviewResult {
   return {
     alreadyImportedLines,
+    statInnings: 9,
     sourceTeams: [
       {
         key: 'comets',
@@ -406,6 +407,7 @@ describe('ImportWizardClient team confirmation', () => {
     await waitFor(() => expect(commitImportAction).toHaveBeenCalled());
     expect(jest.mocked(commitImportAction).mock.calls[0][0]).toMatchObject({
       leagueId: LEAGUE_ID,
+      statInnings: 9,
       seasonContext: { seasonYear: 2009, seasonLabel: 'Summer 2009' },
       teamMap: [
         { sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID }, confirmed: true },

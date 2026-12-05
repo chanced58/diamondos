@@ -11,9 +11,10 @@
  * "(Coach)"), the jersey number may be blank, a team may carry an asterisk, and
  * INN is baseball notation (6.1 = 6⅓). Each file is classified on its own and
  * gets the alias table for its kind, since the two files reuse H, R, HR, BB, SO
- * and HBP with different meanings. Derived columns (AVG, OBP, SLG, OPS, ERA,
- * OBA) are not imported; AVG and WHIP map to check fields that the importer
- * compares against its own arithmetic.
+ * and HBP with different meanings. Rate columns (AVG, OBP, SLG, OPS, WHIP,
+ * OBA, ERA) are never stored: they map to check fields that the importer
+ * compares against its own arithmetic, and ERA also fills in a missing ER
+ * (`era-basis.ts`).
  *
  * The same adapter reads the single-game files DiamondOS's game export writes
  * (`home-team-export.ts`): one file with batting and pitching side by side,
@@ -78,6 +79,9 @@ const BATTING_ALIASES: FieldAliasTable = {
   bat_sb: ['sb', 'stolenbases'],
   bat_cs: ['cs', 'caughtstealing'],
   check_avg: ['avg', 'ba'],
+  check_obp: ['obp'],
+  check_slg: ['slg'],
+  check_ops: ['ops'],
 };
 
 /** Pitching columns that never collide with batting headers. */
@@ -97,6 +101,8 @@ const PITCHING_ONLY_ALIASES: FieldAliasTable = {
   pit_ibb: ['ibb', 'intentionalwalks'],
   pit_wp: ['wp', 'wildpitches'],
   check_whip: ['whip'],
+  check_oba: ['oba', 'baa', 'oppavg'],
+  rate_era: ['era'],
 };
 
 /** A pitching-only file: H, R, HR, BB, SO, HBP and G are the pitcher's. */
@@ -152,7 +158,21 @@ const TEAM_STAT_ALIASES: FieldAliasTable = {
   ties: ['t', 'ties'],
   runsFor: ['rf', 'runsfor', 'rs', 'runsscored'],
   runsAgainst: ['ra', 'runsagainst'],
+  // Standings exports put a team's record in one "W-L" or "W-L-T" column.
+  // Win %, GB and Streak are left out: the first two follow from the records,
+  // and a streak is only meaningful at the moment the file was exported.
+  record: ['record', 'overall', 'wlt'],
+  homeRecord: ['home', 'homerecord'],
+  awayRecord: ['away', 'road', 'awayrecord'],
+  last10Record: ['last10', 'l10'],
 };
+
+/** Record columns stored in `teamStats` as `<prefix>_wins`, `_losses` and `_ties`. */
+const SPLIT_RECORDS: [field: string, prefix: string][] = [
+  ['homeRecord', 'home'],
+  ['awayRecord', 'away'],
+  ['last10Record', 'last10'],
+];
 
 /** Every field a player-stats column can map to, in mapping-dropdown order. */
 const PLAYER_STAT_FIELDS: string[] = Array.from(
@@ -184,6 +204,15 @@ function coerceDecimal(value: string | undefined): number | undefined {
   if (value == null || value.trim() === '') return undefined;
   const n = Number.parseFloat(value);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/** A "W-L" or "W-L-T" record (hyphen or dash); a two-part record has no ties. */
+export function parseRecord(
+  value: string | undefined,
+): { wins: number; losses: number; ties: number } | null {
+  const match = value?.trim().match(/^(\d+)\s*[-–—]\s*(\d+)(?:\s*[-–—]\s*(\d+))?$/);
+  if (!match) return null;
+  return { wins: Number(match[1]), losses: Number(match[2]), ties: match[3] ? Number(match[3]) : 0 };
 }
 
 /** Convert an innings-pitched decimal ("5.2" = 5⅔ innings) to outs recorded. */
@@ -222,7 +251,8 @@ function classifyFile(columns: string[]): FileClass | null {
   const hasName =
     h.has('name') || h.has('player') || h.has('last') || h.has('lastname') || h.has('playername');
   const hasTeam = h.has('team') || h.has('teamname');
-  const hasRecord = (h.has('w') && h.has('l')) || h.has('wins');
+  const hasRecord =
+    (h.has('w') && h.has('l')) || h.has('wins') || TEAM_STAT_ALIASES.record.some((alias) => h.has(alias));
 
   if (hasBatting || hasPitching) {
     const statKind: HistoricalStatKind =
@@ -360,6 +390,16 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
     if (avg !== undefined) published.avg = avg;
     const whip = coerceDecimal(m.check_whip);
     if (whip !== undefined) published.whip = whip;
+    const obp = coerceDecimal(m.check_obp);
+    if (obp !== undefined) published.obp = obp;
+    const slg = coerceDecimal(m.check_slg);
+    if (slg !== undefined) published.slg = slg;
+    const ops = coerceDecimal(m.check_ops);
+    if (ops !== undefined) published.ops = ops;
+    const oba = coerceDecimal(m.check_oba);
+    if (oba !== undefined) published.oba = oba;
+    const era = coerceDecimal(m.rate_era);
+    if (era !== undefined) published.era = era;
 
     const team = m.teamName ? cleanSourceTeam(m.teamName) : null;
     const gameDate = normalizeDate(m.gameDate);
@@ -409,11 +449,13 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
       gameDate,
       opponentLabel: m.opponentLabel || null,
       isSeasonSummary: !gameDate && !externalGameId,
-      gamesPlayed: coerceInt(m.gamesPlayed) ?? 1,
+      gamesPlayed: 1,
     };
-    const wins = coerceInt(m.wins);
-    const losses = coerceInt(m.losses);
-    const ties = coerceInt(m.ties);
+    // Separate W, L and T columns win over a combined record.
+    const record = parseRecord(m.record);
+    const wins = coerceInt(m.wins) ?? record?.wins;
+    const losses = coerceInt(m.losses) ?? record?.losses;
+    const ties = coerceInt(m.ties) ?? record?.ties;
     const runsFor = coerceInt(m.runsFor);
     const runsAgainst = coerceInt(m.runsAgainst);
     if (wins !== undefined) normalized.wins = wins;
@@ -421,6 +463,22 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
     if (ties !== undefined) normalized.ties = ties;
     if (runsFor !== undefined) normalized.runsFor = runsFor;
     if (runsAgainst !== undefined) normalized.runsAgainst = runsAgainst;
+    // A season line with no games column played every game of its record.
+    const recordGames =
+      normalized.isSeasonSummary && wins !== undefined && losses !== undefined
+        ? wins + losses + (ties ?? 0)
+        : undefined;
+    normalized.gamesPlayed = coerceInt(m.gamesPlayed) ?? recordGames ?? 1;
+
+    const teamStats: Record<string, number> = {};
+    for (const [field, prefix] of SPLIT_RECORDS) {
+      const split = parseRecord(m[field]);
+      if (!split) continue;
+      teamStats[`${prefix}_wins`] = split.wins;
+      teamStats[`${prefix}_losses`] = split.losses;
+      teamStats[`${prefix}_ties`] = split.ties;
+    }
+    if (Object.keys(teamStats).length > 0) normalized.teamStats = teamStats;
     return normalized;
   },
 };
