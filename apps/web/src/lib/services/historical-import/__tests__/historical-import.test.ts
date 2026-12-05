@@ -448,8 +448,10 @@ describe('previewHistoricalImport team suggestions', () => {
       mappings: mappingsFor(),
       seasonContext: SEASON,
     });
-  const suggestions = (r: Awaited<ReturnType<typeof preview>>) =>
-    r.ok ? r.data.sourceTeams.map((t) => [t.name, t.suggestion, t.suggestionReason]) : r;
+  const suggestions = (r: Awaited<ReturnType<typeof preview>>) => {
+    if (!r.ok) throw new Error(r.error);
+    return r.data.sourceTeams.map((t) => [t.name, t.suggestion, t.suggestionReason]);
+  };
   const historical = (id: string, name: string) => ({
     data: [{ id, name, is_historical: true, linked_team_id: null }],
   });

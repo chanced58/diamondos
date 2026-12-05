@@ -24,6 +24,7 @@ jest.mock('next/link', () => ({
 
 const LEAGUE_ID = '22222222-2222-4222-8222-222222222222';
 const TEAM_ID = '44444444-4444-4444-8444-444444444444';
+const HISTORICAL_ID = '55555555-5555-4555-8555-555555555555';
 
 const leagues: ImportLeagueOption[] = [
   { id: LEAGUE_ID, name: 'Valley MSBL', setupComplete: true },
@@ -59,6 +60,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
         teamRows: 0,
         marked: false,
         suggestion: { kind: 'team', teamId: TEAM_ID },
+        suggestionReason: 'same_name',
       },
       {
         key: 'rockets',
@@ -67,6 +69,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
         teamRows: 0,
         marked: true,
         suggestion: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
+        suggestionReason: 'none',
       },
     ],
     players: [
@@ -100,7 +103,7 @@ function renderWizard(overrides: Partial<React.ComponentProps<typeof ImportWizar
       leagueName="Valley MSBL"
       leagues={leagues}
       basePath="/admin/imports"
-      teams={[{ id: TEAM_ID, name: 'Comets' }]}
+      teams={[{ id: TEAM_ID, name: 'Comets', kind: 'team' }]}
       historicalTeams={[]}
       batches={[]}
       setupComplete
@@ -117,10 +120,13 @@ function chooseFiles(name = 'MSBL_Summer_2009_Batting_Stats.csv') {
 }
 
 /** Upload, map and preview, landing on the Teams step. */
-async function reachTeams(previewResult = preview()) {
+async function reachTeams(
+  previewResult = preview(),
+  overrides: Partial<React.ComponentProps<typeof ImportWizardClient>> = {},
+) {
   jest.mocked(analyzeImportAction).mockResolvedValue({ ok: true, data: analysis });
   jest.mocked(previewImportAction).mockResolvedValue({ ok: true, data: previewResult });
-  renderWizard();
+  renderWizard(overrides);
   chooseFiles();
   fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
@@ -266,6 +272,39 @@ describe('ImportWizardClient team confirmation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Use it instead' }));
     expect(screen.getAllByText('Already in this league')).toHaveLength(2);
+  });
+
+  it('says why each team was suggested, until the admin changes it', async () => {
+    const p = preview();
+    p.sourceTeams[0] = { ...p.sourceTeams[0], suggestionReason: 'earlier_import' };
+    await reachTeams(p);
+    expect(screen.getByText('Matched by an earlier import')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Comets'), { target: { value: 'new' } });
+    expect(screen.queryByText('Matched by an earlier import')).toBeNull();
+  });
+
+  it('asks the admin to check a similar-name suggestion', async () => {
+    const p = preview();
+    p.sourceTeams[0] = { ...p.sourceTeams[0], suggestionReason: 'similar_name' };
+    await reachTeams(p);
+    expect(screen.getByText('Similar name, check it')).toBeTruthy();
+  });
+
+  it('offers a league-owned opponent team as a team in this league', async () => {
+    const member = '99999999-9999-4999-8999-999999999999';
+    await reachTeams(preview(), {
+      teams: [
+        { id: TEAM_ID, name: 'Comets', kind: 'team' },
+        { id: member, name: 'Rockets', kind: 'opponent' },
+      ],
+      historicalTeams: [{ id: HISTORICAL_ID, name: 'Old Comets', kind: 'opponent' }],
+    });
+
+    fireEvent.change(screen.getByLabelText('Rockets'), { target: { value: `opponent:${member}` } });
+    expect(screen.getAllByText('Already in this league')).toHaveLength(2);
+    expect(document.querySelector('optgroup[label="Historical teams (no longer in the league)"]')).toBeTruthy();
+    expect(screen.getAllByRole('option', { name: 'New historical team (no longer in the league)…' })).toHaveLength(2);
   });
 
   it('commits the confirmed teams with the league and season, and shows them on the review', async () => {

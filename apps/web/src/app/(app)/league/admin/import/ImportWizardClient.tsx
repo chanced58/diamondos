@@ -26,6 +26,7 @@ import type {
   PlayerPreview,
   PreviewResult,
   SourceTeamPreview,
+  TeamSuggestionReason,
 } from '@/lib/services/historical-import/historical-import';
 import {
   analyzeImportAction,
@@ -533,7 +534,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
           teamStatuses={preview.sourceTeams.map((t) => ({
             name: t.name || 'Rows with no team',
             target: teamTargets[t.key] ?? t.suggestion,
-            status: teamStatus(teamTargets[t.key] ?? t.suggestion),
+            status: teamStatus(teamTargets[t.key] ?? t.suggestion, props.teams),
           }))}
           teams={props.teams}
           historicalTeams={props.historicalTeams}
@@ -887,11 +888,29 @@ function FileMapping(props: {
   );
 }
 
-function teamStatus(target: SubjectTeam): TeamStatus {
+/** A league member, a historical team or a new one; league-owned opponent teams can be members. */
+function teamStatus(target: SubjectTeam, teams: ImportTeamOption[]): TeamStatus {
   if (target.kind === 'team') return 'league_team';
-  if (target.kind === 'opponent') return 'historical_team';
+  if (target.kind === 'opponent') {
+    return teams.some((t) => t.kind === 'opponent' && t.id === target.opponentTeamId) ? 'league_team' : 'historical_team';
+  }
   return 'new_team';
 }
+
+/** The target an offered team stands for. */
+function optionTarget(option: ImportTeamOption): SubjectTeam {
+  return option.kind === 'team'
+    ? { kind: 'team', teamId: option.id }
+    : { kind: 'opponent', opponentTeamId: option.id };
+}
+
+/** Why a team was suggested; shown while the admin keeps the suggestion. */
+const TEAM_SUGGESTION_REASON_LABELS: Record<TeamSuggestionReason, string | null> = {
+  earlier_import: 'Matched by an earlier import',
+  same_name: 'Same name',
+  similar_name: 'Similar name, check it',
+  none: null,
+};
 
 const TEAM_STATUS_LABELS: Record<TeamStatus, string> = {
   league_team: 'Already in this league',
@@ -921,10 +940,8 @@ function existingTeamNamed(
 ): { target: SubjectTeam; name: string } | null {
   const key = sourceTeamKey(name);
   if (!key) return null;
-  const team = teams.find((t) => sourceTeamKey(t.name) === key);
-  if (team) return { target: { kind: 'team', teamId: team.id }, name: team.name };
-  const historical = historicalTeams.find((t) => sourceTeamKey(t.name) === key);
-  if (historical) return { target: { kind: 'opponent', opponentTeamId: historical.id }, name: historical.name };
+  const team = [...teams, ...historicalTeams].find((t) => sourceTeamKey(t.name) === key);
+  if (team) return { target: optionTarget(team), name: team.name };
   return null;
 }
 
@@ -947,17 +964,14 @@ function TeamsStep(props: {
       return;
     }
     const [kind, id] = value.split(':');
-    props.onTarget(
-      source.key,
-      kind === 'team' ? { kind: 'team', teamId: id } : { kind: 'opponent', opponentTeamId: id },
-    );
+    props.onTarget(source.key, optionTarget({ id, name: '', kind: kind === 'team' ? 'team' : 'opponent' }));
   }
 
   const targets = props.sourceTeams.map((source) => props.targets[source.key] ?? source.suggestion);
   const unnamed = targets.some((t) => t.kind === 'new_historical' && !t.name.trim());
   const confirmedCount = props.sourceTeams.filter((t) => props.confirmed[t.key]).length;
   const allConfirmed = confirmedCount === props.sourceTeams.length;
-  const existingCount = targets.filter((t) => t.kind !== 'new_historical').length;
+  const existingCount = targets.filter((t) => teamStatus(t, props.teams) === 'league_team').length;
 
   return (
     <Card>
@@ -965,15 +979,19 @@ function TeamsStep(props: {
         <div>
           <h2 className="font-medium text-gray-900">Confirm the teams ({props.sourceTeams.length})</h2>
           <p className="text-sm text-gray-500">
-            Check each team name from the files and where it goes: a team already in this league, a historical
-            team already here, or a new historical team for a team that no longer plays. {existingCount} of{' '}
-            {props.sourceTeams.length} are already in the league.
+            Check each team name from the files and where it goes: a team already in this league, or a historical
+            team, one no longer in the league (already here, or new). Suggestions come from earlier imports, the
+            same name or a similar name. {existingCount} of {props.sourceTeams.length} are already in the league.
           </p>
         </div>
         <div className="divide-y divide-gray-100">
           {props.sourceTeams.map((source, teamIndex) => {
             const target = targets[teamIndex];
-            const status = teamStatus(target);
+            const status = teamStatus(target, props.teams);
+            const reason =
+              targetValue(target) === targetValue(source.suggestion)
+                ? TEAM_SUGGESTION_REASON_LABELS[source.suggestionReason]
+                : null;
             const selectId = `${idPrefix}-team-${teamIndex}`;
             const confirmId = `${idPrefix}-confirm-${teamIndex}`;
             const sameName =
@@ -996,6 +1014,7 @@ function TeamsStep(props: {
                     <div className="mt-1">
                       <TeamStatusBadge status={status} />
                     </div>
+                    {reason && <div className="mt-1 text-xs text-gray-500">{reason}</div>}
                   </div>
                   <div className="flex-1 flex flex-col sm:flex-row gap-2">
                     <select
@@ -1007,22 +1026,22 @@ function TeamsStep(props: {
                       {props.teams.length > 0 && (
                         <optgroup label="Teams in this league">
                           {props.teams.map((t) => (
-                            <option key={t.id} value={`team:${t.id}`}>
+                            <option key={t.id} value={`${t.kind}:${t.id}`}>
                               {t.name}
                             </option>
                           ))}
                         </optgroup>
                       )}
                       {props.historicalTeams.length > 0 && (
-                        <optgroup label="Historical teams">
+                        <optgroup label="Historical teams (no longer in the league)">
                           {props.historicalTeams.map((t) => (
-                            <option key={t.id} value={`opponent:${t.id}`}>
+                            <option key={t.id} value={`${t.kind}:${t.id}`}>
                               {t.name}
                             </option>
                           ))}
                         </optgroup>
                       )}
-                      <option value="new">New historical team…</option>
+                      <option value="new">New historical team (no longer in the league)…</option>
                     </select>
                     {target.kind === 'new_historical' && (
                       <input
@@ -1176,11 +1195,9 @@ function PlayersStep(props: {
 
 /** Where a team goes, by name, for the review. */
 function targetName(target: SubjectTeam, teams: ImportTeamOption[], historicalTeams: ImportTeamOption[]): string {
-  if (target.kind === 'team') return teams.find((t) => t.id === target.teamId)?.name ?? 'League team';
-  if (target.kind === 'opponent') {
-    return historicalTeams.find((t) => t.id === target.opponentTeamId)?.name ?? 'Historical team';
-  }
-  return target.name;
+  if (target.kind === 'new_historical') return target.name;
+  const [kind, id] = target.kind === 'team' ? ['team', target.teamId] : ['opponent', target.opponentTeamId];
+  return [...teams, ...historicalTeams].find((t) => t.kind === kind && t.id === id)?.name ?? 'League team';
 }
 
 function ReviewStep(props: {
