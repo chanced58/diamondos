@@ -16,9 +16,11 @@ import {
   summarizeImportTotals,
   totalsBalanceWarnings,
   type ColumnMapping,
+  type GameCounts,
   type HistoricalCategory,
   type HistoricalImportAdapter,
   type HistoricalImportBuild,
+  type ImportedGame,
   type ImportedPlayerLine,
   type HistoricalImportFile,
   type HistoricalSeasonContext,
@@ -110,6 +112,8 @@ export interface PreviewResult {
   totals: ImportTotals;
   balanceWarnings: string[];
   teamLineCount: number;
+  /** Games from scores files: built (regular season, playoffs, forfeits), not played, left out. */
+  gameCounts: GameCounts;
 }
 
 export interface CommitResult {
@@ -118,6 +122,7 @@ export interface CommitResult {
   teamLines: number;
   historicalTeamsCreated: number;
   playersCreated: number;
+  games: number;
 }
 
 /**
@@ -908,6 +913,7 @@ export async function analyzeHistoricalImport(
       rosters: adapter.fieldOptions('rosters'),
       player_stats: adapter.fieldOptions('player_stats'),
       team_stats: adapter.fieldOptions('team_stats'),
+      game_scores: adapter.fieldOptions('game_scores'),
     },
     seasonGuess: guessSeasonFromFileNames(names),
   });
@@ -939,8 +945,10 @@ export async function previewHistoricalImport(
   if (!buildResult.ok) return buildResult;
   const { build, statInnings } = buildResult.data;
 
-  // Lines earlier imports wrote for this league and season, player or team.
-  const countEarlier = (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
+  // Lines earlier imports wrote for this league and season: player, team or game.
+  const countEarlier = (
+    table: 'historical_player_game_stats' | 'historical_team_game_stats' | 'historical_games',
+  ) =>
     db
       .from(table)
       .select('id', { count: 'exact', head: true })
@@ -948,14 +956,15 @@ export async function previewHistoricalImport(
       .eq('season_year', input.seasonContext.seasonYear)
       .eq('season_label', input.seasonContext.seasonLabel)
       .neq('batch_id', batch.id);
-  const [teamsResult, earlierPlayers, earlierTeams, remembered] = await Promise.all([
+  const [teamsResult, earlierPlayers, earlierTeams, earlierGames, remembered] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
     countEarlier('historical_player_game_stats'),
     countEarlier('historical_team_game_stats'),
+    countEarlier('historical_games'),
     loadRememberedTeams(db, input.leagueId, batch.id),
   ]);
   if (!teamsResult.ok) return teamsResult;
-  const earlierError = earlierPlayers.error ?? earlierTeams.error;
+  const earlierError = earlierPlayers.error ?? earlierTeams.error ?? earlierGames.error;
   if (earlierError) {
     console.error(`[historical-import] earlier season read failed batch=${batch.id}:`, earlierError);
     return serviceError('failed', GENERIC_FAILURE);
@@ -963,7 +972,7 @@ export async function previewHistoricalImport(
 
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
-    alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0),
+    alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0) + (earlierGames.count ?? 0),
     statInnings,
     sourceTeams: build.sourceTeams.map((team) => {
       const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);
@@ -973,6 +982,7 @@ export async function previewHistoricalImport(
     totals,
     balanceWarnings: totalsBalanceWarnings(totals),
     teamLineCount: build.teamLines.length,
+    gameCounts: build.gameCounts,
   });
 }
 
@@ -1113,6 +1123,34 @@ async function resolveTeamTargets(
   return serviceOk({ byKey, created });
 }
 
+/** One key per destination a team map entry names; null when the entry is missing. */
+function targetKey(target: SubjectTeam | undefined): string | null {
+  if (!target) return null;
+  if (target.kind === 'team') return `team:${target.teamId}`;
+  if (target.kind === 'opponent') return `opponent:${target.opponentTeamId}`;
+  return `new:${sourceTeamKey(target.name)}`;
+}
+
+/**
+ * Refuses an import where a game's two teams land on one team (two source
+ * teams put on the same destination that play each other): the game would
+ * record a team playing itself.
+ */
+function gamePutOnOneTeam(
+  games: ImportedGame[],
+  destinationOf: (sourceTeamKey: string) => string | null,
+): ServiceResult<never> | null {
+  for (const game of games) {
+    const home = destinationOf(game.home.sourceTeamKey);
+    if (home === null || home !== destinationOf(game.away.sourceTeamKey)) continue;
+    return serviceError(
+      'invalid',
+      `${game.away.sourceTeam} and ${game.home.sourceTeam} were put on the same team. Choose different teams for them.`,
+    );
+  }
+  return null;
+}
+
 /**
  * Phase B: write the import. Re-reads the stored files, rebuilds the lines
  * with the confirmed mappings, puts each team where the admin chose and each
@@ -1148,11 +1186,14 @@ export async function commitHistoricalImport(
   if (input.statInnings !== undefined && input.statInnings !== statInnings) {
     return serviceError('conflict', STAT_INNINGS_CHANGED_MESSAGE);
   }
-  if (build.playerLines.length === 0 && build.teamLines.length === 0) {
+  if (build.playerLines.length === 0 && build.teamLines.length === 0 && build.gameLines.length === 0) {
     return serviceError('invalid', 'The chosen files have no rows to import.');
   }
 
   const teamMap = new Map(input.teamMap.map((entry) => [entry.sourceTeamKey, entry.target]));
+  // Checked before any historical team is created, then again on the resolved teams.
+  const plannedSameTeam = gamePutOnOneTeam(build.gameLines, (key) => targetKey(teamMap.get(key)));
+  if (plannedSameTeam) return plannedSameTeam;
   const decisions = new Map(input.reconciliation.map((d) => [d.externalPlayerId, d]));
   // A match must be one of the players its player's team offers.
   if (input.reconciliation.some((d) => d.action === 'match')) {
@@ -1179,6 +1220,11 @@ export async function commitHistoricalImport(
   if (!teamsResult.ok) return teamsResult;
   const teamFor = (key: string): ResolvedTeam =>
     teamsResult.data.byKey.get(key) ?? { teamId: null, opponentTeamId: null };
+  const resolvedSameTeam = gamePutOnOneTeam(build.gameLines, (key) => {
+    const team = teamFor(key);
+    return team.teamId ?? team.opponentTeamId;
+  });
+  if (resolvedSameTeam) return resolvedSameTeam;
 
   // The shape fn_commit_historical_player_stats reads.
   const playerRows = build.playerLines.map((line) => {
@@ -1223,11 +1269,42 @@ export async function commitHistoricalImport(
     teamStats: line.teamStats ?? {},
   }));
 
+  // The shape fn_commit_historical_games reads.
+  const gameRows = build.gameLines.map((game) => {
+    const home = teamFor(game.home.sourceTeamKey);
+    const away = teamFor(game.away.sourceTeamKey);
+    return {
+      externalGameId: game.externalGameId,
+      seasonYear: game.seasonYear,
+      seasonLabel: game.seasonLabel,
+      gameDate: game.gameDate,
+      gameTime: game.gameTime,
+      location: game.location,
+      round: game.round,
+      isPlayoff: game.isPlayoff,
+      isForfeit: game.isForfeit,
+      outcome: game.outcome,
+      homeTeamId: home.teamId,
+      homeOpponentTeamId: home.opponentTeamId,
+      homeSourceLabel: game.home.sourceTeam,
+      homeRuns: game.home.runs,
+      homeHits: game.home.hits,
+      homeErrors: game.home.errors,
+      awayTeamId: away.teamId,
+      awayOpponentTeamId: away.opponentTeamId,
+      awaySourceLabel: game.away.sourceTeam,
+      awayRuns: game.away.runs,
+      awayHits: game.away.hits,
+      awayErrors: game.away.errors,
+    };
+  });
+
   // Players, not lines: one matched player can have several game lines.
   const matchedPlayers = new Set(playerRows.flatMap((row) => (row.playerId ? [row.playerId] : []))).size;
   const categories = [
     ...(playerRows.length > 0 ? ['player_stats'] : []),
     ...(teamRows.length > 0 ? ['team_stats'] : []),
+    ...(gameRows.length > 0 ? ['game_scores'] : []),
   ];
 
   const { data, error } = await db.rpc('fn_commit_historical_import', {
@@ -1235,6 +1312,7 @@ export async function commitHistoricalImport(
     p_actor: actorUserId,
     p_player_rows: playerRows,
     p_team_rows: teamRows,
+    p_game_rows: gameRows,
     p_details: {
       categories,
       mapping: { files: input.mappings, teams: input.teamMap, season: input.seasonContext },
@@ -1271,7 +1349,7 @@ export async function commitHistoricalImport(
     return result;
   }
 
-  const written = data as { playerLines: number; teamLines: number; playersCreated?: number };
+  const written = data as { playerLines: number; teamLines: number; playersCreated?: number; games?: number };
   // The raw files aren't needed once the rows are written (data minimization);
   // the batch row keeps the provenance.
   const stored = parseStoredFiles(batch.storage_path);
@@ -1287,6 +1365,8 @@ export async function commitHistoricalImport(
     historicalTeamsCreated: teamsResult.data.created,
     // Absent from a database without 20261208000001.
     playersCreated: written.playersCreated ?? 0,
+    // Absent from a database without 20261209000001.
+    games: written.games ?? 0,
   });
 }
 
