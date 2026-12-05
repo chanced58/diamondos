@@ -8,6 +8,7 @@ import { mockColumn } from './mock-snapshot-seasons';
 type Row = Record<string, unknown>;
 
 const mockTables: Record<string, Row[]> = {};
+let mockRpcFails = false;
 const mockCalls: Array<{ table: string; eq: Record<string, unknown> }> = [];
 
 function mockBuilder(table: string) {
@@ -36,7 +37,9 @@ jest.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from: (t: string) => mockBuilder(t),
     rpc: async (_fn: string, args: { p_league_id: string }) =>
-      jest.requireActual('./mock-snapshot-seasons').mockSnapshotSeasons(mockTables, args.p_league_id),
+      mockRpcFails
+        ? { data: null, error: { message: 'rpc down' } }
+        : jest.requireActual('./mock-snapshot-seasons').mockSnapshotSeasons(mockTables, args.p_league_id),
   }),
 }));
 
@@ -60,6 +63,7 @@ const snap = (scope: string, team_id: string, team_name: string, plate_appearanc
 });
 
 beforeEach(() => {
+  mockRpcFails = false;
   mockCalls.length = 0;
   for (const k of Object.keys(mockTables)) delete mockTables[k];
   mockTables.leagues = [LEAGUE];
@@ -87,5 +91,11 @@ describe('player snapshot scope', () => {
     expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2027', source: 'live', scope: 'team', team_id: 'owls' });
     expect(result.players).toHaveLength(1);
     expect(result.players[0]).toMatchObject({ playerId: 't1', plateAppearances: 12 });
+  });
+
+  it('should report a failed season lookup on the team page rather than say the team is missing', async () => {
+    mockRpcFails = true;
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(getTeamStatPageData('lg', 'owls', true, '2027')).rejects.toThrow('Failed to load team');
   });
 });

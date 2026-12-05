@@ -213,7 +213,8 @@ export type LeagueHomeData =
       upcoming: Array<{ id: string; label: string }>;
       /** Set for leagues that schedule their own games; `recent`/`upcoming` are then empty. */
       leagueGames: LeagueGamesAround | null;
-      counters: { teams: number; games: number };
+      /** `games` is null for an imported season without team records: unknown, not zero. */
+      counters: { teams: number; games: number | null };
       /** ISO timestamp of the most recent snapshot row, for the "Updated N ago" pill. */
       updatedAt: string | null;
     };
@@ -550,7 +551,12 @@ export async function getLeagueHomeData(
     counters: {
       teams: standingsSorted.length,
       // A league game is one row, so completed ones are counted as they are.
-      games: league.schedules_games && !isImported ? completedLeagueGames : Math.floor(totalGames / 2),
+      games:
+        isImported && standingsSorted.length === 0
+          ? null
+          : league.schedules_games && !isImported
+            ? completedLeagueGames
+            : Math.floor(totalGames / 2),
     },
     updatedAt,
   };

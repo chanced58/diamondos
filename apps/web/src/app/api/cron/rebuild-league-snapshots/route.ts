@@ -47,8 +47,16 @@ export async function GET(request: NextRequest) {
       // Imported seasons too: heals a rebuild that failed after an import, and
       // backfills imports committed before the snapshot showed them.
       for (const season of await listImportedSeasons(db, lg.id)) {
-        await rebuildImportedSeasonSnapshot(db, lg.id, season);
-        rebuilt++;
+        // One season failing doesn't hold back the league's other seasons.
+        try {
+          await rebuildImportedSeasonSnapshot(db, lg.id, season);
+          rebuilt++;
+        } catch (err) {
+          console.error(
+            `[cron] imported season rebuild failed league=${lg.id} season=${season}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          reportError('cron.rebuild', err, { details: { leagueId: lg.id, season, source: 'import' } });
+        }
       }
     } catch (err) {
       console.error(

@@ -66,15 +66,22 @@ export function LeagueSeasonCard({
     }
     setBusy(true);
     setError(null);
-    const outcome = await startLeagueSeasonAction(leagueId, target.term, target.year);
-    setBusy(false);
-    if ('error' in outcome) {
-      setError(outcome.error);
-      return;
+    try {
+      const outcome = await startLeagueSeasonAction(leagueId, target.term, target.year);
+      if ('error' in outcome) {
+        setError(outcome.error);
+        return;
+      }
+      setResult(outcome.result);
+      setSubmitted(target);
+      router.refresh();
+    } catch (err) {
+      // The request itself failed (network, a deploy mid-request): nothing to report but a retry.
+      console.error('[league-seasons] start season request failed:', err);
+      setError('Could not start the season. Try again.');
+    } finally {
+      setBusy(false);
     }
-    setResult(outcome.result);
-    setSubmitted(target);
-    router.refresh();
   }
 
   return (

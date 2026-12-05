@@ -30,8 +30,8 @@ export interface SeasonView {
 }
 
 /**
- * The season the league pages show and which rows they read for it: `?season=`,
- * else the league's current season, else the newest. A season played in
+ * The season the league pages show and which rows they read for it: `?season=`
+ * when the league has that season, else the league's current season, else the newest. A season played in
  * DiamondOS reads its live rows; one that wasn't, but was imported, reads the
  * imported rows. The current season is listed even before it has rows.
  */
@@ -46,7 +46,10 @@ export function chooseSeasonView(rows: SeasonRow[], currentSeason: string | null
     return { season, imported: !!row && !row.hasLivePlay && row.hasImport, current: season === currentSeason };
   });
 
-  const season = seasonParam ?? currentSeason ?? sorted[0] ?? '';
+  // A requested season the league doesn't have falls back to the default, so
+  // the picker always shows the season the page shows.
+  const requested = seasonParam !== undefined && names.has(seasonParam) ? seasonParam : undefined;
+  const season = requested ?? currentSeason ?? sorted[0] ?? '';
   const row = bySeason.get(season);
   const source: SnapshotSource = row && !row.hasLivePlay && row.hasImport ? 'import' : 'live';
 

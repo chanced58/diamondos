@@ -13,7 +13,7 @@ import {
 } from '../league-home/load';
 import { computeTeamRank, compareStandings } from '../league-home/team-load';
 import { enabledSections, qualifierMinsFor } from '../league-home/league-context';
-import { loadSeasonView, type SeasonOption } from '../league-home/season-view';
+import { loadSeasonView, type SeasonOption, type SeasonView } from '../league-home/season-view';
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from './columns';
 import { computeRankTable, type StatsPlayer, type RankTable } from './ranks';
 
@@ -48,6 +48,8 @@ export type LeagueStatsData =
       season: string;
       seasons: string[];
       seasonOptions: SeasonOption[];
+      /** Set when the current season is shown before anything is in it. */
+      notStarted: SeasonView['notStarted'];
       rankingEnabled: boolean;
       standingsRankEnabled: boolean;
       mins: { paMin: number; ipOutsMin: number };
@@ -64,6 +66,7 @@ export interface AssembleInput {
   league: { id: string; name: string; level: string | null; home_theme: unknown; leader_config: unknown };
   season: string;
   seasonOptions: SeasonOption[];
+  notStarted?: SeasonView['notStarted'];
   /** The season is shown from imported history: its teams are mostly historical ones. */
   imported?: boolean;
   isAuthed: boolean;
@@ -168,6 +171,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     season,
     seasons,
     seasonOptions,
+    notStarted: input.notStarted ?? null,
     rankingEnabled,
     standingsRankEnabled,
     mins,
@@ -277,6 +281,7 @@ export async function getLeagueStatsData(
     league,
     season,
     seasonOptions: seasonView.options,
+    notStarted: seasonView.notStarted,
     imported: source === 'import',
     isAuthed,
     standings: standings ?? [],

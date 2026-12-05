@@ -44,10 +44,10 @@ describe('chooseSeasonView', () => {
     expect(chooseSeasonView([empty('Spring 2025')], 'Fall 2026', 'Spring 2025').notStarted).toBeNull();
   });
 
-  it('should keep an unknown requested season with no rows', () => {
-    const view = chooseSeasonView([played('Spring 2026')], 'Spring 2026', 'Bogus');
-    expect(view).toMatchObject({ season: 'Bogus', source: 'live', notStarted: null });
-    expect(view.options.map((o) => o.season)).toEqual(['Spring 2026']);
+  it('should fall back to the default season for an unknown request, so the picker shows what the page shows', () => {
+    const view = chooseSeasonView([played('Spring 2026'), played('Fall 2025')], 'Spring 2026', 'Bogus');
+    expect(view).toMatchObject({ season: 'Spring 2026', source: 'live', notStarted: null });
+    expect(view.options.map((o) => o.season)).toEqual(['Spring 2026', 'Fall 2025']);
   });
 
   it('should sort options newest first by date', () => {

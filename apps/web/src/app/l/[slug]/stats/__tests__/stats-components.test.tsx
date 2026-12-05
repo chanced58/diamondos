@@ -380,4 +380,10 @@ describe('LeagueStatsView', () => {
     expect(screen.queryByRole('switch', { name: 'Qualified only' })).toBeNull();
     expect(screen.getByText('Bob Baker')).toBeTruthy();
   });
+
+  it('notes a current season that has not started and links the latest played one on the stats page', () => {
+    render(<LeagueStatsView {...viewProps} notStarted={{ latestPlayed: '2025' }} />);
+    expect(screen.getByRole('status').textContent).toBe("2026 hasn't started yet — see 2025");
+    expect(screen.getByRole('link', { name: '2025' }).getAttribute('href')).toBe('/l/metro/stats?season=2025');
+  });
 });

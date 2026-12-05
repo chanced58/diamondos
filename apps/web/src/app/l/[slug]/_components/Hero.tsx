@@ -15,7 +15,8 @@ export function Hero({
   name: string;
   logoUrl: string | null;
   theme: { bannerUrl: string | null; heroTitle: string; heroTagline: string };
-  counters: { teams: number; games: number; season: string };
+  /** `games` is null when unknown (an imported season without team records). */
+  counters: { teams: number; games: number | null; season: string };
   seasons: SeasonOption[];
   activeSeason: string;
   slug: string;
@@ -57,7 +58,7 @@ export function Hero({
             <strong className="font-semibold">{counters.teams}</strong> {counters.teams === 1 ? 'team' : 'teams'}
           </span>
           <span>
-            <strong className="font-semibold">{counters.games}</strong> {counters.games === 1 ? 'game' : 'games'}
+            <strong className="font-semibold">{counters.games ?? '—'}</strong> {counters.games === 1 ? 'game' : 'games'}
           </span>
           <span>{counters.season || '—'} season</span>
         </div>

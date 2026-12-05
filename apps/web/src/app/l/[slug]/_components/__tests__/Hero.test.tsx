@@ -51,4 +51,20 @@ describe('Hero', () => {
     expect(screen.getByLabelText('Season')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '2026' })).toBeNull();
   });
+
+  it('should show a dash when the game count is unknown', () => {
+    render(
+      <Hero
+        name="Metro League"
+        logoUrl={null}
+        theme={theme}
+        counters={{ teams: 4, games: null, season: 'Summer 2009' }}
+        seasons={[{ season: 'Summer 2009', imported: true, current: false }]}
+        activeSeason="Summer 2009"
+        slug="metro"
+        updatedAt={null}
+      />,
+    );
+    expect(screen.getByText('games', { exact: false }).textContent).toBe('— games');
+  });
 });

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { seasonFor, startLeagueSeasonInputSchema, type StartLeagueSeasonResult } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
+import { readAllPages } from '@/lib/league-snapshot/scheduled/load-inputs';
 import { ensureTeamSeason } from '../league-games/ensure-team-season';
 import { activateTeamSeason, attachDatedGames } from '../seasons/team-seasons';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -27,17 +28,39 @@ function failed(what: string, leagueId: string, actorUserId: string, error: unkn
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
+/** Ids per `.in()` read, keeping request URLs short. */
+const ID_CHUNK = 200;
+
+/** Every row of a list read, paged past the server's row cap; `chunks` splits a long id list across reads. */
+async function readAll<T>(
+  read: (ids: string[], from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+  ids: string[] | null,
+  what: string,
+  leagueId: string,
+): Promise<T[]> {
+  const chunks = ids === null ? [[]] : Array.from({ length: Math.ceil(ids.length / ID_CHUNK) }, (_, i) => ids.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK));
+  const rows: T[] = [];
+  for (const chunk of chunks) rows.push(...(await readAllPages<T>((from, to) => read(chunk, from, to), what, leagueId, '*')));
+  return rows;
+}
+
 /** The league's active member app teams (opponent-team members have no seasons). */
-async function memberTeams(db: SupabaseClient, leagueId: string): Promise<MemberTeam[] | { error: unknown }> {
-  const { data, error } = await db
-    .from('league_members')
-    .select('team_id, teams(name)')
-    .eq('league_id', leagueId)
-    .eq('is_active', true);
-  if (error) return { error };
-  return ((data ?? []) as Array<{ team_id: string | null; teams: Named<{ name: string }> }>).flatMap((row) =>
-    row.team_id ? [{ teamId: row.team_id, name: one(row.teams)?.name ?? 'Team' }] : [],
+async function memberTeams(db: SupabaseClient, leagueId: string): Promise<MemberTeam[]> {
+  const rows = await readAll<{ team_id: string | null; teams: Named<{ name: string }> }>(
+    (_ids, from, to) =>
+      db.from('league_members').select('id, team_id, teams(name)').eq('league_id', leagueId).eq('is_active', true).order('id').range(from, to),
+    null,
+    'league_members',
+    leagueId,
   );
+  return rows.flatMap((row) => (row.team_id ? [{ teamId: row.team_id, name: one(row.teams)?.name ?? 'Team' }] : []));
+}
+
+/** The team's active season's name right now, so a hold reflects a switch made during the run. */
+async function activeSeasonNow(db: SupabaseClient, teamId: string): Promise<string | null> {
+  const { data, error } = await db.from('seasons').select('name').eq('team_id', teamId).eq('is_active', true).limit(1);
+  if (error) throw new Error(`active season read failed team=${teamId}: ${(error as { message: string }).message}`);
+  return ((data ?? []) as Array<{ name: string }>)[0]?.name ?? null;
 }
 
 /**
@@ -87,20 +110,32 @@ export async function startLeagueSeason(
 
   const { name, startDate, endDate } = seasonFor(term, year);
 
-  const teams = await memberTeams(db, leagueId);
-  if ('error' in teams) return failed('league_members read', leagueId, actorUserId, teams.error);
-  const teamIds = teams.map((team) => team.teamId);
-
-  const [membershipsResult, seasonsResult] = teamIds.length
-    ? await Promise.all([
-        db.from('league_members').select('league_id, team_id, leagues(name, current_season)').in('team_id', teamIds).eq('is_active', true),
-        db.from('seasons').select('id, team_id, name, is_active').in('team_id', teamIds),
-      ])
-    : [{ data: [], error: null }, { data: [], error: null }];
-  if (membershipsResult.error) return failed('memberships read', leagueId, actorUserId, membershipsResult.error);
-  if (seasonsResult.error) return failed('seasons read', leagueId, actorUserId, seasonsResult.error);
-  const memberships = (membershipsResult.data ?? []) as Parameters<typeof otherLeagueHolding>[2];
-  const seasons = (seasonsResult.data ?? []) as TeamSeason[];
+  let teams: MemberTeam[];
+  let memberships: Parameters<typeof otherLeagueHolding>[2];
+  let seasons: TeamSeason[];
+  try {
+    teams = await memberTeams(db, leagueId);
+    const teamIds = teams.map((team) => team.teamId);
+    [memberships, seasons] = teamIds.length
+      ? await Promise.all([
+          readAll<Parameters<typeof otherLeagueHolding>[2][number]>(
+            (ids, from, to) =>
+              db.from('league_members').select('id, league_id, team_id, leagues(name, current_season)').in('team_id', ids).eq('is_active', true).order('id').range(from, to),
+            teamIds,
+            'memberships',
+            leagueId,
+          ),
+          readAll<TeamSeason>(
+            (ids, from, to) => db.from('seasons').select('id, team_id, name, is_active').in('team_id', ids).order('id').range(from, to),
+            teamIds,
+            'seasons',
+            leagueId,
+          ),
+        ])
+      : [[], []];
+  } catch (err) {
+    return failed('teams and seasons read', leagueId, actorUserId, err);
+  }
 
   const result: StartLeagueSeasonResult = { season: name, switched: [], notSwitched: [], failed: [] };
   for (const team of teams) {
@@ -109,10 +144,14 @@ export async function startLeagueSeason(
       const seasonId = existing?.id ?? (await ensureTeamSeason(db, team.teamId, name, startDate));
       // Every run, not only when the season is new: it touches only games in
       // its dates with no season, so a retry finishes what a failed run left.
-      await attachDatedGames(db, team.teamId, seasonId, startDate, endDate);
+      // A failure leaves the team unswitched and named, so the admin retries.
+      const attached = await attachDatedGames(db, team.teamId, seasonId, startDate, endDate);
+      if (attached.error) throw attached.error;
 
-      const active = seasons.find((season) => season.team_id === team.teamId && season.is_active);
-      const holdingLeague = active?.name === name ? null : otherLeagueHolding(team.teamId, active?.name ?? null, memberships, leagueId);
+      // Read the active season again just before the switch: a coach may have
+      // moved the team onto another league's season while this ran.
+      const activeName = await activeSeasonNow(db, team.teamId);
+      const holdingLeague = activeName === name ? null : otherLeagueHolding(team.teamId, activeName, memberships, leagueId);
       if (holdingLeague) {
         result.notSwitched.push({ teamName: team.name, otherLeagueName: holdingLeague });
         continue;

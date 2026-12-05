@@ -31,11 +31,13 @@ function tables() {
     import_batches: [
       { id: 'done', league_id: LEAGUE, status: 'completed', committed_at: '2026-01-01T00:00:00Z' },
       { id: 'undone', league_id: LEAGUE, status: 'rolled_back', committed_at: '2026-02-01T00:00:00Z' },
+      // A commit records one season, so 2008 is its own batch.
+      { id: 'done-2008', league_id: LEAGUE, status: 'completed', committed_at: '2026-01-02T00:00:00Z' },
     ],
     historical_player_game_stats: [
       historyRow({}),
       historyRow({ batch_id: 'undone', bat_h: 30 }),
-      historyRow({ season_label: 'Summer', season_year: 2008, bat_h: 5 }),
+      historyRow({ batch_id: 'done-2008', season_label: 'Summer', season_year: 2008, bat_h: 5 }),
     ],
     historical_team_game_stats: [],
     league_members: [{ league_id: LEAGUE, team_id: 't1', opponent_team_id: null, division_id: null }],
@@ -95,9 +97,53 @@ describe('rebuildImportedSeasonSnapshot reads', () => {
   });
 });
 
+describe('rebuildImportedSeasonSnapshot batches', () => {
+  const batch = (id: string, season: { seasonYear: number; seasonLabel: string } | null, committed = '2026-01-01T00:00:00Z') => ({
+    id, league_id: LEAGUE, status: 'completed', committed_at: committed, mapping: season ? { season } : {},
+  });
+
+  it("should read history only for the season's own batches", async () => {
+    const data = tables();
+    data.import_batches = [batch('done', { seasonYear: 2009, seasonLabel: 'Summer 2009' }), batch('other', { seasonYear: 2008, seasonLabel: 'Summer 2008' })];
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    const historyReads = fake.reads.filter((r) => r.table === 'historical_player_game_stats');
+    expect(historyReads.length).toBeGreaterThan(0);
+    for (const r of historyReads) expect(r.inFilters).toContainEqual(['batch_id', ['done']]);
+  });
+
+  it('should page completed batches past the row cap', async () => {
+    const data = tables();
+    data.import_batches = [
+      ...Array.from({ length: 1000 }, (_, i) => batch(`old-${String(i).padStart(4, '0')}`, { seasonYear: 2001, seasonLabel: 'Spring 2001' })),
+      batch('zz-done', { seasonYear: 2009, seasonLabel: 'Summer 2009' }),
+    ];
+    data.historical_player_game_stats = [historyRow({ batch_id: 'zz-done' })];
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
+    expect(players?.rows.length).toBeGreaterThan(0);
+  });
+
+  it('should rebuild again when an import is undone during the rebuild', async () => {
+    const data = tables();
+    let undone = false;
+    const fake = fakeDb(data, {}, (table) => {
+      if (table !== 'league_player_stat_snapshot' || undone) return;
+      undone = true;
+      data.import_batches.find((b) => b.id === 'done')!.status = 'rolled_back';
+    });
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    // The second pass finds no completed batch for the season and clears its rows.
+    expect(fake.deletes.length).toBe(8);
+    expect(fake.inserts.filter((entry) => entry.table === 'league_player_stat_snapshot')).toHaveLength(1);
+  });
+});
+
 describe('listImportedSeasons', () => {
   it('should list a season that only has imported snapshot rows left, so an undo clears it', async () => {
-    const fake = fakeDb(tables(), {
+    const data = tables();
+    const fake = fakeDb(data, {
       league_snapshot_seasons: [
         { season: 'Summer 2007', has_live_play: false, has_import: true },
         { season: 'Spring 2026', has_live_play: true, has_import: false },

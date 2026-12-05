@@ -50,7 +50,8 @@ export async function loadLeagueHome(
       season: data.season,
       seasons: data.seasons,
       importedSeasons: data.seasonOptions.filter((option) => option.imported).map((option) => option.season),
-      counters: data.counters,
+      // The app's contract has a number; an unknown count (imported season without team records) reads 0 there.
+      counters: { teams: data.counters.teams, games: data.counters.games ?? 0 },
       updatedAt: data.updatedAt,
       standings: data.standings.map(toStandingRow),
       divisions: data.divisions.map((d) => ({ id: d.id, name: d.name, rows: d.rows.map(toStandingRow) })),

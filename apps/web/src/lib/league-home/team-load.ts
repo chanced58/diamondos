@@ -177,11 +177,10 @@ export async function getTeamStatPageData(
   try {
     ({ season, source } = await loadSeasonView(db, league.id, league.current_season, seasonParam));
   } catch (err) {
-    // Non-fatal — fall back to the asked-for or current season's live rows — but
-    // log so the degraded season resolution is observable rather than silent.
+    // Fail like the snapshot reads: guessing live rows would call a team with
+    // only imported rows missing.
     console.error(`[team-page] season list failed league=${league.id}: ${err instanceof Error ? err.message : String(err)}`);
-    season = seasonParam ?? league.current_season ?? '';
-    source = 'live';
+    throw new Error('Failed to load team. Please try again.');
   }
 
   const [

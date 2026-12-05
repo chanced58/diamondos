@@ -108,12 +108,27 @@ New module `apps/web/src/lib/league-snapshot/imported/` with
 - Reads the league's **completed** import batches whose name (above) is the
   season. One season can come from several batches, so it is always rebuilt
   from all of them, never per batch.
-- **Overlapping batches** (my call): the wizard lets an admin import the same
-  season twice with only a warning, so summing every batch could publish
-  doubled stats. Instead, the newest completed batch wins per player, team and
-  stat kind (batting lines and pitching lines are separate kinds, so a batting
-  file and a pitching file from different batches still combine). The same
-  goes for team records per team.
+- **Overlapping batches** (my call, revised after review): the wizard lets an
+  admin import the same season twice with only a warning, so summing every
+  batch could publish doubled stats, while a season can also be imported in
+  parts. Per player, team and stat kind (batting, pitching and fielding are
+  separate kinds), and per team for team records:
+  - a season line beats game rows, whatever order they were imported in:
+    the newest batch's season lines count and every game row is left out
+    (a season of 10 hits stays at 10 when a later batch adds a 2-hit game);
+  - with no season line, game rows from separate batches add up, one copy
+    per game: a game is its source game id, else its date and opponent, and
+    the newest batch that has a game counts with every row it has for it, so
+    two games on one date in one batch both count and a re-imported game
+    counts once (two games of 1 and 2 hits from two batches total 3);
+  - game rows with neither id nor date count only from the newest batch.
+- **Which batches** (revised after review): each completed batch's season is
+  the one its commit saved (`import_batches.mapping.season`), else read off
+  one of its rows; history is read only for the season's own batches (paged),
+  and the season list comes from the batches, not a scan of every history
+  row. After writing, a rebuild checks the season's batches again and
+  rebuilds while they changed under it (an import committed or undone
+  meanwhile), up to three passes.
 - Players: sums per-game and season-summary rows per player per team. It
   derives rate stats with the shared reducers (`pitchingStatsFromCounts`,
   the batting equivalents) at the league's `statInnings`. It writes
@@ -160,7 +175,9 @@ New module `apps/web/src/lib/league-snapshot/imported/` with
   December Y into February Y+1; no term sorts after Winter in that year) and
   sorts newest first. Names with no year sort last, alphabetically.
   `resolveSeason` uses it.
-- Default season: `?season=`, else `current_season`, else the newest.
+- Default season: `?season=` when the league has that season (an unknown one
+  falls back, so the picker shows the season the page shows), else
+  `current_season`, else the newest.
 - **Picker.** The hero's pills become a "Season" select (a native `<select>`
   inside a GET form, so no client JS) once there are two or more seasons, with
   imported seasons marked "(imported)". It also renders in the Standings

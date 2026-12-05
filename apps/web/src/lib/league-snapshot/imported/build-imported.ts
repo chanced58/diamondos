@@ -24,7 +24,11 @@ export interface ImportedPlayerLine {
   subject: ImportedSubject;
   playerName: string;
   gameDate: string | null;
-  /** The game a per-game row is for (the source's game id, else its date); null for a season line. */
+  /**
+   * The game a per-game row is for: the source's game id, else its date and
+   * opponent (one batch may hold two games with the same key; both count);
+   * null for a season line.
+   */
   gameKey: string | null;
   isSeasonSummary: boolean;
   gamesPlayed: number;
@@ -103,14 +107,20 @@ function rowsThatCount<T extends BatchedRow>(rows: T[], keyOf: (row: T) => strin
       continue;
     }
     const newest = newestOf(group);
-    const games = new Map<string, T>();
+    // Per game, the newest batch that has it counts, with every row it has
+    // for that game: two games on one date with no game id share a key, and
+    // inside one batch they are still two games.
+    const gameBatch = new Map<string, T>();
     for (const row of group) {
       if (row.gameKey === null) continue;
-      const current = games.get(row.gameKey);
-      if (!current || row.committedAt > current.committedAt) games.set(row.gameKey, row);
+      const current = gameBatch.get(row.gameKey);
+      if (!current || row.committedAt > current.committedAt) gameBatch.set(row.gameKey, row);
     }
-    const keptGames = new Set(games.values());
-    kept.push(...group.filter((row) => keptGames.has(row) || (row.gameKey === null && row.batchId === newest.batchId)));
+    kept.push(
+      ...group.filter((row) =>
+        row.gameKey === null ? row.batchId === newest.batchId : gameBatch.get(row.gameKey)?.batchId === row.batchId,
+      ),
+    );
   }
   return kept;
 }

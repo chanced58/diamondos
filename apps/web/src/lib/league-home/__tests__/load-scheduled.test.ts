@@ -172,4 +172,14 @@ describe('league home for a league that schedules its games', () => {
     expect(data.season).toBe('2028');
     expect(data.notStarted).toEqual({ latestPlayed: '2027' });
   });
+
+  it('should leave the game count unknown for an imported season without team records', async () => {
+    mockTables.league_player_stat_snapshot = [
+      { league_id: 'L1', season: 'Summer 2009', source: 'import', scope: 'season', player_id: 'p1', first_name: 'A', last_name: 'B',
+        public_opt_out: false, team_id: null, opponent_team_id: 'ot1', team_name: 'Old', stats: {}, plate_appearances: 4, innings_pitched_outs: 0 },
+    ];
+    const data = await getLeagueHomeData('lg', false, 'Summer 2009');
+    if (!('ok' in data)) throw new Error('league did not load');
+    expect(data.counters.games).toBeNull();
+  });
 });

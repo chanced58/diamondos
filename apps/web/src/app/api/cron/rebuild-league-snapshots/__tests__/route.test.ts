@@ -74,4 +74,24 @@ describe('GET /api/cron/rebuild-league-snapshots', () => {
     ]);
     expect(await res.json()).toEqual({ ok: true, rebuilt: 2 });
   });
+
+  it('should keep rebuilding imported seasons after one fails, and count only the ones rebuilt', async () => {
+    (listLeagueSeasons as jest.Mock).mockResolvedValue([]);
+    (listImportedSeasons as jest.Mock).mockImplementation(async (_db: unknown, leagueId: string) =>
+      leagueId === 'league-1' ? ['Summer 2009', 'Summer 2008'] : [],
+    );
+    (rebuildImportedSeasonSnapshot as jest.Mock).mockRejectedValueOnce(new Error('season broke'));
+
+    const res = await GET(
+      new NextRequest('https://example.com/api/cron/rebuild-league-snapshots', {
+        headers: { authorization: 'Bearer secret' },
+      }),
+    );
+
+    expect((rebuildImportedSeasonSnapshot as jest.Mock).mock.calls.map((call) => call[2])).toEqual(['Summer 2009', 'Summer 2008']);
+    expect(reportError).toHaveBeenCalledWith('cron.rebuild', expect.objectContaining({ message: 'season broke' }), {
+      details: { leagueId: 'league-1', season: 'Summer 2009', source: 'import' },
+    });
+    expect(await res.json()).toEqual({ ok: true, rebuilt: 1 });
+  });
 });

@@ -97,12 +97,11 @@ describe('getLeagueStatsData season handling', () => {
     expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2026', source: 'live', scope: 'season' });
   });
 
-  it('an unknown season returns empty players and teams', async () => {
+  it('an unknown season falls back to the default season, so the picker matches the page', async () => {
     const result = await getLeagueStatsData('lg', viewer, '1999');
     if (!('ok' in result)) throw new Error('expected data');
-    expect(result.season).toBe('1999');
-    expect(result.players).toEqual([]);
-    expect(result.teams).toEqual([]);
+    expect(result.season).toBe('2026');
+    expect(result.players.map((p) => p.playerId)).toEqual(['p1']);
   });
 
   it('a failed season lookup throws instead of guessing a season', async () => {
@@ -121,5 +120,12 @@ describe('getLeagueStatsData season handling', () => {
       [0, PLAYER_SNAPSHOT_PAGE - 1],
       [PLAYER_SNAPSHOT_PAGE, 2 * PLAYER_SNAPSHOT_PAGE - 1],
     ]);
+  });
+
+  it('returns the not-started note for an empty current season', async () => {
+    mockTables.leagues = [{ ...LEAGUE, current_season: '2027' }];
+    const result = await getLeagueStatsData('lg', viewer);
+    if (!('ok' in result)) throw new Error('expected data');
+    expect(result.notStarted).toEqual({ latestPlayed: '2026' });
   });
 });

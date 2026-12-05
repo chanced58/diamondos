@@ -89,4 +89,12 @@ describe('LeagueSeasonCard', () => {
     await waitFor(() => expect(mockStart).toHaveBeenCalledTimes(2));
     expect(mockStart).toHaveBeenLastCalledWith(L, 'Winter', 2026);
   });
+
+  it('should show an error and free the button when the action fails to reach the server', async () => {
+    mockStart.mockRejectedValue(new Error('network down'));
+    render(<LeagueSeasonCard leagueId={L} currentSeason="Fall 2026" canEdit />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start Winter 2026' }));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not start the season. Try again.');
+    expect((screen.getByRole('button', { name: 'Start Winter 2026' }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

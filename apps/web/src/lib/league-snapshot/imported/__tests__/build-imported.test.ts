@@ -166,4 +166,11 @@ describe('buildImportedSeasonSnapshot', () => {
     ]);
     expect(seasonRow(snapshot)?.stats.hits).toBe(10);
   });
+
+  it('should count two games on one date in one batch', () => {
+    const game = (over: Partial<ImportedPlayerLine>) =>
+      line({ isSeasonSummary: false, gamesPlayed: 1, gameKey: 'date:2009-06-01|Rockets', ...over });
+    const snapshot = build([game({ batting: { pa: 4, ab: 4, h: 1 } }), game({ batting: { pa: 4, ab: 4, h: 2 } })]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(3);
+  });
 });

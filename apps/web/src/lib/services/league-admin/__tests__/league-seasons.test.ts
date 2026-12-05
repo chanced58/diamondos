@@ -22,7 +22,9 @@ function leagueDb(options: {
   otherLeagues?: Array<{ team_id: string; name: string; current_season: string | null }>;
   seasons?: SeasonRow[];
   insertFailsFor?: string;
-  extra?: Record<string, FakeResult>;
+  /** The team's active season as a fresh read just before the switch sees it, when it differs from the first read. */
+  activeNow?: Record<string, string>;
+  extra?: Record<string, FakeResult | ((call: FakeCall) => FakeResult)>;
 }) {
   const members = options.members ?? [
     { team_id: 't1', name: 'Hawks' },
@@ -46,7 +48,13 @@ function leagueDb(options: {
             ],
           },
     'seasons.select': (call: FakeCall) => {
-      if (Array.isArray(call.filters.team_id)) return { data: seasons };
+      // Like the server, a read without a range returns at most 1000 rows.
+      if (Array.isArray(call.filters.team_id)) return { data: call.range ? seasons : seasons.slice(0, 1000) };
+      if (call.filters.is_active === true) {
+        const teamId = call.filters.team_id as string;
+        const name = options.activeNow?.[teamId] ?? seasons.find((s) => s.team_id === teamId && s.is_active)?.name;
+        return { data: name ? [{ name }] : [] };
+      }
       if (call.filters.id) {
         const row = seasons.find((s) => s.id === call.filters.id);
         return { data: row ? { id: row.id, is_active: row.is_active } : { id: call.filters.id, is_active: false } };
@@ -170,5 +178,44 @@ describe('startLeagueSeason', () => {
   it('should answer failed when the current season cannot be saved', async () => {
     const { db } = leagueDb({ extra: { 'leagues.update': { error: { message: 'down' } } } });
     expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({ ok: false, code: 'failed' });
+  });
+
+  it('should read every season past the row cap before deciding holds', async () => {
+    const filler = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, team_id: 't1', name: `Old ${i}`, is_active: false }));
+    const { db, calls } = leagueDb({
+      otherLeagues: [{ team_id: 't2', name: 'Summer League', current_season: 'Summer 2026' }],
+      seasons: [...filler, { id: 's-owls-summer', team_id: 't2', name: 'Summer 2026', is_active: true }],
+      activeNow: {},
+    });
+    expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({
+      ok: true,
+      data: { notSwitched: [{ teamName: 'Owls', otherLeagueName: 'Summer League' }] },
+    });
+    expect(writes(calls, 'seasons', 'update').some((c) => c.filters.team_id === 't2')).toBe(false);
+  });
+
+  it('should report a team whose games could not be attached, and not switch it', async () => {
+    const { db, calls } = leagueDb({ extra: { 'games.update': { error: { message: 'timeout' } } } });
+    expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({
+      ok: true,
+      data: { switched: [], failed: ['Hawks', 'Owls'] },
+    });
+    expect(writes(calls, 'seasons', 'update')).toHaveLength(0);
+  });
+
+  it("should hold a team a coach moved onto another league's season during the run", async () => {
+    const { db, calls } = leagueDb({
+      otherLeagues: [{ team_id: 't2', name: 'Summer League', current_season: 'Summer 2026' }],
+      seasons: [
+        { id: 's-owls-spring', team_id: 't2', name: 'Spring 2026', is_active: true },
+        { id: 's-owls-summer', team_id: 't2', name: 'Summer 2026', is_active: false },
+      ],
+      activeNow: { t2: 'Summer 2026' },
+    });
+    expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({
+      ok: true,
+      data: { switched: ['Hawks'], notSwitched: [{ teamName: 'Owls', otherLeagueName: 'Summer League' }] },
+    });
+    expect(writes(calls, 'seasons', 'update').some((c) => c.filters.team_id === 't2')).toBe(false);
   });
 });
