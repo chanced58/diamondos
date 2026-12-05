@@ -103,6 +103,53 @@ export const MAX_IMPORT_TEAM_KEY_LENGTH = 150;
 
 const AVG_TOLERANCE = 0.0015;
 const WHIP_TOLERANCE = 0.011;
+const OBP_TOLERANCE = 0.0015;
+const SLG_TOLERANCE = 0.0015;
+const OPS_TOLERANCE = 0.0025;
+const OBA_TOLERANCE = 0.0015;
+
+/** On-base percentage, when every count it needs is present and AB+BB+HBP+SF > 0. */
+function computedObp(b: BattingCounts): number | undefined {
+  const { h, ab, bb, hbp, sf } = b;
+  if (h === undefined || ab === undefined || bb === undefined || hbp === undefined || sf === undefined) {
+    return undefined;
+  }
+  const chances = ab + bb + hbp + sf;
+  return chances > 0 ? (h + bb + hbp) / chances : undefined;
+}
+
+/** Slugging (total bases over at-bats), when every count it needs is present and AB > 0. */
+function computedSlg(b: BattingCounts): number | undefined {
+  const { h, ab, hr } = b;
+  const doubles = b['2b'];
+  const triples = b['3b'];
+  if (h === undefined || ab === undefined || doubles === undefined || triples === undefined || hr === undefined) {
+    return undefined;
+  }
+  if (ab === 0) return undefined;
+  return (h + doubles + 2 * triples + 3 * hr) / ab;
+}
+
+/** Opponents' batting average, H/(BF−BB−HBP): pitchers' sacrifices aren't kept. */
+function computedOba(p: PitchingCounts): number | undefined {
+  const { h, bf, bb, hbp } = p;
+  if (h === undefined || bf === undefined || bb === undefined || hbp === undefined) return undefined;
+  const atBats = bf - bb - hbp;
+  return atBats > 0 ? h / atBats : undefined;
+}
+
+/** A mismatch message for a three-decimal rate, or null when it agrees. */
+function rateMismatch(
+  label: string,
+  formula: string,
+  published: number | undefined,
+  computed: number | undefined,
+  tolerance: number,
+): string | null {
+  if (published === undefined || computed === undefined) return null;
+  if (Math.abs(computed - published) <= tolerance) return null;
+  return `the file's ${label} ${published.toFixed(3)} doesn't match ${formula} ${computed.toFixed(3)}`;
+}
 
 /** Arithmetic checks on one normalized row; each message names what is off. */
 export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
@@ -129,6 +176,16 @@ export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
         problems.push(`the file's AVG ${avg.toFixed(3)} doesn't match H/AB ${computed.toFixed(3)}`);
       }
     }
+    const obp = computedObp(b);
+    const slg = computedSlg(b);
+    const ops = obp !== undefined && slg !== undefined ? obp + slg : undefined;
+    for (const problem of [
+      rateMismatch('OBP', '(H+BB+HBP)/(AB+BB+HBP+SF)', row.published?.obp, obp, OBP_TOLERANCE),
+      rateMismatch('SLG', 'TB/AB', row.published?.slg, slg, SLG_TOLERANCE),
+      rateMismatch('OPS', 'OBP+SLG', row.published?.ops, ops, OPS_TOLERANCE),
+    ]) {
+      if (problem) problems.push(problem);
+    }
   }
   const p = row.pitching;
   if (p) {
@@ -142,6 +199,8 @@ export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
         problems.push(`the file's WHIP ${whip.toFixed(2)} doesn't match (H+BB)/IP ${computed.toFixed(2)}`);
       }
     }
+    const obaProblem = rateMismatch('OBA', 'H/(BF−BB−HBP)', row.published?.oba, computedOba(p), OBA_TOLERANCE);
+    if (obaProblem) problems.push(obaProblem);
   }
   return problems;
 }

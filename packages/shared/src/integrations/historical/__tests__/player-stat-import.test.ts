@@ -176,6 +176,44 @@ describe('checkPlayerStatRow', () => {
     ).toEqual([]);
   });
 
+  it('accepts consistent OBP, SLG, OPS and OBA', () => {
+    expect(
+      checkPlayerStatRow({
+        ...base,
+        batting: { ab: 45, h: 20, '2b': 0, '3b': 2, hr: 1, bb: 17, hbp: 3, sf: 7 },
+        pitching: { ipOuts: 19, h: 6, bb: 6, hbp: 2, bf: 33, r: 8, er: 6 },
+        published: { obp: 0.556, slg: 0.6, ops: 1.156, oba: 0.24 },
+      }),
+    ).toEqual([]);
+  });
+
+  it('flags rates that disagree with the counts', () => {
+    expect(
+      checkPlayerStatRow({
+        ...base,
+        batting: { ab: 45, h: 20, '2b': 0, '3b': 2, hr: 1, bb: 17, hbp: 3, sf: 7 },
+        pitching: { ipOuts: 19, h: 6, bb: 6, hbp: 2, bf: 33, r: 8, er: 6 },
+        published: { obp: 0.5, slg: 0.5, ops: 1.0, oba: 0.3 },
+      }),
+    ).toEqual([
+      "the file's OBP 0.500 doesn't match (H+BB+HBP)/(AB+BB+HBP+SF) 0.556",
+      "the file's SLG 0.500 doesn't match TB/AB 0.600",
+      "the file's OPS 1.000 doesn't match OBP+SLG 1.156",
+      "the file's OBA 0.300 doesn't match H/(BF−BB−HBP) 0.240",
+    ]);
+  });
+
+  it('skips a rate check when a count it needs is missing', () => {
+    expect(
+      checkPlayerStatRow({
+        ...base,
+        batting: { ab: 45, h: 20, bb: 17 },
+        pitching: { ipOuts: 19, h: 6 },
+        published: { obp: 0.1, slg: 0.1, ops: 0.1, oba: 0.9 },
+      }),
+    ).toEqual([]);
+  });
+
   it('flags impossible batting and pitching lines', () => {
     expect(
       checkPlayerStatRow({
