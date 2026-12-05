@@ -33,6 +33,7 @@ import type {
   NormalizedRosterRow,
   NormalizedPlayerGameStatRow,
   NormalizedTeamGameStatRow,
+  NormalizedGameScoreRow,
   BattingCounts,
   PitchingCounts,
   FieldingCounts,
@@ -167,6 +168,22 @@ const TEAM_STAT_ALIASES: FieldAliasTable = {
   last10Record: ['last10', 'l10'],
 };
 
+/** A game-by-game scores file: one row per team per game. */
+const GAME_SCORE_ALIASES: FieldAliasTable = {
+  externalGameId: ['gameid', 'game', 'gameno', 'gamenumber'],
+  gameDate: ['date', 'gamedate'],
+  gameTime: ['time', 'gametime', 'starttime'],
+  location: ['location', 'field', 'venue', 'park'],
+  round: ['round', 'gametype', 'stage'],
+  teamName: ['team', 'teamname'],
+  opponentLabel: ['opponent', 'opp', 'vs'],
+  homeAway: ['homeaway', 'ha', 'side'],
+  result: ['result', 'wl', 'outcome'],
+  runs: ['runs', 'r', 'score'],
+  hits: ['hits', 'h'],
+  errors: ['errors', 'e'],
+};
+
 /** Record columns stored in `teamStats` as `<prefix>_wins`, `_losses` and `_ties`. */
 const SPLIT_RECORDS: [field: string, prefix: string][] = [
   ['homeRecord', 'home'],
@@ -238,6 +255,36 @@ function normalizeDate(value: string | undefined): string | null {
   return null;
 }
 
+/** 'HH:MM' 24-hour from "19:00", "7:00 PM" or "7:05pm"; null when it can't be read. */
+export function parseGameTime(value: string | undefined): string | null {
+  const match = value?.trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]\.?m\.?)?$/i);
+  if (!match) return null;
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const meridiem = match[3]?.[0].toLowerCase();
+  if (minutes > 59) return null;
+  if (meridiem) {
+    if (hours < 1 || hours > 12) return null;
+    hours = (hours % 12) + (meridiem === 'p' ? 12 : 0);
+  } else if (hours > 23) {
+    return null;
+  }
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function parseHomeAway(value: string | undefined): 'home' | 'away' | null {
+  const text = value?.trim().toLowerCase() ?? '';
+  if (text === 'home' || text === 'h') return 'home';
+  if (text === 'away' || text === 'a' || text === 'visitor' || text === 'visitors' || text === 'v') {
+    return 'away';
+  }
+  return null;
+}
+
+function hasAnyAlias(headers: Set<string>, aliases: string[]): boolean {
+  return aliases.some((alias) => headers.has(alias));
+}
+
 interface FileClass {
   category: HistoricalCategory;
   statKind: HistoricalStatKind | null;
@@ -260,6 +307,10 @@ function classifyFile(columns: string[]): FileClass | null {
     return { category: 'player_stats', statKind };
   }
   if (hasTeam && hasRecord) return { category: 'team_stats', statKind: null };
+  const hasOpponent = hasAnyAlias(h, GAME_SCORE_ALIASES.opponentLabel);
+  const hasRuns =
+    hasAnyAlias(h, GAME_SCORE_ALIASES.runs) || hasAnyAlias(h, GAME_SCORE_ALIASES.result);
+  if (hasTeam && hasOpponent && hasRuns) return { category: 'game_scores', statKind: null };
   if (hasName) return { category: 'rosters', statKind: null };
   return null;
 }
@@ -295,12 +346,14 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
   aliasesFor(category: HistoricalCategory, statKind: HistoricalStatKind | null): FieldAliasTable {
     if (category === 'rosters') return ROSTER_ALIASES;
     if (category === 'team_stats') return TEAM_STAT_ALIASES;
+    if (category === 'game_scores') return GAME_SCORE_ALIASES;
     return PLAYER_STAT_ALIASES[statKind ?? 'mixed'];
   },
 
   fieldOptions(category: HistoricalCategory): string[] {
     if (category === 'rosters') return Object.keys(ROSTER_ALIASES);
     if (category === 'team_stats') return Object.keys(TEAM_STAT_ALIASES);
+    if (category === 'game_scores') return Object.keys(GAME_SCORE_ALIASES);
     return PLAYER_STAT_FIELDS;
   },
 
@@ -318,7 +371,7 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
       if (!fileClass) {
         skippedFiles.push({
           fileName: file.name,
-          reason: 'No batting, pitching, roster or standings columns were recognized.',
+          reason: 'No batting, pitching, roster, standings or game scores columns were recognized.',
         });
         continue;
       }
@@ -480,6 +533,28 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
     }
     if (Object.keys(teamStats).length > 0) normalized.teamStats = teamStats;
     return normalized;
+  },
+
+  normalizeGameScore(row: Record<string, string>, mapping: ColumnMapping): NormalizedGameScoreRow | null {
+    const m = applyMapping(row, mapping);
+    const teamName = m.teamName ? cleanSourceTeam(m.teamName).team : '';
+    const opponentName = m.opponentLabel ? cleanSourceTeam(m.opponentLabel).team : '';
+    if (!teamName || !opponentName) return null;
+    const text = (value: string | undefined) => value?.trim() || null;
+    return {
+      externalGameId: text(m.externalGameId),
+      teamName,
+      opponentName,
+      gameDate: normalizeDate(m.gameDate),
+      gameTime: parseGameTime(m.gameTime),
+      location: text(m.location),
+      round: text(m.round),
+      homeAway: parseHomeAway(m.homeAway),
+      result: text(m.result),
+      runs: coerceInt(m.runs) ?? null,
+      hits: coerceInt(m.hits) ?? null,
+      errors: coerceInt(m.errors) ?? null,
+    };
   },
 };
 
