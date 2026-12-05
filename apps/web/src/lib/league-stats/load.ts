@@ -115,7 +115,8 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     return {
       playerId: r.player_id,
       name: nameOf(r),
-      teamId: r.team_id,
+      teamId: r.team_id ?? r.opponent_team_id ?? r.team_name,
+      hasTeamPage: r.team_id !== null,
       teamName: r.team_name,
       pa: r.plate_appearances,
       ipOuts: r.innings_pitched_outs,

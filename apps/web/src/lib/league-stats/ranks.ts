@@ -5,7 +5,10 @@ import type { SortColumnSpec } from '../league-home/team-table-sort';
 export interface StatsPlayer {
   playerId: string;
   name: string;
+  /** The team's id, or a historical (imported) team's, which has no team page. */
   teamId: string;
+  /** False for a historical team's line: no team page to link to. */
+  hasTeamPage: boolean;
   teamName: string;
   pa: number;
   ipOuts: number;

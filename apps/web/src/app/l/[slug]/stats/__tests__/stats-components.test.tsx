@@ -19,6 +19,7 @@ const mins = { paMin: 10, ipOutsMin: 9 };
 function player(over: Partial<StatsPlayer> & Pick<StatsPlayer, 'playerId' | 'name'>): StatsPlayer {
   return {
     teamId: 't1',
+    hasTeamPage: true,
     teamName: 'Hawks',
     pa: 0,
     ipOuts: 0,

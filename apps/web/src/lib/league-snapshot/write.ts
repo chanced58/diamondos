@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   PlayerSnapshotRow,
+  SnapshotSource,
   SpotlightSnapshotRow,
   StandingSnapshotRow,
   TeamStatSnapshotRow,
@@ -25,10 +26,18 @@ function assertWritten(error: { message: string } | null, what: string, leagueId
   if (error) throw new Error(`snapshot ${what} failed (league=${leagueId} season=${season}): ${error.message}`);
 }
 
-/** Remove all snapshot rows for one league-season. Throws on any failed delete. */
-export async function clearLeagueSeasonSnapshots(db: SupabaseClient, leagueId: string, season: string): Promise<void> {
+/**
+ * Remove one league-season's snapshot rows of one source (live by default, so
+ * a rebuild from games never deletes imported rows). Throws on any failed delete.
+ */
+export async function clearLeagueSeasonSnapshots(
+  db: SupabaseClient,
+  leagueId: string,
+  season: string,
+  source: SnapshotSource = 'live',
+): Promise<void> {
   for (const table of SNAPSHOT_TABLES) {
-    const { error } = await db.from(table).delete().eq('league_id', leagueId).eq('season', season);
+    const { error } = await db.from(table).delete().eq('league_id', leagueId).eq('season', season).eq('source', source);
     assertWritten(error, `${table} delete`, leagueId, season);
   }
 }
@@ -47,8 +56,9 @@ export async function replaceLeagueSeasonSnapshot(
   leagueId: string,
   season: string,
   snapshot: LeagueSeasonSnapshot,
+  source: SnapshotSource = 'live',
 ): Promise<void> {
-  await clearLeagueSeasonSnapshots(db, leagueId, season);
+  await clearLeagueSeasonSnapshots(db, leagueId, season, source);
   const inserts: [table: (typeof SNAPSHOT_TABLES)[number], rows: unknown[]][] = [
     ['league_player_stat_snapshot', snapshot.players],
     ['league_standings_snapshot', snapshot.standings],
@@ -57,7 +67,7 @@ export async function replaceLeagueSeasonSnapshot(
   ];
   for (const [table, rows] of inserts) {
     if (rows.length === 0) continue;
-    const { error } = await db.from(table).insert(rows);
+    const { error } = await db.from(table).insert(rows.map((row) => ({ ...(row as object), source })));
     assertWritten(error, `${table} insert`, leagueId, season);
   }
 }

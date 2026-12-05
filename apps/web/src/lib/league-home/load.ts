@@ -95,7 +95,8 @@ export function toLeaderRows(snap: LeaderPlayerSnapshot[], statKey: StatKey, isA
         ? memberDisplayName({ firstName: r.first_name, lastName: r.last_name })
         : publicDisplayName({ firstName: r.first_name, lastName: r.last_name }),
       teamName: r.team_name,
-      teamId: r.team_id,
+      // A historical (imported) team has no team page, so no link.
+      teamId: r.team_id ?? undefined,
       value: getStatValue(r.stats, def.field),
       qualifierValue: def.qualifier === 'ip' ? r.innings_pitched_outs : r.plate_appearances,
       activity: def.group === 'pitching' ? r.innings_pitched_outs : r.plate_appearances,
@@ -417,9 +418,9 @@ export async function getLeagueHomeData(
     const rows: LeaderRow[] =
       def.subject === 'team'
         ? (teamSnap ?? []).map((t) => ({
-            id: t.team_id,
+            id: t.team_id ?? t.opponent_team_id ?? t.team_name,
             name: t.team_name,
-            teamId: t.team_id,
+            teamId: t.team_id ?? undefined,
             value: getStatValue(t.stats, def.field),
             qualifierValue: 1,
           }))

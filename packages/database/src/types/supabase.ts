@@ -1995,8 +1995,10 @@ export type Database = {
           player_id: string
           public_opt_out: boolean
           season: string
+          source: string
           stats: Json
-          team_id: string
+          team_id: string | null
+          opponent_team_id: string | null
           team_name: string
           updated_at: string
           scope: string
@@ -2010,8 +2012,10 @@ export type Database = {
           player_id: string
           public_opt_out?: boolean
           season: string
+          source?: string
           stats?: Json
-          team_id: string
+          team_id?: string | null
+          opponent_team_id?: string | null
           team_name: string
           updated_at?: string
           scope?: string
@@ -2025,8 +2029,10 @@ export type Database = {
           player_id?: string
           public_opt_out?: boolean
           season?: string
+          source?: string
           stats?: Json
-          team_id?: string
+          team_id?: string | null
+          opponent_team_id?: string | null
           team_name?: string
           updated_at?: string
           scope?: string
@@ -2211,6 +2217,7 @@ export type Database = {
           blurb: string
           league_id: string
           season: string
+          source: string
           subject_id: string
           subject_name: string
           team_name: string | null
@@ -2222,6 +2229,7 @@ export type Database = {
           blurb?: string
           league_id: string
           season: string
+          source?: string
           subject_id: string
           subject_name: string
           team_name?: string | null
@@ -2233,6 +2241,7 @@ export type Database = {
           blurb?: string
           league_id?: string
           season?: string
+          source?: string
           subject_id?: string
           subject_name?: string
           team_name?: string | null
@@ -2307,6 +2316,7 @@ export type Database = {
           runs_against: number
           runs_for: number
           season: string
+          source: string
           streak: string
           team_id: string | null
           team_name: string
@@ -2323,6 +2333,7 @@ export type Database = {
           runs_against?: number
           runs_for?: number
           season: string
+          source?: string
           streak?: string
           team_id?: string | null
           team_name: string
@@ -2339,6 +2350,7 @@ export type Database = {
           runs_against?: number
           runs_for?: number
           season?: string
+          source?: string
           streak?: string
           team_id?: string | null
           team_name?: string
@@ -2382,24 +2394,30 @@ export type Database = {
         Row: {
           league_id: string
           season: string
+          source: string
           stats: Json
-          team_id: string
+          team_id: string | null
+          opponent_team_id: string | null
           team_name: string
           updated_at: string
         }
         Insert: {
           league_id: string
           season: string
+          source?: string
           stats?: Json
-          team_id: string
+          team_id?: string | null
+          opponent_team_id?: string | null
           team_name: string
           updated_at?: string
         }
         Update: {
           league_id?: string
           season?: string
+          source?: string
           stats?: Json
-          team_id?: string
+          team_id?: string | null
+          opponent_team_id?: string | null
           team_name?: string
           updated_at?: string
         }
@@ -6191,6 +6209,14 @@ export type Database = {
         Returns: {
           user_id: string
           can_post: boolean
+        }[]
+      }
+      league_snapshot_seasons: {
+        Args: { p_league_id: string }
+        Returns: {
+          season: string
+          has_live_play: boolean
+          has_import: boolean
         }[]
       }
       league_player_identities: {
