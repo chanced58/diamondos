@@ -25,9 +25,10 @@ mostly confirms, season after season.
 
 ## Non-goals
 
-- No change to player matching, the confirm-every-team rule, or how a new
-  historical team is created.
-- No migration and no new table.
+- No change to the confirm-every-team rule or how a new historical team is
+  created.
+- No new table. (The Players part below needs a migration; the team part does
+  not.)
 - Not importing several seasons in one upload.
 
 ## Approaches
@@ -80,6 +81,58 @@ new choice reads "New historical team (no longer in the league)…". Confirming
 every row stays required.
 
 **Docs**: the HistoricalImport glossary entry in `CLAUDE.md`.
+
+## Players (added 2026-12-04)
+
+Once the teams are confirmed, the Players step matches each player in the files
+to an existing player of the team that player's team was matched to, or makes
+them a new player record. The user's decisions: offer the team's players from
+earlier imports plus its current roster; **(new)** creates a player record.
+
+**Order:** Teams, then Players. The Players step is built after the teams are
+confirmed (a new service call, `previewImportPlayers`, taking the preview input
+plus the team map), since who is offered depends on where each team went. Going
+back to Teams and changing one rebuilds the players.
+
+**Who is offered**, per source team's destination:
+
+- *A league app team*: its current roster (active `player_team_memberships`)
+  plus every player an earlier import of this league linked to that team
+  (`historical_player_game_stats.player_id` where `team_id` is the team).
+- *A league-owned opponent-team member or a historical team*: every player an
+  earlier import linked to it (`opponent_team_id`).
+- *A new historical team*: nobody; every player is new.
+
+**Default choice** (my call): the player an earlier import of this league linked
+the same source player to (`player_external_ids`), when they're offered;
+otherwise exactly one offered player with the same first and last name (jersey
+breaks a tie); otherwise **(new)**. Each row says why ("Matched by an earlier
+import", "Same name, check it"). The admin can pick any offered player or
+(new). History only (stats under the file's name, no player) is no longer
+offered.
+
+**What (new) creates** (my calls), in the same transaction as the stat rows, so
+a failed import leaves no players behind:
+
+- *For a league app team*: a `players` row (first and last name from the file,
+  jersey, `team_id` null, `is_active` false) with a past membership on the team
+  (`player_team_memberships`, `is_active` false, `joined_at` and `left_at` in the
+  season's year), a `league_players` registration and a `player_transfers`
+  initial assignment. They are not on the current roster. They do show in League
+  Players under no team; filtering inactive imported players out of the
+  free-agent list is part of this work.
+- *For an opponent-team member or a historical team*: a `players` row (`team_id`
+  null, `is_active` false) with no membership and no `league_players` row, so it
+  never shows as a free agent or guest.
+- Every created or matched player gets a `player_external_ids` link (service
+  `<platform>:<league>`), so the next season's import suggests them.
+- A retried commit reuses the player its first try created for the same source
+  player, never a second one.
+
+This needs a migration: `fn_commit_historical_import` (or a function it calls)
+takes rows marked new, with their team destination, and creates the players
+before writing the stat rows. Undoing an import removes its stat lines; players
+it created stay, as historical teams do today.
 
 ## Left to the builder
 
