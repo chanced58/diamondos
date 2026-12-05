@@ -3,6 +3,8 @@
  * player snapshot scope each one reads — leaderboards the whole-season line,
  * the team page the line for that team.
  */
+import { mockColumn } from './mock-snapshot-seasons';
+
 type Row = Record<string, unknown>;
 
 const mockTables: Record<string, Row[]> = {};
@@ -13,7 +15,7 @@ function mockBuilder(table: string) {
   mockCalls.push(call);
   let single = false;
   const result = () => {
-    const rows = (mockTables[table] ?? []).filter((r) => Object.entries(call.eq).every(([k, v]) => r[k] === v));
+    const rows = (mockTables[table] ?? []).filter((r) => Object.entries(call.eq).every(([k, v]) => mockColumn(r, k) === v));
     return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
   };
   const b = {
@@ -30,7 +32,13 @@ function mockBuilder(table: string) {
   return b;
 }
 
-jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => mockBuilder(t) }) }));
+jest.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    from: (t: string) => mockBuilder(t),
+    rpc: async (_fn: string, args: { p_league_id: string }) =>
+      jest.requireActual('./mock-snapshot-seasons').mockSnapshotSeasons(mockTables, args.p_league_id),
+  }),
+}));
 
 import { getLeagueHomeData } from '../load';
 import { getTeamStatPageData } from '../team-load';
@@ -69,14 +77,14 @@ describe('player snapshot scope', () => {
     const result = await getLeagueHomeData('lg', true, '2027');
     if (!('ok' in result)) throw new Error('expected data');
     const playerRead = mockCalls.find((c) => c.table === 'league_player_stat_snapshot');
-    expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2027', scope: 'season' });
+    expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2027', source: 'live', scope: 'season' });
   });
 
   it("should show a team page the player's line for that team only", async () => {
     const result = await getTeamStatPageData('lg', 'owls', true, '2027');
     if (!('ok' in result)) throw new Error('expected data');
     const playerRead = mockCalls.find((c) => c.table === 'league_player_stat_snapshot');
-    expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2027', scope: 'team', team_id: 'owls' });
+    expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2027', source: 'live', scope: 'team', team_id: 'owls' });
     expect(result.players).toHaveLength(1);
     expect(result.players[0]).toMatchObject({ playerId: 't1', plateAppearances: 12 });
   });

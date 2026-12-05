@@ -5,6 +5,8 @@ import { STAT_CATALOG, memberDisplayName, publicDisplayName, mergeWithThemeDefau
 import { formatStat } from './format-stat';
 import { type TeamPlayerSnapshot, resolveVisibility } from './load';
 import { getStatValue } from './stat-value';
+import { loadSeasonView } from './season-view';
+import type { SnapshotSource } from '../league-snapshot/aggregate';
 
 export { teamHref } from './team-href';
 
@@ -170,19 +172,17 @@ export async function getTeamStatPageData(
 
   const theme = mergeWithThemeDefaults(league.home_theme);
 
-  const { data: seasonRows, error: seasonErr } = await db
-    .from('league_standings_snapshot')
-    .select('season')
-    .eq('league_id', league.id);
-  if (seasonErr) {
-    // Non-fatal — fall back to current_season below — but log so the degraded
-    // season resolution is observable rather than silent.
-    console.error(`[team-page] season list failed league=${league.id}: ${seasonErr.message}`);
+  let season: string;
+  let source: SnapshotSource;
+  try {
+    ({ season, source } = await loadSeasonView(db, league.id, league.current_season, seasonParam));
+  } catch (err) {
+    // Non-fatal — fall back to the asked-for or current season's live rows — but
+    // log so the degraded season resolution is observable rather than silent.
+    console.error(`[team-page] season list failed league=${league.id}: ${err instanceof Error ? err.message : String(err)}`);
+    season = seasonParam ?? league.current_season ?? '';
+    source = 'live';
   }
-  const seasons = Array.from(new Set((seasonRows ?? []).map((r: { season: string }) => r.season))).sort((a, b) =>
-    b.localeCompare(a),
-  );
-  const season = seasonParam ?? league.current_season ?? seasons[0] ?? '';
 
   const [
     { data: standings, error: standingsErr },
@@ -190,12 +190,13 @@ export async function getTeamStatPageData(
     { data: playerSnap, error: playerErr },
     { data: teamMeta, error: teamMetaErr },
   ] = await Promise.all([
-    db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season),
+    db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db
       .from('league_team_stat_snapshot')
       .select('*')
       .eq('league_id', league.id)
       .eq('season', season)
+      .eq('source', source)
       .eq('team_id', teamId)
       .maybeSingle(),
     // The player's line for this team only (a traded player's other team keeps its own).
@@ -204,6 +205,7 @@ export async function getTeamStatPageData(
       .select('*')
       .eq('league_id', league.id)
       .eq('season', season)
+      .eq('source', source)
       .eq('scope', 'team')
       .eq('team_id', teamId),
     db.from('teams').select('id, name, logo_url').eq('id', teamId).maybeSingle(),

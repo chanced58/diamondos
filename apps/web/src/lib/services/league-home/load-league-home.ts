@@ -49,6 +49,7 @@ export async function loadLeagueHome(
       sections: enabled.filter((id): id is HomeSection => HOME_SECTIONS.has(id)),
       season: data.season,
       seasons: data.seasons,
+      importedSeasons: data.seasonOptions.filter((option) => option.imported).map((option) => option.season),
       counters: data.counters,
       updatedAt: data.updatedAt,
       standings: data.standings.map(toStandingRow),

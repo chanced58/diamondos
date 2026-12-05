@@ -2,6 +2,8 @@
  * The league home for a league that schedules its own games, against a fake
  * Supabase client: recent and upcoming come from league_games, one row per game.
  */
+import { mockColumn } from './mock-snapshot-seasons';
+
 type Row = Record<string, unknown>;
 
 const mockTables: Record<string, Row[]> = {};
@@ -16,7 +18,7 @@ function mockBuilder(table: string) {
   let max = Infinity;
   const result = () => {
     let rows = (mockTables[table] ?? [])
-      .filter((r) => Object.entries(eq).every(([k, v]) => r[k] === v))
+      .filter((r) => Object.entries(eq).every(([k, v]) => mockColumn(r, k) === v))
       .filter((r) => Object.entries(gte).every(([k, v]) => (r[k] as string) >= v))
       .filter((r) => Object.entries(inList).every(([k, v]) => v.includes(r[k])));
     if (sortDir) {
@@ -43,7 +45,13 @@ function mockBuilder(table: string) {
   return b;
 }
 
-jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => mockBuilder(t) }) }));
+jest.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    from: (t: string) => mockBuilder(t),
+    rpc: async (_fn: string, args: { p_league_id: string }) =>
+      jest.requireActual('./mock-snapshot-seasons').mockSnapshotSeasons(mockTables, args.p_league_id),
+  }),
+}));
 
 import { getLeagueHomeData } from '../load';
 
@@ -129,5 +137,39 @@ describe('league home for a league that schedules its games', () => {
     expect(data.leagueGames).toBeNull();
     // 6 W+L+T across both teams, halved.
     expect(data.counters.games).toBe(6);
+  });
+
+  it('should limit recent games to the selected season when teams create their games', async () => {
+    mockTables.leagues = [{ ...LEAGUE, schedules_games: false }];
+    mockTables.seasons = [
+      { id: 's-hawks-2027', team_id: 'hawks', name: '2027' },
+      { id: 's-hawks-2026', team_id: 'hawks', name: '2026' },
+    ];
+    mockTables.games = [
+      { id: 'g-this', team_id: 'hawks', season_id: 's-hawks-2027', status: 'completed', opponent_name: 'Owls', home_score: 3, away_score: 1, location_type: 'home', scheduled_at: past(2) },
+      { id: 'g-last', team_id: 'hawks', season_id: 's-hawks-2026', status: 'completed', opponent_name: 'Owls', home_score: 9, away_score: 0, location_type: 'home', scheduled_at: past(1) },
+    ];
+    const data = await load();
+    expect(data.recent.map((g) => g.id)).toEqual(['g-this']);
+  });
+
+  it('should show no games and imported rows for an imported season', async () => {
+    mockTables.league_standings_snapshot.push(
+      { ...standing('hawks', 'Hawks'), season: 'Summer 2009', source: 'import' },
+      { ...standing('owls', 'Owls'), season: 'Summer 2009', source: 'import', wins: 9, win_pct: 0.75 },
+    );
+    const data = await getLeagueHomeData('lg', false, 'Summer 2009');
+    if (!('ok' in data)) throw new Error('league did not load');
+    expect(data.seasonOptions).toContainEqual({ season: 'Summer 2009', imported: true, current: false });
+    expect(data.standings.map((r) => r.wins)).toEqual([9, 3]);
+    expect(data.leagueGames).toBeNull();
+    expect(data.recent).toEqual([]);
+  });
+
+  it('should flag the current season before anything is in it', async () => {
+    mockTables.leagues = [{ ...LEAGUE, current_season: '2028' }];
+    const data = await load();
+    expect(data.season).toBe('2028');
+    expect(data.notStarted).toEqual({ latestPlayed: '2027' });
   });
 });

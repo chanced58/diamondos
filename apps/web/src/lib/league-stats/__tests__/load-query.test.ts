@@ -2,6 +2,8 @@
  * getLeagueStatsData against a fake Supabase client: checks the season
  * predicates the loader sends, not just what assembleLeagueStats does with rows.
  */
+import { mockColumn } from '../../league-home/__tests__/mock-snapshot-seasons';
+
 type Row = Record<string, unknown>;
 
 const mockTables: Record<string, Row[]> = {};
@@ -14,7 +16,7 @@ function mockBuilder(table: string) {
   let single = false;
   const result = () => {
     if (table === mockFailTable) return { data: null, error: { message: 'boom' } };
-    let rows = (mockTables[table] ?? []).filter((r) => Object.entries(call.eq).every(([k, v]) => r[k] === v));
+    let rows = (mockTables[table] ?? []).filter((r) => Object.entries(call.eq).every(([k, v]) => mockColumn(r, k) === v));
     if (call.range) rows = rows.slice(call.range[0], call.range[1] + 1);
     return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
   };
@@ -30,7 +32,13 @@ function mockBuilder(table: string) {
   return b;
 }
 
-jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => mockBuilder(t) }) }));
+jest.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    from: (t: string) => mockBuilder(t),
+    rpc: async (_fn: string, args: { p_league_id: string }) =>
+      jest.requireActual('../../league-home/__tests__/mock-snapshot-seasons').mockSnapshotSeasons(mockTables, args.p_league_id),
+  }),
+}));
 
 import { getLeagueStatsData, PLAYER_SNAPSHOT_PAGE } from '../load';
 
@@ -86,7 +94,7 @@ describe('getLeagueStatsData season handling', () => {
     if (!('ok' in result)) throw new Error('expected data');
     expect(result.players.map((p) => p.playerId)).toEqual(['p1']);
     const playerRead = mockCalls.find((c) => c.table === 'league_player_stat_snapshot');
-    expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2026', scope: 'season' });
+    expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2026', source: 'live', scope: 'season' });
   });
 
   it('an unknown season returns empty players and teams', async () => {

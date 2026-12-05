@@ -41,7 +41,7 @@ function base(over: Record<string, unknown> = {}) {
     slug: 'lg',
     league: { id: 'L1', name: 'League', level: null, home_theme: {}, leader_config: {} },
     season: '2026',
-    seasons: ['2026'],
+    seasonOptions: [{ season: '2026', imported: false, current: true }],
     isAuthed: false,
     standings: [standing('reds', 'Reds', 0.6), standing('jays', 'Jays', 0.4)],
     playerSnap: [] as PlayerSnapshotRow[],

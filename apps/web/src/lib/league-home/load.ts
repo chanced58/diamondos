@@ -19,7 +19,8 @@ import {
   type StandingsDivisionGroup,
 } from './standings-divisions';
 import { getStatValue } from './stat-value';
-import { resolveSeason, qualifierMinsFor } from './league-context';
+import { qualifierMinsFor } from './league-context';
+import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
 
 export { getStatValue } from './stat-value';
@@ -193,7 +194,11 @@ export type LeagueHomeData =
       league: { id: string; name: string; logoUrl: string | null; visibility: string };
       theme: ReturnType<typeof mergeWithThemeDefaults>;
       season: string;
+      /** Every season, newest first (names only; `seasonOptions` has the marks). */
       seasons: string[];
+      seasonOptions: SeasonOption[];
+      /** Set when the current season is shown before anything is in it. */
+      notStarted: SeasonView['notStarted'];
       standings: StandingRow[];
       divisions: Array<StandingsDivisionGroup<StandingRow>>;
       defaultBoards: {
@@ -342,6 +347,21 @@ async function loadLeagueGamesAround(
   };
 }
 
+/**
+ * The member teams' season ids with this name: a league whose teams create
+ * their own games counts a game toward the league season its team's season
+ * names. Empty (and logged) on a read error, since recent games are secondary.
+ */
+async function teamSeasonIds(db: SupabaseClient<Database>, teamIds: string[], season: string, leagueId: string): Promise<string[]> {
+  if (teamIds.length === 0 || !season) return [];
+  const { data, error } = await db.from('seasons').select('id').in('team_id', teamIds).eq('name', season);
+  if (error) {
+    console.error(`[league-home] team seasons read failed league=${leagueId} season=${season}: ${error.message}`);
+    return [];
+  }
+  return (data ?? []).map((row) => row.id);
+}
+
 export async function getLeagueHomeData(
   slug: string,
   isAuthed: boolean,
@@ -366,12 +386,11 @@ export async function getLeagueHomeData(
   }
 
   const theme = mergeWithThemeDefaults(league.home_theme);
-  // Resolve available seasons (distinct snapshot season names) and the active one.
-  const { data: seasonRows } = await db
-    .from('league_standings_snapshot')
-    .select('season')
-    .eq('league_id', league.id);
-  const { season, seasons } = resolveSeason(seasonRows ?? [], league.current_season, seasonParam);
+  // Every season (played, imported, and the current one), the one shown, and
+  // which snapshot rows it reads.
+  const seasonView = await loadSeasonView(db, league.id, league.current_season, seasonParam);
+  const { season, source } = seasonView;
+  const isImported = source === 'import';
 
   const [
     { data: standings, error: standingsErr },
@@ -380,16 +399,17 @@ export async function getLeagueHomeData(
     { data: spots, error: spotsErr },
     { data: leagueDivisions, error: divisionsErr },
   ] = await Promise.all([
-    db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season),
+    db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     // Leaderboards rank each player's whole-season line (a traded player once).
     db
       .from('league_player_stat_snapshot')
       .select('*')
       .eq('league_id', league.id)
       .eq('season', season)
+      .eq('source', source)
       .eq('scope', 'season'),
-    db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season),
-    db.from('league_spotlight_snapshot').select('*').eq('league_id', league.id).eq('season', season),
+    db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
+    db.from('league_spotlight_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_divisions').select('id, name').eq('league_id', league.id),
   ]);
   const snapErr = standingsErr || playerErr || teamErr || spotsErr || divisionsErr;
@@ -408,7 +428,13 @@ export async function getLeagueHomeData(
   // qualifiers and game counts inflate.
   const platformStandings = standingsSorted.filter((r): r is typeof r & { team_id: string } => Boolean(r.team_id));
   // Tolerates a malformed leader_config rather than 500ing the public page.
-  const { paMin, ipOutsMin, leaderConfig } = qualifierMinsFor(platformStandings, league.leader_config, league.level);
+  // An imported season's teams are mostly historical (opponent) rows, each
+  // holding its own imported record, so they count toward games played there.
+  const { paMin, ipOutsMin, leaderConfig } = qualifierMinsFor(
+    isImported ? standingsSorted : platformStandings,
+    league.leader_config,
+    league.level,
+  );
 
   // "Your team" marking only applies to authenticated viewers with an active team.
   const ourRef: ActiveTeamRef | null = isAuthed ? activeTeam ?? null : null;
@@ -440,11 +466,15 @@ export async function getLeagueHomeData(
   let upcoming: Array<{ id: string; label: string }> = [];
   let leagueGames: LeagueGamesAround | null = null;
   let completedLeagueGames = 0;
-  if (league.schedules_games) {
+  // An imported season has no games in DiamondOS to show.
+  const seasonIds = isImported || league.schedules_games ? [] : await teamSeasonIds(db, teamIds, season, league.id);
+  if (isImported) {
+    // Nothing to load.
+  } else if (league.schedules_games) {
     const around = await loadLeagueGamesAround(db, league.id, season);
     leagueGames = around.games;
     completedLeagueGames = around.completedCount;
-  } else if (teamIds.length) {
+  } else if (seasonIds.length) {
     const teamNameById = new Map<string, string>(platformStandings.map((r) => [r.team_id, r.team_name]));
     const [
       { data: recentGames, error: recentErr },
@@ -454,6 +484,7 @@ export async function getLeagueHomeData(
         .from('games')
         .select('id, team_id, opponent_name, home_score, away_score, location_type, neutral_home_team, scheduled_at')
         .in('team_id', teamIds)
+        .in('season_id', seasonIds)
         .is('tournament_id', null)
         .eq('status', 'completed')
         .order('scheduled_at', { ascending: false })
@@ -462,6 +493,7 @@ export async function getLeagueHomeData(
         .from('games')
         .select('id, team_id, opponent_name, scheduled_at, time_zone')
         .in('team_id', teamIds)
+        .in('season_id', seasonIds)
         .is('tournament_id', null)
         .eq('status', 'scheduled')
         .order('scheduled_at', { ascending: true })
@@ -484,7 +516,9 @@ export async function getLeagueHomeData(
 
   // Count games from platform rows only (each league matchup is recorded by both
   // platform teams, hence the /2 below). Opponent inverse records would double-count.
-  const totalGames = platformStandings.reduce(
+  // An imported season's teams are mostly historical (opponent rows), and its
+  // records come straight from the import, so count every row there.
+  const totalGames = (isImported ? standingsSorted : platformStandings).reduce(
     (s, r) => s + r.wins + r.losses + r.ties,
     0,
   );
@@ -501,7 +535,9 @@ export async function getLeagueHomeData(
     league: { id: league.id, name: league.name, logoUrl: league.logo_url, visibility: league.visibility },
     theme,
     season,
-    seasons,
+    seasons: seasonView.options.map((option) => option.season),
+    seasonOptions: seasonView.options,
+    notStarted: seasonView.notStarted,
     standings: standingsSorted,
     divisions,
     // Route each curated board into its tab by the catalog's `group` field.
@@ -514,7 +550,7 @@ export async function getLeagueHomeData(
     counters: {
       teams: standingsSorted.length,
       // A league game is one row, so completed ones are counted as they are.
-      games: league.schedules_games ? completedLeagueGames : Math.floor(totalGames / 2),
+      games: league.schedules_games && !isImported ? completedLeagueGames : Math.floor(totalGames / 2),
     },
     updatedAt,
   };

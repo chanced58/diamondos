@@ -12,7 +12,8 @@ import {
   type ActiveTeamRef,
 } from '../league-home/load';
 import { computeTeamRank, compareStandings } from '../league-home/team-load';
-import { resolveSeason, enabledSections, qualifierMinsFor } from '../league-home/league-context';
+import { enabledSections, qualifierMinsFor } from '../league-home/league-context';
+import { loadSeasonView, type SeasonOption } from '../league-home/season-view';
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from './columns';
 import { computeRankTable, type StatsPlayer, type RankTable } from './ranks';
 
@@ -46,6 +47,7 @@ export type LeagueStatsData =
       theme: ReturnType<typeof mergeWithThemeDefaults>;
       season: string;
       seasons: string[];
+      seasonOptions: SeasonOption[];
       rankingEnabled: boolean;
       standingsRankEnabled: boolean;
       mins: { paMin: number; ipOutsMin: number };
@@ -61,7 +63,9 @@ export interface AssembleInput {
   slug: string;
   league: { id: string; name: string; level: string | null; home_theme: unknown; leader_config: unknown };
   season: string;
-  seasons: string[];
+  seasonOptions: SeasonOption[];
+  /** The season is shown from imported history: its teams are mostly historical ones. */
+  imported?: boolean;
   isAuthed: boolean;
   standings: StandingRow[];
   playerSnap: PlayerSnapshotRow[];
@@ -92,7 +96,8 @@ export function resolveMyPlayerIds(
  * or name/card derivation — nothing downstream can see them.
  */
 export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsData, { ok: true }> {
-  const { slug, league, season, seasons, isAuthed, standings, playerSnap, teamSnap, myPlayerIds, activeTeam } = input;
+  const { slug, league, season, seasonOptions, isAuthed, standings, playerSnap, teamSnap, myPlayerIds, activeTeam } = input;
+  const seasons = seasonOptions.map((option) => option.season);
 
   const theme = mergeWithThemeDefaults(league.home_theme);
   const sections = enabledSections(theme);
@@ -100,7 +105,8 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
   const standingsRankEnabled = sections.has('standings');
 
   const platformStandings = standings.filter((r): r is StandingRow & { team_id: string } => Boolean(r.team_id));
-  const { paMin, ipOutsMin } = qualifierMinsFor(platformStandings, league.leader_config, league.level);
+  // An imported season's historical teams hold their own records, so they count toward games played.
+  const { paMin, ipOutsMin } = qualifierMinsFor(input.imported ? standings : platformStandings, league.leader_config, league.level);
   const mins = { paMin, ipOutsMin };
 
   const visible = playerSnap.filter((r) => isAuthed || !r.public_opt_out);
@@ -161,6 +167,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     theme,
     season,
     seasons,
+    seasonOptions,
     rankingEnabled,
     standingsRankEnabled,
     mins,
@@ -179,6 +186,7 @@ async function fetchAllPlayerSnapshots(
   db: SupabaseClient<Database>,
   leagueId: string,
   season: string,
+  source: 'live' | 'import',
 ): Promise<{ data: PlayerSnapshotRow[]; error: { message: string } | null }> {
   const rows: PlayerSnapshotRow[] = [];
   for (let from = 0; ; from += PLAYER_SNAPSHOT_PAGE) {
@@ -187,6 +195,7 @@ async function fetchAllPlayerSnapshots(
       .select('*')
       .eq('league_id', leagueId)
       .eq('season', season)
+      .eq('source', source)
       .eq('scope', 'season') // one whole-season line per player
       .order('player_id') // stable across pages: no row skipped or repeated
       .range(from, from + PLAYER_SNAPSHOT_PAGE - 1);
@@ -218,25 +227,24 @@ export async function getLeagueStatsData(
     return { blocked: true, league: { name: league.name } };
   }
 
-  const { data: seasonRows, error: seasonErr } = await db
-    .from('league_standings_snapshot')
-    .select('season')
-    .eq('league_id', league.id);
-  if (seasonErr) {
+  let seasonView;
+  try {
+    seasonView = await loadSeasonView(db, league.id, league.current_season, seasonParam);
+  } catch (err) {
     // An empty list here would silently pick the wrong season; fail like the snapshot reads.
-    console.error(`[league-stats] season lookup failed league=${league.id}: ${seasonErr.message}`);
+    console.error(`[league-stats] season lookup failed league=${league.id}: ${err instanceof Error ? err.message : String(err)}`);
     throw new Error('Failed to load league data. Please try again.');
   }
-  const { season, seasons } = resolveSeason(seasonRows ?? [], league.current_season, seasonParam);
+  const { season, source } = seasonView;
 
   const [
     { data: standings, error: standingsErr },
     { data: playerSnap, error: playerErr },
     { data: teamSnap, error: teamErr },
   ] = await Promise.all([
-    db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season),
-    fetchAllPlayerSnapshots(db, league.id, season),
-    db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season),
+    db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
+    fetchAllPlayerSnapshots(db, league.id, season, source),
+    db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
   ]);
   const snapErr = standingsErr || playerErr || teamErr;
   if (snapErr) {
@@ -268,7 +276,8 @@ export async function getLeagueStatsData(
     slug,
     league,
     season,
-    seasons,
+    seasonOptions: seasonView.options,
+    imported: source === 'import',
     isAuthed,
     standings: standings ?? [],
     playerSnap: playerSnap ?? [],
