@@ -70,7 +70,7 @@ export async function loadTeamSeasons(db: SupabaseClient, actorUserId: string, r
 }
 
 /**
- * Creates a Spring, Summer or Fall season (inactive) unless the team has one
+ * Creates a Spring, Summer, Fall or Winter season (inactive) unless the team has one
  * by that name, and puts the team's games in its dates that have no season
  * into it.
  */

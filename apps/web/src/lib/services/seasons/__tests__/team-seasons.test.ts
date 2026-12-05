@@ -78,7 +78,7 @@ describe('createTeamSeason', () => {
       code: 'conflict',
       error: 'Fall 2026 already exists.',
     });
-    expect(await createTeamSeason(db, ACTOR, { teamId: TEAM, term: 'Winter', year: 2026 })).toMatchObject({ code: 'invalid' });
+    expect(await createTeamSeason(db, ACTOR, { teamId: TEAM, term: 'Autumn', year: 2026 })).toMatchObject({ code: 'invalid' });
     expect(await createTeamSeason(db, ACTOR, { teamId: TEAM, term: 'Fall', year: 1999 })).toMatchObject({ code: 'invalid' });
     expect(writes(calls, 'seasons')).toHaveLength(0);
   });

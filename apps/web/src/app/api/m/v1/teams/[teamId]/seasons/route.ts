@@ -1,6 +1,6 @@
 /**
  * GET: the team's seasons, newest first. Responds `TeamSeasonsResponse`.
- * POST `{ term, year }`: create a Spring, Summer or Fall season, which takes
+ * POST `{ term, year }`: create a Spring, Summer, Fall or Winter season, which takes
  * in the team's games in its dates that have none. Responds 201
  * `CreateSeasonResponse` (`@baseball/shared`).
  *

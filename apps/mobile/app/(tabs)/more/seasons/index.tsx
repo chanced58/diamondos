@@ -19,11 +19,11 @@ import {
 } from '../../../../src/features/seasons/seasons-api';
 import { describeApiError, isApiError } from '../../../../src/lib/api-client';
 
-const TERM_LABELS: Record<SeasonTerm, string> = { Spring: 'Spring', Summer: 'Summer', Fall: 'Fall' };
+const TERM_LABELS: Record<SeasonTerm, string> = { Spring: 'Spring', Summer: 'Summer', Fall: 'Fall', Winter: 'Winter' };
 
 /**
  * The team's seasons (the web team admin Seasons page): coaches create a
- * Spring, Summer or Fall season, which takes in the team's games in its dates
+ * Spring, Summer, Fall or Winter season, which takes in the team's games in its dates
  * that have none, and set the active one or deactivate it.
  */
 export default function SeasonsScreen() {
