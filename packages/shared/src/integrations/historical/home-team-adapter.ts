@@ -11,9 +11,10 @@
  * "(Coach)"), the jersey number may be blank, a team may carry an asterisk, and
  * INN is baseball notation (6.1 = 6⅓). Each file is classified on its own and
  * gets the alias table for its kind, since the two files reuse H, R, HR, BB, SO
- * and HBP with different meanings. Derived columns (AVG, OBP, SLG, OPS, ERA,
- * OBA) are not imported; AVG and WHIP map to check fields that the importer
- * compares against its own arithmetic.
+ * and HBP with different meanings. Rate columns (AVG, OBP, SLG, OPS, WHIP,
+ * OBA, ERA) are never stored: they map to check fields that the importer
+ * compares against its own arithmetic, and ERA also fills in a missing ER
+ * (`era-basis.ts`).
  *
  * The same adapter reads the single-game files DiamondOS's game export writes
  * (`home-team-export.ts`): one file with batting and pitching side by side,
@@ -78,6 +79,9 @@ const BATTING_ALIASES: FieldAliasTable = {
   bat_sb: ['sb', 'stolenbases'],
   bat_cs: ['cs', 'caughtstealing'],
   check_avg: ['avg', 'ba'],
+  check_obp: ['obp'],
+  check_slg: ['slg'],
+  check_ops: ['ops'],
 };
 
 /** Pitching columns that never collide with batting headers. */
@@ -97,6 +101,8 @@ const PITCHING_ONLY_ALIASES: FieldAliasTable = {
   pit_ibb: ['ibb', 'intentionalwalks'],
   pit_wp: ['wp', 'wildpitches'],
   check_whip: ['whip'],
+  check_oba: ['oba', 'baa', 'oppavg'],
+  rate_era: ['era'],
 };
 
 /** A pitching-only file: H, R, HR, BB, SO, HBP and G are the pitcher's. */
@@ -360,6 +366,16 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
     if (avg !== undefined) published.avg = avg;
     const whip = coerceDecimal(m.check_whip);
     if (whip !== undefined) published.whip = whip;
+    const obp = coerceDecimal(m.check_obp);
+    if (obp !== undefined) published.obp = obp;
+    const slg = coerceDecimal(m.check_slg);
+    if (slg !== undefined) published.slg = slg;
+    const ops = coerceDecimal(m.check_ops);
+    if (ops !== undefined) published.ops = ops;
+    const oba = coerceDecimal(m.check_oba);
+    if (oba !== undefined) published.oba = oba;
+    const era = coerceDecimal(m.rate_era);
+    if (era !== undefined) published.era = era;
 
     const team = m.teamName ? cleanSourceTeam(m.teamName) : null;
     const gameDate = normalizeDate(m.gameDate);
