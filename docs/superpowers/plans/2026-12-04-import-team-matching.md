@@ -21,7 +21,7 @@
 - Never list league roster records (`opponent_teams.linked_team_id` set) or league-owned opponent teams that are neither league members nor `is_historical`.
 - Commit accepts exactly the choices the wizard offers.
 - Every team still needs confirming; player matching unchanged.
-- Hand-format to `.prettierrc` (printWidth 100... the repo's files use up to ~120; match the surrounding file), single quotes, trailing commas.
+- Hand-format to `.prettierrc` (`pnpm format:check` cannot run locally): single quotes, trailing commas, line length as in the surrounding file.
 
 ## Review Focus
 
