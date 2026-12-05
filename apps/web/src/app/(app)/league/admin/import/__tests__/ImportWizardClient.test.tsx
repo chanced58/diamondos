@@ -290,6 +290,17 @@ describe('ImportWizardClient players', () => {
     expect(await screen.findByLabelText('What to do with Ada Lovelace')).toBeTruthy();
   });
 
+  it('keeps the player choices when the admin goes back and changes no team', async () => {
+    const ada = await reachPlayers();
+    fireEvent.change(ada, { target: { value: 'new' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+
+    const again = (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
+    expect(again.value).toBe('new');
+    expect(previewImportPlayersAction).toHaveBeenCalledTimes(1);
+  });
+
   it('rebuilds the players after going back and changing a team', async () => {
     const ada = await reachPlayers();
     fireEvent.change(ada, { target: { value: 'new' } });

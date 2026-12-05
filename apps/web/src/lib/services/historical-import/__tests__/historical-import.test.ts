@@ -481,6 +481,21 @@ describe('previewImportPlayers', () => {
     });
   });
 
+  it('offers no roster players for a team no longer active in the league, only its earlier-imported ones', async () => {
+    const results: Results = {
+      ...withGraceImported(leagueResults()),
+      'league_members.select': {
+        data: [
+          { team_id: TEAM_ID, opponent_team_id: null, is_active: false, teams: { id: TEAM_ID, name: 'Comets' }, opponent_teams: null },
+        ],
+      },
+    };
+    const [ada] = await players(results);
+
+    // The database accepts a roster player only through an active league team.
+    expect(ada.options).toEqual([{ playerId: GRACE_ID, label: 'Grace Hopper' }]);
+  });
+
   it('reads the earlier links for the team the player was put on', async () => {
     const { promise, calls } = run(withGraceImported(leagueResults()));
     await promise;

@@ -261,11 +261,11 @@ async function buildFromBatch(
 async function loadLeagueTeams(
   db: SupabaseClient,
   leagueId: string,
-): Promise<ServiceResult<{ teams: ImportTeamOption[]; historicalTeams: ImportTeamOption[] }>> {
+): Promise<ServiceResult<ImportTeamLists>> {
   const [membersResult, opponentsResult] = await Promise.all([
     db
       .from('league_members')
-      .select('team_id, opponent_team_id, teams(id, name), opponent_teams(id, name)')
+      .select('team_id, opponent_team_id, is_active, teams(id, name), opponent_teams(id, name)')
       .eq('league_id', leagueId),
     db.from('opponent_teams').select('id, name, is_historical, linked_team_id').eq('league_id', leagueId).order('name'),
   ]);
@@ -275,12 +275,20 @@ async function loadLeagueTeams(
     return serviceError('failed', GENERIC_FAILURE);
   }
   type TeamRef = { id: string; name: string };
-  type MemberRow = { teams: TeamRef | TeamRef[] | null; opponent_teams: TeamRef | TeamRef[] | null };
+  type MemberRow = {
+    is_active?: boolean;
+    teams: TeamRef | TeamRef[] | null;
+    opponent_teams: TeamRef | TeamRef[] | null;
+  };
   const one = (ref: TeamRef | TeamRef[] | null) => (Array.isArray(ref) ? ref[0] : ref) ?? null;
   const teams: ImportTeamOption[] = [];
+  const activeAppTeamIds = new Set<string>();
   for (const row of (membersResult.data ?? []) as MemberRow[]) {
     const team = one(row.teams);
-    if (team) teams.push({ id: team.id, name: team.name, kind: 'team' });
+    if (team) {
+      teams.push({ id: team.id, name: team.name, kind: 'team' });
+      if (row.is_active !== false) activeAppTeamIds.add(team.id);
+    }
     const opponent = one(row.opponent_teams);
     if (opponent) teams.push({ id: opponent.id, name: opponent.name, kind: 'opponent' });
   }
@@ -290,10 +298,15 @@ async function loadLeagueTeams(
   const historicalTeams = ((opponentsResult.data ?? []) as OpponentRow[])
     .filter((t) => t.is_historical && !t.linked_team_id && !memberIds.has(t.id))
     .map((t): ImportTeamOption => ({ id: t.id, name: t.name, kind: 'opponent' }));
-  return serviceOk({ teams, historicalTeams });
+  return serviceOk({ teams, historicalTeams, activeAppTeamIds });
 }
 
-type ImportTeamLists = { teams: ImportTeamOption[]; historicalTeams: ImportTeamOption[] };
+type ImportTeamLists = {
+  teams: ImportTeamOption[];
+  historicalTeams: ImportTeamOption[];
+  /** App teams whose league membership is active: only their rosters are offered (the database's rule). */
+  activeAppTeamIds: Set<string>;
+};
 
 /** The target an offered team stands for. */
 function optionTarget(option: ImportTeamOption): SubjectTeam {
@@ -411,7 +424,7 @@ function destinationKey(target: SubjectTeam): string | null {
 }
 
 /**
- * The players a destination offers: an app team's current roster (active
+ * The players a destination offers: an active league app team's current roster (active
  * memberships), plus every player an earlier import of this league put on the
  * team (`team_id`, or `opponent_team_id` for a league-owned opponent team).
  */
@@ -419,11 +432,12 @@ async function loadTeamPlayers(
   db: SupabaseClient,
   leagueId: string,
   target: SubjectTeam,
+  includeRoster: boolean,
 ): Promise<ServiceResult<TeamPlayer[]>> {
   if (target.kind === 'new_historical') return serviceOk([]);
   const byId = new Map<string, TeamPlayer>();
 
-  if (target.kind === 'team') {
+  if (target.kind === 'team' && includeRoster) {
     const { data, error } = await db
       .from('player_team_memberships')
       .select('player_id, players(id, first_name, last_name, jersey_number)')
@@ -505,7 +519,8 @@ async function loadPlayersByTeam(
     }
     let players = byDestination.get(key);
     if (!players) {
-      const loaded = await loadTeamPlayers(db, leagueId, target);
+      const includeRoster = target.kind === 'team' && teamsResult.data.activeAppTeamIds.has(target.teamId);
+      const loaded = await loadTeamPlayers(db, leagueId, target, includeRoster);
       if (!loaded.ok) return loaded;
       players = loaded.data;
       byDestination.set(key, players);

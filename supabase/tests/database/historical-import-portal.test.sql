@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(43);
+SELECT plan(47);
 
 -- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
 -- 4 league manager of L.
@@ -335,6 +335,47 @@ SELECT throws_ok(
        'd1000000-0000-4000-8000-000000000002',
        pg_temp.new_rows(jsonb_build_object('externalPlayerId', ''))) $$,
   '22023', 'NEW_PLAYER_NEEDS_ID', 'a new player needs a source id');
+
+-- New players through the combined commit: counts on success, nothing left on failure.
+INSERT INTO public.import_batches (id, league_id, source_platform, file_name, status, created_by) VALUES
+  ('d6000000-0000-4000-8000-000000000007', 'd2000000-0000-4000-8000-000000000001', 'home_team',
+   'combined-new.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002'),
+  ('d6000000-0000-4000-8000-000000000008', 'd2000000-0000-4000-8000-000000000001', 'home_team',
+   'combined-broken.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002');
+
+SELECT is(
+  public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000007',
+    'd1000000-0000-4000-8000-000000000002',
+    pg_temp.new_rows(jsonb_build_object('externalPlayerId', 'syn:hedy lamarr@comets',
+      'firstName', 'Hedy', 'lastName', 'Lamarr', 'playerName', 'Hedy Lamarr')),
+    '[]'::jsonb, '{}'::jsonb)->'playersCreated',
+  '1'::jsonb,
+  'the combined commit reports the players it created');
+
+SELECT is(
+  (SELECT counts->'players_created' FROM public.import_batches WHERE id = 'd6000000-0000-4000-8000-000000000007'),
+  '1'::jsonb,
+  'and records them in the batch counts');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_commit_historical_import('d6000000-0000-4000-8000-000000000008',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.new_rows(jsonb_build_object('externalPlayerId', 'syn:ida wells@comets',
+         'firstName', 'Ida', 'lastName', 'Wells', 'playerName', 'Ida Wells')),
+       jsonb_build_array(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000002', 'teamName', 'Other',
+         'seasonYear', 2009, 'isSeasonSummary', true)),
+       '{}'::jsonb) $$,
+  '22023', 'TEAM_NOT_IN_LEAGUE:d3000000-0000-4000-8000-000000000002',
+  'a bad team row after a new player fails the whole commit');
+
+SELECT results_eq(
+  $$ SELECT (SELECT count(*)::int FROM public.players WHERE first_name = 'Ida' AND last_name = 'Wells'),
+            (SELECT count(*)::int FROM public.player_external_ids WHERE external_id = 'syn:ida wells@comets'),
+            (SELECT count(*)::int FROM public.historical_player_game_stats
+              WHERE batch_id = 'd6000000-0000-4000-8000-000000000008'),
+            (SELECT status::text FROM public.import_batches WHERE id = 'd6000000-0000-4000-8000-000000000008') $$,
+  $$ VALUES (0, 0, 0, 'previewed'::text) $$,
+  'and leaves no new player, link or stat row, with the batch still committable');
 
 -- ── Only a league that has finished setup takes history ─────────────────────
 SELECT throws_ok(

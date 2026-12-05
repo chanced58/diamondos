@@ -201,6 +201,8 @@ export function ImportWizardClient(props: Props): JSX.Element {
   const [teamConfirmed, setTeamConfirmed] = useState<Record<string, boolean>>({});
   /** Built from the confirmed teams, each time the admin leaves the Teams step. */
   const [players, setPlayers] = useState<ImportPlayerPreview[]>([]);
+  /** The team choices the shown players were built from; unchanged teams keep the admin's player choices. */
+  const [playersTeamKey, setPlayersTeamKey] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, PlayerDecision>>({});
   const [result, setResult] = useState<CommitResult | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -316,6 +318,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setTeamTargets(Object.fromEntries(res.data.sourceTeams.map((t) => [t.key, t.suggestion])));
     setTeamConfirmed({});
     setPlayers([]);
+    setPlayersTeamKey(null);
     setDecisions({});
     setStep('teams');
   }
@@ -331,8 +334,14 @@ export function ImportWizardClient(props: Props): JSX.Element {
   /** Who each player can be matched to depends on where their team went, so this runs after Teams. */
   async function loadPlayers() {
     if (!previewRequest) return;
+    const teamMap = confirmedTeamMap();
+    const teamKey = JSON.stringify([...teamMap].sort((a, b) => a.sourceTeamKey.localeCompare(b.sourceTeamKey)));
+    if (teamKey === playersTeamKey) {
+      setStep('players');
+      return;
+    }
     const res = await run(
-      () => previewImportPlayersAction({ ...previewRequest, teamMap: confirmedTeamMap() }),
+      () => previewImportPlayersAction({ ...previewRequest, teamMap }),
       'Could not load the players. Please try again.',
     );
     if (!res) return;
@@ -341,6 +350,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
       return;
     }
     setPlayers(res.data.players);
+    setPlayersTeamKey(teamKey);
     setDecisions(
       Object.fromEntries(res.data.players.map((p) => [p.externalPlayerId, p.suggestion?.playerId ?? NEW_PLAYER])),
     );
@@ -417,6 +427,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setPreviewRequest(null);
     setTeamConfirmed({});
     setPlayers([]);
+    setPlayersTeamKey(null);
     setDecisions({});
     setResult(null);
     setError(null);
