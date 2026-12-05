@@ -57,7 +57,9 @@ export function SeasonSelect({
         className={styles.select}
       >
         {options.map((option) => (
-          <option key={option.season} value={option.season}>
+          // Chrome on Windows and Linux and Firefox draw the list with the
+          // select's colors; keep the options dark on light whatever the tone.
+          <option key={option.season} value={option.season} className="bg-white text-gray-900">
             {seasonLabel(option)}
           </option>
         ))}

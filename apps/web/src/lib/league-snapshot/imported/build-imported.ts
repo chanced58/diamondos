@@ -79,37 +79,38 @@ interface BatchedRow {
 }
 
 /**
- * The rows that count, per key (a player's or team's lines of one kind).
- * When the newest batch has a season line, it replaces every earlier batch.
- * Otherwise the batches' game rows add up, one copy of each game (the
- * newest): a season imported in parts keeps every part, and a game imported
- * twice counts once. Game rows with no game id or date can't be matched
- * across batches, so only the newest batch's count.
+ * The rows that count, per key (a player's or team's lines of one kind). A
+ * season line beats game rows, whatever order they were imported in: the
+ * newest batch's season lines count and every game row is left out, so a
+ * season imported as totals plus game logs isn't counted twice, and a later
+ * batch of a few games doesn't shrink it. With no season line, the batches'
+ * game rows add up, one copy of each game (the newest): a season imported in
+ * parts keeps every part, and a game imported twice counts once. Game rows
+ * with no game id or date can't be matched across batches, so only the
+ * newest batch's count.
  */
 function rowsThatCount<T extends BatchedRow>(rows: T[], keyOf: (row: T) => string): T[] {
   const groups = new Map<string, T[]>();
   for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
 
+  const newestOf = (group: T[]) => group.reduce((a, b) => (b.committedAt > a.committedAt ? b : a));
   const kept: T[] = [];
   for (const group of groups.values()) {
-    const newest = group.reduce((a, b) => (b.committedAt > a.committedAt ? b : a));
-    const newestRows = group.filter((row) => row.batchId === newest.batchId);
-    if (newestRows.some((row) => row.isSeasonSummary)) {
-      kept.push(...newestRows);
+    const seasonLines = group.filter((row) => row.isSeasonSummary);
+    if (seasonLines.length > 0) {
+      const newest = newestOf(seasonLines);
+      kept.push(...seasonLines.filter((row) => row.batchId === newest.batchId));
       continue;
     }
+    const newest = newestOf(group);
     const games = new Map<string, T>();
     for (const row of group) {
-      if (row.isSeasonSummary || row.gameKey === null) continue;
+      if (row.gameKey === null) continue;
       const current = games.get(row.gameKey);
       if (!current || row.committedAt > current.committedAt) games.set(row.gameKey, row);
     }
     const keptGames = new Set(games.values());
-    kept.push(
-      ...group.filter(
-        (row) => keptGames.has(row) || (!row.isSeasonSummary && row.gameKey === null && row.batchId === newest.batchId),
-      ),
-    );
+    kept.push(...group.filter((row) => keptGames.has(row) || (row.gameKey === null && row.batchId === newest.batchId)));
   }
   return kept;
 }
@@ -167,7 +168,7 @@ function latestTeam(groups: PlayerTeamLines[]): PlayerTeamLines {
 export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSeasonSnapshot {
   const { leagueId, season, statInnings } = input;
 
-  // Newest batch per player, team and kind.
+  // The rows that count per player, team and kind (`rowsThatCount`).
   const withPlayer = input.players.filter((row): row is ImportedPlayerLine & { playerId: string } => row.playerId !== null);
   const kept = new Map<Kind, ImportedPlayerLine[]>();
   for (const kind of KINDS) {
@@ -234,7 +235,7 @@ export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSe
     players.push(...rowsFor('season', playerGroups, latestTeam(playerGroups)));
   }
 
-  // Team records: newest batch per team, summed.
+  // Team records: the rows that count per team (`rowsThatCount`), summed.
   const records = new Map<string, { subject: ImportedSubject; record: TeamRecord }>();
   for (const row of rowsThatCount(input.teams, (r) => subjectId(r.subject))) {
     const id = subjectId(row.subject);

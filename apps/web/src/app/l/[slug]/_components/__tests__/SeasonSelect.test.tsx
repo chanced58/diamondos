@@ -32,6 +32,14 @@ describe('SeasonSelect', () => {
     expect(hidden.value).toBe('pitching');
   });
 
+  it('should give the options readable text on the hero, whatever the browser draws the list with', () => {
+    render(<SeasonSelect action="/l/metro" options={options} active="Fall 2026" tone="hero" />);
+    for (const option of (screen.getByLabelText('Season') as HTMLSelectElement).options) {
+      expect(option.className).toContain('text-gray-900');
+      expect(option.className).toContain('bg-white');
+    }
+  });
+
   it('should render nothing for one season', () => {
     const { container } = render(<SeasonSelect action="/l/metro" options={[options[0]]} active="Fall 2026" tone="hero" />);
     expect(container.innerHTML).toBe('');

@@ -146,4 +146,24 @@ describe('buildImportedSeasonSnapshot', () => {
     ]);
     expect(seasonRow(snapshot)?.stats.hits).toBe(3);
   });
+
+  it('should not count game rows alongside a season line in the same batch', () => {
+    const snapshot = build(
+      [
+        line({ batting: { pa: 40, ab: 36, h: 10 } }),
+        line({ isSeasonSummary: false, gamesPlayed: 1, gameKey: 'g1', batting: { pa: 4, ab: 4, h: 2 } }),
+      ],
+      [teamLine({ wins: 7, losses: 3 }), teamLine({ isSeasonSummary: false, gameKey: 'g1', wins: 1 })],
+    );
+    expect(seasonRow(snapshot)?.stats.hits).toBe(10);
+    expect(snapshot.standings[0]).toMatchObject({ wins: 7, losses: 3 });
+  });
+
+  it('should keep an earlier season line over a later batch of a few games', () => {
+    const snapshot = build([
+      line({ ...OLDER, batting: { pa: 40, ab: 36, h: 10 } }),
+      line({ ...NEWER, isSeasonSummary: false, gamesPlayed: 1, gameKey: 'g9', batting: { pa: 4, ab: 4, h: 1 } }),
+    ]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(10);
+  });
 });
