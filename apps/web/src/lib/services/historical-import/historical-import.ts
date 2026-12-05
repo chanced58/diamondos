@@ -33,6 +33,8 @@ import {
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
+import { readAllPages } from '@/lib/league-snapshot/scheduled/load-inputs';
+import { ambiguousGameCount, idlessGameDates } from './ambiguous-games';
 import { loadLeagueStatInnings } from '@/lib/stats/stat-innings';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeImportActor, LEAGUE_NOT_SET_UP_MESSAGE, refuseUnreadyLeague } from './authorize';
@@ -106,6 +108,12 @@ export interface ImportPlayerPreview {
 export interface PreviewResult {
   /** Player and team stat lines earlier imports already put in this league for the same season. */
   alreadyImportedLines: number;
+  /**
+   * Games in these files with no game id that an earlier import of the season
+   * has on the same date against the same opponent: they replace that
+   * import's lines for those games, so two different games would count once.
+   */
+  ambiguousGames: number;
   /** The league stat innings ERA was read by where a file couldn't show its own; sent back with the commit. */
   statInnings: number;
   sourceTeams: SourceTeamPreview[];
@@ -980,9 +988,43 @@ export async function previewHistoricalImport(
     return serviceError('failed', GENERIC_FAILURE);
   }
 
+  // Games with no game id that an earlier import of the season already has.
+  let ambiguousGames = 0;
+  const gameLines = [...build.playerLines, ...build.teamLines];
+  const dates = idlessGameDates(gameLines);
+  if (dates.length > 0 && (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0) > 0) {
+    const earlierGames = (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
+      readAllPages<{ game_date: string | null; opponent_label: string | null }>(
+        (from, to) =>
+          db
+            .from(table)
+            .select('id, game_date, opponent_label')
+            .eq('league_id', input.leagueId)
+            .eq('season_year', input.seasonContext.seasonYear)
+            .eq('season_label', input.seasonContext.seasonLabel)
+            .neq('batch_id', batch.id)
+            .is('external_game_id', null)
+            .eq('is_season_summary', false)
+            .in('game_date', dates)
+            .order('id')
+            .range(from, to),
+        table,
+        input.leagueId,
+        input.seasonContext.seasonLabel,
+      );
+    try {
+      const [players, teams] = await Promise.all([earlierGames('historical_player_game_stats'), earlierGames('historical_team_game_stats')]);
+      ambiguousGames = ambiguousGameCount(gameLines, [...players, ...teams]);
+    } catch (err) {
+      console.error(`[historical-import] earlier games read failed batch=${batch.id}:`, err);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+  }
+
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
     alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0),
+    ambiguousGames,
     statInnings,
     sourceTeams: build.sourceTeams.map((team) => {
       const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);

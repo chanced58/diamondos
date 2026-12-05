@@ -4,7 +4,7 @@ import { reportError } from '@/lib/errors/report-error';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { readAllPages } from '@/lib/league-snapshot/scheduled/load-inputs';
 import { ensureTeamSeason } from '../league-games/ensure-team-season';
-import { activateTeamSeason, attachDatedGames } from '../seasons/team-seasons';
+import { attachDatedGames, switchTeamSeason } from '../seasons/team-seasons';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeLeagueStaff } from './authorize';
 
@@ -56,33 +56,6 @@ async function memberTeams(db: SupabaseClient, leagueId: string): Promise<Member
   return rows.flatMap((row) => (row.team_id ? [{ teamId: row.team_id, name: one(row.teams)?.name ?? 'Team' }] : []));
 }
 
-/** The team's active season's name right now, so a hold reflects a switch made during the run. */
-async function activeSeasonNow(db: SupabaseClient, teamId: string): Promise<string | null> {
-  const { data, error } = await db.from('seasons').select('name').eq('team_id', teamId).eq('is_active', true).limit(1);
-  if (error) throw new Error(`active season read failed team=${teamId}: ${(error as { message: string }).message}`);
-  return ((data ?? []) as Array<{ name: string }>)[0]?.name ?? null;
-}
-
-/**
- * For each team, another league it's an active member of whose current season
- * is the team's active season: starting this league's season must not move
- * the team off it.
- */
-function otherLeagueHolding(
-  teamId: string,
-  activeSeasonName: string | null,
-  memberships: Array<{ league_id: string; team_id: string; leagues: Named<{ name: string; current_season: string | null }> }>,
-  leagueId: string,
-): string | null {
-  if (!activeSeasonName) return null;
-  for (const membership of memberships) {
-    if (membership.team_id !== teamId || membership.league_id === leagueId) continue;
-    const other = one(membership.leagues);
-    if (other?.current_season?.trim() === activeSeasonName) return other.name;
-  }
-  return null;
-}
-
 /**
  * Start new season (league admins, and platform admins from their panel):
  * gives every member team the season (creating it with its fixed dates when
@@ -111,28 +84,18 @@ export async function startLeagueSeason(
   const { name, startDate, endDate } = seasonFor(term, year);
 
   let teams: MemberTeam[];
-  let memberships: Parameters<typeof otherLeagueHolding>[2];
   let seasons: TeamSeason[];
   try {
     teams = await memberTeams(db, leagueId);
     const teamIds = teams.map((team) => team.teamId);
-    [memberships, seasons] = teamIds.length
-      ? await Promise.all([
-          readAll<Parameters<typeof otherLeagueHolding>[2][number]>(
-            (ids, from, to) =>
-              db.from('league_members').select('id, league_id, team_id, leagues(name, current_season)').in('team_id', ids).eq('is_active', true).order('id').range(from, to),
-            teamIds,
-            'memberships',
-            leagueId,
-          ),
-          readAll<TeamSeason>(
-            (ids, from, to) => db.from('seasons').select('id, team_id, name, is_active').in('team_id', ids).order('id').range(from, to),
-            teamIds,
-            'seasons',
-            leagueId,
-          ),
-        ])
-      : [[], []];
+    seasons = teamIds.length
+      ? await readAll<TeamSeason>(
+          (ids, from, to) => db.from('seasons').select('id, team_id, name, is_active').in('team_id', ids).order('id').range(from, to),
+          teamIds,
+          'seasons',
+          leagueId,
+        )
+      : [];
   } catch (err) {
     return failed('teams and seasons read', leagueId, actorUserId, err);
   }
@@ -148,16 +111,15 @@ export async function startLeagueSeason(
       const attached = await attachDatedGames(db, team.teamId, seasonId, startDate, endDate);
       if (attached.error) throw attached.error;
 
-      // Read the active season again just before the switch: a coach may have
-      // moved the team onto another league's season while this ran.
-      const activeName = await activeSeasonNow(db, team.teamId);
-      const holdingLeague = activeName === name ? null : otherLeagueHolding(team.teamId, activeName, memberships, leagueId);
-      if (holdingLeague) {
-        result.notSwitched.push({ teamName: team.name, otherLeagueName: holdingLeague });
+      // The switch decides the hold itself, in one transaction under the lock
+      // every switch of this team takes (a coach's switch on the Seasons page
+      // included), so it sees the season active at that moment.
+      const switched = await switchTeamSeason(db, team.teamId, seasonId, actorUserId, leagueId);
+      if (!switched.ok) throw new Error(switched.error);
+      if (switched.data.heldBy) {
+        result.notSwitched.push({ teamName: team.name, otherLeagueName: switched.data.heldBy });
         continue;
       }
-      const activated = await activateTeamSeason(db, team.teamId, seasonId, actorUserId);
-      if (!activated.ok) throw new Error(activated.error);
       result.switched.push(team.name);
     } catch (err) {
       console.error(`[league-seasons] starting ${name} failed league=${leagueId} team=${team.teamId}:`, err);

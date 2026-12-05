@@ -3,7 +3,6 @@ import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db'
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const SEASON = '22222222-2222-4222-8222-222222222222';
-const PREVIOUS = '33333333-3333-4333-8333-333333333333';
 const ACTOR = 'actor';
 
 type Results = Record<string, FakeResult | FakeResult[] | ((call: FakeCall) => FakeResult)>;
@@ -96,34 +95,32 @@ describe('createTeamSeason', () => {
   });
 });
 
+/** Answers `switch_team_active_season` and records the calls. */
+function withSwitch(db: unknown, answer: { data?: unknown; error?: unknown }) {
+  const rpc = jest.fn(async () => ({ data: null, error: null, ...answer }));
+  Object.assign(db as object, { rpc });
+  return rpc;
+}
+
 describe('setActiveTeamSeason', () => {
-  it('should deactivate the active season, then activate this one', async () => {
-    const { db, calls } = team('athletic_director', {
-      'seasons.select': { data: { id: SEASON, is_active: false } },
-      'seasons.update': [{ data: [{ id: PREVIOUS }] }, { data: null }],
-    });
+  it('should switch through the locked function, which every season switch shares', async () => {
+    const { db, calls } = team('athletic_director');
+    const rpc = withSwitch(db, { data: null });
     expect(await setActiveTeamSeason(db, ACTOR, { teamId: TEAM, seasonId: SEASON })).toEqual({ ok: true, data: { ok: true } });
-    const [deactivate, activate] = writes(calls, 'seasons');
-    expect(deactivate).toMatchObject({ payload: { is_active: false }, filters: { team_id: TEAM, is_active: true } });
-    expect(activate).toMatchObject({ payload: { is_active: true }, filters: { id: SEASON, team_id: TEAM } });
+    expect(rpc).toHaveBeenCalledWith('switch_team_active_season', { p_team_id: TEAM, p_season_id: SEASON, p_hold_for_league_id: null });
+    expect(writes(calls, 'seasons')).toHaveLength(0);
   });
 
-  it('should put the previous season back when the switch fails', async () => {
-    const { db, calls } = team('head_coach', {
-      'seasons.select': { data: { id: SEASON, is_active: false } },
-      'seasons.update': [{ data: [{ id: PREVIOUS }] }, { error: { message: 'unique violation' } }, { data: null }],
-    });
+  it('should say not found for another team’s season', async () => {
+    const { db } = team('head_coach');
+    withSwitch(db, { error: { message: 'Season not found.', hint: 'season_not_found' } });
+    expect(await setActiveTeamSeason(db, ACTOR, { teamId: TEAM, seasonId: SEASON })).toMatchObject({ code: 'not_found' });
+  });
+
+  it('should answer failed when the switch fails', async () => {
+    const { db } = team('head_coach');
+    withSwitch(db, { error: { message: 'unique violation' } });
     expect(await setActiveTeamSeason(db, ACTOR, { teamId: TEAM, seasonId: SEASON })).toMatchObject({ code: 'failed' });
-    expect(writes(calls, 'seasons')[2]).toMatchObject({ payload: { is_active: true }, filters: { id: PREVIOUS, team_id: TEAM } });
-  });
-
-  it('should say not found for another team’s season, and leave an active one as it is', async () => {
-    const missing = team('head_coach', { 'seasons.select': { data: null } });
-    expect(await setActiveTeamSeason(missing.db, ACTOR, { teamId: TEAM, seasonId: SEASON })).toMatchObject({ code: 'not_found' });
-
-    const active = team('head_coach', { 'seasons.select': { data: { id: SEASON, is_active: true } } });
-    expect(await setActiveTeamSeason(active.db, ACTOR, { teamId: TEAM, seasonId: SEASON })).toEqual({ ok: true, data: { ok: true } });
-    expect(writes([...missing.calls, ...active.calls], 'seasons')).toHaveLength(0);
   });
 });
 

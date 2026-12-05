@@ -32,7 +32,7 @@ function leagueDb(options: {
   ];
   const seasons = options.seasons ?? [];
   let inserted = 0;
-  return fakeDb({
+  const fake = fakeDb({
     'league_staff.select': staff(options.role === undefined ? 'league_admin' : options.role),
     'league_members.select': (call: FakeCall) =>
       call.filters.league_id
@@ -73,6 +73,21 @@ function leagueDb(options: {
     'leagues.update': {},
     ...options.extra,
   });
+  // switch_team_active_season, as the database runs it: hold a team whose
+  // active season is another league's current season, else switch it.
+  const switches: Array<{ teamId: string; seasonId: string; holdFor: string | null; heldBy: string | null }> = [];
+  const rpc = jest.fn(async (_fn: string, args: { p_team_id: string; p_season_id: string; p_hold_for_league_id: string | null }) => {
+    const active = options.activeNow?.[args.p_team_id] ?? seasons.find((s) => s.team_id === args.p_team_id && s.is_active)?.name ?? null;
+    const target = seasons.find((s) => s.id === args.p_season_id)?.name ?? 'Fall 2026';
+    const holding =
+      args.p_hold_for_league_id && active && active !== target
+        ? (options.otherLeagues ?? []).find((o) => o.team_id === args.p_team_id && o.current_season === active)?.name ?? null
+        : null;
+    switches.push({ teamId: args.p_team_id, seasonId: args.p_season_id, holdFor: args.p_hold_for_league_id, heldBy: holding });
+    return { data: holding, error: null };
+  });
+  Object.assign(fake.db as object, { rpc });
+  return { ...fake, switches };
 }
 
 const writes = (calls: FakeCall[], table: string, op: string) => calls.filter((c) => c.table === table && c.op === op);
@@ -106,7 +121,7 @@ describe('startLeagueSeason', () => {
   });
 
   it("should create and activate the season on every member team and set the league's current season", async () => {
-    const { db, calls } = leagueDb({});
+    const { db, calls, switches } = leagueDb({});
     expect(await startLeagueSeason(db, 'u1', INPUT)).toEqual({
       ok: true,
       data: { season: 'Fall 2026', switched: ['Hawks', 'Owls'], notSwitched: [], failed: [] },
@@ -117,6 +132,7 @@ describe('startLeagueSeason', () => {
     ]);
     // The new seasons take in their teams' games in their dates that have none.
     expect(writes(calls, 'games', 'update')).toHaveLength(2);
+    expect(switches.map((sw) => [sw.teamId, sw.holdFor])).toEqual([['t1', LEAGUE], ['t2', LEAGUE]]);
     expect(writes(calls, 'leagues', 'update')).toEqual([
       expect.objectContaining({ payload: { current_season: 'Fall 2026' }, filters: { id: LEAGUE } }),
     ]);
@@ -147,7 +163,7 @@ describe('startLeagueSeason', () => {
   });
 
   it("should leave a team in another league's current season and report it", async () => {
-    const { db, calls } = leagueDb({
+    const { db, calls, switches } = leagueDb({
       otherLeagues: [{ team_id: 't2', name: 'Summer League', current_season: 'Summer 2026' }],
       seasons: [{ id: 's-owls-summer', team_id: 't2', name: 'Summer 2026', is_active: true }],
     });
@@ -155,9 +171,9 @@ describe('startLeagueSeason', () => {
       ok: true,
       data: { switched: ['Hawks'], notSwitched: [{ teamName: 'Owls', otherLeagueName: 'Summer League' }], failed: [] },
     });
-    // Owls still get the season, but their active season isn't touched.
+    // Owls still get the season; the hold is decided by the locked switch.
     expect(writes(calls, 'seasons', 'insert').map((c) => (c.payload as { team_id: string }).team_id)).toEqual(['t1', 't2']);
-    expect(writes(calls, 'seasons', 'update').some((c) => c.filters.team_id === 't2')).toBe(false);
+    expect(switches.find((sw) => sw.teamId === 't2')).toMatchObject({ holdFor: LEAGUE, heldBy: 'Summer League' });
   });
 
   it('should report a failed team and still set the current season', async () => {
@@ -180,31 +196,27 @@ describe('startLeagueSeason', () => {
     expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({ ok: false, code: 'failed' });
   });
 
-  it('should read every season past the row cap before deciding holds', async () => {
-    const filler = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, team_id: 't1', name: `Old ${i}`, is_active: false }));
+  it("should find a team's existing season past the row cap, and not create it again", async () => {
+    const filler = Array.from({ length: 1000 }, (_, i) => ({ id: `f${String(i).padStart(4, '0')}`, team_id: 't1', name: `Old ${i}`, is_active: false }));
     const { db, calls } = leagueDb({
-      otherLeagues: [{ team_id: 't2', name: 'Summer League', current_season: 'Summer 2026' }],
-      seasons: [...filler, { id: 's-owls-summer', team_id: 't2', name: 'Summer 2026', is_active: true }],
-      activeNow: {},
+      members: [{ team_id: 't1', name: 'Hawks' }],
+      seasons: [...filler, { id: 'zz-fall', team_id: 't1', name: 'Fall 2026', is_active: false }],
     });
-    expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({
-      ok: true,
-      data: { notSwitched: [{ teamName: 'Owls', otherLeagueName: 'Summer League' }] },
-    });
-    expect(writes(calls, 'seasons', 'update').some((c) => c.filters.team_id === 't2')).toBe(false);
+    expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({ ok: true, data: { switched: ['Hawks'] } });
+    expect(writes(calls, 'seasons', 'insert')).toHaveLength(0);
   });
 
   it('should report a team whose games could not be attached, and not switch it', async () => {
-    const { db, calls } = leagueDb({ extra: { 'games.update': { error: { message: 'timeout' } } } });
+    const { db, switches } = leagueDb({ extra: { 'games.update': { error: { message: 'timeout' } } } });
     expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({
       ok: true,
       data: { switched: [], failed: ['Hawks', 'Owls'] },
     });
-    expect(writes(calls, 'seasons', 'update')).toHaveLength(0);
+    expect(switches).toHaveLength(0);
   });
 
   it("should hold a team a coach moved onto another league's season during the run", async () => {
-    const { db, calls } = leagueDb({
+    const { db, switches } = leagueDb({
       otherLeagues: [{ team_id: 't2', name: 'Summer League', current_season: 'Summer 2026' }],
       seasons: [
         { id: 's-owls-spring', team_id: 't2', name: 'Spring 2026', is_active: true },
@@ -216,6 +228,7 @@ describe('startLeagueSeason', () => {
       ok: true,
       data: { switched: ['Hawks'], notSwitched: [{ teamName: 'Owls', otherLeagueName: 'Summer League' }] },
     });
-    expect(writes(calls, 'seasons', 'update').some((c) => c.filters.team_id === 't2')).toBe(false);
+    // The switch itself decides the hold, under the team's lock, from the season active at that moment.
+    expect(switches.find((sw) => sw.teamId === 't2')).toMatchObject({ holdFor: LEAGUE, heldBy: 'Summer League' });
   });
 });

@@ -4,10 +4,23 @@ type Row = Record<string, unknown>;
 
 export interface FakeDb {
   db: SupabaseClient;
+  /** Every `rpc` call, in order. */
+  rpcCalls: Array<{ fn: string; args: Record<string, unknown> }>;
   /** Every read's `in` filters, by table. */
   reads: Array<{ table: string; inFilters: Array<[string, unknown[]]> }>;
   deletes: Array<{ table: string; filters: Array<[string, unknown]> }>;
   inserts: Array<{ table: string; rows: Row[] }>;
+}
+
+/** The rows the last accepted `replace_league_import_snapshot` call wrote, by kind. */
+export function lastReplacement(fake: FakeDb): { players: Row[]; standings: Row[]; teamStats: Row[] } | null {
+  const call = [...fake.rpcCalls].reverse().find((c) => c.fn === 'replace_league_import_snapshot');
+  if (!call) return null;
+  return {
+    players: call.args.p_players as Row[],
+    standings: call.args.p_standings as Row[],
+    teamStats: call.args.p_team_stats as Row[],
+  };
 }
 
 /** PostgREST's response cap: a read without `.range` returns at most this many rows. */
@@ -18,9 +31,11 @@ const ROW_CAP = 1000;
  * `range` (and the server's 1000-row cap); deletes and inserts are recorded,
  * not applied. `rpc` answers from `rpcs`.
  */
+type RpcAnswer = Row[] | ((args: Record<string, unknown>) => { data: unknown; error: unknown });
+
 export function fakeDb(
   tables: Record<string, Row[]>,
-  rpcs: Record<string, Row[]> = {},
+  rpcs: Record<string, RpcAnswer> = {},
   /** Runs after each insert, e.g. to change a table mid-rebuild. */
   onInsert?: (table: string) => void,
 ): FakeDb {
@@ -71,6 +86,21 @@ export function fakeDb(
     };
     return chain;
   };
-  const rpc = async (fn: string) => ({ data: rpcs[fn] ?? [], error: null });
-  return { db: { from, rpc } as unknown as SupabaseClient, reads, deletes, inserts };
+  const rpcCalls: FakeDb['rpcCalls'] = [];
+  const rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+    rpcCalls.push({ fn, args });
+    const answer = rpcs[fn];
+    if (typeof answer === 'function') return answer(args);
+    if (answer) return { data: answer, error: null };
+    // replace_league_import_snapshot: refused when the completed batches changed since the read.
+    if (fn === 'replace_league_import_snapshot') {
+      const current = (tables.import_batches ?? []).filter((b) => b.status === 'completed').map((b) => b.id).sort();
+      const expected = [...((args.p_expected_batch_ids as string[]) ?? [])].sort();
+      return JSON.stringify(current) === JSON.stringify(expected)
+        ? { data: null, error: null }
+        : { data: null, error: { message: 'changed', hint: 'import_batches_changed' } };
+    }
+    return { data: [], error: null };
+  };
+  return { db: { from, rpc } as unknown as SupabaseClient, rpcCalls, reads, deletes, inserts };
 }

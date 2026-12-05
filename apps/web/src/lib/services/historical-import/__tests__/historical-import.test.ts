@@ -331,6 +331,42 @@ describe('previewHistoricalImport', () => {
   });
 });
 
+describe('previewHistoricalImport game rows with no game id', () => {
+  const GAME_LOG = [
+    'No,Name,Team,Date,Opponent,PA,AB,R,H',
+    '5,"Lovelace, Ada",Comets,6/1/2009,Rockets,4,4,1,2',
+    '5,"Lovelace, Ada",Comets,6/8/2009,Owls,4,4,0,1',
+  ].join('\n');
+
+  it('counts games an earlier import already has on the same date and opponent', async () => {
+    const { db } = importDb(
+      {
+        ...leagueResults(),
+        'historical_player_game_stats.select': (call: FakeCall): FakeResult =>
+          'external_game_id is' in call.filters
+            ? { data: [{ id: 'h1', game_date: '2009-06-01', opponent_label: 'Rockets' }] }
+            : { count: 9 },
+        'historical_team_game_stats.select': (call: FakeCall): FakeResult =>
+          'external_game_id is' in call.filters ? { data: [] } : { count: 0 },
+      },
+      {},
+      GAME_LOG,
+    );
+    const mappings: Record<string, Record<string, string>> = mappingsFor();
+    mappings['batting.csv'] = { No: 'jerseyNumber', Name: 'fullName', Team: 'teamName', Date: 'gameDate', Opponent: 'opponentLabel', PA: 'bat_pa', AB: 'bat_ab', R: 'bat_r', H: 'bat_h' };
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings,
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok && result.data.ambiguousGames).toBe(1);
+  });
+});
+
 describe('previewHistoricalImport ERA', () => {
   const LEAGUE_ROW = { id: LEAGUE_ID, name: 'Valley MSBL', setup_completed_at: '2026-01-01T00:00:00Z' };
 

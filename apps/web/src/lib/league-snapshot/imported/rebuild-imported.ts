@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { importedSeasonName, type BattingCounts, type FieldingCounts, type PitchingCounts } from '@baseball/shared';
 import { statInningsFromSettings } from '@/lib/stats/stat-innings';
 import { readAllPages } from '../scheduled/load-inputs';
-import { replaceLeagueSeasonSnapshot } from '../write';
+import type { LeagueSeasonSnapshot } from '../write';
 import {
   buildImportedSeasonSnapshot,
   type ImportedPlayerLine,
@@ -147,31 +147,61 @@ async function readByIds(
  * Throws with the league and season on any read or write error.
  */
 export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId: string, season: string): Promise<void> {
-  // An import committed or undone while this runs could leave the rows it
-  // writes out of date, so check the season's batches again after writing,
-  // and rebuild until they hold still.
+  // The write is refused when an import was committed or undone after this
+  // read; read again and retry, and fail loudly rather than leave old rows.
   for (let attempt = 0; attempt < MAX_REBUILD_PASSES; attempt++) {
-    const used = await rebuildImportedSeasonOnce(db, leagueId, season);
-    const now = seasonBatchIds(await completedBatches(db, leagueId), season);
-    if (now === used) return;
+    if (await rebuildImportedSeasonOnce(db, leagueId, season)) return;
   }
-  console.error(`[league-snapshot] imported season kept changing during rebuild league=${leagueId} season=${season}`);
+  fail('rebuild', leagueId, season, `the league's imports kept changing over ${MAX_REBUILD_PASSES} passes`);
 }
 
-/** Passes before a rebuild gives up on imports changing under it (the scheduled rebuild finishes the job). */
-const MAX_REBUILD_PASSES = 3;
+/** Passes before a rebuild gives up on imports changing under it (the caller reports it; the scheduled rebuild retries). */
+const MAX_REBUILD_PASSES = 5;
 
-/** The season's batches as a comparable key. */
-function seasonBatchIds(batches: CompletedBatch[], season: string): string {
-  return batches
-    .filter((b) => b.season === season)
-    .map((b) => b.id)
-    .sort()
-    .join(',');
+/** The snapshot rows in the shape `replace_league_import_snapshot` reads. */
+function replacementRows(snapshot: LeagueSeasonSnapshot) {
+  return {
+    p_players: snapshot.players.map((r) => ({
+      scope: r.scope,
+      player_id: r.player_id,
+      team_id: r.team_id,
+      opponent_team_id: r.opponent_team_id ?? null,
+      team_name: r.team_name,
+      first_name: r.first_name,
+      last_name: r.last_name,
+      public_opt_out: r.public_opt_out,
+      stats: r.stats,
+      plate_appearances: r.plate_appearances,
+      innings_pitched_outs: r.innings_pitched_outs,
+    })),
+    p_standings: snapshot.standings.map((r) => ({
+      team_id: r.team_id,
+      opponent_team_id: r.opponent_team_id,
+      division_id: r.division_id,
+      team_name: r.team_name,
+      wins: r.wins,
+      losses: r.losses,
+      ties: r.ties,
+      runs_for: r.runs_for,
+      runs_against: r.runs_against,
+      win_pct: r.win_pct,
+      streak: r.streak,
+    })),
+    p_team_stats: snapshot.teamStats.map((r) => ({
+      team_id: r.team_id,
+      opponent_team_id: r.opponent_team_id ?? null,
+      team_name: r.team_name,
+      stats: r.stats,
+    })),
+  };
 }
 
-/** One rebuild of the season; returns the batches it used (`seasonBatchIds`). */
-async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, season: string): Promise<string> {
+/**
+ * One rebuild of the season, written in one transaction that first checks
+ * the league's completed imports are still the ones read here. False when
+ * they changed (the caller reads again); throws on any other error.
+ */
+async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, season: string): Promise<boolean> {
   const { data: league, error: leagueError } = await db
     .from('leagues')
     .select('scoring_settings')
@@ -251,8 +281,15 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
   );
 
   const snapshot = buildImportedSeasonSnapshot({ leagueId, season, statInnings, players, teams, teamInfo, playerInfo });
-  await replaceLeagueSeasonSnapshot(db, leagueId, season, snapshot, 'import');
-  return seasonBatchIds(allBatches, season);
+  const { error } = await db.rpc('replace_league_import_snapshot', {
+    p_league_id: leagueId,
+    p_season: season,
+    p_expected_batch_ids: allBatches.map((b) => b.id),
+    ...replacementRows(snapshot),
+  });
+  if (!error) return true;
+  if ((error as { hint?: string }).hint === 'import_batches_changed') return false;
+  fail('replace', leagueId, season, (error as { message: string }).message);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { listImportedSeasons, rebuildImportedSeasonSnapshot } from '../rebuild-imported';
-import { fakeDb } from './fake-db';
+import { fakeDb, lastReplacement } from './fake-db';
 
 const LEAGUE = 'L';
 
@@ -49,22 +49,22 @@ function tables() {
 }
 
 describe('rebuildImportedSeasonSnapshot', () => {
-  it('should replace only import rows for the season', async () => {
+  it('should replace the season through the version-checked function, against the completed batches it read', async () => {
     const fake = fakeDb(tables());
     await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
-    expect(fake.deletes).toHaveLength(4);
-    for (const entry of fake.deletes) {
-      expect(entry.filters).toEqual(expect.arrayContaining([['season', 'Summer 2009'], ['source', 'import']]));
-    }
-    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
-    expect(players?.rows.every((row) => row.source === 'import')).toBe(true);
+    const calls = fake.rpcCalls.filter((c) => c.fn === 'replace_league_import_snapshot');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toMatchObject({ p_league_id: LEAGUE, p_season: 'Summer 2009' });
+    expect([...(calls[0].args.p_expected_batch_ids as string[])].sort()).toEqual(['done', 'done-2008']);
+    // Nothing is written row by row.
+    expect(fake.deletes).toHaveLength(0);
+    expect(fake.inserts).toHaveLength(0);
   });
 
   it('should ignore rows of rolled-back batches', async () => {
     const fake = fakeDb(tables());
     await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
-    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
-    const season = players?.rows.find((row) => row.scope === 'season');
+    const season = lastReplacement(fake)?.players.find((row) => row.scope === 'season');
     expect((season?.stats as Record<string, number>).hits).toBe(12);
   });
 });
@@ -78,8 +78,7 @@ describe('rebuildImportedSeasonSnapshot reads', () => {
     ];
     const fake = fakeDb(data);
     await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
-    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
-    expect(players?.rows.every((row) => row.public_opt_out === true)).toBe(true);
+    expect(lastReplacement(fake)?.players.every((row) => row.public_opt_out === true)).toBe(true);
   });
 
   it('should key game rows by the source game id so batches add up', async () => {
@@ -91,8 +90,7 @@ describe('rebuildImportedSeasonSnapshot reads', () => {
     ];
     const fake = fakeDb(data);
     await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
-    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
-    const season = players?.rows.find((row) => row.scope === 'season');
+    const season = lastReplacement(fake)?.players.find((row) => row.scope === 'season');
     expect((season?.stats as Record<string, number>).hits).toBe(3);
   });
 });
@@ -121,22 +119,44 @@ describe('rebuildImportedSeasonSnapshot batches', () => {
     data.historical_player_game_stats = [historyRow({ batch_id: 'zz-done' })];
     const fake = fakeDb(data);
     await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
-    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
-    expect(players?.rows.length).toBeGreaterThan(0);
+    expect(lastReplacement(fake)?.players.length).toBeGreaterThan(0);
   });
 
-  it('should rebuild again when an import is undone during the rebuild', async () => {
+  it('should read again and rebuild when an import is undone before the write', async () => {
     const data = tables();
     let undone = false;
-    const fake = fakeDb(data, {}, (table) => {
-      if (table !== 'league_player_stat_snapshot' || undone) return;
-      undone = true;
-      data.import_batches.find((b) => b.id === 'done')!.status = 'rolled_back';
+    const fake = fakeDb(data, {
+      // The undo lands between the rebuild's read and its write, so the write is refused once.
+      replace_league_import_snapshot: () => {
+        if (!undone) {
+          undone = true;
+          data.import_batches.find((b) => b.id === 'done')!.status = 'rolled_back';
+          return { data: null, error: { message: 'changed', hint: 'import_batches_changed' } };
+        }
+        return { data: null, error: null };
+      },
     });
     await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
-    // The second pass finds no completed batch for the season and clears its rows.
-    expect(fake.deletes.length).toBe(8);
-    expect(fake.inserts.filter((entry) => entry.table === 'league_player_stat_snapshot')).toHaveLength(1);
+    const calls = fake.rpcCalls.filter((c) => c.fn === 'replace_league_import_snapshot');
+    expect(calls).toHaveLength(2);
+    // The second pass sees the season has no completed batch and clears it.
+    expect(calls[1].args.p_players).toEqual([]);
+    expect(calls[1].args.p_expected_batch_ids).toEqual(['done-2008']);
+  });
+
+  it('should throw, not leave stale rows quietly, when imports keep changing', async () => {
+    const fake = fakeDb(tables(), {
+      replace_league_import_snapshot: () => ({ data: null, error: { message: 'changed', hint: 'import_batches_changed' } }),
+    });
+    await expect(rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009')).rejects.toThrow('kept changing');
+    expect(fake.rpcCalls.filter((c) => c.fn === 'replace_league_import_snapshot')).toHaveLength(5);
+  });
+
+  it('should throw on any other write error', async () => {
+    const fake = fakeDb(tables(), {
+      replace_league_import_snapshot: () => ({ data: null, error: { message: 'disk full' } }),
+    });
+    await expect(rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009')).rejects.toThrow('disk full');
   });
 });
 

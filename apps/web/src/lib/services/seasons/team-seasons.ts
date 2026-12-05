@@ -139,47 +139,35 @@ export async function setActiveTeamSeason(db: SupabaseClient, actorUserId: strin
 
   const authorized = await authorizeSeasonManager(db, actorUserId, teamId);
   if (!authorized.ok) return authorized;
-  return activateTeamSeason(db, teamId, seasonId, actorUserId);
+  const switched = await switchTeamSeason(db, teamId, seasonId, actorUserId);
+  return switched.ok ? serviceOk({ ok: true }) : switched;
 }
 
 /**
- * The switch behind `setActiveTeamSeason`, with no authorization (the caller
- * has checked it): makes the season the team's active one, deactivating the
- * one before it and putting it back if the switch fails.
+ * The switch behind `setActiveTeamSeason` and Start new season, with no
+ * authorization (the caller has checked it): makes the season the team's
+ * active one in one transaction (`switch_team_active_season`), under a lock
+ * on the team's seasons that every switch takes. With `holdForLeagueId`, a
+ * team whose active season is another league's current season is left on it
+ * and `heldBy` names that league.
  */
-export async function activateTeamSeason(
+export async function switchTeamSeason(
   db: SupabaseClient,
   teamId: string,
   seasonId: string,
   actorUserId: string,
-): Promise<ServiceResult<SeasonWriteResponse>> {
-  const { data: season, error: seasonError } = await db
-    .from('seasons')
-    .select('id, is_active')
-    .eq('id', seasonId)
-    .eq('team_id', teamId)
-    .maybeSingle();
-  if (seasonError) return failed('setActiveTeamSeason', teamId, actorUserId, seasonError);
-  if (!season) return serviceError('not_found', 'Season not found.');
-  if (season.is_active) return serviceOk({ ok: true });
-
-  const { data: previous, error: previousError } = await db
-    .from('seasons')
-    .update({ is_active: false })
-    .eq('team_id', teamId)
-    .eq('is_active', true)
-    .select('id');
-  if (previousError) return failed('setActiveTeamSeason', teamId, actorUserId, previousError);
-
-  const { error } = await db.from('seasons').update({ is_active: true }).eq('id', seasonId).eq('team_id', teamId);
-  if (!error) return serviceOk({ ok: true });
-
-  const previousId = (previous ?? [])[0]?.id as string | undefined;
-  if (previousId) {
-    const { error: restoreError } = await db.from('seasons').update({ is_active: true }).eq('id', previousId).eq('team_id', teamId);
-    if (restoreError) console.error(`[seasons] restoring active season failed team=${teamId} season=${previousId}:`, restoreError);
+  holdForLeagueId: string | null = null,
+): Promise<ServiceResult<{ heldBy: string | null }>> {
+  const { data, error } = await db.rpc('switch_team_active_season', {
+    p_team_id: teamId,
+    p_season_id: seasonId,
+    p_hold_for_league_id: holdForLeagueId,
+  });
+  if (error) {
+    if ((error as { hint?: string }).hint === 'season_not_found') return serviceError('not_found', 'Season not found.');
+    return failed('switchTeamSeason', teamId, actorUserId, error);
   }
-  return failed('setActiveTeamSeason', teamId, actorUserId, error);
+  return serviceOk({ heldBy: (data as string | null) ?? null });
 }
 
 /** Leaves the team without an active season. */

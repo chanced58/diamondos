@@ -252,6 +252,8 @@ Commit rebuilds `importedSeasonName(input.seasonContext.seasonLabel, input.seaso
 - Consumes: `startLeagueSeasonInputSchema`, `StartLeagueSeasonResult` (Task 2); `authorizeLeagueStaff(db, actor, leagueId, { requireAdmin: true, allowPlatformAdmin: true })`; `ensureTeamSeason` (`league-games/ensure-team-season.ts`); `recomputeLeagueSnapshot`.
 - Produces: `startLeagueSeason(db: SupabaseClient, actorUserId: string, rawInput: unknown): Promise<ServiceResult<StartLeagueSeasonResult>>`.
 
+> Revised after review: activation and the hold check now run in one transaction through `switch_team_active_season` (`switchTeamSeason`, migration `20261209000001`), which every season switch shares; `attachDatedGames` returns `{ count, error }` and runs on every pass.
+
 Per active member platform team: `ensureTeamSeason(db, teamId, name, startDate)`, then `attachDatedGames` when the season was just created (compare with a lookup before, or have the core return whether it created). Then, unless the team is an active member of another league whose `current_season` equals the team's currently active season's name (→ `notSwitched`), `activateTeamSeason`. A per-team error goes to `failed` and the loop continues. Then update `leagues.current_season = name` (an error here returns `failed`), then `recomputeLeagueSnapshot(db, leagueId, name)` (error reported, not returned).
 
 - [ ] **Step 1: Write the failing tests** (stub client in the style of `league-teams.test.ts`)

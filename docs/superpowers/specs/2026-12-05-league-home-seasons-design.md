@@ -126,9 +126,13 @@ New module `apps/web/src/lib/league-snapshot/imported/` with
   the one its commit saved (`import_batches.mapping.season`), else read off
   one of its rows; history is read only for the season's own batches (paged),
   and the season list comes from the batches, not a scan of every history
-  row. After writing, a rebuild checks the season's batches again and
-  rebuilds while they changed under it (an import committed or undone
-  meanwhile), up to three passes.
+  row. The rebuild writes through `replace_league_import_snapshot`
+  (`20261209000001`): one transaction that locks the league's completed
+  batches and refuses when they aren't the ones the rebuild read (an import
+  committed or undone meanwhile), so the rebuild reads again and retries, up
+  to five passes, then throws. Game rows with no game id that an earlier
+  import has on the same date and opponent are counted in the import preview,
+  which warns: they replace that import's lines for those games.
 - Players: sums per-game and season-summary rows per player per team. It
   derives rate stats with the shared reducers (`pitchingStatsFromCounts`,
   the batting equivalents) at the league's `statInnings`. It writes

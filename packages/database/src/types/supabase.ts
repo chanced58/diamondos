@@ -6211,6 +6211,21 @@ export type Database = {
           can_post: boolean
         }[]
       }
+      replace_league_import_snapshot: {
+        Args: {
+          p_league_id: string
+          p_season: string
+          p_expected_batch_ids: string[]
+          p_players: Json
+          p_standings: Json
+          p_team_stats: Json
+        }
+        Returns: undefined
+      }
+      switch_team_active_season: {
+        Args: { p_team_id: string; p_season_id: string; p_hold_for_league_id?: string | null }
+        Returns: string | null
+      }
       league_snapshot_seasons: {
         Args: { p_league_id: string }
         Returns: {
