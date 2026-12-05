@@ -32,8 +32,14 @@ export const reconcileDecisionSchema = z.discriminatedUnion('action', [
     externalPlayerId: z.string().min(1).max(MAX_IMPORT_PLAYER_ID_LENGTH),
     playerId: z.string().uuid(),
   }),
+  /** Kept for older clients: stats under the source name, no player. */
   z.object({
     action: z.literal('history_only'),
+    externalPlayerId: z.string().min(1).max(MAX_IMPORT_PLAYER_ID_LENGTH),
+  }),
+  /** A new player record, created by the commit (see fn_commit_historical_player_stats). */
+  z.object({
+    action: z.literal('create'),
     externalPlayerId: z.string().min(1).max(MAX_IMPORT_PLAYER_ID_LENGTH),
   }),
 ]);
@@ -86,6 +92,12 @@ export const previewImportInputSchema = z.object({
   seasonContext: seasonContextSchema,
 });
 export type PreviewImportInput = z.infer<typeof previewImportInputSchema>;
+
+/** After the teams are confirmed: each player's options come from their team's destination. */
+export const previewImportPlayersInputSchema = previewImportInputSchema.extend({
+  teamMap: z.array(teamMapEntrySchema).max(500),
+});
+export type PreviewImportPlayersInput = z.infer<typeof previewImportPlayersInputSchema>;
 
 /** Phase B: the confirmed files, mappings, teams and players, committed to the DB. */
 export const commitImportInputSchema = z.object({

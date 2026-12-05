@@ -6,3 +6,4 @@ export * from './parse';
 export * from './home-team-adapter';
 export * from './home-team-export';
 export * from './player-stat-import';
+export * from './team-matching';

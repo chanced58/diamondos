@@ -22,15 +22,18 @@ import type {
   CommitResult,
   ImportBatchSummary,
   ImportLeagueOption,
+  ImportPlayerPreview,
   ImportTeamOption,
-  PlayerPreview,
+  PlayerSuggestionReason,
   PreviewResult,
   SourceTeamPreview,
+  TeamSuggestionReason,
 } from '@/lib/services/historical-import/historical-import';
 import {
   analyzeImportAction,
   commitImportAction,
   previewImportAction,
+  previewImportPlayersAction,
   rollbackImportAction,
 } from './actions';
 
@@ -57,9 +60,9 @@ type Props = {
 type TeamStatus = 'league_team' | 'historical_team' | 'new_team';
 
 type Step = 'upload' | 'columns' | 'teams' | 'players' | 'review' | 'done';
-/** A player's decision: the league player id they are matched to, or history only. */
+/** A player's decision: the id of the team player they are matched to, or NEW_PLAYER. */
 type PlayerDecision = string;
-const HISTORY_ONLY = 'history_only';
+const NEW_PLAYER = 'new';
 
 /** Under the server action body limit; matches MAX_IMPORT_BYTES on the server. */
 const MAX_UPLOAD_BYTES = 900_000;
@@ -196,6 +199,8 @@ export function ImportWizardClient(props: Props): JSX.Element {
   const [teamTargets, setTeamTargets] = useState<Record<string, SubjectTeam>>({});
   /** Teams whose name and destination the admin has confirmed. */
   const [teamConfirmed, setTeamConfirmed] = useState<Record<string, boolean>>({});
+  /** Built from the confirmed teams, each time the admin leaves the Teams step. */
+  const [players, setPlayers] = useState<ImportPlayerPreview[]>([]);
   const [decisions, setDecisions] = useState<Record<string, PlayerDecision>>({});
   const [result, setResult] = useState<CommitResult | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -310,24 +315,44 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setPreview(res.data);
     setTeamTargets(Object.fromEntries(res.data.sourceTeams.map((t) => [t.key, t.suggestion])));
     setTeamConfirmed({});
-    setDecisions(
-      Object.fromEntries(
-        res.data.players.map((p) => [
-          p.externalPlayerId,
-          p.suggestion?.classification === 'auto' ? p.suggestion.playerId : HISTORY_ONLY,
-        ]),
-      ),
-    );
+    setPlayers([]);
+    setDecisions({});
     setStep('teams');
   }
 
+  function confirmedTeamMap() {
+    return Object.entries(teamTargets).map(([sourceTeamKey, target]) => ({
+      sourceTeamKey,
+      target,
+      confirmed: true as const,
+    }));
+  }
+
+  /** Who each player can be matched to depends on where their team went, so this runs after Teams. */
+  async function loadPlayers() {
+    if (!previewRequest) return;
+    const res = await run(
+      () => previewImportPlayersAction({ ...previewRequest, teamMap: confirmedTeamMap() }),
+      'Could not load the players. Please try again.',
+    );
+    if (!res) return;
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setPlayers(res.data.players);
+    setDecisions(
+      Object.fromEntries(res.data.players.map((p) => [p.externalPlayerId, p.suggestion?.playerId ?? NEW_PLAYER])),
+    );
+    setStep('players');
+  }
+
   function reconciliation(): ReconcileDecision[] {
-    if (!preview) return [];
-    return preview.players.map((p): ReconcileDecision => {
+    return players.map((p): ReconcileDecision => {
       const playerId = decisions[p.externalPlayerId];
-      return playerId && playerId !== HISTORY_ONLY && matchOptions(p).some((o) => o.playerId === playerId)
+      return playerId && p.options.some((o) => o.playerId === playerId)
         ? { action: 'match', externalPlayerId: p.externalPlayerId, playerId }
-        : { action: 'history_only', externalPlayerId: p.externalPlayerId };
+        : { action: 'create', externalPlayerId: p.externalPlayerId };
     });
   }
 
@@ -348,11 +373,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
       () =>
         commitImportAction({
           ...previewRequest,
-          teamMap: Object.entries(teamTargets).map(([sourceTeamKey, target]) => ({
-            sourceTeamKey,
-            target,
-            confirmed: true as const,
-          })),
+          teamMap: confirmedTeamMap(),
           reconciliation: reconciliation(),
         }),
       'Could not import. Please try again.',
@@ -395,6 +416,8 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setPreview(null);
     setPreviewRequest(null);
     setTeamConfirmed({});
+    setPlayers([]);
+    setDecisions({});
     setResult(null);
     setError(null);
     setNotice(null);
@@ -506,13 +529,13 @@ export function ImportWizardClient(props: Props): JSX.Element {
             setTeamConfirmed(Object.fromEntries(preview.sourceTeams.map((t) => [t.key, true])))
           }
           onBack={() => setStep('columns')}
-          onNext={() => setStep('players')}
+          onNext={loadPlayers}
         />
       )}
 
       {step === 'players' && preview && (
         <PlayersStep
-          players={preview.players}
+          players={players}
           decisions={decisions}
           onDecision={(id, action) => setDecisions((prev) => ({ ...prev, [id]: action }))}
           onBack={() => setStep('teams')}
@@ -533,12 +556,13 @@ export function ImportWizardClient(props: Props): JSX.Element {
           teamStatuses={preview.sourceTeams.map((t) => ({
             name: t.name || 'Rows with no team',
             target: teamTargets[t.key] ?? t.suggestion,
-            status: teamStatus(teamTargets[t.key] ?? t.suggestion),
+            status: teamStatus(teamTargets[t.key] ?? t.suggestion, props.teams),
           }))}
           teams={props.teams}
           historicalTeams={props.historicalTeams}
           fileCount={previewRequest?.includedFiles.length ?? 0}
           matched={reconciliation().filter((d) => d.action === 'match').length}
+          newPlayers={reconciliation().filter((d) => d.action === 'create').length}
           newTeams={Object.values(teamTargets).filter((t) => t.kind === 'new_historical').length}
           busy={busy}
           onBack={() => setStep('players')}
@@ -887,11 +911,29 @@ function FileMapping(props: {
   );
 }
 
-function teamStatus(target: SubjectTeam): TeamStatus {
+/** A league member, a historical team or a new one; league-owned opponent teams can be members. */
+function teamStatus(target: SubjectTeam, teams: ImportTeamOption[]): TeamStatus {
   if (target.kind === 'team') return 'league_team';
-  if (target.kind === 'opponent') return 'historical_team';
+  if (target.kind === 'opponent') {
+    return teams.some((t) => t.kind === 'opponent' && t.id === target.opponentTeamId) ? 'league_team' : 'historical_team';
+  }
   return 'new_team';
 }
+
+/** The target an offered team stands for. */
+function optionTarget(option: ImportTeamOption): SubjectTeam {
+  return option.kind === 'team'
+    ? { kind: 'team', teamId: option.id }
+    : { kind: 'opponent', opponentTeamId: option.id };
+}
+
+/** Why a team was suggested; shown while the admin keeps the suggestion. */
+const TEAM_SUGGESTION_REASON_LABELS: Record<TeamSuggestionReason, string | null> = {
+  earlier_import: 'Matched by an earlier import',
+  same_name: 'Same name',
+  similar_name: 'Similar name, check it',
+  none: null,
+};
 
 const TEAM_STATUS_LABELS: Record<TeamStatus, string> = {
   league_team: 'Already in this league',
@@ -921,10 +963,8 @@ function existingTeamNamed(
 ): { target: SubjectTeam; name: string } | null {
   const key = sourceTeamKey(name);
   if (!key) return null;
-  const team = teams.find((t) => sourceTeamKey(t.name) === key);
-  if (team) return { target: { kind: 'team', teamId: team.id }, name: team.name };
-  const historical = historicalTeams.find((t) => sourceTeamKey(t.name) === key);
-  if (historical) return { target: { kind: 'opponent', opponentTeamId: historical.id }, name: historical.name };
+  const team = [...teams, ...historicalTeams].find((t) => sourceTeamKey(t.name) === key);
+  if (team) return { target: optionTarget(team), name: team.name };
   return null;
 }
 
@@ -947,17 +987,14 @@ function TeamsStep(props: {
       return;
     }
     const [kind, id] = value.split(':');
-    props.onTarget(
-      source.key,
-      kind === 'team' ? { kind: 'team', teamId: id } : { kind: 'opponent', opponentTeamId: id },
-    );
+    props.onTarget(source.key, optionTarget({ id, name: '', kind: kind === 'team' ? 'team' : 'opponent' }));
   }
 
   const targets = props.sourceTeams.map((source) => props.targets[source.key] ?? source.suggestion);
   const unnamed = targets.some((t) => t.kind === 'new_historical' && !t.name.trim());
   const confirmedCount = props.sourceTeams.filter((t) => props.confirmed[t.key]).length;
   const allConfirmed = confirmedCount === props.sourceTeams.length;
-  const existingCount = targets.filter((t) => t.kind !== 'new_historical').length;
+  const existingCount = targets.filter((t) => teamStatus(t, props.teams) === 'league_team').length;
 
   return (
     <Card>
@@ -965,15 +1002,19 @@ function TeamsStep(props: {
         <div>
           <h2 className="font-medium text-gray-900">Confirm the teams ({props.sourceTeams.length})</h2>
           <p className="text-sm text-gray-500">
-            Check each team name from the files and where it goes: a team already in this league, a historical
-            team already here, or a new historical team for a team that no longer plays. {existingCount} of{' '}
-            {props.sourceTeams.length} are already in the league.
+            Check each team name from the files and where it goes: a team already in this league, or a historical
+            team, one no longer in the league (already here, or new). Suggestions come from earlier imports, the
+            same name or a similar name. {existingCount} of {props.sourceTeams.length} are already in the league.
           </p>
         </div>
         <div className="divide-y divide-gray-100">
           {props.sourceTeams.map((source, teamIndex) => {
             const target = targets[teamIndex];
-            const status = teamStatus(target);
+            const status = teamStatus(target, props.teams);
+            const reason =
+              targetValue(target) === targetValue(source.suggestion)
+                ? TEAM_SUGGESTION_REASON_LABELS[source.suggestionReason]
+                : null;
             const selectId = `${idPrefix}-team-${teamIndex}`;
             const confirmId = `${idPrefix}-confirm-${teamIndex}`;
             const sameName =
@@ -996,6 +1037,7 @@ function TeamsStep(props: {
                     <div className="mt-1">
                       <TeamStatusBadge status={status} />
                     </div>
+                    {reason && <div className="mt-1 text-xs text-gray-500">{reason}</div>}
                   </div>
                   <div className="flex-1 flex flex-col sm:flex-row gap-2">
                     <select
@@ -1007,22 +1049,22 @@ function TeamsStep(props: {
                       {props.teams.length > 0 && (
                         <optgroup label="Teams in this league">
                           {props.teams.map((t) => (
-                            <option key={t.id} value={`team:${t.id}`}>
+                            <option key={t.id} value={`${t.kind}:${t.id}`}>
                               {t.name}
                             </option>
                           ))}
                         </optgroup>
                       )}
                       {props.historicalTeams.length > 0 && (
-                        <optgroup label="Historical teams">
+                        <optgroup label="Historical teams (no longer in the league)">
                           {props.historicalTeams.map((t) => (
-                            <option key={t.id} value={`opponent:${t.id}`}>
+                            <option key={t.id} value={`${t.kind}:${t.id}`}>
                               {t.name}
                             </option>
                           ))}
                         </optgroup>
                       )}
-                      <option value="new">New historical team…</option>
+                      <option value="new">New historical team (no longer in the league)…</option>
                     </select>
                     {target.kind === 'new_historical' && (
                       <input
@@ -1082,16 +1124,14 @@ function TeamsStep(props: {
 }
 
 /** The league players a source player may be matched to: the suggestion and any equally good ones. */
-function matchOptions(player: PlayerPreview): { playerId: string; playerName: string }[] {
-  if (!player.suggestion) return [];
-  return [
-    { playerId: player.suggestion.playerId, playerName: player.suggestion.playerName },
-    ...player.suggestion.alternatives,
-  ];
-}
+/** Why a player was suggested; shown while the admin keeps the suggestion. */
+const PLAYER_SUGGESTION_REASON_LABELS: Record<PlayerSuggestionReason, string> = {
+  earlier_import: 'Matched by an earlier import',
+  same_name: 'Same name, check it',
+};
 
 function PlayersStep(props: {
-  players: PlayerPreview[];
+  players: ImportPlayerPreview[];
   decisions: Record<string, PlayerDecision>;
   onDecision: (externalPlayerId: string, decision: PlayerDecision) => void;
   onBack: () => void;
@@ -1100,10 +1140,7 @@ function PlayersStep(props: {
   const sorted = useMemo(
     () =>
       [...props.players].sort(
-        (a, b) =>
-          Number(Boolean(b.suggestion)) - Number(Boolean(a.suggestion)) ||
-          (a.sourceTeam ?? '').localeCompare(b.sourceTeam ?? '') ||
-          a.playerName.localeCompare(b.playerName),
+        (a, b) => (a.sourceTeam ?? '').localeCompare(b.sourceTeam ?? '') || a.playerName.localeCompare(b.playerName),
       ),
     [props.players],
   );
@@ -1115,9 +1152,9 @@ function PlayersStep(props: {
         <div>
           <h2 className="font-medium text-gray-900">Players ({props.players.length})</h2>
           <p className="text-sm text-gray-500">
-            {withSuggestion === 0
-              ? 'No matches with players in the league were suggested, so each keeps their stats under the name in the file.'
-              : `${withSuggestion} may already be in the league. Match links their stats to that player; history only keeps them under the name in the file, with no player record.`}
+            Match each player to a player of the team their team went to (its roster, or players earlier imports put
+            on it), or choose (new) to create a player record that later seasons&apos; imports will offer.{' '}
+            {withSuggestion} of {props.players.length} have a suggested match.
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -1132,7 +1169,11 @@ function PlayersStep(props: {
             </thead>
             <tbody>
               {sorted.map((p) => {
-                const decision = props.decisions[p.externalPlayerId] ?? HISTORY_ONLY;
+                const decision = props.decisions[p.externalPlayerId] ?? NEW_PLAYER;
+                const reason =
+                  p.suggestion && decision === p.suggestion.playerId
+                    ? PLAYER_SUGGESTION_REASON_LABELS[p.suggestion.reason]
+                    : null;
                 return (
                   <tr key={p.externalPlayerId} className="border-b border-gray-100 align-top">
                     <td className="py-2 pr-3 text-gray-900">
@@ -1144,23 +1185,20 @@ function PlayersStep(props: {
                       {[p.hasBatting && 'Batting', p.hasPitching && 'Pitching'].filter(Boolean).join(', ')}
                     </td>
                     <td className="py-2">
-                      {p.suggestion ? (
-                        <select
-                          aria-label={`What to do with ${p.playerName}`}
-                          value={decision}
-                          onChange={(e) => props.onDecision(p.externalPlayerId, e.target.value)}
-                          className="border border-gray-300 rounded px-2 py-1 bg-white"
-                        >
-                          {matchOptions(p).map((option) => (
-                            <option key={option.playerId} value={option.playerId}>
-                              Match {option.playerName} ({p.suggestion?.reasons.join(', ')})
-                            </option>
-                          ))}
-                          <option value={HISTORY_ONLY}>History only</option>
-                        </select>
-                      ) : (
-                        <span className="text-gray-500">History only</span>
-                      )}
+                      <select
+                        aria-label={`What to do with ${p.playerName}`}
+                        value={decision}
+                        onChange={(e) => props.onDecision(p.externalPlayerId, e.target.value)}
+                        className="border border-gray-300 rounded px-2 py-1 bg-white"
+                      >
+                        {p.options.map((option) => (
+                          <option key={option.playerId} value={option.playerId}>
+                            Match {option.label}
+                          </option>
+                        ))}
+                        <option value={NEW_PLAYER}>(new)</option>
+                      </select>
+                      {reason && <div className="mt-1 text-xs text-gray-500">{reason}</div>}
                     </td>
                   </tr>
                 );
@@ -1176,11 +1214,9 @@ function PlayersStep(props: {
 
 /** Where a team goes, by name, for the review. */
 function targetName(target: SubjectTeam, teams: ImportTeamOption[], historicalTeams: ImportTeamOption[]): string {
-  if (target.kind === 'team') return teams.find((t) => t.id === target.teamId)?.name ?? 'League team';
-  if (target.kind === 'opponent') {
-    return historicalTeams.find((t) => t.id === target.opponentTeamId)?.name ?? 'Historical team';
-  }
-  return target.name;
+  if (target.kind === 'new_historical') return target.name;
+  const [kind, id] = target.kind === 'team' ? ['team', target.teamId] : ['opponent', target.opponentTeamId];
+  return [...teams, ...historicalTeams].find((t) => t.kind === kind && t.id === id)?.name ?? 'League team';
 }
 
 function ReviewStep(props: {
@@ -1193,6 +1229,7 @@ function ReviewStep(props: {
   historicalTeams: ImportTeamOption[];
   fileCount: number;
   matched: number;
+  newPlayers: number;
   newTeams: number;
   busy: boolean;
   onBack: () => void;
@@ -1212,7 +1249,7 @@ function ReviewStep(props: {
           <Fact label="Source" value={historicalImportPlatformLabel(props.platform)} />
           <Fact label="Files" value={String(props.fileCount)} />
           <Fact label="Teams" value={`${preview.sourceTeams.length}${props.newTeams > 0 ? ` (${props.newTeams} new)` : ''}`} />
-          <Fact label="Players" value={`${totals.players} (${props.matched} matched)`} />
+          <Fact label="Players" value={`${totals.players} (${props.matched} matched, ${props.newPlayers} new)`} />
           {preview.teamLineCount > 0 && <Fact label="Team rows" value={String(preview.teamLineCount)} />}
         </dl>
 
@@ -1365,6 +1402,7 @@ function DoneStep(props: {
             {result.playerLines} player stat lines imported, {result.matchedPlayers} on existing players
           </li>
           {result.teamLines > 0 && <li>{result.teamLines} team rows imported</li>}
+          {result.playersCreated > 0 && <li>{result.playersCreated} new players created</li>}
           {result.historicalTeamsCreated > 0 && <li>{result.historicalTeamsCreated} historical teams created</li>}
         </ul>
         <div className="flex gap-2 pt-2">
