@@ -224,6 +224,80 @@ describe('homeTeamAdapter.normalizeTeamStat', () => {
   });
 });
 
+describe('a standings export with a combined Record column', () => {
+  const STANDINGS = [
+    'Team,Record,Win %,GB,Home,Away,RF,RA,Last 10,Streak',
+    'Isotopes,16-2,.889,-,9-0,7-2,183,48,9-1,Lost 1',
+    'Twins,13-4-1,.750,2.5,7-2,6-2-1,173,71,7-3,Won 3',
+  ].join('\n');
+
+  it('is recognized as team standings', () => {
+    expect(parseOne('naba_standings.csv', STANDINGS).category).toBe('team_stats');
+  });
+
+  it('is recognized by any record header the importer maps', () => {
+    expect(parseOne('overall.csv', 'Team,Overall\nComets,10-5').category).toBe('team_stats');
+    expect(parseOne('wlt.csv', 'Team,WLT\nComets,10-5-1').category).toBe('team_stats');
+  });
+
+  it('maps Record, Home, Away, Last 10 and the runs, and never Win %, GB or Streak', () => {
+    expect(mappingFor(parseOne('naba_standings.csv', STANDINGS))).toEqual({
+      Team: 'teamName',
+      Record: 'record',
+      Home: 'homeRecord',
+      Away: 'awayRecord',
+      RF: 'runsFor',
+      RA: 'runsAgainst',
+      'Last 10': 'last10Record',
+    });
+    expect(homeTeamAdapter.fieldOptions('team_stats')).not.toContain('streak');
+  });
+
+  it('reads wins, losses and ties from the record, with games played their sum', () => {
+    const file = parseOne('naba_standings.csv', STANDINGS);
+    const [isotopes, twins] = file.rows.map((row) =>
+      homeTeamAdapter.normalizeTeamStat(row, mappingFor(file), SEASON),
+    );
+
+    expect(isotopes).toEqual({
+      externalGameId: null,
+      teamName: 'Isotopes',
+      seasonYear: 2009,
+      seasonLabel: 'Summer 2009',
+      gameDate: null,
+      opponentLabel: null,
+      isSeasonSummary: true,
+      gamesPlayed: 18,
+      wins: 16,
+      losses: 2,
+      ties: 0,
+      runsFor: 183,
+      runsAgainst: 48,
+      teamStats: {
+        home_wins: 9, home_losses: 0, home_ties: 0,
+        away_wins: 7, away_losses: 2, away_ties: 0,
+        last10_wins: 9, last10_losses: 1, last10_ties: 0,
+      },
+    });
+    expect(twins).toMatchObject({
+      gamesPlayed: 18,
+      wins: 13,
+      losses: 4,
+      ties: 1,
+      teamStats: expect.objectContaining({ away_wins: 6, away_losses: 2, away_ties: 1, last10_wins: 7 }),
+    });
+  });
+
+  it('prefers separate W, L and T columns over the record, and skips a record it cannot read', () => {
+    const csv = ['Team,W,L,T,Record,Home', 'Comets,10,5,1,9-6,n/a'].join('\n');
+    const file = parseOne('standings.csv', csv);
+    const row = homeTeamAdapter.normalizeTeamStat(file.rows[0], mappingFor(file), SEASON);
+
+    expect(row).toMatchObject({ wins: 10, losses: 5, ties: 1, gamesPlayed: 16 });
+    expect(row?.teamStats).toBeUndefined();
+  });
+});
+
 describe('ipToOuts', () => {
   it('converts innings-pitched decimal notation to outs', () => {
     expect(ipToOuts('5.2')).toBe(17);
