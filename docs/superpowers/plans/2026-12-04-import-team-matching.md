@@ -12,11 +12,11 @@
 
 ## Global Constraints
 
-- No new table. Batches already save `mapping.teams` (`fn_commit_historical_import` writes `p_details->'mapping'`). One migration, `20261208000000_import_creates_players.sql`, for player creation only. Applied migrations are never edited.
+- No new table. Batches already save `mapping.teams` (`fn_commit_historical_import` writes `p_details->'mapping'`). One migration, `20261208000001_import_creates_players.sql`, for player creation only. Applied migrations are never edited.
 - Created players: `players` row, `team_id` null, `is_active` false, `is_guest_only` false, no `league_players`, no `player_team_memberships`; a `player_external_ids` link under the import's service (`<platform>:<league>`). A retry reuses it.
 - Player options per team destination: app team → its active `player_team_memberships` players plus players earlier imports of this league linked with that `team_id`; opponent-team member or historical team → players earlier imports linked with that `opponent_team_id`; new historical team → none.
 - Player default: earlier-import link (`player_external_ids`) when that player is offered; else exactly one offered player with the same first and last name (jersey breaks a tie); else (new). History only is no longer offered.
-- Prod is the only database: ask the user before applying the migration, apply it before merge, then set its `schema_migrations.version` to `20261208000000`.
+- Prod is the only database: ask the user before applying the migration, apply it before merge, then set its `schema_migrations.version` to `20261208000001`.
 - Suggestion order: earlier import, same name (`sourceTeamKey`), similar name, else new historical team named as in the file.
 - Never list league roster records (`opponent_teams.linked_team_id` set) or league-owned opponent teams that are neither league members nor `is_historical`.
 - Commit accepts exactly the choices the wizard offers.
@@ -400,7 +400,7 @@ git commit -m "feat(shared): create decision and same-name player matcher for hi
 ### Task 5: Migration — the stat writer creates players marked new
 
 **Files:**
-- Create: `supabase/migrations/20261208000000_import_creates_players.sql`
+- Create: `supabase/migrations/20261208000001_import_creates_players.sql`
 - Modify: `supabase/tests/database/historical-import-portal.test.sql` (raise `plan(32)` by the new count)
 - Modify: `packages/database/src/types/supabase.ts` only if a signature changes (it should not)
 
@@ -431,7 +431,7 @@ Expected: the `database` job passes with the new plan count.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add supabase/migrations/20261208000000_import_creates_players.sql supabase/tests/database/historical-import-portal.test.sql
+git add supabase/migrations/20261208000001_import_creates_players.sql supabase/tests/database/historical-import-portal.test.sql
 git commit -m "feat(db): historical import creates player records for players marked new"
 ```
 
@@ -495,7 +495,7 @@ git commit -m "feat(import): offer each player their team's players and create n
 **Files:**
 - Modify: `apps/web/src/app/(app)/league/admin/import/ImportWizardClient.tsx` (state, Teams → Players transition, `PlayersStep`, `reconciliation()`, Review and Done counts)
 - Test: `apps/web/src/app/(app)/league/admin/import/__tests__/ImportWizardClient.test.tsx`
-- Modify: `CLAUDE.md` (HistoricalImport entry; Database bullet for `20261208000000`)
+- Modify: `CLAUDE.md` (HistoricalImport entry; Database bullet for `20261208000001`)
 
 **Interfaces:**
 - Consumes: `previewImportPlayersAction`, `ImportPlayerPreview`, `PlayerSuggestionReason`, `CommitResult.playersCreated` from Task 6.
@@ -517,7 +517,7 @@ Expected: FAIL.
   - `PlayersStep`: rows grouped by source team then name; each has a select labeled `What to do with <name>` with `Match <label>` options and `(new)`; under it the reason line ("Matched by an earlier import" / "Same name, check it") while the choice equals the suggestion. Help text: match links stats to that player; (new) creates a player record that later seasons' imports will offer.
   - `reconciliation()`: `NEW_PLAYER` → `create`; an id among the player's options → `match`; anything else → `create`.
   - Review: "N matched, M new"; Done: add `result.playersCreated` new players.
-  - `CLAUDE.md`: HistoricalImport — replace the player-matching sentences (league-wide `auto`/`suggest`, history only by default) with: after teams are confirmed, `previewImportPlayers` offers each player their team's players (current roster for an app team, plus players earlier imports of the league put on that team), suggests an earlier-import link or one same-name player, else (new); (new) creates an inactive player with no team, league registration or membership (`20261208000000`), linked in `player_external_ids`, whose history is the stat rows; the stat writer accepts players the league's imports know. Database section: a bullet that `20261208000000` must be applied before deploying the web code that sends `newPlayer` rows.
+  - `CLAUDE.md`: HistoricalImport — replace the player-matching sentences (league-wide `auto`/`suggest`, history only by default) with: after teams are confirmed, `previewImportPlayers` offers each player their team's players (current roster for an app team, plus players earlier imports of the league put on that team), suggests an earlier-import link or one same-name player, else (new); (new) creates an inactive player with no team, league registration or membership (`20261208000001`), linked in `player_external_ids`, whose history is the stat rows; the stat writer accepts players the league's imports know. Database section: a bullet that `20261208000001` must be applied before deploying the web code that sends `newPlayer` rows.
 
 - [ ] **Step 4: Run everything**
 
@@ -538,4 +538,4 @@ git commit -m "feat(import): players step matches to the team's players or creat
 - [ ] Final whole-branch review (fresh reviewer, most capable model) per superpowers:executing-plans; fix Critical/Important with tests.
 - [ ] `~/.local/bin/coderabbit review --agent --committed --base-commit $(git merge-base origin/main HEAD) -c CLAUDE.md`; fix what holds up.
 - [ ] Push the branch, open the PR, and confirm CI (`checks`, `edge-functions`, `database`) passes.
-- [ ] Ask the user before applying `20261208000000` to prod; on yes, apply with the Supabase MCP, set `schema_migrations.version` to `20261208000000`, and check the function's new behavior with a rolled-back smoke test (raise at the end so nothing stays).
+- [ ] Ask the user before applying `20261208000001` to prod; on yes, apply with the Supabase MCP, set `schema_migrations.version` to `20261208000001`, and check the function's new behavior with a rolled-back smoke test (raise at the end so nothing stays).

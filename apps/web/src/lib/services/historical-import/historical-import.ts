@@ -1115,7 +1115,7 @@ export async function commitHistoricalImport(
     return {
       externalPlayerId: line.externalPlayerId,
       playerId: decision?.action === 'match' ? decision.playerId : null,
-      // A new player record, made by the commit (20261208000000).
+      // A new player record, made by the commit (20261208000001).
       ...(decision?.action === 'create' ? { newPlayer: true, firstName: line.firstName, lastName: line.lastName } : {}),
       playerName: line.playerName,
       jerseyNumber: line.jerseyNumber,
@@ -1214,7 +1214,7 @@ export async function commitHistoricalImport(
     matchedPlayers,
     teamLines: written.teamLines,
     historicalTeamsCreated: teamsResult.data.created,
-    // Absent from a database without 20261208000000.
+    // Absent from a database without 20261208000001.
     playersCreated: written.playersCreated ?? 0,
   });
 }
