@@ -2,14 +2,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   analyzeImportInputSchema,
   autoDetectMapping,
-  bestMatch,
   buildHistoricalImport,
-  scoreMatch,
   commitImportInputSchema,
+  findSameNamePlayer,
   findSimilarTeam,
   guessSeasonFromFileNames,
   historicalImportAdapterFor,
   previewImportInputSchema,
+  previewImportPlayersInputSchema,
   rollbackImportInputSchema,
   sourceTeamKey,
   subjectTeamSchema,
@@ -19,12 +19,12 @@ import {
   type HistoricalCategory,
   type HistoricalImportAdapter,
   type HistoricalImportBuild,
+  type ImportedPlayerLine,
   type HistoricalImportFile,
   type HistoricalSeasonContext,
   type HistoricalStatKind,
   type ImportIssue,
   type ImportTotals,
-  type MatchCandidate,
   type SkippedImportFile,
   type SourceTeamSummary,
   type SubjectTeam,
@@ -76,32 +76,33 @@ export interface SourceTeamPreview extends SourceTeamSummary {
   suggestionReason: TeamSuggestionReason;
 }
 
-export interface PlayerPreview {
+/** A player a source player can be matched to: on their team's roster, or put on it by an earlier import. */
+export interface TeamPlayerOption {
+  playerId: string;
+  /** "First Last #J", with " (roster)" for a player on the team's current roster. */
+  label: string;
+}
+
+/** Why a player was suggested. */
+export type PlayerSuggestionReason = 'earlier_import' | 'same_name';
+
+export interface ImportPlayerPreview {
   externalPlayerId: string;
   playerName: string;
   jerseyNumber: number | null;
   sourceTeam: string | null;
   hasBatting: boolean;
   hasPitching: boolean;
-  suggestion: {
-    playerId: string;
-    playerName: string;
-    reasons: string[];
-    /** `auto` is matched by default; `suggest` needs the admin's say-so. */
-    classification: 'auto' | 'suggest';
-    /**
-     * Other league players who match exactly as well (same name and number),
-     * each labeled so the admin can tell them apart. Empty for a unique match.
-     */
-    alternatives: { playerId: string; playerName: string }[];
-  } | null;
+  /** The players of the team this player's team was put on; empty for a new historical team. */
+  options: TeamPlayerOption[];
+  /** One of `options`, or null for a new player. */
+  suggestion: { playerId: string; reason: PlayerSuggestionReason } | null;
 }
 
 export interface PreviewResult {
   /** Player and team stat lines earlier imports already put in this league for the same season. */
   alreadyImportedLines: number;
   sourceTeams: SourceTeamPreview[];
-  players: PlayerPreview[];
   issues: ImportIssue[];
   totals: ImportTotals;
   balanceWarnings: string[];
@@ -113,6 +114,7 @@ export interface CommitResult {
   matchedPlayers: number;
   teamLines: number;
   historicalTeamsCreated: number;
+  playersCreated: number;
 }
 
 /**
@@ -378,47 +380,152 @@ function suggestTeam(
   };
 }
 
-const CANDIDATE_PAGE_SIZE = 500;
+/** Page size for reading the players earlier imports put on a team. */
+const LINK_PAGE_SIZE = 1000;
 
-/** Every player registered in the league, read in pages. */
-async function loadMatchCandidates(
+interface TeamPlayer {
+  playerId: string;
+  firstName: string;
+  lastName: string;
+  jerseyNumber: number | null;
+  onRoster: boolean;
+}
+
+type PlayerRef = { id: string; first_name: string | null; last_name: string | null; jersey_number: number | null };
+
+function toTeamPlayer(ref: PlayerRef, onRoster: boolean): TeamPlayer {
+  return {
+    playerId: ref.id,
+    firstName: ref.first_name ?? '',
+    lastName: ref.last_name ?? '',
+    jerseyNumber: ref.jersey_number,
+    onRoster,
+  };
+}
+
+/** A destination's key in the options map; null for a new historical team, which has no players. */
+function destinationKey(target: SubjectTeam): string | null {
+  if (target.kind === 'team') return `team:${target.teamId}`;
+  if (target.kind === 'opponent') return `opponent:${target.opponentTeamId}`;
+  return null;
+}
+
+/**
+ * The players a destination offers: an app team's current roster (active
+ * memberships), plus every player an earlier import of this league put on the
+ * team (`team_id`, or `opponent_team_id` for a league-owned opponent team).
+ */
+async function loadTeamPlayers(
   db: SupabaseClient,
   leagueId: string,
-): Promise<ServiceResult<MatchCandidate[]>> {
-  type PlayerRef = {
-    id: string;
-    first_name: string | null;
-    last_name: string | null;
-    jersey_number: number | null;
-    date_of_birth: string | null;
-  };
-  const candidates: MatchCandidate[] = [];
-  for (let from = 0; ; from += CANDIDATE_PAGE_SIZE) {
+  target: SubjectTeam,
+): Promise<ServiceResult<TeamPlayer[]>> {
+  if (target.kind === 'new_historical') return serviceOk([]);
+  const byId = new Map<string, TeamPlayer>();
+
+  if (target.kind === 'team') {
     const { data, error } = await db
-      .from('league_players')
-      .select('player_id, players(id, first_name, last_name, jersey_number, date_of_birth)')
-      .eq('league_id', leagueId)
-      .order('player_id')
-      .range(from, from + CANDIDATE_PAGE_SIZE - 1);
+      .from('player_team_memberships')
+      .select('player_id, players(id, first_name, last_name, jersey_number)')
+      .eq('team_id', target.teamId)
+      .eq('is_active', true);
     if (error) {
-      console.error(`[historical-import] league players read failed league=${leagueId} from=${from}:`, error);
+      console.error(`[historical-import] roster read failed league=${leagueId} team=${target.teamId}:`, error);
       return serviceError('failed', GENERIC_FAILURE);
     }
-    const page = (data ?? []) as { players: PlayerRef | PlayerRef[] | null }[];
-    for (const row of page) {
-      const p = Array.isArray(row.players) ? row.players[0] : row.players;
-      if (!p) continue;
-      candidates.push({
-        playerId: p.id,
-        firstName: p.first_name ?? '',
-        lastName: p.last_name ?? '',
-        jerseyNumber: p.jersey_number,
-        dateOfBirth: p.date_of_birth,
-      });
+    for (const row of (data ?? []) as { players: PlayerRef | PlayerRef[] | null }[]) {
+      const ref = Array.isArray(row.players) ? row.players[0] : row.players;
+      if (ref) byId.set(ref.id, toTeamPlayer(ref, true));
     }
-    if (page.length < CANDIDATE_PAGE_SIZE) break;
   }
-  return serviceOk(candidates);
+
+  const [column, teamId] =
+    target.kind === 'team' ? ['team_id', target.teamId] : ['opponent_team_id', target.opponentTeamId];
+  const linkedIds = new Set<string>();
+  for (let from = 0; ; from += LINK_PAGE_SIZE) {
+    const { data, error } = await db
+      .from('historical_player_game_stats')
+      .select('player_id')
+      .eq('league_id', leagueId)
+      .eq(column, teamId)
+      .not('player_id', 'is', null)
+      .order('player_id')
+      .range(from, from + LINK_PAGE_SIZE - 1);
+    if (error) {
+      console.error(`[historical-import] imported players read failed league=${leagueId} ${column}=${teamId}:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    const page = (data ?? []) as { player_id: string | null }[];
+    for (const row of page) if (row.player_id && !byId.has(row.player_id)) linkedIds.add(row.player_id);
+    if (page.length < LINK_PAGE_SIZE) break;
+  }
+
+  const ids = Array.from(linkedIds);
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const { data, error } = await db
+      .from('players')
+      .select('id, first_name, last_name, jersey_number')
+      .in('id', ids.slice(i, i + ID_CHUNK));
+    if (error) {
+      console.error(`[historical-import] imported players read failed league=${leagueId} ${column}=${teamId}:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    for (const ref of (data ?? []) as PlayerRef[]) if (!byId.has(ref.id)) byId.set(ref.id, toTeamPlayer(ref, false));
+  }
+
+  const players = Array.from(byId.values());
+  players.sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
+  return serviceOk(players);
+}
+
+/**
+ * Each source team's destination from the confirmed team map, checked against
+ * the teams the league offers, and the players each destination offers.
+ */
+async function loadPlayersByTeam(
+  db: SupabaseClient,
+  leagueId: string,
+  sourceTeams: SourceTeamSummary[],
+  teamMap: Map<string, SubjectTeam>,
+): Promise<ServiceResult<Map<string, TeamPlayer[]>>> {
+  const teamsResult = await loadLeagueTeams(db, leagueId);
+  if (!teamsResult.ok) return teamsResult;
+  const byDestination = new Map<string, TeamPlayer[]>();
+  const bySourceTeam = new Map<string, TeamPlayer[]>();
+  for (const source of sourceTeams) {
+    const target = teamMap.get(source.key);
+    if (!target) return serviceError('invalid', `Choose where ${source.name || 'rows with no team'} goes.`);
+    if (target.kind !== 'new_historical' && !offeredOption(target, teamsResult.data)) {
+      return serviceError('invalid', 'Go back to Teams: a team choice is no longer available.');
+    }
+    const key = destinationKey(target);
+    if (key === null) {
+      bySourceTeam.set(source.key, []);
+      continue;
+    }
+    let players = byDestination.get(key);
+    if (!players) {
+      const loaded = await loadTeamPlayers(db, leagueId, target);
+      if (!loaded.ok) return loaded;
+      players = loaded.data;
+      byDestination.set(key, players);
+    }
+    bySourceTeam.set(source.key, players);
+  }
+  return serviceOk(bySourceTeam);
+}
+
+function teamPlayerLabel(player: TeamPlayer): string {
+  const name = `${player.firstName} ${player.lastName}`.trim();
+  const number = player.jerseyNumber === null ? '' : ` #${player.jerseyNumber}`;
+  return `${name}${number}${player.onRoster ? ' (roster)' : ''}`;
+}
+
+/** Each source player's first line, which carries their name, number and team. */
+function firstLines(build: HistoricalImportBuild): Map<string, ImportedPlayerLine> {
+  const lines = new Map<string, ImportedPlayerLine>();
+  for (const line of build.playerLines) if (!lines.has(line.externalPlayerId)) lines.set(line.externalPlayerId, line);
+  return lines;
 }
 
 /** Players an earlier import of this platform matched these source ids to. */
@@ -444,99 +551,6 @@ async function loadEarlierMatches(
     }
   }
   return serviceOk(links);
-}
-
-function candidateName(candidate: MatchCandidate): string {
-  return `${candidate.firstName} ${candidate.lastName}`.trim();
-}
-
-/** A tied candidate's name, number and birth date, which tell namesakes apart. */
-function tiedCandidateLabel(candidate: MatchCandidate): string {
-  const number = candidate.jerseyNumber === null ? '' : ` #${candidate.jerseyNumber}`;
-  const born = candidate.dateOfBirth ? `born ${candidate.dateOfBirth}` : 'no birth date';
-  return `${candidateName(candidate)}${number}, ${born}`;
-}
-
-async function previewPlayers(
-  db: SupabaseClient,
-  batch: BatchRow,
-  build: HistoricalImportBuild,
-): Promise<ServiceResult<PlayerPreview[]>> {
-  const candidatesResult = await loadMatchCandidates(db, batch.league_id);
-  if (!candidatesResult.ok) return candidatesResult;
-  const candidates = candidatesResult.data;
-  const byId = new Map(candidates.map((c) => [c.playerId, c]));
-
-  const seen = new Map<string, PlayerPreview>();
-  for (const line of build.playerLines) {
-    const existing = seen.get(line.externalPlayerId);
-    if (existing) {
-      existing.hasBatting ||= Boolean(line.batting);
-      existing.hasPitching ||= Boolean(line.pitching);
-      continue;
-    }
-    seen.set(line.externalPlayerId, {
-      externalPlayerId: line.externalPlayerId,
-      playerName: line.playerName,
-      jerseyNumber: line.jerseyNumber,
-      sourceTeam: line.sourceTeam,
-      hasBatting: Boolean(line.batting),
-      hasPitching: Boolean(line.pitching),
-      suggestion: null,
-    });
-  }
-
-  const linksResult = await loadEarlierMatches(
-    db,
-    `${batch.source_platform}:${batch.league_id}`,
-    Array.from(seen.keys()),
-  );
-  if (!linksResult.ok) return linksResult;
-
-  const firstLine = new Map(build.playerLines.map((l) => [l.externalPlayerId, l]));
-  for (const preview of seen.values()) {
-    const linked = byId.get(linksResult.data.get(preview.externalPlayerId) ?? '');
-    if (linked) {
-      preview.suggestion = {
-        playerId: linked.playerId,
-        playerName: candidateName(linked),
-        reasons: ['matched in an earlier import'],
-        classification: 'auto',
-        alternatives: [],
-      };
-      continue;
-    }
-    const line = firstLine.get(preview.externalPlayerId);
-    if (!line) continue;
-    const source = { firstName: line.firstName, lastName: line.lastName, jerseyNumber: line.jerseyNumber };
-    const match = bestMatch(source, candidates);
-    if (!match || match.classification === 'none') continue;
-    const tied = candidates.filter((c) => scoreMatch(source, c).score === match.score);
-    if (tied.length < 2) {
-      preview.suggestion = {
-        playerId: match.candidate.playerId,
-        playerName: candidateName(match.candidate),
-        reasons: match.reasons,
-        classification: match.classification,
-        alternatives: [],
-      };
-      continue;
-    }
-    // League players who match equally well (same name and number) are all
-    // offered, never matched by default, labeled by birth date so the admin
-    // can tell them apart. When even that can't, none is offered.
-    const labels = tied.map(tiedCandidateLabel);
-    if (new Set(labels).size < labels.length) continue;
-    const others = tied.filter((c) => c.playerId !== match.candidate.playerId);
-    preview.suggestion = {
-      playerId: match.candidate.playerId,
-      playerName: tiedCandidateLabel(match.candidate),
-      reasons: [...match.reasons, 'another league player matches as well'],
-      classification: 'suggest',
-      alternatives: others.map((c) => ({ playerId: c.playerId, playerName: tiedCandidateLabel(c) })),
-    };
-  }
-  return serviceOk(Array.from(seen.values()));
 }
 
 const ALREADY_COMMITTED_MESSAGE = 'This import already went through. Check Import history before importing again.';
@@ -867,15 +881,13 @@ export async function previewHistoricalImport(
       .eq('season_year', input.seasonContext.seasonYear)
       .eq('season_label', input.seasonContext.seasonLabel)
       .neq('batch_id', batch.id);
-  const [teamsResult, playersResult, earlierPlayers, earlierTeams, remembered] = await Promise.all([
+  const [teamsResult, earlierPlayers, earlierTeams, remembered] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
-    previewPlayers(db, batch, build),
     countEarlier('historical_player_game_stats'),
     countEarlier('historical_team_game_stats'),
     loadRememberedTeams(db, input.leagueId, batch.id),
   ]);
   if (!teamsResult.ok) return teamsResult;
-  if (!playersResult.ok) return playersResult;
   const earlierError = earlierPlayers.error ?? earlierTeams.error;
   if (earlierError) {
     console.error(`[historical-import] earlier season read failed batch=${batch.id}:`, earlierError);
@@ -889,12 +901,84 @@ export async function previewHistoricalImport(
       const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);
       return { ...team, suggestion, suggestionReason: reason };
     }),
-    players: playersResult.data,
     issues: build.issues,
     totals,
     balanceWarnings: totalsBalanceWarnings(totals),
     teamLineCount: build.teamLines.length,
   });
+}
+
+/**
+ * After the teams are confirmed: each source player with the players of the
+ * team their team was put on (`loadTeamPlayers`), and a suggestion: the
+ * player an earlier import of this league linked them to, when offered, else
+ * the one offered player with the same name (`findSameNamePlayer`), else none
+ * (a new player). Writes nothing.
+ */
+export async function previewImportPlayers(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<{ players: ImportPlayerPreview[] }>> {
+  const parsed = previewImportPlayersInputSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const input = parsed.data;
+
+  const access = await authorizeImportActor(db, actorUserId, input.leagueId);
+  if (!access.ok) return access;
+  const unready = refuseUnreadyLeague(access.data);
+  if (unready) return unready;
+  const batchResult = await loadBatch(db, input.batchId, input.leagueId);
+  if (!batchResult.ok) return batchResult;
+  const batch = batchResult.data;
+
+  const buildResult = await buildFromBatch(db, batch, input.includedFiles, input.mappings, input.seasonContext);
+  if (!buildResult.ok) return buildResult;
+  const build = buildResult.data;
+
+  const playersResult = await loadPlayersByTeam(
+    db,
+    input.leagueId,
+    build.sourceTeams,
+    new Map(input.teamMap.map((entry) => [entry.sourceTeamKey, entry.target])),
+  );
+  if (!playersResult.ok) return playersResult;
+  const lines = firstLines(build);
+  const linksResult = await loadEarlierMatches(
+    db,
+    `${batch.source_platform}:${batch.league_id}`,
+    Array.from(lines.keys()),
+  );
+  if (!linksResult.ok) return linksResult;
+
+  const previews = new Map<string, ImportPlayerPreview>();
+  for (const line of build.playerLines) {
+    const existing = previews.get(line.externalPlayerId);
+    if (existing) {
+      existing.hasBatting ||= Boolean(line.batting);
+      existing.hasPitching ||= Boolean(line.pitching);
+      continue;
+    }
+    const teamPlayers = playersResult.data.get(line.sourceTeamKey) ?? [];
+    const linkedId = linksResult.data.get(line.externalPlayerId);
+    const linked = teamPlayers.find((p) => p.playerId === linkedId);
+    const sameName = linked ? null : findSameNamePlayer(line, teamPlayers);
+    previews.set(line.externalPlayerId, {
+      externalPlayerId: line.externalPlayerId,
+      playerName: line.playerName,
+      jerseyNumber: line.jerseyNumber,
+      sourceTeam: line.sourceTeam,
+      hasBatting: Boolean(line.batting),
+      hasPitching: Boolean(line.pitching),
+      options: teamPlayers.map((p) => ({ playerId: p.playerId, label: teamPlayerLabel(p) })),
+      suggestion: linked
+        ? { playerId: linked.playerId, reason: 'earlier_import' }
+        : sameName
+          ? { playerId: sameName.playerId, reason: 'same_name' }
+          : null,
+    });
+  }
+  return serviceOk({ players: Array.from(previews.values()) });
 }
 
 interface ResolvedTeam {
@@ -996,17 +1080,20 @@ export async function commitHistoricalImport(
     return serviceError('invalid', 'The chosen files have no rows to import.');
   }
 
+  const teamMap = new Map(input.teamMap.map((entry) => [entry.sourceTeamKey, entry.target]));
   const decisions = new Map(input.reconciliation.map((d) => [d.externalPlayerId, d]));
-  const matchedIds = Array.from(
-    new Set(input.reconciliation.flatMap((d) => (d.action === 'match' ? [d.playerId] : []))),
-  );
-  if (matchedIds.length > 0) {
-    const candidatesResult = await loadMatchCandidates(db, input.leagueId);
-    if (!candidatesResult.ok) return candidatesResult;
-    const inLeague = new Set(candidatesResult.data.map((c) => c.playerId));
-    if (matchedIds.some((id) => !inLeague.has(id))) {
-      return serviceError('invalid', "A matched player isn't in this league.");
-    }
+  // A match must be one of the players its player's team offers.
+  if (input.reconciliation.some((d) => d.action === 'match')) {
+    const playersResult = await loadPlayersByTeam(db, input.leagueId, build.sourceTeams, teamMap);
+    if (!playersResult.ok) return playersResult;
+    const lines = firstLines(build);
+    const offMatch = input.reconciliation.some((d) => {
+      if (d.action !== 'match') return false;
+      const line = lines.get(d.externalPlayerId);
+      const offered = line ? (playersResult.data.get(line.sourceTeamKey) ?? []) : [];
+      return !offered.some((p) => p.playerId === d.playerId);
+    });
+    if (offMatch) return serviceError('invalid', "A matched player isn't on that team.");
   }
 
   // Historical teams are created first (reused by name, so a retry makes no
@@ -1016,7 +1103,7 @@ export async function commitHistoricalImport(
     actorUserId,
     input.leagueId,
     build.sourceTeams,
-    new Map(input.teamMap.map((entry) => [entry.sourceTeamKey, entry.target])),
+    teamMap,
   );
   if (!teamsResult.ok) return teamsResult;
   const teamFor = (key: string): ResolvedTeam =>
@@ -1028,6 +1115,8 @@ export async function commitHistoricalImport(
     return {
       externalPlayerId: line.externalPlayerId,
       playerId: decision?.action === 'match' ? decision.playerId : null,
+      // A new player record, made by the commit (20261208000000).
+      ...(decision?.action === 'create' ? { newPlayer: true, firstName: line.firstName, lastName: line.lastName } : {}),
       playerName: line.playerName,
       jerseyNumber: line.jerseyNumber,
       sourceTeam: line.sourceTeam,
@@ -1111,7 +1200,7 @@ export async function commitHistoricalImport(
     return result;
   }
 
-  const written = data as { playerLines: number; teamLines: number };
+  const written = data as { playerLines: number; teamLines: number; playersCreated?: number };
   // The raw files aren't needed once the rows are written (data minimization);
   // the batch row keeps the provenance.
   const stored = parseStoredFiles(batch.storage_path);
@@ -1125,6 +1214,8 @@ export async function commitHistoricalImport(
     matchedPlayers,
     teamLines: written.teamLines,
     historicalTeamsCreated: teamsResult.data.created,
+    // Absent from a database without 20261208000000.
+    playersCreated: written.playersCreated ?? 0,
   });
 }
 
