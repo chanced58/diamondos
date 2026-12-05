@@ -328,6 +328,59 @@ describe('previewHistoricalImport', () => {
   });
 });
 
+describe('previewHistoricalImport ERA', () => {
+  const LEAGUE_ROW = { id: LEAGUE_ID, name: 'Valley MSBL', setup_completed_at: '2026-01-01T00:00:00Z' };
+
+  function eraWithoutEr() {
+    const mappings = mappingsFor();
+    const pitching = mappings['pitching.csv'] as Record<string, string>;
+    delete pitching.ER;
+    pitching.ERA = 'rate_era';
+    return mappings;
+  }
+
+  it("reads ERA by the league's stat innings when the file has no earned runs", async () => {
+    const { db } = importDb({
+      ...leagueResults(),
+      'leagues.select': { data: { ...LEAGUE_ROW, scoring_settings: { gameLength: { statInnings: 9 } } } },
+    });
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: eraWithoutEr(),
+      seasonContext: SEASON,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.issues.map((i) => i.message)).toEqual(
+      expect.arrayContaining([
+        "ERA in pitching.csv is read as per 9 innings, the league's setting; the file has no earned runs to check it against.",
+        'Earned runs for 1 pitcher in pitching.csv were worked out from ERA.',
+      ]),
+    );
+  });
+
+  it('fails the preview when the league settings cannot be read', async () => {
+    const { db } = importDb({
+      ...leagueResults(),
+      'leagues.select': [{ data: LEAGUE_ROW }, { data: null, error: new Error('boom') }],
+    });
+
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: eraWithoutEr(),
+      seasonContext: SEASON,
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+  });
+});
+
 describe('previewHistoricalImport team suggestions', () => {
   const preview = (results: ReturnType<typeof leagueResults>) =>
     previewHistoricalImport(importDb(results).db, ACTOR, {

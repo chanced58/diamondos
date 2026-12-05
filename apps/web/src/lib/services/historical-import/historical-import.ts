@@ -30,6 +30,7 @@ import {
   type SubjectTeam,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
+import { loadLeagueStatInnings } from '@/lib/stats/stat-innings';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeImportActor, LEAGUE_NOT_SET_UP_MESSAGE, refuseUnreadyLeague } from './authorize';
 
@@ -248,8 +249,17 @@ async function buildFromBatch(
   const missing = includedFiles.filter((name) => !known.has(name));
   if (missing.length > 0) return serviceError('invalid', `This import has no file named ${missing[0]}.`);
 
+  // A file's ERA is read per the league's stat innings when its own rows can't show their basis.
+  let statInnings: number;
+  try {
+    statInnings = await loadLeagueStatInnings(db, batch.league_id);
+  } catch (err) {
+    console.error(`[historical-import] stat innings read failed batch=${batch.id} league=${batch.league_id}:`, err);
+    return serviceError('failed', GENERIC_FAILURE);
+  }
+
   const included = parsed.files.filter((f) => includedFiles.includes(f.fileName));
-  return serviceOk(buildHistoricalImport(adapterResult.data, included, mappings, season));
+  return serviceOk(buildHistoricalImport(adapterResult.data, included, mappings, season, statInnings));
 }
 
 /**
