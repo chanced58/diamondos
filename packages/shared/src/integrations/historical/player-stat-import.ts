@@ -18,6 +18,8 @@ import type {
   HistoricalSeasonContext,
 } from './types';
 import { sourceIdentityKey, sourceTeamKey } from './player-matching';
+import { DEFAULT_STAT_INNINGS } from '../../constants/baseball';
+import { ERA_TOLERANCE, fillEarnedRunsFromEra, inferEraInnings, type EraBasis } from './era-basis';
 
 export interface ImportIssue {
   fileName: string;
@@ -151,8 +153,15 @@ function rateMismatch(
   return `the file's ${label} ${published.toFixed(3)} doesn't match ${formula} ${computed.toFixed(3)}`;
 }
 
-/** Arithmetic checks on one normalized row; each message names what is off. */
-export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
+/**
+ * Arithmetic checks on one normalized row; each message names what is off.
+ *
+ * @param eraInnings the innings per game the file's ERA is per
+ */
+export function checkPlayerStatRow(
+  row: NormalizedPlayerGameStatRow,
+  eraInnings: number = DEFAULT_STAT_INNINGS,
+): string[] {
   const problems: string[] = [];
   // Each check needs every count it compares: a column the file doesn't have
   // is missing, not zero.
@@ -199,10 +208,31 @@ export function checkPlayerStatRow(row: NormalizedPlayerGameStatRow): string[] {
         problems.push(`the file's WHIP ${whip.toFixed(2)} doesn't match (H+BB)/IP ${computed.toFixed(2)}`);
       }
     }
+    const era = row.published?.era;
+    if (era !== undefined && p.er !== undefined && p.ipOuts !== undefined && p.ipOuts > 0) {
+      const computed = (p.er * eraInnings * 3) / p.ipOuts;
+      if (Math.abs(computed - era) > ERA_TOLERANCE) {
+        problems.push(`the file's ERA ${era.toFixed(2)} doesn't match ER×${eraInnings}/IP ${computed.toFixed(2)}`);
+      }
+    }
     const obaProblem = rateMismatch('OBA', 'H/(BF−BB−HBP)', row.published?.oba, computedOba(p), OBA_TOLERANCE);
     if (obaProblem) problems.push(obaProblem);
   }
   return problems;
+}
+
+/** The whole-file note saying which innings basis the file's ERA is read at. */
+function eraBasisNote(fileName: string, basis: EraBasis): ImportIssue {
+  const reason = basis.inferred
+    ? "which matches the file's earned runs and innings"
+    : "the league's setting; the file has no earned runs to check it against";
+  return {
+    fileName,
+    line: null,
+    playerName: null,
+    severity: 'note',
+    message: `ERA in ${fileName} is read as per ${basis.innings} innings, ${reason}.`,
+  };
 }
 
 function grainKey(row: { externalGameId: string | null; gameDate: string | null }): string {
@@ -305,14 +335,16 @@ function addSourceTeam(
 /**
  * Normalize, check and merge the player and team stat files.
  *
- * @param files    the parsed files to import (other categories are ignored)
- * @param mappings each file's confirmed mapping, keyed by file name
+ * @param files       the parsed files to import (other categories are ignored)
+ * @param mappings    each file's confirmed mapping, keyed by file name
+ * @param statInnings the league's stat innings: the ERA basis when a file can't show its own
  */
 export function buildHistoricalImport(
   adapter: HistoricalImportAdapter,
   files: ParsedImportFile[],
   mappings: Record<string, ColumnMapping>,
   season: HistoricalSeasonContext,
+  statInnings: number = DEFAULT_STAT_INNINGS,
 ): HistoricalImportBuild {
   const issues: ImportIssue[] = [];
   // Players by source id and team. More than one only when a file without
@@ -326,10 +358,16 @@ export function buildHistoricalImport(
     const mapping = mappings[file.fileName] ?? {};
 
     if (file.category === 'player_stats') {
-      file.rows.forEach((raw, index) => {
+      const normalized = file.rows.map((raw) => adapter.normalizePlayerStat(raw, mapping, season));
+      const withRows = normalized.filter((row): row is NormalizedPlayerGameStatRow => row !== null);
+      const eraBasis = inferEraInnings(withRows, statInnings);
+      if (withRows.some((row) => row.published?.era !== undefined)) {
+        issues.push(eraBasisNote(file.fileName, eraBasis));
+      }
+      let earnedRunsFilled = 0;
+      normalized.forEach((normalizedRow, index) => {
         const sourceLine = lineOf(file, index);
-        const row = adapter.normalizePlayerStat(raw, mapping, season);
-        if (!row) {
+        if (!normalizedRow) {
           issues.push({
             fileName: file.fileName,
             line: sourceLine,
@@ -339,6 +377,8 @@ export function buildHistoricalImport(
           });
           return;
         }
+        const fill = fillEarnedRunsFromEra(normalizedRow, eraBasis.innings);
+        const row = fill.row;
         const externalPlayerId = playerExternalId(row);
         const teamKey = row.sourceTeam ? sourceTeamKey(row.sourceTeam) : '';
         if (
@@ -354,7 +394,10 @@ export function buildHistoricalImport(
           });
           return;
         }
-        for (const problem of checkPlayerStatRow(row)) {
+        if (fill.filled) earnedRunsFilled += 1;
+        const problems = fill.problem ? [fill.problem] : [];
+        problems.push(...checkPlayerStatRow(row, eraBasis.innings));
+        for (const problem of problems) {
           issues.push({
             fileName: file.fileName,
             line: sourceLine,
@@ -397,6 +440,15 @@ export function buildHistoricalImport(
         }
         mergeInto(line, row, file.fileName, sourceLine, issues);
       });
+      if (earnedRunsFilled > 0) {
+        issues.push({
+          fileName: file.fileName,
+          line: null,
+          playerName: null,
+          severity: 'note',
+          message: `Earned runs for ${earnedRunsFilled} pitcher${earnedRunsFilled === 1 ? '' : 's'} in ${file.fileName} were worked out from ERA.`,
+        });
+      }
     }
 
     if (file.category === 'team_stats') {
