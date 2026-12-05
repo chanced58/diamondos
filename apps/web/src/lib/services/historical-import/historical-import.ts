@@ -32,7 +32,7 @@ import {
   type SubjectTeam,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
-import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
+import { completedSeasonBatchIds, rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
 import { readAllPages } from '@/lib/league-snapshot/scheduled/load-inputs';
 import { ambiguousGameCount, idlessGameDates } from './ambiguous-games';
 import { loadLeagueStatInnings } from '@/lib/stats/stat-innings';
@@ -966,15 +966,21 @@ export async function previewHistoricalImport(
   if (!buildResult.ok) return buildResult;
   const { build, statInnings } = buildResult.data;
 
-  // Lines earlier imports wrote for this league and season, player or team.
-  const countEarlier = (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
-    db
-      .from(table)
-      .select('id', { count: 'exact', head: true })
-      .eq('league_id', input.leagueId)
-      .eq('season_year', input.seasonContext.seasonYear)
-      .eq('season_label', input.seasonContext.seasonLabel)
-      .neq('batch_id', batch.id);
+  // Earlier imports of the same season, by the season name the league pages
+  // use, so "Summer" (2009) and "Summer 2009" are one season.
+  let earlierBatchIds: string[];
+  try {
+    const seasonName = importedSeasonName(input.seasonContext.seasonLabel, input.seasonContext.seasonYear);
+    earlierBatchIds = (await completedSeasonBatchIds(db, input.leagueId, seasonName)).filter((id) => id !== batch.id);
+  } catch (err) {
+    console.error(`[historical-import] earlier imports read failed batch=${batch.id}:`, err);
+    return serviceError('failed', GENERIC_FAILURE);
+  }
+  // Lines those imports wrote, player or team.
+  const countEarlier = async (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
+    earlierBatchIds.length === 0
+      ? { count: 0, error: null }
+      : db.from(table).select('id', { count: 'exact', head: true }).eq('league_id', input.leagueId).in('batch_id', earlierBatchIds);
   const [teamsResult, earlierPlayers, earlierTeams, remembered] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
     countEarlier('historical_player_game_stats'),
@@ -1000,9 +1006,7 @@ export async function previewHistoricalImport(
             .from(table)
             .select('id, game_date, opponent_label')
             .eq('league_id', input.leagueId)
-            .eq('season_year', input.seasonContext.seasonYear)
-            .eq('season_label', input.seasonContext.seasonLabel)
-            .neq('batch_id', batch.id)
+            .in('batch_id', earlierBatchIds)
             .is('external_game_id', null)
             .eq('is_season_summary', false)
             .in('game_date', dates)

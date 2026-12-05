@@ -14,7 +14,10 @@ import {
 } from '../historical-import';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
-jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({ rebuildImportedSeasonSnapshot: jest.fn() }));
+jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({
+  ...jest.requireActual('@/lib/league-snapshot/imported/rebuild-imported'),
+  rebuildImportedSeasonSnapshot: jest.fn(),
+}));
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
 const LEAGUE_ID = '22222222-2222-4222-8222-222222222222';
@@ -42,6 +45,15 @@ const STORED = JSON.stringify([
 ]);
 const BATCH = { id: BATCH_ID, league_id: LEAGUE_ID, source_platform: 'home_team', storage_path: STORED, status: 'previewed' };
 const SEASON = { seasonYear: 2009, seasonLabel: 'Summer 2009' };
+/** Earlier completed imports: one of this season under another label, one of another season. */
+const EARLIER_SAME_SEASON = {
+  id: 'earlier-summer', league_id: LEAGUE_ID, status: 'completed', committed_at: '2026-01-01T00:00:00Z',
+  mapping: { season: { seasonYear: 2009, seasonLabel: 'Summer' } },
+};
+const EARLIER_OTHER_SEASON = {
+  id: 'earlier-2008', league_id: LEAGUE_ID, status: 'completed', committed_at: '2026-01-02T00:00:00Z',
+  mapping: { season: { seasonYear: 2008, seasonLabel: 'Summer 2008' } },
+};
 const MAPPED = { mappings: {}, includedFiles: ['batting.csv', 'pitching.csv'] };
 
 type Access = 'platform' | 'league_admin' | 'none';
@@ -305,8 +317,9 @@ describe('previewHistoricalImport', () => {
   });
 
   it('counts the player and team stat lines earlier imports put in this league for the same season', async () => {
+    // Labelled "Summer" with the year 2009: the same season as "Summer 2009".
     const { db, calls } = importDb({
-      ...leagueResults(),
+      ...leagueResults(BATCH, [EARLIER_SAME_SEASON, EARLIER_OTHER_SEASON]),
       'historical_player_game_stats.select': { count: 77 },
       'historical_team_game_stats.select': { count: 6 },
     });
@@ -323,11 +336,25 @@ describe('previewHistoricalImport', () => {
     for (const table of ['historical_player_game_stats', 'historical_team_game_stats']) {
       expect(calls.find((c) => c.table === table)?.filters).toEqual({
         league_id: LEAGUE_ID,
-        season_year: 2009,
-        season_label: 'Summer 2009',
-        'batch_id!=': BATCH_ID,
+        batch_id: ['earlier-summer'],
       });
     }
+  });
+
+  it('counts nothing when no earlier import is of the same season', async () => {
+    const { db, calls } = importDb({
+      ...leagueResults(BATCH, [EARLIER_OTHER_SEASON]),
+      'historical_player_game_stats.select': { count: 77 },
+    });
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+    expect(result.ok && result.data.alreadyImportedLines).toBe(0);
+    expect(calls.filter((c) => c.table === 'historical_player_game_stats')).toHaveLength(0);
   });
 });
 
@@ -341,7 +368,7 @@ describe('previewHistoricalImport game rows with no game id', () => {
   it('counts games an earlier import already has on the same date and opponent', async () => {
     const { db } = importDb(
       {
-        ...leagueResults(),
+        ...leagueResults(BATCH, [EARLIER_SAME_SEASON]),
         'historical_player_game_stats.select': (call: FakeCall): FakeResult =>
           'external_game_id is' in call.filters
             ? { data: [{ id: 'h1', game_date: '2009-06-01', opponent_label: 'Rockets' }] }

@@ -293,6 +293,15 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
 }
 
 /**
+ * The league's completed import batches of one season, by the season name the
+ * league pages use (`importedSeasonName`), so labels such as "Summer" (2009)
+ * and "Summer 2009" are the same season.
+ */
+export async function completedSeasonBatchIds(db: SupabaseClient, leagueId: string, season: string): Promise<string[]> {
+  return (await completedBatches(db, leagueId)).filter((batch) => batch.season === season).map((batch) => batch.id);
+}
+
+/**
  * Every imported season to rebuild: the seasons the league's completed
  * imports cover, plus any that still have imported snapshot rows (an undone
  * season's), so its rebuild clears them.
