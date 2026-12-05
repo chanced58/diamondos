@@ -355,10 +355,11 @@ describe('previewHistoricalImport ERA', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.data.statInnings).toBe(9);
     expect(result.data.issues.map((i) => i.message)).toEqual(
       expect.arrayContaining([
         "ERA in pitching.csv is read as per 9 innings, the league's setting; the file has no earned runs to check it against.",
-        'Earned runs for 1 pitcher in pitching.csv were worked out from ERA.',
+        'Earned runs on 1 pitching line in pitching.csv were worked out from ERA.',
       ]),
     );
   });
@@ -682,6 +683,40 @@ describe('commitHistoricalImport', () => {
     ],
     seasonContext: SEASON,
   };
+
+  it("refuses the commit when the league's stat innings changed since the preview", async () => {
+    const { db, rpc } = importDb({
+      ...leagueResults(),
+      'leagues.select': {
+        data: {
+          id: LEAGUE_ID,
+          name: 'Valley MSBL',
+          setup_completed_at: '2026-01-01T00:00:00Z',
+          scoring_settings: { gameLength: { statInnings: 9 } },
+        },
+      },
+    });
+
+    const result = await commitHistoricalImport(db, ACTOR, { ...commitInput, statInnings: 7 });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: "The league's stat innings changed since this import was reviewed. Go back and review it again.",
+    });
+    expect(rpc.mock.calls.some((c) => c[0] === 'fn_commit_historical_import')).toBe(false);
+  });
+
+  it('commits when the stat innings the preview used still hold', async () => {
+    const { db } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 1, teamLines: 0 } },
+    });
+
+    const result = await commitHistoricalImport(db, ACTOR, { ...commitInput, statInnings: 7 });
+
+    expect(result.ok).toBe(true);
+  });
 
   it('creates the historical team and commits every line in one database call', async () => {
     const { db, rpcCall, removed } = importDb(leagueResults(), {

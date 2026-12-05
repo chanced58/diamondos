@@ -103,6 +103,8 @@ export interface ImportPlayerPreview {
 export interface PreviewResult {
   /** Player and team stat lines earlier imports already put in this league for the same season. */
   alreadyImportedLines: number;
+  /** The league stat innings ERA was read by where a file couldn't show its own; sent back with the commit. */
+  statInnings: number;
   sourceTeams: SourceTeamPreview[];
   issues: ImportIssue[];
   totals: ImportTotals;
@@ -162,6 +164,8 @@ interface BatchRow {
 }
 
 const GENERIC_FAILURE = 'Something went wrong. Please try again.';
+const STAT_INNINGS_CHANGED_MESSAGE =
+  "The league's stat innings changed since this import was reviewed. Go back and review it again.";
 
 function storageSafeName(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || 'file';
@@ -222,6 +226,12 @@ async function readStoredFiles(
   return serviceOk(files);
 }
 
+/** An import built from the stored files, and the league stat innings it read ERA by. */
+interface BatchBuild {
+  build: HistoricalImportBuild;
+  statInnings: number;
+}
+
 /**
  * Re-read the stored files and build the import from them. Never trusts rows
  * from the browser: preview and commit both start from what was uploaded.
@@ -232,7 +242,7 @@ async function buildFromBatch(
   includedFiles: string[],
   mappings: Record<string, ColumnMapping>,
   season: HistoricalSeasonContext,
-): Promise<ServiceResult<HistoricalImportBuild>> {
+): Promise<ServiceResult<BatchBuild>> {
   const adapterResult = adapterOrError(batch.source_platform);
   if (!adapterResult.ok) return adapterResult;
   const filesResult = await readStoredFiles(db, batch);
@@ -259,7 +269,10 @@ async function buildFromBatch(
   }
 
   const included = parsed.files.filter((f) => includedFiles.includes(f.fileName));
-  return serviceOk(buildHistoricalImport(adapterResult.data, included, mappings, season, statInnings));
+  return serviceOk({
+    build: buildHistoricalImport(adapterResult.data, included, mappings, season, statInnings),
+    statInnings,
+  });
 }
 
 /**
@@ -924,7 +937,7 @@ export async function previewHistoricalImport(
 
   const buildResult = await buildFromBatch(db, batch, input.includedFiles, input.mappings, input.seasonContext);
   if (!buildResult.ok) return buildResult;
-  const build = buildResult.data;
+  const { build, statInnings } = buildResult.data;
 
   // Lines earlier imports wrote for this league and season, player or team.
   const countEarlier = (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
@@ -951,6 +964,7 @@ export async function previewHistoricalImport(
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
     alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0),
+    statInnings,
     sourceTeams: build.sourceTeams.map((team) => {
       const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);
       return { ...team, suggestion, suggestionReason: reason };
@@ -988,7 +1002,7 @@ export async function previewImportPlayers(
 
   const buildResult = await buildFromBatch(db, batch, input.includedFiles, input.mappings, input.seasonContext);
   if (!buildResult.ok) return buildResult;
-  const build = buildResult.data;
+  const { build } = buildResult.data;
 
   const playersResult = await loadPlayersByTeam(
     db,
@@ -1130,7 +1144,10 @@ export async function commitHistoricalImport(
 
   const buildResult = await buildFromBatch(db, batch, input.includedFiles, input.mappings, input.seasonContext);
   if (!buildResult.ok) return buildResult;
-  const build = buildResult.data;
+  const { build, statInnings } = buildResult.data;
+  if (input.statInnings !== undefined && input.statInnings !== statInnings) {
+    return serviceError('conflict', STAT_INNINGS_CHANGED_MESSAGE);
+  }
   if (build.playerLines.length === 0 && build.teamLines.length === 0) {
     return serviceError('invalid', 'The chosen files have no rows to import.');
   }

@@ -390,6 +390,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
           ...previewRequest,
           teamMap: confirmedTeamMap(),
           reconciliation: reconciliation(),
+          statInnings: preview.statInnings,
         }),
       'Could not import. Please try again.',
     );

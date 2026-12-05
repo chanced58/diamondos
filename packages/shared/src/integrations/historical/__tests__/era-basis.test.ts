@@ -29,29 +29,34 @@ function row(er: number | undefined, ipOuts: number | undefined, era: number | u
 
 describe('inferEraInnings', () => {
   it('reads a per-9 file as per 9 in a seven-inning league', () => {
-    expect(inferEraInnings([row(6, 19, 8.53)], 7)).toEqual({ innings: 9, inferred: true });
+    expect(inferEraInnings([row(6, 19, 8.53)], 7)).toEqual({ innings: 9, reason: 'file' });
   });
 
   it('reads a per-7 file as per 7 in a nine-inning league', () => {
-    expect(inferEraInnings([row(6, 19, 6.63)], 9)).toEqual({ innings: 7, inferred: true });
+    expect(inferEraInnings([row(6, 19, 6.63)], 9)).toEqual({ innings: 7, reason: 'file' });
   });
 
   it('falls back to the league when only zero-ER rows can be compared', () => {
-    expect(inferEraInnings([row(0, 9, 0)], 6)).toEqual({ innings: 6, inferred: false });
+    expect(inferEraInnings([row(0, 9, 0)], 6)).toEqual({ innings: 6, reason: 'tie' });
   });
 
   it('falls back to the league when no row has ER, IP and ERA', () => {
-    expect(inferEraInnings([row(undefined, 19, 8.53)], 7)).toEqual({ innings: 7, inferred: false });
+    expect(inferEraInnings([row(undefined, 19, 8.53)], 7)).toEqual({ innings: 7, reason: 'no_complete_rows' });
   });
 
   it('considers a league setting that is neither 7 nor 9', () => {
     // 6 ER over 19 outs per 6 innings = 5.68
-    expect(inferEraInnings([row(6, 19, 5.68)], 6)).toEqual({ innings: 6, inferred: true });
+    expect(inferEraInnings([row(6, 19, 5.68)], 6)).toEqual({ innings: 6, reason: 'file' });
+  });
+
+  it('says when the rows match no basis', () => {
+    // 6 ER over 19 outs per 6 innings = 5.68, in a seven-inning league
+    expect(inferEraInnings([row(6, 19, 5.68)], 7)).toEqual({ innings: 7, reason: 'no_match' });
   });
 
   it('goes with the basis most rows agree on', () => {
     const rows = [row(6, 19, 8.53), row(3, 27, 3.0), row(6, 19, 6.63)];
-    expect(inferEraInnings(rows, 7)).toEqual({ innings: 9, inferred: true });
+    expect(inferEraInnings(rows, 7)).toEqual({ innings: 9, reason: 'file' });
   });
 });
 
@@ -81,10 +86,24 @@ describe('fillEarnedRunsFromEra', () => {
     expect(fillEarnedRunsFromEra(r, 9)).toEqual({ row: r, filled: false, problem: null });
   });
 
-  it('warns, and fills nothing, without innings pitched', () => {
-    expect(fillEarnedRunsFromEra(row(undefined, 0, 0), 9)).toMatchObject({
+  it('says nothing for a 0.00 ERA with no innings, or a row with no pitching at all', () => {
+    const zero = row(undefined, 0, 0);
+    expect(fillEarnedRunsFromEra(zero, 9)).toEqual({ row: zero, filled: false, problem: null });
+    const batter = { ...row(undefined, undefined, 0), pitching: undefined };
+    expect(fillEarnedRunsFromEra(batter, 9)).toEqual({ row: batter, filled: false, problem: null });
+  });
+
+  it('refuses a negative ERA instead of filling negative earned runs', () => {
+    expect(fillEarnedRunsFromEra(row(undefined, 9, -9), 9)).toMatchObject({
       filled: false,
-      problem: "ERA 0.00 can't fill in earned runs without innings pitched",
+      problem: "ERA -9.00 isn't a valid ERA, so earned runs weren't filled in",
+    });
+  });
+
+  it('warns, and fills nothing, without innings pitched', () => {
+    expect(fillEarnedRunsFromEra(row(undefined, 0, 13.5), 9)).toMatchObject({
+      filled: false,
+      problem: "ERA 13.50 can't fill in earned runs without innings pitched",
     });
     expect(fillEarnedRunsFromEra(row(undefined, undefined, 4.5), 9).problem).toBe(
       "ERA 4.50 can't fill in earned runs without innings pitched",

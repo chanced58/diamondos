@@ -104,7 +104,7 @@ describe('buildHistoricalImport', () => {
     expect(issues.map((i) => i.message)).toEqual(
       expect.arrayContaining([
         "ERA in pitching.csv is read as per 9 innings, the league's setting; the file has no earned runs to check it against.",
-        'Earned runs for 1 pitcher in pitching.csv were worked out from ERA.',
+        'Earned runs on 1 pitching line in pitching.csv were worked out from ERA.',
       ]),
     );
   });
@@ -126,6 +126,28 @@ describe('buildHistoricalImport', () => {
         playerName: 'Emmy Noether',
         message: "Emmy Noether: ERA 13.50 can't fill in earned runs without innings pitched.",
       }),
+    );
+  });
+
+  it("says why it fell back when the file's ERA matches no basis", () => {
+    // Ada's 6 ER over 6.1 IP at 6 innings a game = 5.68
+    const pitching = HTO_PITCHING_CSV.replace(/,8\.53$/m, ',5.68');
+    const { issues } = build([{ name: 'pitching.csv', csv: pitching }]);
+    expect(issues.map((i) => i.message)).toContain(
+      "ERA in pitching.csv is read as per 7 innings, the league's setting; the file's ERA doesn't match its earned runs and innings at 7 or 9 innings a game.",
+    );
+  });
+
+  it('counts pitching lines, once per line, when ERA fills in earned runs in a per-game file', () => {
+    const games = [
+      'Name,Team,Date,INN,H,R,ERA',
+      'Ada,Rockets,2009-06-01,3.0,2,1,3.00',
+      'Ada,Rockets,2009-06-08,3.0,2,2,6.00',
+      'Ada,Rockets,2009-06-08,3.0,2,2,6.00',
+    ].join('\n');
+    const { issues } = build([{ name: 'games.csv', csv: games }], undefined, 9);
+    expect(issues.map((i) => i.message)).toContain(
+      'Earned runs on 2 pitching lines in games.csv were worked out from ERA.',
     );
   });
 

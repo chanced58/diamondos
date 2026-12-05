@@ -19,7 +19,13 @@ import type {
 } from './types';
 import { sourceIdentityKey, sourceTeamKey } from './player-matching';
 import { DEFAULT_STAT_INNINGS } from '../../constants/baseball';
-import { ERA_TOLERANCE, fillEarnedRunsFromEra, inferEraInnings, type EraBasis } from './era-basis';
+import {
+  ERA_TOLERANCE,
+  eraBasisCandidates,
+  fillEarnedRunsFromEra,
+  inferEraInnings,
+  type EraBasis,
+} from './era-basis';
 
 export interface ImportIssue {
   fileName: string;
@@ -222,10 +228,8 @@ export function checkPlayerStatRow(
 }
 
 /** The whole-file note saying which innings basis the file's ERA is read at. */
-function eraBasisNote(fileName: string, basis: EraBasis): ImportIssue {
-  const reason = basis.inferred
-    ? "which matches the file's earned runs and innings"
-    : "the league's setting; the file has no earned runs to check it against";
+function eraBasisNote(fileName: string, basis: EraBasis, leagueInnings: number): ImportIssue {
+  const reason = eraBasisReasonText(basis, leagueInnings);
   return {
     fileName,
     line: null,
@@ -233,6 +237,25 @@ function eraBasisNote(fileName: string, basis: EraBasis): ImportIssue {
     severity: 'note',
     message: `ERA in ${fileName} is read as per ${basis.innings} innings, ${reason}.`,
   };
+}
+
+function eraBasisReasonText(basis: EraBasis, leagueInnings: number): string {
+  switch (basis.reason) {
+    case 'file':
+      return "which matches the file's earned runs and innings";
+    case 'no_complete_rows':
+      return "the league's setting; the file has no earned runs to check it against";
+    case 'tie':
+      return "the league's setting; the file's earned runs fit more than one basis";
+    case 'no_match':
+      return `the league's setting; the file's ERA doesn't match its earned runs and innings at ${orList(eraBasisCandidates(leagueInnings))} innings a game`;
+  }
+}
+
+/** "7 or 9", "6, 7 or 9". */
+function orList(values: number[]): string {
+  if (values.length < 2) return values.join('');
+  return `${values.slice(0, -1).join(', ')} or ${values[values.length - 1]}`;
 }
 
 function grainKey(row: { externalGameId: string | null; gameDate: string | null }): string {
@@ -362,9 +385,10 @@ export function buildHistoricalImport(
       const withRows = normalized.filter((row): row is NormalizedPlayerGameStatRow => row !== null);
       const eraBasis = inferEraInnings(withRows, statInnings);
       if (withRows.some((row) => row.published?.era !== undefined)) {
-        issues.push(eraBasisNote(file.fileName, eraBasis));
+        issues.push(eraBasisNote(file.fileName, eraBasis, statInnings));
       }
-      let earnedRunsFilled = 0;
+      // Lines (player, team and game or season) whose ER came from ERA; a duplicate row adds none.
+      const filledLines = new Set<string>();
       normalized.forEach((normalizedRow, index) => {
         const sourceLine = lineOf(file, index);
         if (!normalizedRow) {
@@ -394,7 +418,6 @@ export function buildHistoricalImport(
           });
           return;
         }
-        if (fill.filled) earnedRunsFilled += 1;
         const problems = fill.problem ? [fill.problem] : [];
         problems.push(...checkPlayerStatRow(row, eraBasis.innings));
         for (const problem of problems) {
@@ -433,6 +456,7 @@ export function buildHistoricalImport(
         }
         if (identity.jerseyNumber === null) identity.jerseyNumber = row.jerseyNumber;
         const grain = grainKey(row);
+        if (fill.filled) filledLines.add(`${identityKey}|${row.jerseyNumber ?? ''}|${grain}`);
         let line = identity.lines.get(grain);
         if (!line) {
           line = newLine(row, externalPlayerId, teamKey);
@@ -440,13 +464,14 @@ export function buildHistoricalImport(
         }
         mergeInto(line, row, file.fileName, sourceLine, issues);
       });
-      if (earnedRunsFilled > 0) {
+      if (filledLines.size > 0) {
+        const count = filledLines.size;
         issues.push({
           fileName: file.fileName,
           line: null,
           playerName: null,
           severity: 'note',
-          message: `Earned runs for ${earnedRunsFilled} pitcher${earnedRunsFilled === 1 ? '' : 's'} in ${file.fileName} were worked out from ERA.`,
+          message: `Earned runs on ${count} pitching line${count === 1 ? '' : 's'} in ${file.fileName} were worked out from ERA.`,
         });
       }
     }
