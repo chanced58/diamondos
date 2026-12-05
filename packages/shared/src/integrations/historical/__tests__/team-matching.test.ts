@@ -1,4 +1,4 @@
-import { findSimilarTeam, teamNameWords } from '../team-matching';
+import { findSameNamePlayer, findSimilarTeam, teamNameWords } from '../team-matching';
 
 const t = (name: string) => ({ name });
 
@@ -45,5 +45,31 @@ describe('findSimilarTeam', () => {
 
   it('never matches rows with no team', () => {
     expect(findSimilarTeam('', [t('Comets')], [t('Rockets')])).toBeNull();
+  });
+});
+
+describe('findSameNamePlayer', () => {
+  const p = (firstName: string, lastName: string, jerseyNumber: number | null = null) => ({
+    firstName,
+    lastName,
+    jerseyNumber,
+  });
+
+  it('finds the one player with the same first and last name, ignoring case and accents', () => {
+    const ada = p('Ada', 'Lovelace', 5);
+    expect(findSameNamePlayer(p('ADA', 'lovelace'), [ada, p('Alan', 'Turing')])).toBe(ada);
+    expect(findSameNamePlayer(p('José', 'Diaz'), [p('Jose', 'Díaz')])).not.toBeNull();
+  });
+
+  it('breaks a tie by jersey, else finds nobody', () => {
+    const five = p('Ada', 'Lovelace', 5);
+    expect(findSameNamePlayer(p('Ada', 'Lovelace', 5), [five, p('Ada', 'Lovelace', 9)])).toBe(five);
+    expect(findSameNamePlayer(p('Ada', 'Lovelace', 7), [five, p('Ada', 'Lovelace', 9)])).toBeNull();
+    expect(findSameNamePlayer(p('Ada', 'Lovelace'), [five, p('Ada', 'Lovelace', 9)])).toBeNull();
+  });
+
+  it('needs both names', () => {
+    expect(findSameNamePlayer(p('', 'Lovelace'), [p('', 'Lovelace')])).toBeNull();
+    expect(findSameNamePlayer(p('Ada', 'Lovelace'), [p('Ada', 'Byron')])).toBeNull();
   });
 });

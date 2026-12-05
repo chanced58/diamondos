@@ -1,4 +1,4 @@
-import { sourceTeamKey } from './player-matching';
+import { sourceIdentityKey, sourceTeamKey } from './player-matching';
 
 /** Shortest whole name (as `sourceTeamKey`) that a near-miss spelling may match. */
 const MIN_FUZZY_NAME_LENGTH = 6;
@@ -68,4 +68,26 @@ export function findSimilarTeam<T extends { name: string }>(
     if (similar.length > 1) return null;
   }
   return null;
+}
+
+/**
+ * The one offered player with the same first and last name as a source
+ * player (case, accents and punctuation ignored), for the import's Players
+ * step. Several with that name: the one wearing the source's jersey, when
+ * exactly one does. Otherwise, or without both names, nobody.
+ */
+export function findSameNamePlayer<T extends { firstName: string; lastName: string; jerseyNumber: number | null }>(
+  source: { firstName: string; lastName: string; jerseyNumber: number | null },
+  players: readonly T[],
+): T | null {
+  const first = sourceIdentityKey(source.firstName);
+  const last = sourceIdentityKey(source.lastName);
+  if (!first || !last) return null;
+  const sameName = players.filter(
+    (p) => sourceIdentityKey(p.firstName) === first && sourceIdentityKey(p.lastName) === last,
+  );
+  if (sameName.length === 1) return sameName[0];
+  if (source.jerseyNumber === null) return null;
+  const sameJersey = sameName.filter((p) => p.jerseyNumber === source.jerseyNumber);
+  return sameJersey.length === 1 ? sameJersey[0] : null;
 }
