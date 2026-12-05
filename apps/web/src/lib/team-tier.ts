@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { getSubscriptionForTeam, getSubscriptionForLeague, getLeagueForTeam } from '@baseball/database';
+import { getSubscriptionForTeam, getLeagueForTeam } from '@baseball/database';
+import { resolveLeagueTier } from './league-tier';
 import { SubscriptionTier } from '@baseball/shared';
 
 /**
@@ -7,7 +8,8 @@ import { SubscriptionTier } from '@baseball/shared';
  *
  * Resolution order:
  * 1. Direct team subscription (active/trial) → return that tier
- * 2. Team belongs to a league with an active subscription → inherit league tier
+ * 2. Team belongs to a league → the league's plan (the higher of the league's
+ *    and its organization's, see resolveLeagueTier)
  * 3. Default → free
  */
 export async function getTeamTier(teamId: string): Promise<SubscriptionTier> {
@@ -27,14 +29,9 @@ export async function resolveTeamTier(db: SupabaseClient, teamId: string): Promi
       return toTier(teamSub.tier);
     }
 
-    // 2. Check if the team belongs to a league with an active subscription
+    // 2. The team's league's plan: the higher of the league's and its organization's
     const league = await getLeagueForTeam(db, teamId);
-    if (league) {
-      const leagueSub = await getSubscriptionForLeague(db, league.id);
-      if (leagueSub) {
-        return toTier(leagueSub.tier);
-      }
-    }
+    if (league) return resolveLeagueTier(db, league.id);
   } catch (err) {
     console.error(`[team-tier] Failed to resolve tier for team ${teamId}:`, err);
   }

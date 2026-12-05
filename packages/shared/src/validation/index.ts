@@ -52,3 +52,4 @@ export * from './organization';
 export * from './playing-fields';
 export * from './league-schedule';
 export * from './roster-entry';
+export * from './subscription-plan';

@@ -1,10 +1,11 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAppOrigin } from '@/lib/auth/app-url';
 import type { AdminDatabase } from '../database-types';
+import { setPlan } from '@/lib/services/billing/plans';
 
 export async function markInviteAcceptedAction(formData: FormData): Promise<void> {
   const authClient = createServerClient();
@@ -177,16 +178,17 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
     return `Channel creation failed: ${channelError.message}`;
   }
 
-  // 5. Create league subscription
-  const { error: subError } = await db.from('subscriptions').insert({
-    entity_type: 'league',
-    league_id: league.id,
+  // 5. The league's plan, through set_subscription_plan (the organization plan rules)
+  const plan = await setPlan(db as unknown as SupabaseClient, user.id, {
+    entityType: 'league',
+    entityId: league.id,
     tier,
     status: 'active',
+    createOnly: true,
   });
-  if (subError) {
+  if (!plan.ok) {
     await rollbackLeague();
-    return `Subscription creation failed: ${subError.message}`;
+    return `Subscription creation failed: ${plan.error}`;
   }
 
   revalidatePath('/admin/organizations', 'layout');

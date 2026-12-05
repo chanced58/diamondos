@@ -5078,6 +5078,7 @@ export type Database = {
           entity_type: Database["public"]["Enums"]["billable_entity_type"]
           id: string
           league_id: string | null
+          organization_id: string | null
           monthly_price_cents: number | null
           notes: string | null
           starts_at: string | null
@@ -5100,6 +5101,7 @@ export type Database = {
           entity_type: Database["public"]["Enums"]["billable_entity_type"]
           id?: string
           league_id?: string | null
+          organization_id?: string | null
           monthly_price_cents?: number | null
           notes?: string | null
           starts_at?: string | null
@@ -5122,6 +5124,7 @@ export type Database = {
           entity_type?: Database["public"]["Enums"]["billable_entity_type"]
           id?: string
           league_id?: string | null
+          organization_id?: string | null
           monthly_price_cents?: number | null
           notes?: string | null
           starts_at?: string | null
@@ -5142,6 +5145,13 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscriptions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
           {
@@ -6258,6 +6268,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      set_subscription_plan: {
+        Args: {
+          p_create_only?: boolean
+          p_details?: Json
+          p_entity_id: string
+          p_entity_type: string
+          p_status: Database["public"]["Enums"]["subscription_status"]
+          p_subscription_id?: string
+          p_tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Returns: string
+      }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       sync_league_channel_membership: {
@@ -6293,7 +6315,7 @@ export type Database = {
         | "drill_recommendation"
       ai_generation_status: "success" | "error"
       bats_throws: "right" | "left" | "switch"
-      billable_entity_type: "team" | "league" | "player"
+      billable_entity_type: "team" | "league" | "player" | "organization"
       channel_type: "announcement" | "topic" | "direct"
       drill_focus_visibility: "system" | "team"
       drill_injury_severity: "hard" | "caution"
@@ -6582,7 +6604,7 @@ export const Constants = {
       ],
       ai_generation_status: ["success", "error"],
       bats_throws: ["right", "left", "switch"],
-      billable_entity_type: ["team", "league", "player"],
+      billable_entity_type: ["team", "league", "player", "organization"],
       channel_type: ["announcement", "topic", "direct"],
       drill_focus_visibility: ["system", "team"],
       drill_injury_severity: ["hard", "caution"],

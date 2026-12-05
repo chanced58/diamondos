@@ -1,4 +1,17 @@
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+/**
+ * The client calls this module makes. Structural rather than esm.sh's
+ * SupabaseClient, whose types pull in npm:@types/node and break `deno test`.
+ */
+interface TierQuery {
+  select(columns: string): TierQuery;
+  eq(column: string, value: unknown): TierQuery;
+  in(column: string, values: unknown[]): TierQuery;
+  limit(count: number): TierQuery;
+  maybeSingle<Row>(): PromiseLike<{ data: Row | null; error: unknown }>;
+}
+export interface TierClient {
+  from(table: string): TierQuery;
+}
 
 /** Canonical tier values used by the application. */
 type AppTier = 'free' | 'starter' | 'pro';
@@ -10,16 +23,22 @@ function normalizeTier(dbTier: string): AppTier {
   return 'free';
 }
 
+const APP_TIER_ORDER: AppTier[] = ['free', 'starter', 'pro'];
+
+function higherAppTier(a: AppTier, b: AppTier): AppTier {
+  return APP_TIER_ORDER.indexOf(a) >= APP_TIER_ORDER.indexOf(b) ? a : b;
+}
+
 /**
  * Resolves the effective subscription tier for a team.
  *
  * Resolution order:
  * 1. Direct team subscription (active/trial)
- * 2. League subscription inheritance (if team belongs to a league)
+ * 2. The team's league's plan: the higher of the league's and its organization's
  * 3. Default → 'free'
  */
 export async function resolveEffectiveTier(
-  supabase: SupabaseClient,
+  supabase: TierClient,
   teamId: string,
 ): Promise<AppTier> {
   // 1. Check direct team subscription
@@ -30,18 +49,18 @@ export async function resolveEffectiveTier(
     .eq('team_id', teamId)
     .in('status', ['active', 'trial'])
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<{ tier: string }>();
 
   if (teamSub?.tier) return normalizeTier(teamSub.tier);
 
-  // 2. Check league subscription inheritance
+  // 2. The team's league: the higher of the league's plan and its organization's
   const { data: leagueMember } = await supabase
     .from('league_members')
     .select('league_id')
     .eq('team_id', teamId)
     .eq('is_active', true)
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<{ league_id: string }>();
 
   if (leagueMember) {
     const { data: leagueSub } = await supabase
@@ -51,8 +70,31 @@ export async function resolveEffectiveTier(
       .eq('league_id', leagueMember.league_id)
       .in('status', ['active', 'trial'])
       .limit(1)
-      .maybeSingle();
-    if (leagueSub?.tier) return normalizeTier(leagueSub.tier);
+      .maybeSingle<{ tier: string }>();
+
+    const { data: league } = await supabase
+      .from('leagues')
+      .select('organization_id')
+      .eq('id', leagueMember.league_id)
+      .maybeSingle<{ organization_id: string | null }>();
+
+    let organizationSub: { tier: string } | null = null;
+    if (league?.organization_id) {
+      const { data } = await supabase
+        .from('subscriptions')
+        .select('tier')
+        .eq('entity_type', 'organization')
+        .eq('organization_id', league.organization_id)
+        .in('status', ['active', 'trial'])
+        .limit(1)
+        .maybeSingle<{ tier: string }>();
+      organizationSub = data;
+    }
+
+    return higherAppTier(
+      leagueSub?.tier ? normalizeTier(leagueSub.tier) : 'free',
+      organizationSub?.tier ? normalizeTier(organizationSub.tier) : 'free',
+    );
   }
 
   // 3. Default

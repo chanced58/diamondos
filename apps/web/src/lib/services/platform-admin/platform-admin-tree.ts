@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { appliedLeagueTier, needsOrganizationPlan, type PlanRecord, type PlanTier } from '@baseball/shared';
 import { authorizePlatformAdmin } from '../organizations/authorize';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { serviceError, serviceOk, type ServiceResult } from '../result';
@@ -52,6 +53,42 @@ function readByIds<T = Row>(
   page: (chunk: string[], from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
 ): Promise<T[]> {
   return inChunks(ids, IN_CHUNK_SIZE, (chunk) => readAll<T>((from, to) => page(chunk, from, to)));
+}
+
+/** Statuses of an open record (one per entity); cancelled and expired ones are history. */
+const OPEN_PLAN_STATUSES = ['active', 'trial', 'past_due'];
+
+/** The organization's open plan record, null when it has none. Throws on a query error. */
+async function readOrganizationPlan(db: SupabaseClient, organizationId: string): Promise<PlanRecord | null> {
+  const { data, error } = await db
+    .from('subscriptions')
+    .select('tier, status')
+    .eq('organization_id', organizationId)
+    .in('status', OPEN_PLAN_STATUSES)
+    .maybeSingle();
+  if (error) throw new ReadFailure(error);
+  return (data as PlanRecord | null) ?? null;
+}
+
+/** The league's own open plan record, null when it has none. Throws on a query error. */
+async function readLeaguePlan(db: SupabaseClient, leagueId: string): Promise<PlanRecord | null> {
+  const { data, error } = await db
+    .from('subscriptions')
+    .select('tier, status')
+    .eq('league_id', leagueId)
+    .in('status', OPEN_PLAN_STATUSES)
+    .maybeSingle();
+  if (error) throw new ReadFailure(error);
+  return (data as PlanRecord | null) ?? null;
+}
+
+async function countOrganizationLeagues(db: SupabaseClient, organizationId: string): Promise<number> {
+  const { count, error } = await db
+    .from('leagues')
+    .select('id', { count: 'exact', head: true })
+    .eq('organization_id', organizationId);
+  if (error) throw new ReadFailure(error);
+  return count ?? 0;
 }
 
 function nameOf(profile: { first_name?: string | null; last_name?: string | null } | undefined): string {
@@ -223,8 +260,17 @@ export async function loadOrganizationDetail(
 ): Promise<
   ServiceResult<{
     organization: { id: string; name: string; stateCode: string | null; autoCreated: boolean };
-    leagues: Array<{ id: string; name: string; teamCount: number; schedulesGames: boolean; setupDone: boolean }>;
+    leagues: Array<{
+      id: string;
+      name: string;
+      teamCount: number;
+      schedulesGames: boolean;
+      setupDone: boolean;
+      ownPlan: PlanRecord | null;
+      appliedTier: PlanTier;
+    }>;
     admins: Array<{ userId: string; name: string }>;
+    plan: { organization: PlanRecord | null; singleLeagueId: string | null; needsOrganizationPlan: boolean };
   }>
 > {
   const access = await authorizePlatformAdmin(db, actorUserId);
@@ -259,14 +305,26 @@ export async function loadOrganizationDetail(
           .range(from, to),
       ),
     ]);
-    const [members, profiles] = await Promise.all([
-      readByIds<{ league_id: string }>(
-        leagues.map((league) => league.id),
-        (chunk, from, to) =>
-          db.from('league_members').select('league_id').in('league_id', chunk).eq('is_active', true).order('id').range(from, to),
+    const leagueIds = leagues.map((league) => league.id);
+    const [members, profiles, organizationPlan, leaguePlans] = await Promise.all([
+      readByIds<{ league_id: string }>(leagueIds, (chunk, from, to) =>
+        db.from('league_members').select('league_id').in('league_id', chunk).eq('is_active', true).order('id').range(from, to),
       ),
       readProfiles(db, staff.map((row) => row.user_id)),
+      readOrganizationPlan(db, organizationId),
+      readByIds<{ league_id: string } & PlanRecord>(leagueIds, (chunk, from, to) =>
+        db
+          .from('subscriptions')
+          .select('league_id, tier, status')
+          .in('league_id', chunk)
+          .in('status', OPEN_PLAN_STATUSES)
+          .order('id')
+          .range(from, to),
+      ),
     ]);
+    const ownPlans = new Map<string, PlanRecord>(
+      leaguePlans.map((row) => [row.league_id, { tier: row.tier, status: row.status }]),
+    );
     const teamCounts = new Map<string, number>();
     for (const member of members) teamCounts.set(member.league_id, (teamCounts.get(member.league_id) ?? 0) + 1);
 
@@ -279,8 +337,19 @@ export async function loadOrganizationDetail(
         teamCount: teamCounts.get(league.id) ?? 0,
         schedulesGames: league.schedules_games,
         setupDone: league.setup_completed_at !== null,
+        ownPlan: ownPlans.get(league.id) ?? null,
+        appliedTier: appliedLeagueTier(ownPlans.get(league.id) ?? null, organizationPlan),
       })),
       admins: staff.map((row) => ({ userId: row.user_id, name: nameOf(profiles.get(row.user_id) as never) })),
+      plan: {
+        organization: organizationPlan,
+        singleLeagueId: leagues.length === 1 ? leagues[0].id : null,
+        needsOrganizationPlan: needsOrganizationPlan(
+          leagues.length,
+          organizationPlan,
+          leagues.map((league) => ownPlans.get(league.id) ?? null),
+        ),
+      },
     });
   } catch (error) {
     return failed('loadOrganizationDetail', `organization=${organizationId}`, actorUserId, error);
@@ -308,6 +377,7 @@ export async function loadLeagueInOrganization(
   ServiceResult<{
     league: { id: string; name: string; schedulesGames: boolean };
     teams: Array<{ kind: 'team' | 'league_roster'; id: string; name: string; playerCount: number }>;
+    plan: { own: PlanRecord | null; organization: PlanRecord | null; appliedTier: PlanTier; singleLeague: boolean };
   }>
 > {
   const access = await authorizePlatformAdmin(db, actorUserId);
@@ -367,7 +437,22 @@ export async function loadLeagueInOrganization(
       })),
     ].sort((a, b) => a.name.localeCompare(b.name));
 
-    return serviceOk({ league: { id: league.id, name: league.name, schedulesGames: league.schedules_games }, teams: lines });
+    const [ownPlan, organizationPlan, leagueCount] = await Promise.all([
+      readLeaguePlan(db, leagueId),
+      readOrganizationPlan(db, organizationId),
+      countOrganizationLeagues(db, organizationId),
+    ]);
+
+    return serviceOk({
+      league: { id: league.id, name: league.name, schedulesGames: league.schedules_games },
+      teams: lines,
+      plan: {
+        own: ownPlan,
+        organization: organizationPlan,
+        appliedTier: appliedLeagueTier(ownPlan, organizationPlan),
+        singleLeague: leagueCount === 1,
+      },
+    });
   } catch (error) {
     return failed('loadLeagueInOrganization', `organization=${organizationId} league=${leagueId}`, actorUserId, error);
   }

@@ -8,6 +8,7 @@ import {
   createOrganization,
   moveLeague,
 } from '@/lib/services/organizations/platform-organizations';
+import { setPlan } from '@/lib/services/billing/plans';
 
 function serviceDb() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -67,4 +68,22 @@ export async function moveLeagueAction(
   revalidatePath(`/admin/organizations/${result.data.organizationId}`);
   revalidatePath('/admin/organizations');
   return {};
+}
+
+/** A league's or organization's plan from the Plan control. Null when saved, else the error. */
+export async function setPlanAction(input: {
+  entityType: 'league' | 'organization';
+  entityId: string;
+  tier: string;
+  status: string;
+}): Promise<string | null> {
+  const actor = await currentUserId();
+  if ('error' in actor) return actor.error;
+
+  const result = await setPlan(serviceDb(), actor.userId, input);
+  if (!result.ok) return result.error;
+
+  revalidatePath('/admin/organizations', 'layout');
+  revalidatePath('/admin/billing');
+  return null;
 }

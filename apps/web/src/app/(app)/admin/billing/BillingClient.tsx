@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createSubscription, updateSubscription } from './actions';
 
+type EntityType = 'team' | 'league' | 'organization' | 'player';
+
 type Subscription = {
   id: string;
-  entityType: 'team' | 'league' | 'player';
+  entityType: EntityType;
   entityName: string;
   entityId: string;
   tier: string;
@@ -59,11 +61,12 @@ interface BillingClientProps {
   subscriptions: Subscription[];
   teams: Entity[];
   leagues: Entity[];
+  organizations: Entity[];
   players: Entity[];
   hasMorePlayers?: boolean;
 }
 
-export function BillingClient({ subscriptions, teams, leagues, players, hasMorePlayers }: BillingClientProps): JSX.Element {
+export function BillingClient({ subscriptions, teams, leagues, organizations, players, hasMorePlayers }: BillingClientProps): JSX.Element {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -174,6 +177,7 @@ export function BillingClient({ subscriptions, teams, leagues, players, hasMoreP
               <option value="all">All Entities</option>
               <option value="team">Teams</option>
               <option value="league">Leagues</option>
+              <option value="organization">Organizations</option>
               <option value="player">Players</option>
             </select>
           </div>
@@ -192,6 +196,7 @@ export function BillingClient({ subscriptions, teams, leagues, players, hasMoreP
           onSubmit={handleCreate}
           teams={teams}
           leagues={leagues}
+          organizations={organizations}
           players={players}
           hasMorePlayers={hasMorePlayers}
           isSaving={saving}
@@ -227,6 +232,7 @@ export function BillingClient({ subscriptions, teams, leagues, players, hasMoreP
                         onSubmit={handleUpdate}
                         teams={teams}
                         leagues={leagues}
+                        organizations={organizations}
                         players={players}
                         hasMorePlayers={hasMorePlayers}
                         isSaving={saving}
@@ -310,6 +316,7 @@ function SubscriptionForm({
   onSubmit,
   teams,
   leagues,
+  organizations,
   players,
   hasMorePlayers,
   isSaving,
@@ -319,18 +326,23 @@ function SubscriptionForm({
   onSubmit: (formData: FormData) => void;
   teams: Entity[];
   leagues: Entity[];
+  organizations: Entity[];
   players: Entity[];
   hasMorePlayers?: boolean;
   isSaving: boolean;
   initial?: Subscription;
   onCancel?: () => void;
 }) {
-  const [entityType, setEntityType] = useState<'team' | 'league' | 'player'>(
-    initial?.entityType ?? 'team',
-  );
+  const [entityType, setEntityType] = useState<EntityType>(initial?.entityType ?? 'team');
 
   const entityLabel =
-    entityType === 'team' ? 'Team' : entityType === 'league' ? 'League' : 'Player';
+    entityType === 'team'
+      ? 'Team'
+      : entityType === 'league'
+        ? 'League'
+        : entityType === 'organization'
+          ? 'Organization'
+          : 'Player';
 
   return (
     <form action={onSubmit} className="bg-gray-50 border border-gray-200 rounded-xl p-6 space-y-4">
@@ -344,11 +356,12 @@ function SubscriptionForm({
               id="sub-entity-type"
               name="entityType"
               value={entityType}
-              onChange={(e) => setEntityType(e.target.value as 'team' | 'league' | 'player')}
+              onChange={(e) => setEntityType(e.target.value as EntityType)}
               className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
             >
               <option value="team">Team</option>
               <option value="league">League</option>
+              <option value="organization">Organization</option>
               <option value="player">Player</option>
             </select>
           </div>
@@ -371,6 +384,19 @@ function SubscriptionForm({
                   <option key={l.id} value={l.id}>{l.name}</option>
                 ))}
               </select>
+            )}
+            {entityType === 'organization' && (
+              <>
+                <select id="sub-entity-id" name="organizationId" required className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2">
+                  <option value="">Select an organization...</option>
+                  {organizations.map((o) => (
+                    <option key={o.id} value={o.id}>{o.name}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-500 mt-1">
+                  For an organization with one league, this sets that league&apos;s plan.
+                </p>
+              </>
             )}
             {entityType === 'player' && (
               <>
