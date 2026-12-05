@@ -1,13 +1,14 @@
 import type { JSX } from 'react';
 import { redirect } from 'next/navigation';
-import { cookies, headers } from 'next/headers';
+import { headers } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getTeamsForUser, getLeagueSeatsForUser, getOrganizationsForUser } from '@baseball/database';
-import type { TeamSummary } from '@baseball/database';
 import type { ReactNode } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
+import { resolveActiveTeam, type ActiveTeam } from '@/lib/active-team';
+import { sidebarRoleLabel } from '@/lib/active-team-choice';
 import { getActiveLeague } from '@/lib/active-league';
 import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
@@ -26,7 +27,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   }
 
   const teams = await getTeamsForUser(supabase, user.id);
-  let activeTeam = teams?.[0]?.teams as TeamSummary | undefined;
+  let activeTeam: ActiveTeam | undefined = teams?.[0]?.teams ?? undefined;
 
   // Create a single service-role client (guarded — won't crash if key is missing)
   let isPlatformAdmin = false;
@@ -108,27 +109,14 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     redirect(setupRedirect);
   }
 
-  // Use the active-team-id cookie (set by middleware when visiting /teams/[id]/*)
-  // to show the correct team's branding across all routes.
-  const cookieStore = cookies();
-  const activeTeamId = cookieStore.get('active-team-id')?.value;
-  if (activeTeamId && activeTeamId !== activeTeam?.id && db) {
-    const { data: selectedTeam } = await db
-      .from('teams')
-      .select('id, name, organization, logo_url, primary_color, secondary_color')
-      .eq('id', activeTeamId)
-      .maybeSingle();
-    if (selectedTeam) {
-      activeTeam = {
-        id: selectedTeam.id,
-        name: selectedTeam.name,
-        organization: selectedTeam.organization,
-        logo_url: selectedTeam.logo_url,
-        primary_color: selectedTeam.primary_color,
-        secondary_color: selectedTeam.secondary_color,
-      };
-    }
-  }
+  // The team whose branding and links the sidebar shows: the active-team-id
+  // cookie (set by middleware when visiting /teams/[id]/*) picks among the
+  // user's own teams, and only a platform admin may enter another team
+  // through it (`resolveActiveTeam`). A healed membership was written above,
+  // so this re-read sees it.
+  const resolvedTeam = await resolveActiveTeam(supabase, user.id, { isPlatformAdmin });
+  activeTeam = resolvedTeam?.team ?? activeTeam;
+  const activeTeamRole = resolvedTeam ? resolvedTeam.role : null;
 
   // The sidebar's league — one choice that the links, plan, access and the
   // switcher all follow: the remembered seat (the switcher's cookie), else the
@@ -203,6 +191,13 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   if (!userName && user.email) userName = user.email.split('@')[0];
   if (!userInitials && userName) userInitials = userName.slice(0, 2).toUpperCase();
 
+  const userRole = sidebarRoleLabel({
+    teamRole: activeTeamRole,
+    isPlatformAdmin,
+    isOrganizationAdmin: organizations.length > 0,
+    leagueRole: staffSeats.find((seat) => seat.id === league?.id)?.role ?? staffSeats[0]?.role ?? null,
+  });
+
   return (
     <div className="app">
       <Sidebar
@@ -224,6 +219,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         isLeagueAdmin={leagueAccess?.isLeagueAdmin ?? false}
         leagueSchedulesGames={leagueSchedulesGames}
         userName={userName}
+        userRole={userRole}
         userInitials={userInitials}
         showTraining={showTraining}
         isCertified={trainingProgress.isCertified}
