@@ -13,11 +13,57 @@ import { addToTeamChannels } from '@/lib/team-channels';
 
 const TEAM_SUMMARY_COLUMNS = 'id, name, organization, logo_url, primary_color, secondary_color';
 
+/** How many of a user's created teams the creator heal looks through. */
+const CREATED_TEAMS_SCAN_LIMIT = 50;
+
+/**
+ * The teams among `teams` (all created by `userId`) that creating makes the
+ * user head coach of: every one except a team in a league where the user
+ * holds a league staff seat. League admins create the league's teams
+ * (league-managed teams, the setup wizard) without coaching them; coaching
+ * one takes an invitation like anyone else.
+ *
+ * Returns [] when the seats or league teams can't be read, so a failed read
+ * never hands out a head coach seat.
+ */
+export async function teamsCreatorMayCoach<T extends { id: string }>(
+  db: SupabaseClient,
+  userId: string,
+  teams: T[],
+): Promise<T[]> {
+  if (teams.length === 0) return [];
+
+  const { data: seats, error: seatsError } = await db
+    .from('league_staff')
+    .select('league_id')
+    .eq('user_id', userId)
+    .eq('is_active', true);
+  if (seatsError) {
+    console.error(`[self-heal] league seats lookup failed user=${userId}:`, seatsError.message);
+    return [];
+  }
+  const leagueIds = (seats ?? []).map((seat: { league_id: string }) => seat.league_id);
+  if (leagueIds.length === 0) return teams;
+
+  const { data: leagueTeams, error: leagueTeamsError } = await db
+    .from('league_members')
+    .select('team_id')
+    .in('league_id', leagueIds)
+    .in('team_id', teams.map((team) => team.id));
+  if (leagueTeamsError) {
+    console.error(`[self-heal] league teams lookup failed user=${userId}:`, leagueTeamsError.message);
+    return [];
+  }
+  const staffedTeamIds = new Set((leagueTeams ?? []).map((row: { team_id: string }) => row.team_id));
+  return teams.filter((team) => !staffedTeamIds.has(team.id));
+}
+
 /**
  * For a user with no active team membership, recreate it from the evidence
  * that they should have one:
  *
- * 1. They created a team → head_coach membership on it.
+ * 1. They created a team → head_coach membership on it, unless the team is
+ *    in a league where they hold a league staff seat (`teamsCreatorMayCoach`).
  * 2. They have a pending or accepted invitation → membership with the invited
  *    role (also covers lost callback URL params, direct login, and
  *    memberships deactivated by a failed user deletion). Pending invites are
@@ -33,12 +79,16 @@ export async function healMissingTeamMembership(
   db: SupabaseClient,
   user: { id: string; email?: string | null },
 ): Promise<TeamSummary | undefined> {
-  const { data: ownTeam } = await db
+  const { data: createdTeams, error: createdTeamsError } = await db
     .from('teams')
     .select(TEAM_SUMMARY_COLUMNS)
     .eq('created_by', user.id)
-    .limit(1)
-    .maybeSingle();
+    .order('created_at', { ascending: true })
+    .limit(CREATED_TEAMS_SCAN_LIMIT);
+  if (createdTeamsError) {
+    console.error(`[self-heal] created teams lookup failed user=${user.id}:`, createdTeamsError.message);
+  }
+  const [ownTeam] = await teamsCreatorMayCoach(db, user.id, (createdTeams ?? []) as TeamSummary[]);
 
   if (ownTeam) {
     await db.from('team_members').upsert(

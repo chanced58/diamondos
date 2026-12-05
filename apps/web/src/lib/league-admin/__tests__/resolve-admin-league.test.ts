@@ -1,5 +1,5 @@
 import type { LeagueSeat } from '@baseball/database';
-import { pickAdminSeat, pickLeagueSeat, pickSidebarLeague, shouldRedirectToSetup } from '../resolve-admin-league';
+import { leagueStaffLanding, pickAdminSeat, pickLeagueSeat, pickSidebarLeague, shouldRedirectToSetup } from '../resolve-admin-league';
 
 function seat(id: string, overrides: Partial<LeagueSeat> = {}): LeagueSeat {
   return {
@@ -149,5 +149,20 @@ describe('pickSidebarLeague', () => {
       TEAM_LEAGUE.id,
     );
     expect(pickSidebarLeague({ seats: [], rememberedLeagueId: null, teamLeague: null })).toBeNull();
+  });
+});
+
+describe('leagueStaffLanding', () => {
+  it('sends league staff with no team to League Admin', () => {
+    expect(leagueStaffLanding({ hasActiveTeam: false, seats: [SET] })).toBe('/league/admin');
+    expect(leagueStaffLanding({ hasActiveTeam: false, seats: [SET, UNSET] })).toBe('/league/admin');
+  });
+
+  it('leaves league staff who have a team on the dashboard', () => {
+    expect(leagueStaffLanding({ hasActiveTeam: true, seats: [SET] })).toBeNull();
+  });
+
+  it('never redirects someone with no league seat', () => {
+    expect(leagueStaffLanding({ hasActiveTeam: false, seats: [] })).toBeNull();
   });
 });

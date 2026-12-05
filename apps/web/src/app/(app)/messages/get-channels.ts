@@ -5,6 +5,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam, type ActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
 import { addToTeamChannels } from '@/lib/team-channels';
+import { teamsCreatorMayCoach } from '@/lib/membership-self-heal';
 import { seedDefaultChannels } from './seed';
 import { getLeagueForTeam, getLeagueChannelsForUser } from '@baseball/database';
 import { getTeamTier } from '@/lib/team-tier';
@@ -40,6 +41,9 @@ export type ChannelSidebarData = {
 
 const TEAM_SELECT = 'id, name, organization, logo_url, primary_color, secondary_color';
 
+/** How many of a user's created teams the creator heal looks through. */
+const CREATED_TEAMS_SCAN_LIMIT = 50;
+
 /**
  * Attempts to self-heal a missing team_members row by checking team ownership
  * (created_by) first, then pending/accepted invitations.
@@ -55,20 +59,22 @@ async function selfHealMembership(
   userEmail: string | undefined,
   forTeamId?: string,
 ): Promise<ActiveTeam | null> {
-  // 1. Check if the user created the team
+  // 1. Check if the user created the team (not one in a league they staff:
+  // league admins create league teams without coaching them)
   let teamQuery = db
     .from('teams')
     .select(TEAM_SELECT)
     .eq('created_by', userId)
     .order('created_at', { ascending: false })
-    .limit(1);
+    .limit(CREATED_TEAMS_SCAN_LIMIT);
   if (forTeamId) teamQuery = teamQuery.eq('id', forTeamId);
 
-  const { data: ownTeam, error: ownTeamError } = await teamQuery.maybeSingle();
+  const { data: createdTeams, error: ownTeamError } = await teamQuery;
   if (ownTeamError) {
     console.error('Self-heal: teams query failed:', ownTeamError.message);
     return null;
   }
+  const [ownTeam] = await teamsCreatorMayCoach(db, userId, (createdTeams ?? []) as ActiveTeam[]);
 
   if (ownTeam) {
     const { error } = await db.from('team_members').upsert(

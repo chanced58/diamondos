@@ -93,6 +93,20 @@ export function shouldRedirectToSetup(input: {
   return `/league/setup?leagueId=${encodeURIComponent(onlySeat.id)}`;
 }
 
+/**
+ * Pure: where /dashboard sends a user who holds league seats. With no team of
+ * their own (no membership, no entered team) a league admin or manager lands
+ * on League Admin and opens a team from there; holding a league seat never
+ * makes them a team's coach.
+ */
+export function leagueStaffLanding(input: {
+  hasActiveTeam: boolean;
+  seats: LeagueSeat[];
+}): '/league/admin' | null {
+  if (input.hasActiveTeam || input.seats.length === 0) return null;
+  return '/league/admin';
+}
+
 async function loadActiveTeamLeagueId(
   supabase: Parameters<typeof getActiveTeam>[0],
   userId: string,
