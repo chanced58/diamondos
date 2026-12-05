@@ -259,7 +259,10 @@ describe('LeagueStatsView', () => {
   const viewProps = {
     slug: 'metro',
     season: '2026',
-    seasons: ['2026', '2025'],
+    seasons: [
+      { season: '2026', imported: false, current: true },
+      { season: '2025', imported: false, current: false },
+    ],
     leagueName: 'Metro League',
     initialTab: 'batting' as const,
     players,
@@ -287,22 +290,20 @@ describe('LeagueStatsView', () => {
     expect(screen.getByRole('tab', { name: 'Teams' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('season links carry the current tab after a tab change', () => {
-    render(<LeagueStatsView {...viewProps} />);
-    const nav = screen.getByRole('navigation', { name: 'Season' });
-    expect(within(nav).getByRole('link', { name: '2025' }).getAttribute('href')).toBe(
-      '/l/metro/stats?season=2025&tab=batting',
-    );
+  it('the season picker carries the current tab after a tab change', () => {
+    const { container } = render(<LeagueStatsView {...viewProps} />);
+    const select = screen.getByLabelText('Season') as HTMLSelectElement;
+    expect(select.value).toBe('2026');
+    expect(select.form?.getAttribute('action')).toBe('/l/metro/stats');
+    const tab = () => (container.querySelector('input[type="hidden"][name="tab"]') as HTMLInputElement).value;
+    expect(tab()).toBe('batting');
     fireEvent.click(screen.getByRole('tab', { name: 'Pitching' }));
-    expect(within(nav).getByRole('link', { name: '2025' }).getAttribute('href')).toBe(
-      '/l/metro/stats?season=2025&tab=pitching',
-    );
-    expect(within(nav).getByRole('link', { name: '2026' }).getAttribute('aria-current')).toBe('true');
+    expect(tab()).toBe('pitching');
   });
 
-  it('hides the season switcher when there is only one season', () => {
-    render(<LeagueStatsView {...viewProps} seasons={['2026']} />);
-    expect(screen.queryByRole('navigation', { name: 'Season' })).toBeNull();
+  it('hides the season picker when there is only one season', () => {
+    render(<LeagueStatsView {...viewProps} seasons={[{ season: '2026', imported: false, current: true }]} />);
+    expect(screen.queryByLabelText('Season')).toBeNull();
     expect(screen.getByRole('link', { name: '← Metro League' }).getAttribute('href')).toBe('/l/metro?season=2026');
   });
 

@@ -1,5 +1,5 @@
 import type { LeagueHomeStandingRow, LeagueTeamPlayerTable } from '@baseball/shared';
-import { HOME_STANDINGS_COLUMNS, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, sortPlayerRows } from '../league-home-model';
+import { HOME_STANDINGS_COLUMNS, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
 
 const table: LeagueTeamPlayerTable = {
   columns: [
@@ -56,5 +56,13 @@ describe('league home standings columns', () => {
 
   it('should show a dash before the first game', () => {
     expect(streakColumn.value(row(''))).toBe('—');
+  });
+});
+
+describe('seasonChipLabel', () => {
+  it('should mark an imported season and leave the others as named', () => {
+    expect(seasonChipLabel('Summer 2009', ['Summer 2009'])).toBe('Summer 2009 (imported)');
+    expect(seasonChipLabel('Spring 2026', ['Summer 2009'])).toBe('Spring 2026');
+    expect(seasonChipLabel('Spring 2026', undefined)).toBe('Spring 2026');
   });
 });

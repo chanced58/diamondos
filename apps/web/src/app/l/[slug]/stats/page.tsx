@@ -76,7 +76,7 @@ export default async function LeagueStatsPage({
         key={data.season}
         slug={data.slug}
         season={data.season}
-        seasons={data.seasons}
+        seasons={data.seasonOptions}
         leagueName={data.league.name}
         initialTab={tab}
         players={data.players}

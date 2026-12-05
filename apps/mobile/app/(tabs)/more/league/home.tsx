@@ -6,7 +6,7 @@ import { LEADER_TABS, type LeaderTab, type LeagueHomeResponse, type LeagueHomeSt
 import { useRole } from '../../../../src/providers/RoleProvider';
 import { StatTable } from '../../../../src/features/stats/StatTable';
 import { useLeagueHome } from '../../../../src/features/league/league-home-api';
-import { HOME_STANDINGS_COLUMNS, updatedLabel } from '../../../../src/features/league/league-home-model';
+import { HOME_STANDINGS_COLUMNS, seasonChipLabel, updatedLabel } from '../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../src/theme/ThemeScope';
 
@@ -119,7 +119,9 @@ function Hero({ home, selectedSeason, onSeason }: { home: LeagueHomeResponse; se
                 onPress={() => onSeason(s)}
                 className={`rounded-full px-3 py-1.5 ${active ? 'bg-white' : 'bg-white/20'}`}
               >
-                <Text className={`text-sm font-semibold ${active ? 'text-brand-700' : 'text-white'}`}>{s}</Text>
+                <Text className={`text-sm font-semibold ${active ? 'text-brand-700' : 'text-white'}`}>
+                  {seasonChipLabel(s, home.importedSeasons)}
+                </Text>
               </TouchableOpacity>
             );
           })}

@@ -1,3 +1,5 @@
+import type { SeasonOption } from '@/lib/league-home/season-view';
+import { SeasonSelect } from './SeasonSelect';
 import NextImage from 'next/image';
 
 export function Hero({
@@ -14,7 +16,7 @@ export function Hero({
   logoUrl: string | null;
   theme: { bannerUrl: string | null; heroTitle: string; heroTagline: string };
   counters: { teams: number; games: number; season: string };
-  seasons: string[];
+  seasons: SeasonOption[];
   activeSeason: string;
   slug: string;
   updatedAt: string | null;
@@ -59,22 +61,7 @@ export function Hero({
           </span>
           <span>{counters.season || '—'} season</span>
         </div>
-        {seasons.length > 1 ? (
-          <div className="inline-flex rounded-lg bg-black/20 p-0.5 text-xs backdrop-blur">
-            {seasons.map((s) => (
-              <a
-                key={s}
-                href={`/l/${slug}?season=${encodeURIComponent(s)}`}
-                aria-current={s === activeSeason ? 'true' : undefined}
-                className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                  s === activeSeason ? 'bg-white text-app-fg shadow' : 'text-white/80 hover:text-white'
-                }`}
-              >
-                {s}
-              </a>
-            ))}
-          </div>
-        ) : null}
+        <SeasonSelect action={`/l/${slug}`} options={seasons} active={activeSeason} tone="hero" />
       </div>
     </header>
   );

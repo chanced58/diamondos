@@ -75,3 +75,8 @@ export function sortPlayerRows(rows: PlayerRow[], sort: SortState): PlayerRow[] 
   });
   return [...visible, ...hidden];
 }
+
+/** A season chip's label: its name, marked when the season is shown from imported history. */
+export function seasonChipLabel(season: string, importedSeasons: readonly string[] | undefined): string {
+  return importedSeasons?.includes(season) ? `${season} (imported)` : season;
+}

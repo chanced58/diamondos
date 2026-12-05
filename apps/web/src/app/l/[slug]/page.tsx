@@ -10,6 +10,9 @@ import { StandingsTable } from './_components/StandingsTable';
 import { LeadersSection } from './_components/LeadersSection';
 import { RecentUpcoming } from './_components/RecentUpcoming';
 import { Spotlights } from './_components/Spotlights';
+import { SeasonSelect } from './_components/SeasonSelect';
+import { NotStartedNote } from './_components/NotStartedNote';
+import type { SeasonOption } from '@/lib/league-home/season-view';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,7 +96,7 @@ export default async function LeagueHomePage({
             logoUrl={data.league.logoUrl}
             theme={data.theme}
             counters={{ teams: data.counters.teams, games: data.counters.games, season: data.season }}
-            seasons={data.seasons}
+            seasons={data.seasonOptions}
             activeSeason={data.season}
             slug={params.slug}
             updatedAt={data.updatedAt}
@@ -105,7 +108,7 @@ export default async function LeagueHomePage({
           <section key="standings">
             <SectionHeading
               title="Standings"
-              seasons={showSeasonFallback ? data.seasons : []}
+              seasons={showSeasonFallback ? data.seasonOptions : []}
               active={data.season}
               slug={params.slug}
             />
@@ -175,7 +178,14 @@ export default async function LeagueHomePage({
 
   return (
     <main className={`league-scheme-${data.theme.colorScheme} mx-auto max-w-5xl space-y-8 p-4 md:p-8`}>
-      {data.theme.sections.filter((s) => s.enabled).map((s) => sectionNode(s.id))}
+      {data.theme.sections.filter((s) => s.enabled).flatMap((s) => {
+        const node = sectionNode(s.id);
+        // The not-started note sits just above the standings, or first when they're hidden.
+        const noteHere = data.notStarted && (s.id === 'standings' || (!enabled.has('standings') && s.id === 'hero'));
+        return noteHere
+          ? [node, <NotStartedNote key="not-started" slug={params.slug} season={data.season} latestPlayed={data.notStarted!.latestPlayed} />]
+          : [node];
+      })}
       <footer className="text-center">
         <a href={statsHref} className="text-sm font-semibold text-app-fg-muted hover:text-app-fg">
           League stats
@@ -192,29 +202,14 @@ function SectionHeading({
   slug,
 }: {
   title: string;
-  seasons: string[];
+  seasons: SeasonOption[];
   active: string;
   slug: string;
 }): JSX.Element {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 className="display text-xl font-bold">{title}</h2>
-      {seasons.length > 1 ? (
-        <div className="inline-flex rounded-lg border border-app-border bg-app-surface-2 p-0.5 text-sm">
-          {seasons.map((s) => (
-            <a
-              key={s}
-              href={`/l/${slug}?season=${encodeURIComponent(s)}`}
-              aria-current={s === active ? 'true' : undefined}
-              className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                s === active ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-fg-muted hover:text-app-fg'
-              }`}
-            >
-              {s}
-            </a>
-          ))}
-        </div>
-      ) : null}
+      <SeasonSelect action={`/l/${slug}`} options={seasons} active={active} tone="surface" />
     </div>
   );
 }
