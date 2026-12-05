@@ -6,6 +6,7 @@ import { getLeagueDivisions, getLeagueStaff, getLeagueTeamsAll } from '@baseball
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadLeagueInOrganization } from '@/lib/services/platform-admin/platform-admin-tree';
 import { LeagueAdminClient } from '@/app/(app)/league/admin/LeagueAdminClient';
+import { LeagueSeasonCard } from '@/app/(app)/league/admin/LeagueSeasonCard';
 import { leagueHref, organizationHref, pageData, platformAdminSession, readCrumbNames } from '@/app/(app)/admin/platform-admin-page';
 import { LeagueAdmins, type LeagueAdminLine } from './league-admins';
 import { PlanControl } from '../../plan-control';
@@ -28,7 +29,7 @@ export default async function PlatformAdminLeaguePage({
 
   const [{ organizationName }, details, members, divisions, staff, allTeamsResult, allOpponentTeamsResult] = await Promise.all([
     readCrumbNames(db, organizationId),
-    db.from('leagues').select('description, state_code').eq('id', leagueId).maybeSingle(),
+    db.from('leagues').select('description, state_code, current_season').eq('id', leagueId).maybeSingle(),
     getLeagueTeamsAll(db, leagueId),
     getLeagueDivisions(db, leagueId),
     getLeagueStaff(db, leagueId),
@@ -133,6 +134,12 @@ export default async function PlatformAdminLeaguePage({
       )}
 
       <LeagueAdmins admins={leagueAdmins} />
+
+      <LeagueSeasonCard
+        leagueId={leagueId}
+        currentSeason={(details.data?.current_season as string | null | undefined)?.trim() || null}
+        canEdit
+      />
 
       <LeagueAdminClient
         leagueId={leagueId}
