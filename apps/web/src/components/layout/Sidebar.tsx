@@ -302,7 +302,7 @@ export function Sidebar({
         <div className="sb-foot-text" style={{ flex: 1, minWidth: 0 }}>
           <div className="name">{userName}</div>
           <div className="role" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>{userRole ?? (isPlatformAdmin ? 'Admin' : 'Head Coach')}</span>
+            <span>{userRole ?? (isPlatformAdmin ? 'Admin' : '')}</span>
             {isCertified && <CertifiedBadge size="sm" showLabel={false} />}
           </div>
         </div>
