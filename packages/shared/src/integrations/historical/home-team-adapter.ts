@@ -245,7 +245,8 @@ function classifyFile(columns: string[]): FileClass | null {
   const hasName =
     h.has('name') || h.has('player') || h.has('last') || h.has('lastname') || h.has('playername');
   const hasTeam = h.has('team') || h.has('teamname');
-  const hasRecord = (h.has('w') && h.has('l')) || h.has('wins') || h.has('record');
+  const hasRecord =
+    (h.has('w') && h.has('l')) || h.has('wins') || TEAM_STAT_ALIASES.record.some((alias) => h.has(alias));
 
   if (hasBatting || hasPitching) {
     const statKind: HistoricalStatKind =

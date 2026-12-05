@@ -235,6 +235,11 @@ describe('a standings export with a combined Record column', () => {
     expect(parseOne('naba_standings.csv', STANDINGS).category).toBe('team_stats');
   });
 
+  it('is recognized by any record header the importer maps', () => {
+    expect(parseOne('overall.csv', 'Team,Overall\nComets,10-5').category).toBe('team_stats');
+    expect(parseOne('wlt.csv', 'Team,WLT\nComets,10-5-1').category).toBe('team_stats');
+  });
+
   it('maps Record, Home, Away, Last 10 and the runs, and never Win %, GB or Streak', () => {
     expect(mappingFor(parseOne('naba_standings.csv', STANDINGS))).toEqual({
       Team: 'teamName',
