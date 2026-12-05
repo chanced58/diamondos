@@ -3,14 +3,16 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type {
   AnalyzeResult,
   ImportLeagueOption,
+  ImportPlayerPreview,
   PreviewResult,
 } from '@/lib/services/historical-import/historical-import';
 import { ImportWizardClient } from '../ImportWizardClient';
-import { analyzeImportAction, commitImportAction, previewImportAction } from '../actions';
+import { analyzeImportAction, commitImportAction, previewImportAction, previewImportPlayersAction } from '../actions';
 
 jest.mock('../actions', () => ({
   analyzeImportAction: jest.fn(),
   previewImportAction: jest.fn(),
+  previewImportPlayersAction: jest.fn(),
   commitImportAction: jest.fn(),
   rollbackImportAction: jest.fn(),
 }));
@@ -24,6 +26,9 @@ jest.mock('next/link', () => ({
 
 const LEAGUE_ID = '22222222-2222-4222-8222-222222222222';
 const TEAM_ID = '44444444-4444-4444-8444-444444444444';
+const HISTORICAL_ID = '55555555-5555-4555-8555-555555555555';
+const PLAYER_ID = '66666666-6666-4666-8666-666666666666';
+const GRACE_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 const leagues: ImportLeagueOption[] = [
   { id: LEAGUE_ID, name: 'Valley MSBL', setupComplete: true },
@@ -59,6 +64,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
         teamRows: 0,
         marked: false,
         suggestion: { kind: 'team', teamId: TEAM_ID },
+        suggestionReason: 'same_name',
       },
       {
         key: 'rockets',
@@ -67,17 +73,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
         teamRows: 0,
         marked: true,
         suggestion: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
-      },
-    ],
-    players: [
-      {
-        externalPlayerId: 'syn:ada lovelace@comets',
-        playerName: 'Ada Lovelace',
-        jerseyNumber: 5,
-        sourceTeam: 'Comets',
-        hasBatting: true,
-        hasPitching: false,
-        suggestion: null,
+        suggestionReason: 'none',
       },
     ],
     issues: [],
@@ -93,6 +89,34 @@ function preview(alreadyImportedLines = 0): PreviewResult {
   };
 }
 
+function playersPreview(): ImportPlayerPreview[] {
+  return [
+    {
+      externalPlayerId: 'syn:ada lovelace@comets',
+      playerName: 'Ada Lovelace',
+      jerseyNumber: 5,
+      sourceTeam: 'Comets',
+      hasBatting: true,
+      hasPitching: false,
+      options: [
+        { playerId: PLAYER_ID, label: 'Ada Lovelace #5 (roster)' },
+        { playerId: GRACE_ID, label: 'Grace Hopper' },
+      ],
+      suggestion: { playerId: PLAYER_ID, reason: 'same_name' },
+    },
+    {
+      externalPlayerId: 'syn:zed@rockets',
+      playerName: 'Zed',
+      jerseyNumber: null,
+      sourceTeam: 'Rockets',
+      hasBatting: true,
+      hasPitching: false,
+      options: [],
+      suggestion: null,
+    },
+  ];
+}
+
 function renderWizard(overrides: Partial<React.ComponentProps<typeof ImportWizardClient>> = {}) {
   return render(
     <ImportWizardClient
@@ -100,7 +124,7 @@ function renderWizard(overrides: Partial<React.ComponentProps<typeof ImportWizar
       leagueName="Valley MSBL"
       leagues={leagues}
       basePath="/admin/imports"
-      teams={[{ id: TEAM_ID, name: 'Comets' }]}
+      teams={[{ id: TEAM_ID, name: 'Comets', kind: 'team' }]}
       historicalTeams={[]}
       batches={[]}
       setupComplete
@@ -117,10 +141,14 @@ function chooseFiles(name = 'MSBL_Summer_2009_Batting_Stats.csv') {
 }
 
 /** Upload, map and preview, landing on the Teams step. */
-async function reachTeams(previewResult = preview()) {
+async function reachTeams(
+  previewResult = preview(),
+  overrides: Partial<React.ComponentProps<typeof ImportWizardClient>> = {},
+) {
   jest.mocked(analyzeImportAction).mockResolvedValue({ ok: true, data: analysis });
   jest.mocked(previewImportAction).mockResolvedValue({ ok: true, data: previewResult });
-  renderWizard();
+  jest.mocked(previewImportPlayersAction).mockResolvedValue({ ok: true, data: { players: playersPreview() } });
+  renderWizard(overrides);
   chooseFiles();
   fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
@@ -193,39 +221,97 @@ describe('ImportWizardClient league and season', () => {
 });
 
 describe('ImportWizardClient players', () => {
-  it('lets the admin pick either of two league players who match equally well', async () => {
-    const OTHER = '77777777-7777-4777-8777-777777777777';
-    const tied = preview();
-    tied.players[0].suggestion = {
-      playerId: TEAM_ID,
-      playerName: 'Ada Lovelace #5, born 1990-04-02',
-      reasons: ['same name', 'another league player matches as well'],
-      classification: 'suggest',
-      alternatives: [{ playerId: OTHER, playerName: 'Ada Lovelace #5, born 1992-11-30' }],
-    };
-    jest.mocked(commitImportAction).mockResolvedValue({
-      ok: true,
-      data: { playerLines: 1, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1 },
-    });
-    await reachTeams(tied);
+  async function reachPlayers() {
+    await reachTeams();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    return (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
+  }
 
-    const select = (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
-    expect(select.value).toBe('history_only');
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      'Match Ada Lovelace #5, born 1990-04-02 (same name, another league player matches as well)',
-      'Match Ada Lovelace #5, born 1992-11-30 (same name, another league player matches as well)',
-      'History only',
+  it('builds the players from the confirmed teams', async () => {
+    await reachPlayers();
+    expect(jest.mocked(previewImportPlayersAction).mock.calls[0][0]).toMatchObject({
+      leagueId: LEAGUE_ID,
+      seasonContext: { seasonYear: 2009, seasonLabel: 'Summer 2009' },
+      teamMap: [
+        { sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID }, confirmed: true },
+        { sourceTeamKey: 'rockets', target: { kind: 'new_historical', name: 'Rockets', abbreviation: null }, confirmed: true },
+      ],
+    });
+  });
+
+  it("offers the team's players and (new), defaulting to the suggestion", async () => {
+    const ada = await reachPlayers();
+    expect(Array.from(ada.options).map((o) => o.textContent)).toEqual([
+      'Match Ada Lovelace #5 (roster)',
+      'Match Grace Hopper',
+      '(new)',
     ]);
-    fireEvent.change(select, { target: { value: OTHER } });
+    expect(ada.value).toBe(PLAYER_ID);
+    expect(screen.getByText('Same name, check it')).toBeTruthy();
+
+    const zed = screen.getByLabelText('What to do with Zed') as HTMLSelectElement;
+    expect(Array.from(zed.options).map((o) => o.textContent)).toEqual(['(new)']);
+    expect(zed.value).toBe('new');
+  });
+
+  it('sends matches and new players on import, and says how many were created', async () => {
+    jest.mocked(commitImportAction).mockResolvedValue({
+      ok: true,
+      data: { playerLines: 2, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 1 },
+    });
+    const ada = await reachPlayers();
+    fireEvent.change(ada, { target: { value: GRACE_ID } });
+    expect(screen.queryByText('Same name, check it')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
 
     await waitFor(() => expect(commitImportAction).toHaveBeenCalled());
     expect(jest.mocked(commitImportAction).mock.calls[0][0].reconciliation).toEqual([
-      { action: 'match', externalPlayerId: 'syn:ada lovelace@comets', playerId: OTHER },
+      { action: 'match', externalPlayerId: 'syn:ada lovelace@comets', playerId: GRACE_ID },
+      { action: 'create', externalPlayerId: 'syn:zed@rockets' },
     ]);
+    expect(await screen.findByText('1 new players created')).toBeTruthy();
+  });
+
+  it('locks the teams while their players load', async () => {
+    await reachTeams();
+    let finish: (value: Awaited<ReturnType<typeof previewImportPlayersAction>>) => void = () => undefined;
+    jest.mocked(previewImportPlayersAction).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect((screen.getByLabelText('Rockets') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getAllByLabelText('Confirmed')[0] as HTMLInputElement).disabled).toBe(true);
+
+    finish({ ok: true, data: { players: playersPreview() } });
+    expect(await screen.findByLabelText('What to do with Ada Lovelace')).toBeTruthy();
+  });
+
+  it('keeps the player choices when the admin goes back and changes no team', async () => {
+    const ada = await reachPlayers();
+    fireEvent.change(ada, { target: { value: 'new' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+
+    const again = (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
+    expect(again.value).toBe('new');
+    expect(previewImportPlayersAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('rebuilds the players after going back and changing a team', async () => {
+    const ada = await reachPlayers();
+    fireEvent.change(ada, { target: { value: 'new' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.change(await screen.findByLabelText('Rockets'), { target: { value: `team:${TEAM_ID}` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const again = (await screen.findByLabelText('What to do with Ada Lovelace')) as HTMLSelectElement;
+    expect(previewImportPlayersAction).toHaveBeenCalledTimes(2);
+    expect(again.value).toBe(PLAYER_ID);
   });
 });
 
@@ -268,10 +354,43 @@ describe('ImportWizardClient team confirmation', () => {
     expect(screen.getAllByText('Already in this league')).toHaveLength(2);
   });
 
+  it('says why each team was suggested, until the admin changes it', async () => {
+    const p = preview();
+    p.sourceTeams[0] = { ...p.sourceTeams[0], suggestionReason: 'earlier_import' };
+    await reachTeams(p);
+    expect(screen.getByText('Matched by an earlier import')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Comets'), { target: { value: 'new' } });
+    expect(screen.queryByText('Matched by an earlier import')).toBeNull();
+  });
+
+  it('asks the admin to check a similar-name suggestion', async () => {
+    const p = preview();
+    p.sourceTeams[0] = { ...p.sourceTeams[0], suggestionReason: 'similar_name' };
+    await reachTeams(p);
+    expect(screen.getByText('Similar name, check it')).toBeTruthy();
+  });
+
+  it('offers a league-owned opponent team as a team in this league', async () => {
+    const member = '99999999-9999-4999-8999-999999999999';
+    await reachTeams(preview(), {
+      teams: [
+        { id: TEAM_ID, name: 'Comets', kind: 'team' },
+        { id: member, name: 'Rockets', kind: 'opponent' },
+      ],
+      historicalTeams: [{ id: HISTORICAL_ID, name: 'Old Comets', kind: 'opponent' }],
+    });
+
+    fireEvent.change(screen.getByLabelText('Rockets'), { target: { value: `opponent:${member}` } });
+    expect(screen.getAllByText('Already in this league')).toHaveLength(2);
+    expect(document.querySelector('optgroup[label="Historical teams (no longer in the league)"]')).toBeTruthy();
+    expect(screen.getAllByRole('option', { name: 'New historical team (no longer in the league)…' })).toHaveLength(2);
+  });
+
   it('commits the confirmed teams with the league and season, and shows them on the review', async () => {
     jest.mocked(commitImportAction).mockResolvedValue({
       ok: true,
-      data: { playerLines: 1, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 1 },
+      data: { playerLines: 1, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 0 },
     });
     await reachTeams(preview(12));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
