@@ -274,6 +274,22 @@ describe('ImportWizardClient players', () => {
     expect(await screen.findByText('1 new players created')).toBeTruthy();
   });
 
+  it('locks the teams while their players load', async () => {
+    await reachTeams();
+    let finish: (value: Awaited<ReturnType<typeof previewImportPlayersAction>>) => void = () => undefined;
+    jest.mocked(previewImportPlayersAction).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect((screen.getByLabelText('Rockets') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getAllByLabelText('Confirmed')[0] as HTMLInputElement).disabled).toBe(true);
+
+    finish({ ok: true, data: { players: playersPreview() } });
+    expect(await screen.findByLabelText('What to do with Ada Lovelace')).toBeTruthy();
+  });
+
   it('rebuilds the players after going back and changing a team', async () => {
     const ada = await reachPlayers();
     fireEvent.change(ada, { target: { value: 'new' } });

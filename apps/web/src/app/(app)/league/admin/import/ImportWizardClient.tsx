@@ -530,6 +530,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
           }
           onBack={() => setStep('columns')}
           onNext={loadPlayers}
+          busy={busy}
         />
       )}
 
@@ -979,6 +980,8 @@ function TeamsStep(props: {
   onConfirmAll: () => void;
   onBack: () => void;
   onNext: () => void;
+  /** While the players load, the teams they were built from can't change. */
+  busy: boolean;
 }): JSX.Element {
   const idPrefix = useId();
   function choose(source: SourceTeamPreview, value: string) {
@@ -1044,6 +1047,7 @@ function TeamsStep(props: {
                       id={selectId}
                       value={targetValue(target)}
                       onChange={(e) => choose(source, e.target.value)}
+                      disabled={props.busy}
                       className="flex-1 text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white"
                     >
                       {props.teams.length > 0 && (
@@ -1071,6 +1075,7 @@ function TeamsStep(props: {
                         aria-label={`Name for the new historical team for ${source.name || 'rows with no team'}`}
                         value={target.name}
                         maxLength={100}
+                        disabled={props.busy}
                         onChange={(e) => props.onTarget(source.key, { ...target, name: e.target.value })}
                         className="flex-1 text-sm border border-gray-300 rounded-lg px-3 py-2"
                       />
@@ -1081,7 +1086,7 @@ function TeamsStep(props: {
                       id={confirmId}
                       type="checkbox"
                       checked={props.confirmed[source.key] === true}
-                      disabled={target.kind === 'new_historical' && !target.name.trim()}
+                      disabled={props.busy || (target.kind === 'new_historical' && !target.name.trim())}
                       onChange={(e) => props.onConfirm(source.key, e.target.checked)}
                     />
                     Confirmed
@@ -1093,6 +1098,7 @@ function TeamsStep(props: {
                     <button
                       type="button"
                       onClick={() => props.onTarget(source.key, sameName.target)}
+                      disabled={props.busy}
                       className="underline"
                     >
                       Use it instead
@@ -1108,7 +1114,7 @@ function TeamsStep(props: {
           <span className="text-gray-600">
             {confirmedCount} of {props.sourceTeams.length} confirmed
           </span>
-          <Button variant="ghost" onClick={props.onConfirmAll} disabled={unnamed || allConfirmed}>
+          <Button variant="ghost" onClick={props.onConfirmAll} disabled={props.busy || unnamed || allConfirmed}>
             Confirm all
           </Button>
         </div>
@@ -1116,7 +1122,8 @@ function TeamsStep(props: {
           onBack={props.onBack}
           onNext={props.onNext}
           nextLabel="Continue"
-          disabled={!allConfirmed || unnamed}
+          disabled={props.busy || !allConfirmed || unnamed}
+          backDisabled={props.busy}
         />
       </div>
     </Card>

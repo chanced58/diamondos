@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - No new table. Batches already save `mapping.teams` (`fn_commit_historical_import` writes `p_details->'mapping'`). One migration, `20261208000001_import_creates_players.sql`, for player creation only. Applied migrations are never edited.
-- Created players: `players` row, `team_id` null, `is_active` false, `is_guest_only` false, no `league_players`, no `player_team_memberships`; a `player_external_ids` link under the import's service (`<platform>:<league>`). A retry reuses it.
+- Created players: `players` row, `team_id` null, `is_active` false, `is_guest_only` false, no `league_players`, no `player_team_memberships`; a `player_external_ids` link under the import's service (`<platform>:<league>`), pointed at the new player. Within one commit a source player's lines share one new player; a later commit's (new) makes another, as the admin chose. The commit is one transaction, so a failed try leaves no player. The writer also accepts a player on the active roster of an active team of the league. (Revised after the final review.)
 - Player options per team destination: app team → its active `player_team_memberships` players plus players earlier imports of this league linked with that `team_id`; opponent-team member or historical team → players earlier imports linked with that `opponent_team_id`; new historical team → none.
 - Player default: earlier-import link (`player_external_ids`) when that player is offered; else exactly one offered player with the same first and last name (jersey breaks a tie); else (new). History only is no longer offered.
 - Prod is the only database: ask the user before applying the migration, apply it before merge, then set its `schema_migrations.version` to `20261208000001`.
@@ -32,7 +32,7 @@
 5. Rows with no team (key `''`, name `''`): never matched by memory or similarity. (Tasks 1 and 2 tests.)
 6. A commit retried after its first try created players: no second player for the same source player. (Task 5 pgTAP.)
 7. A matched player id that isn't among that player's team options (a crafted request, or a team changed after the players were built): refused before anything is written. (Task 6 test.)
-8. The same source player on two teams in one file (two `externalPlayerId`s, since the id includes the team): two options lists, two decisions, never merged. (Task 6 test.)
+8. The same source player on two teams in one file. A synthetic id (`syn:<name>@<team>`) differs per team, so two decisions; an explicit source PlayerID is the same person on both teams, so one decision offered both teams' players, checked against both at commit (`offeredPlayers`). (Task 6 test; revised after the final review.)
 
 ---
 
@@ -410,7 +410,7 @@ git commit -m "feat(shared): create decision and same-name player matcher for hi
 
 - [ ] **Step 1: Write the failing pgTAP cases** in `historical-import-portal.test.sql`, as the service role on a new previewed batch of League L (reuse the file's fixtures and style):
   1. Commit two rows for one new player (`newPlayer` true, same `externalPlayerId`, team T): `is(count of players named so, 1)`, the player has `team_id` null and `is_active` false, has no `league_players` and no `player_team_memberships` row, has a `player_external_ids` link under `home_team:<L>`, and both stat rows carry that `player_id`.
-  2. Commit the same row again on a second batch (a retry): still exactly one such player; the new stat row links to it.
+  2. Commit the same new row on a second batch: a second player is made, the earlier batch keeps its player, and the link names the new one. (Revised after review; a failed commit leaves no player because it is one transaction.)
   3. A row with `playerId` of a player in no league and not known to L's imports: `throws_ok(..., '22023')` (`PLAYER_NOT_IN_LEAGUE`).
   4. A row with `playerId` of the player created in case 1 (known only through its link): `lives_ok`.
   5. `newPlayer` true with no `externalPlayerId`: `throws_ok(..., '22023')`.
@@ -418,9 +418,9 @@ git commit -m "feat(shared): create decision and same-name player matcher for hi
 - [ ] **Step 2: Note how it fails.** pgTAP runs only in CI's `database` job (no local `psql`); the run on push shows the new cases failing until Step 3 lands in the same push — so write Step 3 before pushing and expect CI to pass.
 
 - [ ] **Step 3: Write the migration.**
-  - Before the stats loop: for each distinct `externalPlayerId` among rows with `newPlayer` true, take the `player_external_ids.player_id` under `v_service` if one exists (a retry, or an earlier import); otherwise insert a `players` row (`first_name`, `last_name`, `jersey_number`, `team_id` null, `is_active` false, `is_guest_only` false) and its `player_external_ids` row (`confidence 'coach_confirmed'`, `linked_by p_actor`), counting `v_created`. Keep the mapping in a temp table or a jsonb object keyed by external id. Missing `externalPlayerId` on a new row → `raise exception 'NEW_PLAYER_NEEDS_ID' using errcode = '22023'`.
+  - Before the stats loop: for each distinct `externalPlayerId` among rows with `newPlayer` true, always insert a `players` row (`first_name`, `last_name`, `jersey_number`, `team_id` null, `is_active` false, `is_guest_only` false) and upsert its `player_external_ids` row (`on conflict (service, external_id) do update`, `confidence 'coach_confirmed'`, `linked_by p_actor`), counting `v_created`. Keep the mapping in a temp table or a jsonb object keyed by external id. Missing `externalPlayerId` on a new row → `raise exception 'NEW_PLAYER_NEEDS_ID' using errcode = '22023'`.
   - In the loop: a `newPlayer` row takes its player from that mapping.
-  - Replace the `league_players` check: the player passes when in `league_players` for `v_league_id`, or linked in `player_external_ids` under `v_service`, or already on a `historical_player_game_stats` row of `v_league_id` from another batch. Same exception otherwise.
+  - Replace the `league_players` check: the player passes when in `league_players` for `v_league_id`, or on the active roster (`player_team_memberships`) of an active `league_members` team of `v_league_id`, or linked in `player_external_ids` under `v_service`, or already on a `historical_player_game_stats` row of `v_league_id` from another batch. Same exception otherwise.
   - Header comment: what changed and why (players created by an import stay out of the league's player lists; their history is the stat rows).
 
 - [ ] **Step 4: Verify**
@@ -460,7 +460,7 @@ git commit -m "feat(db): historical import creates player records for players ma
   3. `'offers nobody for a new historical team'` — Rockets → new_historical: Zed's options `[]`, suggestion `null`.
   4. `'offers players earlier imports put on a historical team'` — Rockets → `{ kind: 'opponent', opponentTeamId: HISTORICAL_ID }` (listed as historical): reads stats by `opponent_team_id`.
   5. `'refuses a team map pointing at a team the league does not offer'` → `invalid`.
-  6. `'keeps a player who appears on two teams as two players'` — Review Focus 8.
+  6. `'offers a source player on two teams every player of both teams, as one player'` — Review Focus 8: an explicit PlayerID on Comets and Rockets gets one row with both teams' players, and a match to the second team's player passes commit.
   In `describe('commitHistoricalImport')`:
   7. `'creates new players in the database call and reports how many'` — decision `{ action: 'create' }` for Zed → his row has `newPlayer: true, firstName: 'Zed', lastName: ''` (whatever the parser gives), `playerId: null`; result `playersCreated` from the rpc's `playersCreated`.
   8. `"refuses a match to a player who isn't offered for that player's team, writing nothing"` — replaces the existing "isn't in the league" test (Review Focus 7).
