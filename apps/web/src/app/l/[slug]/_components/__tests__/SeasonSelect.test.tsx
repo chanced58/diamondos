@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import { render, screen } from '@testing-library/react';
 import { SeasonSelect } from '../SeasonSelect';
-import { NotStartedNote } from '../NotStartedNote';
+import { NotStartedNote, notStartedNoteAfter } from '../NotStartedNote';
 
 const options = [
   { season: 'Fall 2026', imported: false, current: true },
@@ -48,5 +48,11 @@ describe('NotStartedNote', () => {
   it('should say only that the season has not started when nothing was played', () => {
     render(<NotStartedNote slug="metro" season="Fall 2026" latestPlayed={null} />);
     expect(screen.getByRole('status').textContent).toBe("Fall 2026 hasn't started yet.");
+  });
+
+  it('should sit after the standings, else the hero, else lead the page', () => {
+    expect(notStartedNoteAfter(['hero', 'standings', 'leaders'])).toBe('standings');
+    expect(notStartedNoteAfter(['hero', 'leaders'])).toBe('hero');
+    expect(notStartedNoteAfter(['leaders', 'recent'])).toBeNull();
   });
 });

@@ -8,18 +8,22 @@ export interface FakeDb {
   inserts: Array<{ table: string; rows: Row[] }>;
 }
 
+/** PostgREST's response cap: a read without `.range` returns at most this many rows. */
+const ROW_CAP = 1000;
+
 /**
  * A Supabase stand-in over in-memory tables: reads apply `eq`, `in` and
- * `range`; deletes and inserts are recorded, not applied.
+ * `range` (and the server's 1000-row cap); deletes and inserts are recorded,
+ * not applied. `rpc` answers from `rpcs`.
  */
-export function fakeDb(tables: Record<string, Row[]>): FakeDb {
+export function fakeDb(tables: Record<string, Row[]>, rpcs: Record<string, Row[]> = {}): FakeDb {
   const deletes: FakeDb['deletes'] = [];
   const inserts: FakeDb['inserts'] = [];
   const from = (table: string) => {
     let rows = [...(tables[table] ?? [])];
     let range: [number, number] | null = null;
     let deleting: { table: string; filters: Array<[string, unknown]> } | null = null;
-    const result = () => ({ data: range ? rows.slice(range[0], range[1] + 1) : rows, error: null });
+    const result = () => ({ data: range ? rows.slice(range[0], range[1] + 1) : rows.slice(0, ROW_CAP), error: null });
     const chain = {
       select: () => chain,
       order: () => chain,
@@ -50,5 +54,6 @@ export function fakeDb(tables: Record<string, Row[]>): FakeDb {
     };
     return chain;
   };
-  return { db: { from } as unknown as SupabaseClient, deletes, inserts };
+  const rpc = async (fn: string) => ({ data: rpcs[fn] ?? [], error: null });
+  return { db: { from, rpc } as unknown as SupabaseClient, deletes, inserts };
 }

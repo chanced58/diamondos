@@ -78,4 +78,15 @@ describe('LeagueSeasonCard', () => {
     expect(screen.getByText('Fall 2026')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it('should retry the season that failed, not a new choice', async () => {
+    mockStart.mockResolvedValue({ result: { season: 'Winter 2026', switched: [], notSwitched: [], failed: ['Bears'] } });
+    render(<LeagueSeasonCard leagueId={L} currentSeason="Fall 2026" canEdit />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start Winter 2026' }));
+    fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Summer' } });
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2027' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mockStart).toHaveBeenCalledTimes(2));
+    expect(mockStart).toHaveBeenLastCalledWith(L, 'Winter', 2026);
+  });
 });

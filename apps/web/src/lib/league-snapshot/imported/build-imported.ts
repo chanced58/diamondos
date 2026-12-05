@@ -24,6 +24,9 @@ export interface ImportedPlayerLine {
   subject: ImportedSubject;
   playerName: string;
   gameDate: string | null;
+  /** The game a per-game row is for (the source's game id, else its date); null for a season line. */
+  gameKey: string | null;
+  isSeasonSummary: boolean;
   gamesPlayed: number;
   /** Null when the row has no batting columns (likewise pitching and fielding). */
   batting: BattingCounts | null;
@@ -36,6 +39,8 @@ export interface ImportedTeamLine {
   batchId: string;
   committedAt: string;
   subject: ImportedSubject;
+  gameKey: string | null;
+  isSeasonSummary: boolean;
   wins: number;
   losses: number;
   ties: number;
@@ -66,19 +71,47 @@ function isOpponent(subject: ImportedSubject): boolean {
   return !('teamId' in subject);
 }
 
+interface BatchedRow {
+  batchId: string;
+  committedAt: string;
+  gameKey: string | null;
+  isSeasonSummary: boolean;
+}
+
 /**
- * Keep, per key, only the rows of the newest committed batch. Importing a
- * season twice adds a second copy of its rows, so summing every batch would
- * double the stats.
+ * The rows that count, per key (a player's or team's lines of one kind).
+ * When the newest batch has a season line, it replaces every earlier batch.
+ * Otherwise the batches' game rows add up, one copy of each game (the
+ * newest): a season imported in parts keeps every part, and a game imported
+ * twice counts once. Game rows with no game id or date can't be matched
+ * across batches, so only the newest batch's count.
  */
-function newestBatchRows<T extends { batchId: string; committedAt: string }>(rows: T[], keyOf: (row: T) => string): T[] {
-  const newest = new Map<string, { batchId: string; committedAt: string }>();
-  for (const row of rows) {
-    const key = keyOf(row);
-    const current = newest.get(key);
-    if (!current || row.committedAt > current.committedAt) newest.set(key, row);
+function rowsThatCount<T extends BatchedRow>(rows: T[], keyOf: (row: T) => string): T[] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+
+  const kept: T[] = [];
+  for (const group of groups.values()) {
+    const newest = group.reduce((a, b) => (b.committedAt > a.committedAt ? b : a));
+    const newestRows = group.filter((row) => row.batchId === newest.batchId);
+    if (newestRows.some((row) => row.isSeasonSummary)) {
+      kept.push(...newestRows);
+      continue;
+    }
+    const games = new Map<string, T>();
+    for (const row of group) {
+      if (row.isSeasonSummary || row.gameKey === null) continue;
+      const current = games.get(row.gameKey);
+      if (!current || row.committedAt > current.committedAt) games.set(row.gameKey, row);
+    }
+    const keptGames = new Set(games.values());
+    kept.push(
+      ...group.filter(
+        (row) => keptGames.has(row) || (!row.isSeasonSummary && row.gameKey === null && row.batchId === newest.batchId),
+      ),
+    );
   }
-  return rows.filter((row) => newest.get(keyOf(row))?.batchId === row.batchId);
+  return kept;
 }
 
 /** "Grace B. Hopper" → first "Grace B.", last "Hopper". */
@@ -139,7 +172,7 @@ export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSe
   const kept = new Map<Kind, ImportedPlayerLine[]>();
   for (const kind of KINDS) {
     const rows = withPlayer.filter((row) => row[kind] !== null);
-    kept.set(kind, newestBatchRows(rows, (row) => `${row.playerId}|${subjectId(row.subject)}`));
+    kept.set(kind, rowsThatCount(rows, (row) => `${row.playerId}|${subjectId(row.subject)}`));
   }
 
   // Group by player and team.
@@ -203,7 +236,7 @@ export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSe
 
   // Team records: newest batch per team, summed.
   const records = new Map<string, { subject: ImportedSubject; record: TeamRecord }>();
-  for (const row of newestBatchRows(input.teams, (r) => subjectId(r.subject))) {
+  for (const row of rowsThatCount(input.teams, (r) => subjectId(r.subject))) {
     const id = subjectId(row.subject);
     const entry = records.get(id) ?? {
       subject: row.subject,

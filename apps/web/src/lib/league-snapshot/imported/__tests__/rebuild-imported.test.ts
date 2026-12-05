@@ -15,6 +15,8 @@ function historyRow(over: Record<string, unknown>) {
     season_year: 2009,
     season_label: 'Summer 2009',
     game_date: null,
+    external_game_id: null,
+    is_season_summary: true,
     games_played: 10,
     bat_pa: 40,
     bat_ab: 36,
@@ -65,7 +67,45 @@ describe('rebuildImportedSeasonSnapshot', () => {
   });
 });
 
+describe('rebuildImportedSeasonSnapshot reads', () => {
+  it('should mask an opted-out player in a league with over 1000 registered players', async () => {
+    const data = tables();
+    data.league_players = [
+      ...Array.from({ length: 1000 }, (_, i) => ({ league_id: LEAGUE, player_id: `other-${i}`, public_opt_out: false })),
+      { league_id: LEAGUE, player_id: 'p1', public_opt_out: true },
+    ];
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
+    expect(players?.rows.every((row) => row.public_opt_out === true)).toBe(true);
+  });
+
+  it('should key game rows by the source game id so batches add up', async () => {
+    const data = tables();
+    data.import_batches.push({ id: 'second', league_id: LEAGUE, status: 'completed', committed_at: '2026-03-01T00:00:00Z' });
+    data.historical_player_game_stats = [
+      historyRow({ is_season_summary: false, games_played: 1, external_game_id: 'g1', game_date: '2009-06-01', bat_h: 1 }),
+      historyRow({ batch_id: 'second', is_season_summary: false, games_played: 1, external_game_id: 'g2', game_date: '2009-06-02', bat_h: 2 }),
+    ];
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    const players = fake.inserts.find((entry) => entry.table === 'league_player_stat_snapshot');
+    const season = players?.rows.find((row) => row.scope === 'season');
+    expect((season?.stats as Record<string, number>).hits).toBe(3);
+  });
+});
+
 describe('listImportedSeasons', () => {
+  it('should list a season that only has imported snapshot rows left, so an undo clears it', async () => {
+    const fake = fakeDb(tables(), {
+      league_snapshot_seasons: [
+        { season: 'Summer 2007', has_live_play: false, has_import: true },
+        { season: 'Spring 2026', has_live_play: true, has_import: false },
+      ],
+    });
+    expect((await listImportedSeasons(fake.db, LEAGUE)).sort()).toEqual(['Summer 2007', 'Summer 2008', 'Summer 2009']);
+  });
+
   it("should name each completed import's season", async () => {
     const fake = fakeDb(tables());
     expect((await listImportedSeasons(fake.db, LEAGUE)).sort()).toEqual(['Summer 2008', 'Summer 2009']);

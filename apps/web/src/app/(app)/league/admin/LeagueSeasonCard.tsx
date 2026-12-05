@@ -45,12 +45,15 @@ export function LeagueSeasonCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<StartLeagueSeasonResult | null>(null);
+  /** The season `result` is for, so Try again retries it even after the picker changed. */
+  const [submitted, setSubmitted] = useState<{ term: SeasonTerm; year: number } | null>(null);
 
   const name = seasonFor(choice.term, choice.year).name;
   const thisYear = new Date().getFullYear();
   const years = Array.from(new Set([thisYear - 1, thisYear, thisYear + 1, thisYear + 2, choice.year])).sort();
 
-  async function start(): Promise<void> {
+  async function start(target: { term: SeasonTerm; year: number }): Promise<void> {
+    const name = seasonFor(target.term, target.year).name;
     if (currentSeason && compareSeasonNames(name, currentSeason) > 0) {
       if (!window.confirm(`${name} is earlier than the current season ${currentSeason}. Make it current?`)) return;
     }
@@ -63,13 +66,14 @@ export function LeagueSeasonCard({
     }
     setBusy(true);
     setError(null);
-    const outcome = await startLeagueSeasonAction(leagueId, choice.term, choice.year);
+    const outcome = await startLeagueSeasonAction(leagueId, target.term, target.year);
     setBusy(false);
     if ('error' in outcome) {
       setError(outcome.error);
       return;
     }
     setResult(outcome.result);
+    setSubmitted(target);
     router.refresh();
   }
 
@@ -113,7 +117,7 @@ export function LeagueSeasonCard({
           </label>
           <button
             type="button"
-            onClick={start}
+            onClick={() => start(choice)}
             disabled={busy}
             className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
@@ -139,7 +143,7 @@ export function LeagueSeasonCard({
           {result.failed.length > 0 ? (
             <p>
               Couldn’t start it for {result.failed.join(', ')}.{' '}
-              <button type="button" onClick={start} disabled={busy} className="font-semibold text-brand-700 underline">
+              <button type="button" onClick={() => submitted && start(submitted)} disabled={busy} className="font-semibold text-brand-700 underline">
                 Try again
               </button>
             </p>

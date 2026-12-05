@@ -10,6 +10,8 @@ function line(over: Partial<ImportedPlayerLine>): ImportedPlayerLine {
     subject: { teamId: 't1' },
     playerName: 'Ada Lovelace',
     gameDate: null,
+    gameKey: null,
+    isSeasonSummary: true,
     gamesPlayed: 10,
     batting: null,
     pitching: null,
@@ -19,7 +21,7 @@ function line(over: Partial<ImportedPlayerLine>): ImportedPlayerLine {
 }
 
 function teamLine(over: Partial<ImportedTeamLine>): ImportedTeamLine {
-  return { ...OLDER, subject: { teamId: 't1' }, wins: 0, losses: 0, ties: 0, runsFor: 0, runsAgainst: 0, ...over };
+  return { ...OLDER, subject: { teamId: 't1' }, gameKey: null, isSeasonSummary: true, wins: 0, losses: 0, ties: 0, runsFor: 0, runsAgainst: 0, ...over };
 }
 
 function build(players: ImportedPlayerLine[], teams: ImportedTeamLine[] = [], statInnings = 7) {
@@ -62,8 +64,8 @@ describe('buildImportedSeasonSnapshot', () => {
 
   it('should write team and season scope rows for a player on two teams', () => {
     const snapshot = build([
-      line({ subject: { teamId: 't1' }, gameDate: '2009-06-01', batting: { pa: 4, ab: 4, h: 1 } }),
-      line({ subject: { teamId: 't2' }, gameDate: '2009-07-01', batting: { pa: 4, ab: 4, h: 2 } }),
+      line({ subject: { teamId: 't1' }, gameDate: '2009-06-01', gameKey: 'g1', isSeasonSummary: false, batting: { pa: 4, ab: 4, h: 1 } }),
+      line({ subject: { teamId: 't2' }, gameDate: '2009-07-01', gameKey: 'g2', isSeasonSummary: false, batting: { pa: 4, ab: 4, h: 2 } }),
     ]);
     expect(snapshot.players.filter((r) => r.scope === 'team')).toHaveLength(2);
     expect(seasonRow(snapshot)).toMatchObject({ team_id: 't2', team_name: 'Blues' });
@@ -107,5 +109,41 @@ describe('buildImportedSeasonSnapshot', () => {
   it('should name a player missing from the roster from the imported name', () => {
     const snapshot = build([line({ playerId: 'p9', playerName: 'Grace B. Hopper', batting: { pa: 1, ab: 1 } })]);
     expect(seasonRow(snapshot, 'p9')).toMatchObject({ first_name: 'Grace B.', last_name: 'Hopper', public_opt_out: false });
+  });
+
+  it('should add game rows from separate batches of one season', () => {
+    const game = (over: Partial<ImportedPlayerLine>) => line({ isSeasonSummary: false, gamesPlayed: 1, ...over });
+    const snapshot = build([
+      game({ ...OLDER, gameKey: 'g1', gameDate: '2009-06-01', batting: { pa: 4, ab: 4, h: 1 } }),
+      game({ ...NEWER, gameKey: 'g2', gameDate: '2009-06-02', batting: { pa: 4, ab: 4, h: 2 } }),
+    ]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(3);
+  });
+
+  it('should keep the newest copy of a game imported twice', () => {
+    const game = (over: Partial<ImportedPlayerLine>) => line({ isSeasonSummary: false, gamesPlayed: 1, gameKey: 'g1', ...over });
+    const snapshot = build([game({ ...OLDER, batting: { pa: 4, ab: 4, h: 1 } }), game({ ...NEWER, batting: { pa: 4, ab: 4, h: 2 } })]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(2);
+  });
+
+  it('should add team game records from separate batches', () => {
+    const game = (over: Partial<ImportedTeamLine>) => teamLine({ isSeasonSummary: false, ...over });
+    const snapshot = build([], [game({ ...OLDER, gameKey: 'g1', wins: 1 }), game({ ...NEWER, gameKey: 'g2', losses: 1 })]);
+    expect(snapshot.standings[0]).toMatchObject({ wins: 1, losses: 1 });
+  });
+
+  it("should compute a historical team's ERA from its pitchers' lines", () => {
+    const snapshot = build([line({ pitching: { ipOuts: 27, er: 3 } })]);
+    expect(snapshot.teamStats[0].stats.teamEra).toBe(2.33);
+  });
+
+  it("should count only the newest batch's undated game rows, every one of them", () => {
+    const game = (over: Partial<ImportedPlayerLine>) => line({ isSeasonSummary: false, gamesPlayed: 1, gameKey: null, ...over });
+    const snapshot = build([
+      game({ ...OLDER, batting: { pa: 4, ab: 4, h: 5 } }),
+      game({ ...NEWER, batting: { pa: 4, ab: 4, h: 1 } }),
+      game({ ...NEWER, batting: { pa: 4, ab: 4, h: 2 } }),
+    ]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(3);
   });
 });

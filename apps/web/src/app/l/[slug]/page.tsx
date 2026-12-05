@@ -11,7 +11,7 @@ import { LeadersSection } from './_components/LeadersSection';
 import { RecentUpcoming } from './_components/RecentUpcoming';
 import { Spotlights } from './_components/Spotlights';
 import { SeasonSelect } from './_components/SeasonSelect';
-import { NotStartedNote } from './_components/NotStartedNote';
+import { NotStartedNote, notStartedNoteAfter } from './_components/NotStartedNote';
 import type { SeasonOption } from '@/lib/league-home/season-view';
 
 export const dynamic = 'force-dynamic';
@@ -178,14 +178,16 @@ export default async function LeagueHomePage({
 
   return (
     <main className={`league-scheme-${data.theme.colorScheme} mx-auto max-w-5xl space-y-8 p-4 md:p-8`}>
-      {data.theme.sections.filter((s) => s.enabled).flatMap((s) => {
-        const node = sectionNode(s.id);
-        // The not-started note sits just above the standings, or first when they're hidden.
-        const noteHere = data.notStarted && (s.id === 'standings' || (!enabled.has('standings') && s.id === 'hero'));
-        return noteHere
-          ? [node, <NotStartedNote key="not-started" slug={params.slug} season={data.season} latestPlayed={data.notStarted!.latestPlayed} />]
-          : [node];
-      })}
+      {(() => {
+        const sections = data.theme.sections.filter((s) => s.enabled);
+        const note = data.notStarted ? (
+          <NotStartedNote key="not-started" slug={params.slug} season={data.season} latestPlayed={data.notStarted.latestPlayed} />
+        ) : null;
+        // The note follows the standings (else the hero), or leads the page when neither shows.
+        const after = notStartedNoteAfter(sections.map((s) => s.id));
+        const nodes = sections.flatMap((s) => (note && s.id === after ? [sectionNode(s.id), note] : [sectionNode(s.id)]));
+        return note && after === null ? [note, ...nodes] : nodes;
+      })()}
       <footer className="text-center">
         <a href={statsHref} className="text-sm font-semibold text-app-fg-muted hover:text-app-fg">
           League stats

@@ -25,3 +25,13 @@ export function NotStartedNote({
     </p>
   );
 }
+
+/**
+ * The enabled section the note follows: the standings, else the hero; null
+ * when neither shows, and the note then leads the page.
+ */
+export function notStartedNoteAfter(enabledSectionIds: readonly string[]): 'standings' | 'hero' | null {
+  if (enabledSectionIds.includes('standings')) return 'standings';
+  if (enabledSectionIds.includes('hero')) return 'hero';
+  return null;
+}

@@ -124,7 +124,18 @@ describe('startLeagueSeason', () => {
     });
     expect(await startLeagueSeason(db, 'u1', INPUT)).toMatchObject({ ok: true, data: { switched: ['Hawks', 'Owls'], failed: [] } });
     expect(writes(calls, 'seasons', 'insert')).toHaveLength(0);
-    expect(writes(calls, 'games', 'update')).toHaveLength(0);
+  });
+
+  it('should attach games on a retry after the season was created', async () => {
+    // The first run made the season but failed to attach its games.
+    const { db, calls } = leagueDb({
+      members: [{ team_id: 't1', name: 'Hawks' }],
+      seasons: [{ id: 's1', team_id: 't1', name: 'Fall 2026', is_active: false }],
+    });
+    await startLeagueSeason(db, 'u1', INPUT);
+    expect(writes(calls, 'games', 'update')).toEqual([
+      expect.objectContaining({ payload: { season_id: 's1' }, filters: expect.objectContaining({ team_id: 't1', 'season_id is': null }) }),
+    ]);
   });
 
   it("should leave a team in another league's current season and report it", async () => {

@@ -41,6 +41,12 @@ function countsOf<T>(row: Row, columns: Record<string, keyof T>): T | null {
   return any ? (counts as T) : null;
 }
 
+/** The game a per-game row is for: the source's game id, else its date; null for a season line. */
+function gameKeyOf(row: Row): string | null {
+  if (row.is_season_summary === true) return null;
+  return (row.external_game_id as string | null) ?? (row.game_date as string | null) ?? null;
+}
+
 function subjectOf(row: Row): ImportedSubject {
   return row.team_id ? { teamId: row.team_id as string } : { opponentTeamId: row.opponent_team_id as string };
 }
@@ -84,10 +90,13 @@ async function readByIds(
   ids: string[],
   leagueId: string,
   season: string,
+  scopeToLeague = false,
 ): Promise<Row[]> {
   const rows: Row[] = [];
   for (let i = 0; i < ids.length; i += ID_CHUNK) {
-    const { data, error } = await db.from(table).select(columns).in(column, ids.slice(i, i + ID_CHUNK));
+    let query = db.from(table).select(columns).in(column, ids.slice(i, i + ID_CHUNK));
+    if (scopeToLeague) query = query.eq('league_id', leagueId);
+    const { data, error } = await query;
     if (error) fail(`${table} read`, leagueId, season, error.message);
     rows.push(...((data ?? []) as unknown as Row[]));
   }
@@ -123,6 +132,8 @@ export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId
     subject: subjectOf(row),
     playerName: row.player_name as string,
     gameDate: (row.game_date as string | null) ?? null,
+    gameKey: gameKeyOf(row),
+    isSeasonSummary: row.is_season_summary === true,
     gamesPlayed: Number(row.games_played ?? 1),
     batting: countsOf<BattingCounts>(row, BATTING_COLUMNS),
     pitching: countsOf<PitchingCounts>(row, PITCHING_COLUMNS),
@@ -132,6 +143,8 @@ export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId
     batchId: row.batch_id as string,
     committedAt: batches.get(row.batch_id as string) ?? '',
     subject: subjectOf(row),
+    gameKey: gameKeyOf(row),
+    isSeasonSummary: row.is_season_summary === true,
     wins: Number(row.wins ?? 0),
     losses: Number(row.losses ?? 0),
     ties: Number(row.ties ?? 0),
@@ -149,10 +162,11 @@ export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId
     readByIds(db, 'opponent_teams', 'id, name', 'id', opponentIds, leagueId, season),
     db.from('league_members').select('team_id, opponent_team_id, division_id').eq('league_id', leagueId),
     readByIds(db, 'players', 'id, first_name, last_name', 'id', playerIds, leagueId, season),
-    db.from('league_players').select('player_id, public_opt_out').eq('league_id', leagueId),
+    // Only this season's players, in chunks: a league's whole registry can run
+    // past the server's row cap, and a missed opt-out would publish a name.
+    readByIds(db, 'league_players', 'player_id, public_opt_out', 'player_id', playerIds, leagueId, season, true),
   ]);
   if (members.error) fail('league_members read', leagueId, season, members.error.message);
-  if (optOuts.error) fail('league_players read', leagueId, season, optOuts.error.message);
 
   const divisionOf = new Map<string, string | null>();
   for (const m of (members.data ?? []) as Row[]) {
@@ -163,7 +177,7 @@ export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId
   for (const t of [...teamNames, ...opponentNames]) {
     teamInfo.set(t.id as string, { name: t.name as string, divisionId: divisionOf.get(t.id as string) ?? null });
   }
-  const optOut = new Map(((optOuts.data ?? []) as Row[]).map((o) => [o.player_id as string, o.public_opt_out === true]));
+  const optOut = new Map(optOuts.map((o) => [o.player_id as string, o.public_opt_out === true]));
   const playerInfo = new Map(
     playerNames.map((p) => [
       p.id as string,
@@ -175,7 +189,11 @@ export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId
   await replaceLeagueSeasonSnapshot(db, leagueId, season, snapshot, 'import');
 }
 
-/** The names of every season the league's completed imports cover. */
+/**
+ * Every imported season to rebuild: the seasons the league's completed
+ * imports cover, plus any that still have imported snapshot rows (an undone
+ * season's), so its rebuild clears them.
+ */
 export async function listImportedSeasons(db: SupabaseClient, leagueId: string): Promise<string[]> {
   const batches = await completedBatches(db, leagueId, '*');
   const batchIds = [...batches.keys()];
@@ -183,7 +201,11 @@ export async function listImportedSeasons(db: SupabaseClient, leagueId: string):
     historyRows(db, 'historical_player_game_stats', batchIds, leagueId, '*', 'id, season_year, season_label'),
     historyRows(db, 'historical_team_game_stats', batchIds, leagueId, '*', 'id, season_year, season_label'),
   ]);
-  const names = new Set<string>();
+  const { data: snapshotSeasons, error } = await db.rpc('league_snapshot_seasons', { p_league_id: leagueId });
+  if (error) fail('league_snapshot_seasons read', leagueId, '*', error.message);
+  const names = new Set<string>(
+    ((snapshotSeasons ?? []) as Array<{ season: string; has_import: boolean }>).flatMap((row) => (row.has_import ? [row.season] : [])),
+  );
   for (const row of [...playerRows, ...teamRows]) {
     names.add(importedSeasonName(row.season_label as string | null, Number(row.season_year)));
   }

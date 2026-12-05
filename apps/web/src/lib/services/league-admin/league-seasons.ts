@@ -107,7 +107,9 @@ export async function startLeagueSeason(
     try {
       const existing = seasons.find((season) => season.team_id === team.teamId && season.name === name);
       const seasonId = existing?.id ?? (await ensureTeamSeason(db, team.teamId, name, startDate));
-      if (!existing) await attachDatedGames(db, team.teamId, seasonId, startDate, endDate);
+      // Every run, not only when the season is new: it touches only games in
+      // its dates with no season, so a retry finishes what a failed run left.
+      await attachDatedGames(db, team.teamId, seasonId, startDate, endDate);
 
       const active = seasons.find((season) => season.team_id === team.teamId && season.is_active);
       const holdingLeague = active?.name === name ? null : otherLeagueHolding(team.teamId, active?.name ?? null, memberships, leagueId);
