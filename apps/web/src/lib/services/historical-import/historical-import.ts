@@ -32,7 +32,11 @@ import {
   type SubjectTeam,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
-import { completedSeasonBatchIds, rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
+import {
+  completedSeasonBatchIds,
+  rebuildImportedSeasonSnapshot,
+  seasonFromRows,
+} from '@/lib/league-snapshot/imported/rebuild-imported';
 import { readAllPages } from '@/lib/league-snapshot/scheduled/load-inputs';
 import { ambiguousGameCount, idlessGameDates } from './ambiguous-games';
 import { loadLeagueStatInnings } from '@/lib/stats/stat-innings';
@@ -1380,6 +1384,21 @@ export async function rollbackHistoricalImport(
     return serviceError('conflict', 'Only a completed import can be undone.');
   }
 
+  // The season to rebuild after the undo: the one the commit saved, else read
+  // off the batch's rows now, before the undo deletes them.
+  const savedSeason = seasonContextSchema.safeParse((batchResult.data.mapping as { season?: unknown } | null)?.season);
+  let season: string | null = savedSeason.success
+    ? importedSeasonName(savedSeason.data.seasonLabel, savedSeason.data.seasonYear)
+    : null;
+  if (!season) {
+    try {
+      season = await seasonFromRows(db, batchId, leagueId);
+    } catch (err) {
+      // The undo goes ahead; the scheduled rebuild clears the season's rows.
+      console.error(`[historical-import] season read before undo failed batch=${batchId}:`, err);
+    }
+  }
+
   const { error } = await db.rpc('fn_rollback_import_batch', { p_batch_id: batchId, p_actor: actorUserId });
   if (error) {
     reportError('service.failed', error, {
@@ -1389,11 +1408,6 @@ export async function rollbackHistoricalImport(
     return pgErrorResult(error.message);
   }
 
-  // Batches committed before the season was saved on them have none: the
-  // scheduled rebuild covers those.
-  const season = seasonContextSchema.safeParse((batchResult.data.mapping as { season?: unknown } | null)?.season);
-  if (season.success) {
-    await rebuildImportedSeason(db, leagueId, importedSeasonName(season.data.seasonLabel, season.data.seasonYear), batchId);
-  }
+  if (season) await rebuildImportedSeason(db, leagueId, season, batchId);
   return serviceOk(null);
 }

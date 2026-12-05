@@ -68,7 +68,7 @@ interface CompletedBatch {
 }
 
 /** A batch committed before its season was saved on it: read the season off one of its rows. */
-async function seasonFromRows(db: SupabaseClient, batchId: string, leagueId: string): Promise<string | null> {
+export async function seasonFromRows(db: SupabaseClient, batchId: string, leagueId: string): Promise<string | null> {
   for (const table of ['historical_player_game_stats', 'historical_team_game_stats']) {
     const { data, error } = await db.from(table).select('season_year, season_label').eq('batch_id', batchId).limit(1);
     if (error) fail(`${table} season read`, leagueId, '*', error.message);

@@ -1067,6 +1067,16 @@ describe('rollbackHistoricalImport', () => {
     expect(rebuildImportedSeasonSnapshot).toHaveBeenCalledWith(db, LEAGUE_ID, 'Summer 2009');
   });
 
+  it('should rebuild the season after an undo of an import committed before seasons were saved on it', async () => {
+    const { db } = importDb({
+      ...leagueResults({ ...BATCH, status: 'completed', mapping: {} }),
+      // Read before the undo deletes the rows.
+      'historical_player_game_stats.select': { data: [{ season_year: 2009, season_label: 'Summer' }] },
+    });
+    await rollbackHistoricalImport(db, ACTOR, { batchId: BATCH_ID, leagueId: LEAGUE_ID });
+    expect(rebuildImportedSeasonSnapshot).toHaveBeenCalledWith(db, LEAGUE_ID, 'Summer 2009');
+  });
+
   it('refuses an import that is not completed', async () => {
     const { db, rpc } = importDb(leagueResults());
     await expect(rollbackHistoricalImport(db, ACTOR, { batchId: BATCH_ID, leagueId: LEAGUE_ID })).resolves.toMatchObject({
