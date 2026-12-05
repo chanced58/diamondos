@@ -5,6 +5,7 @@ import {
   analyzeHistoricalImport,
   commitHistoricalImport,
   listImportLeagues,
+  loadImportPortal,
   previewHistoricalImport,
   rollbackHistoricalImport,
 } from '../historical-import';
@@ -18,6 +19,8 @@ const TEAM_ID = '44444444-4444-4444-8444-444444444444';
 const HISTORICAL_ID = '55555555-5555-4555-8555-555555555555';
 const PLAYER_ID = '66666666-6666-4666-8666-666666666666';
 const OTHER_PLAYER_ID = '77777777-7777-4777-8777-777777777777';
+const MEMBER_OPPONENT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const ROSTER_RECORD_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 const BATTING = [
   'No,Name,Team,G,PA,AB,R,H,2B,3B,HR,RBI,HBP,BB,SO,SacB,SacF,SB,CS,AVG,OBP,SLG,OPS',
@@ -240,13 +243,17 @@ describe('analyzeHistoricalImport', () => {
 });
 
 /** Results for preview and commit: the batch, the league's teams and players. */
-function leagueResults(batch: Record<string, unknown> = BATCH) {
+function leagueResults(batch: Record<string, unknown> = BATCH, earlierBatches: unknown[] = []) {
   return {
     ...accessResults('platform'),
-    'import_batches.select': { data: batch },
+    // The batch itself, or (status = completed) earlier imports' saved team choices.
+    'import_batches.select': (call: FakeCall): FakeResult =>
+      call.filters.status === 'completed' ? { data: earlierBatches } : { data: batch },
     'import_batches.update': { data: [{ id: BATCH_ID }] },
-    'league_members.select': { data: [{ team_id: TEAM_ID, teams: { id: TEAM_ID, name: 'Comets' } }] },
-    'opponent_teams.select': { data: [] },
+    'league_members.select': {
+      data: [{ team_id: TEAM_ID, opponent_team_id: null, teams: { id: TEAM_ID, name: 'Comets' }, opponent_teams: null }],
+    } as FakeResult,
+    'opponent_teams.select': { data: [] } as FakeResult,
     'league_players.select': {
       data: [{ player_id: PLAYER_ID, players: { id: PLAYER_ID, first_name: 'Ada', last_name: 'Lovelace', jersey_number: 5, date_of_birth: null } }],
     },
@@ -432,6 +439,126 @@ describe('previewHistoricalImport', () => {
   });
 });
 
+describe('previewHistoricalImport team suggestions', () => {
+  const preview = (results: ReturnType<typeof leagueResults>) =>
+    previewHistoricalImport(importDb(results).db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...MAPPED,
+      mappings: mappingsFor(),
+      seasonContext: SEASON,
+    });
+  const suggestions = (r: Awaited<ReturnType<typeof preview>>) =>
+    r.ok ? r.data.sourceTeams.map((t) => [t.name, t.suggestion, t.suggestionReason]) : r;
+  const historical = (id: string, name: string) => ({
+    data: [{ id, name, is_historical: true, linked_team_id: null }],
+  });
+
+  it('says a same-name match is the same name, and a new historical team has no reason', async () => {
+    expect(suggestions(await preview(leagueResults()))).toEqual([
+      ['Comets', { kind: 'team', teamId: TEAM_ID }, 'same_name'],
+      ['Rockets', { kind: 'new_historical', name: 'Rockets', abbreviation: null }, 'none'],
+    ]);
+  });
+
+  it('suggests what the newest earlier import chose, ahead of the same name', async () => {
+    const earlier = [
+      { mapping: { teams: [{ sourceTeamKey: 'comets', target: { kind: 'opponent', opponentTeamId: HISTORICAL_ID } }] } },
+      { mapping: { teams: [{ sourceTeamKey: 'comets', target: { kind: 'team', teamId: TEAM_ID } }] } },
+    ];
+    const results = leagueResults(BATCH, earlier);
+    results['opponent_teams.select'] = historical(HISTORICAL_ID, 'Old Comets');
+    expect(suggestions(await preview(results))[0]).toEqual([
+      'Comets',
+      { kind: 'opponent', opponentTeamId: HISTORICAL_ID },
+      'earlier_import',
+    ]);
+  });
+
+  it('skips a remembered team that is no longer offered', async () => {
+    const gone = '88888888-8888-4888-8888-888888888888';
+    const earlier = [{ mapping: { teams: [{ sourceTeamKey: 'comets', target: { kind: 'team', teamId: gone } }] } }];
+    expect(suggestions(await preview(leagueResults(BATCH, earlier)))[0]).toEqual([
+      'Comets',
+      { kind: 'team', teamId: TEAM_ID },
+      'same_name',
+    ]);
+  });
+
+  it('turns a remembered new historical team into the historical team it created', async () => {
+    const earlier = [
+      { mapping: { teams: [{ sourceTeamKey: 'rockets', target: { kind: 'new_historical', name: 'Rockford Rockets' } }] } },
+    ];
+    const results = leagueResults(BATCH, earlier);
+    results['opponent_teams.select'] = historical(HISTORICAL_ID, 'Rockford Rockets');
+    expect(suggestions(await preview(results))[1]).toEqual([
+      'Rockets',
+      { kind: 'opponent', opponentTeamId: HISTORICAL_ID },
+      'earlier_import',
+    ]);
+  });
+
+  it('ignores saved choices it cannot read and goes on without them', async () => {
+    const earlier = [{ mapping: { teams: [{ sourceTeamKey: 'comets', target: { kind: 'team', teamId: 'not-a-uuid' } }] } }, { mapping: null }];
+    expect(suggestions(await preview(leagueResults(BATCH, earlier)))[0]).toEqual([
+      'Comets',
+      { kind: 'team', teamId: TEAM_ID },
+      'same_name',
+    ]);
+  });
+
+  it('suggests one clearly similar team', async () => {
+    const results = leagueResults();
+    results['league_members.select'] = {
+      data: [{ team_id: TEAM_ID, opponent_team_id: null, teams: { id: TEAM_ID, name: 'Valley Comets' }, opponent_teams: null }],
+    };
+    expect(suggestions(await preview(results))[0]).toEqual(['Comets', { kind: 'team', teamId: TEAM_ID }, 'similar_name']);
+  });
+
+  it('lists opponent-team members as league teams and leaves roster records out', async () => {
+    const results = leagueResults();
+    results['league_members.select'] = {
+      data: [
+        { team_id: TEAM_ID, opponent_team_id: null, teams: { id: TEAM_ID, name: 'Comets' }, opponent_teams: null },
+        {
+          team_id: null,
+          opponent_team_id: MEMBER_OPPONENT_ID,
+          teams: null,
+          opponent_teams: { id: MEMBER_OPPONENT_ID, name: 'Rockets' },
+        },
+      ],
+    };
+    results['opponent_teams.select'] = {
+      data: [
+        { id: MEMBER_OPPONENT_ID, name: 'Rockets', is_historical: false, linked_team_id: null },
+        { id: ROSTER_RECORD_ID, name: 'Comets', is_historical: false, linked_team_id: TEAM_ID },
+      ],
+    };
+    expect(suggestions(await preview(results))[1]).toEqual([
+      'Rockets',
+      { kind: 'opponent', opponentTeamId: MEMBER_OPPONENT_ID },
+      'same_name',
+    ]);
+  });
+});
+
+describe('loadImportPortal team lists', () => {
+  it('offers league members, then only real historical teams', async () => {
+    const results = leagueResults();
+    results['opponent_teams.select'] = {
+      data: [
+        { id: HISTORICAL_ID, name: 'Old Comets', is_historical: true, linked_team_id: null },
+        { id: ROSTER_RECORD_ID, name: 'Comets', is_historical: false, linked_team_id: TEAM_ID },
+      ],
+    };
+    const result = await loadImportPortal(importDb({ ...results, 'import_batches.select': { data: [] } }).db, ACTOR, LEAGUE_ID);
+    expect(result.ok && [result.data.teams, result.data.historicalTeams]).toEqual([
+      [{ id: TEAM_ID, name: 'Comets', kind: 'team' }],
+      [{ id: HISTORICAL_ID, name: 'Old Comets', kind: 'opponent' }],
+    ]);
+  });
+});
+
 describe('commitHistoricalImport', () => {
   const teamMap = [
     { sourceTeamKey: 'comets', target: { kind: 'team' as const, teamId: TEAM_ID }, confirmed: true as const },
@@ -498,6 +625,37 @@ describe('commitHistoricalImport', () => {
       counts: { players_matched: 1, historical_teams_created: 1 },
     });
     expect(removed).toEqual([[`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`, `${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]]);
+  });
+
+  it('creates a new historical team rather than reuse a roster record of the same name', async () => {
+    const results = leagueResults();
+    results['opponent_teams.select'] = {
+      data: [{ id: ROSTER_RECORD_ID, name: 'Rockets', is_historical: false, linked_team_id: TEAM_ID }],
+    };
+    const { db, rpcCall } = importDb(results, {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 1, teamLines: 0 } },
+    });
+
+    const result = await commitHistoricalImport(db, ACTOR, commitInput);
+
+    expect(result.ok).toBe(true);
+    expect(rpcCall('fn_create_historical_opponent_team')).toMatchObject({ p_name: 'Rockets' });
+  });
+
+  it('refuses a roster record as a destination', async () => {
+    const results = leagueResults();
+    results['opponent_teams.select'] = {
+      data: [{ id: ROSTER_RECORD_ID, name: 'Comets', is_historical: false, linked_team_id: TEAM_ID }],
+    };
+    const { db, rpcCall } = importDb(results);
+    const input = {
+      ...commitInput,
+      teamMap: [{ ...teamMap[0], target: { kind: 'opponent' as const, opponentTeamId: ROSTER_RECORD_ID } }, teamMap[1]],
+    };
+
+    expect(await commitHistoricalImport(db, ACTOR, input)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(rpcCall('fn_commit_historical_import')).toBeUndefined();
   });
 
   it('refuses a team the admin has not confirmed, writing nothing', async () => {

@@ -6,11 +6,13 @@ import {
   buildHistoricalImport,
   scoreMatch,
   commitImportInputSchema,
+  findSimilarTeam,
   guessSeasonFromFileNames,
   historicalImportAdapterFor,
   previewImportInputSchema,
   rollbackImportInputSchema,
   sourceTeamKey,
+  subjectTeamSchema,
   summarizeImportTotals,
   totalsBalanceWarnings,
   type ColumnMapping,
@@ -62,9 +64,16 @@ export interface AnalyzeResult {
   seasonGuess: { seasonYear: number | null; seasonLabel: string | null };
 }
 
+/** Why the wizard suggested a source team's destination. */
+export type TeamSuggestionReason = 'earlier_import' | 'same_name' | 'similar_name' | 'none';
+
 export interface SourceTeamPreview extends SourceTeamSummary {
-  /** The league team with the same name, else a new historical team. */
+  /**
+   * Where an earlier import of this league sent the same name, else the team
+   * with the same name, else one clearly similar team, else a new historical team.
+   */
   suggestion: SubjectTeam;
+  suggestionReason: TeamSuggestionReason;
 }
 
 export interface PlayerPreview {
@@ -106,9 +115,15 @@ export interface CommitResult {
   historicalTeamsCreated: number;
 }
 
+/**
+ * A team the import can put a source team on: an app team (`kind: 'team'`) or
+ * a league-owned opponent team (`kind: 'opponent'`), a league member or a
+ * historical team.
+ */
 export interface ImportTeamOption {
   id: string;
   name: string;
+  kind: 'team' | 'opponent';
 }
 
 export interface ImportPortalData {
@@ -235,13 +250,22 @@ async function buildFromBatch(
   return serviceOk(buildHistoricalImport(adapterResult.data, included, mappings, season));
 }
 
+/**
+ * The teams an import may use: the league's members (app teams and league-owned
+ * opponent teams), then its historical teams (`is_historical`, not members).
+ * League roster records (`linked_team_id`) and other league-owned opponent
+ * teams are never offered.
+ */
 async function loadLeagueTeams(
   db: SupabaseClient,
   leagueId: string,
 ): Promise<ServiceResult<{ teams: ImportTeamOption[]; historicalTeams: ImportTeamOption[] }>> {
   const [membersResult, opponentsResult] = await Promise.all([
-    db.from('league_members').select('team_id, teams(id, name)').eq('league_id', leagueId),
-    db.from('opponent_teams').select('id, name').eq('league_id', leagueId).order('name'),
+    db
+      .from('league_members')
+      .select('team_id, opponent_team_id, teams(id, name), opponent_teams(id, name)')
+      .eq('league_id', leagueId),
+    db.from('opponent_teams').select('id, name, is_historical, linked_team_id').eq('league_id', leagueId).order('name'),
   ]);
   const failure = membersResult.error ?? opponentsResult.error;
   if (failure) {
@@ -249,28 +273,111 @@ async function loadLeagueTeams(
     return serviceError('failed', GENERIC_FAILURE);
   }
   type TeamRef = { id: string; name: string };
-  const teams = ((membersResult.data ?? []) as { teams: TeamRef | TeamRef[] | null }[])
-    .map((row) => (Array.isArray(row.teams) ? row.teams[0] : row.teams))
-    .filter((team): team is TeamRef => Boolean(team))
-    .map((team) => ({ id: team.id, name: team.name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const historicalTeams = ((opponentsResult.data ?? []) as TeamRef[]).map((t) => ({ id: t.id, name: t.name }));
+  type MemberRow = { teams: TeamRef | TeamRef[] | null; opponent_teams: TeamRef | TeamRef[] | null };
+  const one = (ref: TeamRef | TeamRef[] | null) => (Array.isArray(ref) ? ref[0] : ref) ?? null;
+  const teams: ImportTeamOption[] = [];
+  for (const row of (membersResult.data ?? []) as MemberRow[]) {
+    const team = one(row.teams);
+    if (team) teams.push({ id: team.id, name: team.name, kind: 'team' });
+    const opponent = one(row.opponent_teams);
+    if (opponent) teams.push({ id: opponent.id, name: opponent.name, kind: 'opponent' });
+  }
+  teams.sort((a, b) => a.name.localeCompare(b.name));
+  const memberIds = new Set(teams.map((t) => t.id));
+  type OpponentRow = TeamRef & { is_historical: boolean; linked_team_id: string | null };
+  const historicalTeams = ((opponentsResult.data ?? []) as OpponentRow[])
+    .filter((t) => t.is_historical && !t.linked_team_id && !memberIds.has(t.id))
+    .map((t): ImportTeamOption => ({ id: t.id, name: t.name, kind: 'opponent' }));
   return serviceOk({ teams, historicalTeams });
+}
+
+type ImportTeamLists = { teams: ImportTeamOption[]; historicalTeams: ImportTeamOption[] };
+
+/** The target an offered team stands for. */
+function optionTarget(option: ImportTeamOption): SubjectTeam {
+  return option.kind === 'team'
+    ? { kind: 'team', teamId: option.id }
+    : { kind: 'opponent', opponentTeamId: option.id };
+}
+
+/** The offered team a target points at, if it is still offered. */
+function offeredOption(target: SubjectTeam, lists: ImportTeamLists): ImportTeamOption | null {
+  if (target.kind === 'team') return lists.teams.find((t) => t.kind === 'team' && t.id === target.teamId) ?? null;
+  if (target.kind === 'opponent') {
+    return (
+      [...lists.teams, ...lists.historicalTeams].find(
+        (t) => t.kind === 'opponent' && t.id === target.opponentTeamId,
+      ) ?? null
+    );
+  }
+  const key = sourceTeamKey(target.name);
+  return lists.historicalTeams.find((t) => sourceTeamKey(t.name) === key) ?? null;
+}
+
+interface RememberedTeam {
+  sourceTeamKey: string;
+  target: SubjectTeam;
+}
+
+/** How many earlier completed imports' team choices to read for suggestions. */
+const REMEMBERED_BATCH_LIMIT = 100;
+
+/**
+ * The team choices earlier completed imports of this league saved, newest
+ * first. Only a suggestion, so a failed read is logged and gives none.
+ */
+async function loadRememberedTeams(
+  db: SupabaseClient,
+  leagueId: string,
+  batchId: string,
+): Promise<RememberedTeam[]> {
+  const { data, error } = await db
+    .from('import_batches')
+    .select('mapping')
+    .eq('league_id', leagueId)
+    .eq('status', 'completed')
+    .neq('id', batchId)
+    .order('committed_at', { ascending: false })
+    .limit(REMEMBERED_BATCH_LIMIT);
+  if (error) {
+    console.error(`[historical-import] earlier team choices read failed league=${leagueId}:`, error);
+    return [];
+  }
+  const remembered: RememberedTeam[] = [];
+  for (const row of (Array.isArray(data) ? data : []) as { mapping: { teams?: unknown } | null }[]) {
+    const entries = Array.isArray(row.mapping?.teams) ? row.mapping.teams : [];
+    for (const entry of entries as { sourceTeamKey?: unknown; target?: unknown }[]) {
+      const target = subjectTeamSchema.safeParse(entry?.target);
+      if (typeof entry?.sourceTeamKey === 'string' && target.success) {
+        remembered.push({ sourceTeamKey: entry.sourceTeamKey, target: target.data });
+      }
+    }
+  }
+  return remembered;
 }
 
 function suggestTeam(
   source: SourceTeamSummary,
-  teams: ImportTeamOption[],
-  historicalTeams: ImportTeamOption[],
-): SubjectTeam {
-  const team = teams.find((t) => sourceTeamKey(t.name) === source.key);
-  if (team) return { kind: 'team', teamId: team.id };
-  const historical = historicalTeams.find((t) => sourceTeamKey(t.name) === source.key);
-  if (historical) return { kind: 'opponent', opponentTeamId: historical.id };
-  return { kind: 'new_historical', name: source.name || 'Unknown team', abbreviation: null };
+  lists: ImportTeamLists,
+  remembered: RememberedTeam[],
+): { suggestion: SubjectTeam; reason: TeamSuggestionReason } {
+  if (source.key) {
+    for (const entry of remembered) {
+      if (entry.sourceTeamKey !== source.key) continue;
+      const option = offeredOption(entry.target, lists);
+      if (option) return { suggestion: optionTarget(option), reason: 'earlier_import' };
+    }
+    const sameName = [...lists.teams, ...lists.historicalTeams].find((t) => sourceTeamKey(t.name) === source.key);
+    if (sameName) return { suggestion: optionTarget(sameName), reason: 'same_name' };
+    const similar = findSimilarTeam(source.name, lists.teams, lists.historicalTeams);
+    if (similar) return { suggestion: optionTarget(similar), reason: 'similar_name' };
+  }
+  return {
+    suggestion: { kind: 'new_historical', name: source.name || 'Unknown team', abbreviation: null },
+    reason: 'none',
+  };
 }
 
-/** Rows per page when reading every league player (under PostgREST's 1000-row cap). */
 const CANDIDATE_PAGE_SIZE = 500;
 
 /** Every player registered in the league, read in pages. */
@@ -760,11 +867,12 @@ export async function previewHistoricalImport(
       .eq('season_year', input.seasonContext.seasonYear)
       .eq('season_label', input.seasonContext.seasonLabel)
       .neq('batch_id', batch.id);
-  const [teamsResult, playersResult, earlierPlayers, earlierTeams] = await Promise.all([
+  const [teamsResult, playersResult, earlierPlayers, earlierTeams, remembered] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
     previewPlayers(db, batch, build),
     countEarlier('historical_player_game_stats'),
     countEarlier('historical_team_game_stats'),
+    loadRememberedTeams(db, input.leagueId, batch.id),
   ]);
   if (!teamsResult.ok) return teamsResult;
   if (!playersResult.ok) return playersResult;
@@ -777,10 +885,10 @@ export async function previewHistoricalImport(
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
     alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0),
-    sourceTeams: build.sourceTeams.map((team) => ({
-      ...team,
-      suggestion: suggestTeam(team, teamsResult.data.teams, teamsResult.data.historicalTeams),
-    })),
+    sourceTeams: build.sourceTeams.map((team) => {
+      const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);
+      return { ...team, suggestion, suggestionReason: reason };
+    }),
     players: playersResult.data,
     issues: build.issues,
     totals,
@@ -804,9 +912,9 @@ async function resolveTeamTargets(
 ): Promise<ServiceResult<{ byKey: Map<string, ResolvedTeam>; created: number }>> {
   const teamsResult = await loadLeagueTeams(db, leagueId);
   if (!teamsResult.ok) return teamsResult;
-  const teamIds = new Set(teamsResult.data.teams.map((t) => t.id));
+  // New historical teams reuse a historical team of the same name, never a
+  // league member or roster record.
   const historicalByKey = new Map(teamsResult.data.historicalTeams.map((t) => [sourceTeamKey(t.name), t.id]));
-  const historicalIds = new Set(teamsResult.data.historicalTeams.map((t) => t.id));
 
   const byKey = new Map<string, ResolvedTeam>();
   let created = 0;
@@ -815,16 +923,16 @@ async function resolveTeamTargets(
     const label = source.name || 'rows with no team';
     if (!target) return serviceError('invalid', `Choose where ${label} goes.`);
 
-    if (target.kind === 'team') {
-      if (!teamIds.has(target.teamId)) return serviceError('invalid', `The team chosen for ${label} isn't in this league.`);
-      byKey.set(source.key, { teamId: target.teamId, opponentTeamId: null });
-      continue;
-    }
-    if (target.kind === 'opponent') {
-      if (!historicalIds.has(target.opponentTeamId)) {
+    if (target.kind === 'team' || target.kind === 'opponent') {
+      if (!offeredOption(target, teamsResult.data)) {
         return serviceError('invalid', `The team chosen for ${label} isn't in this league.`);
       }
-      byKey.set(source.key, { teamId: null, opponentTeamId: target.opponentTeamId });
+      byKey.set(
+        source.key,
+        target.kind === 'team'
+          ? { teamId: target.teamId, opponentTeamId: null }
+          : { teamId: null, opponentTeamId: target.opponentTeamId },
+      );
       continue;
     }
 
