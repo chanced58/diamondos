@@ -17,8 +17,8 @@
 -- (PLAYER_NOT_IN_LEAGUE). It now also accepts a player on the active roster of
 -- an active team of the league (a coach's single roster add registers nobody in
 -- the league), and a player this league's imports already know: linked under
--- the import's service, or on an earlier import's stat rows. Results gain "created" / "playersCreated", and the batch's counts
--- "players_created".
+-- the import's service, or on an earlier import's stat rows. Results gain
+-- "created" / "playersCreated", and the batch's counts "players_created".
 --
 -- Both functions are copied whole from 20261203000000_historical_import_portal.sql
 -- with only those changes.
@@ -47,7 +47,7 @@ declare
   v_linked      int := 0;
   v_total       int := 0;
   v_created     int := 0;
-  v_new_players jsonb := '{}'::jsonb;  -- externalPlayerId → id of the player made (or reused) for a new row
+  v_new_players jsonb := '{}'::jsonb;  -- externalPlayerId → id of the player made for its new rows
   v_new_id      uuid;
 begin
   select league_id, source_platform::text || ':' || league_id::text
