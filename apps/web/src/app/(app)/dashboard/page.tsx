@@ -6,6 +6,8 @@ import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getActiveTeam } from '@/lib/active-team';
+import { getLeagueSeatsForUser } from '@baseball/database';
+import { leagueStaffLanding } from '@/lib/league-admin/resolve-admin-league';
 import {
   ACTIVE_TEAM_COOKIE,
   isPlatformAdmin,
@@ -57,6 +59,20 @@ type Announcement = {
   channelName: string | null;
 };
 
+/** League Admin for a user who holds a league seat, else null (`leagueStaffLanding`). */
+async function leagueLandingWithoutTeam(userId: string): Promise<'/league/admin' | null> {
+  try {
+    const seats = await getLeagueSeatsForUser(
+      createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!),
+      userId,
+    );
+    return leagueStaffLanding({ hasActiveTeam: false, seats });
+  } catch (err) {
+    console.error(`[dashboard] league seats lookup failed user=${userId}:`, err);
+    return null;
+  }
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -78,6 +94,10 @@ export default async function DashboardPage({
   const activeTeam = await getActiveTeam(supabase, user.id);
 
   if (!activeTeam) {
+    // League staff with no team of their own work from League Admin.
+    const leagueLanding = await leagueLandingWithoutTeam(user.id);
+    if (leagueLanding) redirect(leagueLanding);
+
     return (
       <div className="page">
         <CardHero style={{ padding: 32 }}>
@@ -104,6 +124,13 @@ export default async function DashboardPage({
 
   // The same loader the mobile Home tab reads through /api/m/v1.
   const result = await loadDashboard(db, user.id, { teamId: activeTeam.id, view: searchParams.view });
+  if (!result.ok && result.code === 'not_found') {
+    // The active-team cookie names a team the user isn't on (a league admin
+    // who opened one, or a member since removed): league staff go back to
+    // League Admin.
+    const leagueLanding = await leagueLandingWithoutTeam(user.id);
+    if (leagueLanding) redirect(leagueLanding);
+  }
   if (!result.ok) throw new Error(result.error);
   const dashboard = result.data;
   const league = dashboard.league;

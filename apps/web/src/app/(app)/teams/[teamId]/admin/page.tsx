@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
+import { teamsCreatorMayCoach } from '@/lib/membership-self-heal';
 import { TeamBrandingForm } from './TeamBrandingForm';
 import { MyProfileForm } from './MyProfileForm';
 import { getTeamTier } from '@/lib/team-tier';
@@ -43,7 +44,12 @@ export default async function TeamAdminPage({
   const team = teamResult.data;
 
   // Self-healing: if user is the team creator but has no membership, auto-create it
-  if (!role && team?.created_by === user.id) {
+  // (not for a team in a league they staff: league admins don't coach the teams they create)
+  if (
+    !role &&
+    team?.created_by === user.id &&
+    (await teamsCreatorMayCoach(db, user.id, [{ id: params.teamId }])).length > 0
+  ) {
     await db.from('team_members').upsert(
       { team_id: params.teamId, user_id: user.id, role: 'head_coach', is_active: true },
       { onConflict: 'team_id,user_id' },
