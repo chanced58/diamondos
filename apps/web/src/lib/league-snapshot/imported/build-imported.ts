@@ -1,0 +1,258 @@
+import {
+  battingStatsFromCounts,
+  fieldingStatsFromCounts,
+  pitchingStatsFromCounts,
+  type BattingCounts,
+  type BattingStats,
+  type FieldingCounts,
+  type FieldingStats,
+  type PitchingCounts,
+  type PitchingStats,
+  type TeamRecord,
+} from '@baseball/shared';
+import { combinePlayerStats, standingRow, teamStatRow, type PlayerSnapshotRow, type PlayerTeamInfo } from '../aggregate';
+import type { LeagueSeasonSnapshot } from '../write';
+
+/** The team an imported line belongs to: an app team or a historical (opponent) team. */
+export type ImportedSubject = { teamId: string } | { opponentTeamId: string };
+
+/** One imported player row (a game or a season summary), its counts split by kind. */
+export interface ImportedPlayerLine {
+  batchId: string;
+  committedAt: string;
+  playerId: string | null;
+  subject: ImportedSubject;
+  playerName: string;
+  gameDate: string | null;
+  gamesPlayed: number;
+  /** Null when the row has no batting columns (likewise pitching and fielding). */
+  batting: BattingCounts | null;
+  pitching: PitchingCounts | null;
+  fielding: FieldingCounts | null;
+}
+
+/** One imported team record (a game or a season summary). */
+export interface ImportedTeamLine {
+  batchId: string;
+  committedAt: string;
+  subject: ImportedSubject;
+  wins: number;
+  losses: number;
+  ties: number;
+  runsFor: number;
+  runsAgainst: number;
+}
+
+export interface BuildImportedInput {
+  leagueId: string;
+  season: string;
+  statInnings: number;
+  players: ImportedPlayerLine[];
+  teams: ImportedTeamLine[];
+  /** By team or historical team id. */
+  teamInfo: Map<string, { name: string; divisionId: string | null }>;
+  /** By player id; a player missing here is named from the imported name. */
+  playerInfo: Map<string, { firstName: string; lastName: string; optOut: boolean }>;
+}
+
+type Kind = 'batting' | 'pitching' | 'fielding';
+const KINDS: Kind[] = ['batting', 'pitching', 'fielding'];
+
+function subjectId(subject: ImportedSubject): string {
+  return 'teamId' in subject ? subject.teamId : subject.opponentTeamId;
+}
+
+function isOpponent(subject: ImportedSubject): boolean {
+  return !('teamId' in subject);
+}
+
+/**
+ * Keep, per key, only the rows of the newest committed batch. Importing a
+ * season twice adds a second copy of its rows, so summing every batch would
+ * double the stats.
+ */
+function newestBatchRows<T extends { batchId: string; committedAt: string }>(rows: T[], keyOf: (row: T) => string): T[] {
+  const newest = new Map<string, { batchId: string; committedAt: string }>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const current = newest.get(key);
+    if (!current || row.committedAt > current.committedAt) newest.set(key, row);
+  }
+  return rows.filter((row) => newest.get(keyOf(row))?.batchId === row.batchId);
+}
+
+/** "Grace B. Hopper" → first "Grace B.", last "Hopper". */
+function splitName(name: string): { firstName: string; lastName: string } {
+  const trimmed = name.trim();
+  const space = trimmed.lastIndexOf(' ');
+  return space < 0 ? { firstName: '', lastName: trimmed } : { firstName: trimmed.slice(0, space), lastName: trimmed.slice(space + 1) };
+}
+
+interface PlayerTeamLines {
+  playerId: string;
+  subject: ImportedSubject;
+  playerName: string;
+  lastGameDate: string | null;
+  lines: Record<Kind, ImportedPlayerLine[]>;
+}
+
+function statsFor(group: PlayerTeamLines[], statInnings: number) {
+  const pick = <K extends Kind>(kind: K) => group.flatMap((g) => g.lines[kind]);
+  const games = (rows: ImportedPlayerLine[]) => rows.reduce((sum, row) => sum + row.gamesPlayed, 0);
+  const { playerId, playerName } = group[0];
+  const batting = pick('batting');
+  const pitching = pick('pitching');
+  const fielding = pick('fielding');
+  return {
+    batting: batting.length
+      ? battingStatsFromCounts(playerId, playerName, games(batting), batting.map((row) => row.batting as BattingCounts))
+      : null,
+    pitching: pitching.length
+      ? pitchingStatsFromCounts(playerId, playerName, games(pitching), pitching.map((row) => row.pitching as PitchingCounts), statInnings)
+      : null,
+    fielding: fielding.length
+      ? fieldingStatsFromCounts(playerId, playerName, games(fielding), fielding.map((row) => row.fielding as FieldingCounts))
+      : null,
+  };
+}
+
+/** The team a player's whole-season line shows under: their latest game's, else where they did the most. */
+function latestTeam(groups: PlayerTeamLines[]): PlayerTeamLines {
+  const activity = (g: PlayerTeamLines) =>
+    g.lines.batting.reduce((s, r) => s + (r.batting?.pa ?? 0), 0) + g.lines.pitching.reduce((s, r) => s + (r.pitching?.ipOuts ?? 0), 0);
+  return [...groups].sort((a, b) => {
+    const byDate = (b.lastGameDate ?? '').localeCompare(a.lastGameDate ?? '');
+    return byDate || activity(b) - activity(a);
+  })[0];
+}
+
+/**
+ * One imported season of a league as snapshot rows: player lines (one per
+ * team and one for the whole season), standings from the imported team
+ * records, team stats from the players' lines, and no spotlights. Pure.
+ */
+export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSeasonSnapshot {
+  const { leagueId, season, statInnings } = input;
+
+  // Newest batch per player, team and kind.
+  const withPlayer = input.players.filter((row): row is ImportedPlayerLine & { playerId: string } => row.playerId !== null);
+  const kept = new Map<Kind, ImportedPlayerLine[]>();
+  for (const kind of KINDS) {
+    const rows = withPlayer.filter((row) => row[kind] !== null);
+    kept.set(kind, newestBatchRows(rows, (row) => `${row.playerId}|${subjectId(row.subject)}`));
+  }
+
+  // Group by player and team.
+  const groups = new Map<string, PlayerTeamLines>();
+  for (const kind of KINDS) {
+    for (const row of kept.get(kind) ?? []) {
+      const key = `${row.playerId}|${subjectId(row.subject)}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          playerId: row.playerId as string,
+          subject: row.subject,
+          playerName: row.playerName,
+          lastGameDate: null,
+          lines: { batting: [], pitching: [], fielding: [] },
+        };
+        groups.set(key, group);
+      }
+      group.lines[kind].push(row);
+      if (row.gameDate && (!group.lastGameDate || row.gameDate > group.lastGameDate)) group.lastGameDate = row.gameDate;
+    }
+  }
+
+  const playerTeamInfo = (group: PlayerTeamLines): PlayerTeamInfo => {
+    const id = subjectId(group.subject);
+    const known = input.playerInfo.get(group.playerId);
+    const name = known ?? { ...splitName(group.playerName), optOut: false };
+    return {
+      teamId: id,
+      teamName: input.teamInfo.get(id)?.name ?? 'Team',
+      firstName: name.firstName,
+      lastName: name.lastName,
+      optOut: name.optOut,
+      isOpponentTeam: isOpponent(group.subject),
+    };
+  };
+
+  const rowsFor = (scope: 'season' | 'team', group: PlayerTeamLines[], teamGroup: PlayerTeamLines): PlayerSnapshotRow[] => {
+    const stats = statsFor(group, statInnings);
+    const id = teamGroup.playerId;
+    return combinePlayerStats({
+      batting: stats.batting ? new Map<string, Partial<BattingStats>>([[id, stats.batting]]) : new Map(),
+      pitching: stats.pitching ? new Map<string, Partial<PitchingStats>>([[id, stats.pitching]]) : new Map(),
+      fielding: stats.fielding ? new Map<string, Partial<FieldingStats>>([[id, stats.fielding]]) : new Map(),
+      teamOf: new Map([[id, playerTeamInfo(teamGroup)]]),
+      leagueId,
+      season,
+      scope,
+    });
+  };
+
+  const players: PlayerSnapshotRow[] = [];
+  const byPlayer = new Map<string, PlayerTeamLines[]>();
+  for (const group of groups.values()) {
+    players.push(...rowsFor('team', [group], group));
+    byPlayer.set(group.playerId, [...(byPlayer.get(group.playerId) ?? []), group]);
+  }
+  for (const playerGroups of byPlayer.values()) {
+    players.push(...rowsFor('season', playerGroups, latestTeam(playerGroups)));
+  }
+
+  // Team records: newest batch per team, summed.
+  const records = new Map<string, { subject: ImportedSubject; record: TeamRecord }>();
+  for (const row of newestBatchRows(input.teams, (r) => subjectId(r.subject))) {
+    const id = subjectId(row.subject);
+    const entry = records.get(id) ?? {
+      subject: row.subject,
+      record: { wins: 0, losses: 0, ties: 0, runsFor: 0, runsAgainst: 0, winPct: 0 },
+    };
+    entry.record.wins += row.wins;
+    entry.record.losses += row.losses;
+    entry.record.ties += row.ties;
+    entry.record.runsFor += row.runsFor;
+    entry.record.runsAgainst += row.runsAgainst;
+    records.set(id, entry);
+  }
+  for (const { record } of records.values()) {
+    const total = record.wins + record.losses + record.ties;
+    record.winPct = total === 0 ? 0 : Number((record.wins / total).toFixed(4));
+  }
+
+  const standings = [...records.entries()].map(([id, { subject, record }]) =>
+    standingRow({
+      leagueId,
+      season,
+      teamId: isOpponent(subject) ? null : id,
+      opponentTeamId: isOpponent(subject) ? id : null,
+      divisionId: input.teamInfo.get(id)?.divisionId ?? null,
+      teamName: input.teamInfo.get(id)?.name ?? 'Team',
+      record,
+    }),
+  );
+
+  // Team stats for every team with player lines.
+  const teamGroups = new Map<string, PlayerTeamLines[]>();
+  for (const group of groups.values()) {
+    const id = subjectId(group.subject);
+    teamGroups.set(id, [...(teamGroups.get(id) ?? []), group]);
+  }
+  const teamStats = [...teamGroups.entries()].map(([id, teamPlayers]) => {
+    const lines = teamPlayers.map((group) => statsFor([group], statInnings));
+    return teamStatRow({
+      leagueId,
+      season,
+      teamId: id,
+      teamName: input.teamInfo.get(id)?.name ?? 'Team',
+      record: records.get(id)?.record ?? { wins: 0, losses: 0, ties: 0, runsFor: 0, runsAgainst: 0, winPct: 0 },
+      batting: lines.flatMap((l) => (l.batting ? [l.batting] : [])),
+      pitching: lines.flatMap((l) => (l.pitching ? [l.pitching] : [])),
+      statInnings,
+      isOpponentTeam: isOpponent(teamPlayers[0].subject),
+    });
+  });
+
+  return { players, standings, teamStats, spotlights: [] };
+}

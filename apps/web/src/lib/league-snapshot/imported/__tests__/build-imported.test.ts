@@ -1,0 +1,111 @@
+import { buildImportedSeasonSnapshot, type ImportedPlayerLine, type ImportedTeamLine } from '../build-imported';
+
+const OLDER = { batchId: 'A', committedAt: '2026-01-01T00:00:00Z' };
+const NEWER = { batchId: 'B', committedAt: '2026-02-01T00:00:00Z' };
+
+function line(over: Partial<ImportedPlayerLine>): ImportedPlayerLine {
+  return {
+    ...OLDER,
+    playerId: 'p1',
+    subject: { teamId: 't1' },
+    playerName: 'Ada Lovelace',
+    gameDate: null,
+    gamesPlayed: 10,
+    batting: null,
+    pitching: null,
+    fielding: null,
+    ...over,
+  };
+}
+
+function teamLine(over: Partial<ImportedTeamLine>): ImportedTeamLine {
+  return { ...OLDER, subject: { teamId: 't1' }, wins: 0, losses: 0, ties: 0, runsFor: 0, runsAgainst: 0, ...over };
+}
+
+function build(players: ImportedPlayerLine[], teams: ImportedTeamLine[] = [], statInnings = 7) {
+  return buildImportedSeasonSnapshot({
+    leagueId: 'L',
+    season: 'Summer 2009',
+    statInnings,
+    players,
+    teams,
+    teamInfo: new Map([
+      ['t1', { name: 'Reds', divisionId: null }],
+      ['t2', { name: 'Blues', divisionId: 'd1' }],
+      ['ot1', { name: 'Old Team', divisionId: null }],
+    ]),
+    playerInfo: new Map([['p1', { firstName: 'Ada', lastName: 'Lovelace', optOut: false }]]),
+  });
+}
+
+const seasonRow = (snapshot: ReturnType<typeof build>, playerId = 'p1') =>
+  snapshot.players.find((r) => r.scope === 'season' && r.player_id === playerId);
+
+describe('buildImportedSeasonSnapshot', () => {
+  it('should keep only the newest batch per player, team and kind', () => {
+    const snapshot = build([
+      line({ ...OLDER, batting: { pa: 40, ab: 36, h: 10 } }),
+      line({ ...NEWER, batting: { pa: 40, ab: 36, h: 10 } }),
+    ]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(10);
+  });
+
+  it('should combine a batting batch and a pitching batch', () => {
+    const snapshot = build([
+      line({ ...OLDER, batting: { pa: 40, ab: 36, h: 10 } }),
+      line({ ...NEWER, pitching: { ipOuts: 27, er: 3 } }),
+    ]);
+    expect(seasonRow(snapshot)?.stats.hits).toBe(10);
+    // 3 earned runs over 9 innings, per 7.
+    expect(seasonRow(snapshot)?.stats.era).toBeCloseTo(2.333, 2);
+  });
+
+  it('should write team and season scope rows for a player on two teams', () => {
+    const snapshot = build([
+      line({ subject: { teamId: 't1' }, gameDate: '2009-06-01', batting: { pa: 4, ab: 4, h: 1 } }),
+      line({ subject: { teamId: 't2' }, gameDate: '2009-07-01', batting: { pa: 4, ab: 4, h: 2 } }),
+    ]);
+    expect(snapshot.players.filter((r) => r.scope === 'team')).toHaveLength(2);
+    expect(seasonRow(snapshot)).toMatchObject({ team_id: 't2', team_name: 'Blues' });
+    expect(seasonRow(snapshot)?.stats.hits).toBe(3);
+  });
+
+  it('should put historical team lines under opponent_team_id', () => {
+    const snapshot = build(
+      [line({ subject: { opponentTeamId: 'ot1' }, batting: { pa: 4, ab: 4, h: 1 } })],
+      [teamLine({ subject: { opponentTeamId: 'ot1' }, wins: 3, losses: 1 })],
+    );
+    expect(seasonRow(snapshot)).toMatchObject({ team_id: null, opponent_team_id: 'ot1', team_name: 'Old Team' });
+    expect(snapshot.standings[0]).toMatchObject({ team_id: null, opponent_team_id: 'ot1', wins: 3, losses: 1 });
+    expect(snapshot.teamStats[0]).toMatchObject({ team_id: null, opponent_team_id: 'ot1' });
+  });
+
+  it('should skip lines with no player', () => {
+    const snapshot = build([line({ playerId: null, batting: { pa: 4, ab: 4, h: 1 } })]);
+    expect(snapshot.players).toHaveLength(0);
+  });
+
+  it('should leave standings empty without team lines but still write team stats', () => {
+    const snapshot = build([line({ batting: { pa: 4, ab: 4, h: 1 } })]);
+    expect(snapshot.standings).toHaveLength(0);
+    expect(snapshot.teamStats).toEqual([
+      expect.objectContaining({ team_id: 't1', stats: expect.objectContaining({ teamAvg: 0.25, runsScored: 0 }) }),
+    ]);
+    expect(snapshot.spotlights).toHaveLength(0);
+  });
+
+  it("should compute ERA per the league's stat innings", () => {
+    const snapshot = build([line({ pitching: { ipOuts: 27, er: 3 } })], [], 9);
+    expect(seasonRow(snapshot)?.stats.era).toBeCloseTo(3, 5);
+  });
+
+  it('should keep the newest team record per team', () => {
+    const snapshot = build([], [teamLine({ ...OLDER, wins: 1 }), teamLine({ ...NEWER, wins: 7, runsFor: 50, runsAgainst: 20 })]);
+    expect(snapshot.standings[0]).toMatchObject({ team_id: 't1', wins: 7, runs_for: 50, win_pct: 1 });
+  });
+
+  it('should name a player missing from the roster from the imported name', () => {
+    const snapshot = build([line({ playerId: 'p9', playerName: 'Grace B. Hopper', batting: { pa: 1, ab: 1 } })]);
+    expect(seasonRow(snapshot, 'p9')).toMatchObject({ first_name: 'Grace B.', last_name: 'Hopper', public_opt_out: false });
+  });
+});

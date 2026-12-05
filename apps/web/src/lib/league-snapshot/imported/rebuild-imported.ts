@@ -1,0 +1,191 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { importedSeasonName, type BattingCounts, type FieldingCounts, type PitchingCounts } from '@baseball/shared';
+import { statInningsFromSettings } from '@/lib/stats/stat-innings';
+import { readAllPages } from '../scheduled/load-inputs';
+import { replaceLeagueSeasonSnapshot } from '../write';
+import {
+  buildImportedSeasonSnapshot,
+  type ImportedPlayerLine,
+  type ImportedSubject,
+  type ImportedTeamLine,
+} from './build-imported';
+
+type Row = Record<string, unknown>;
+
+/** Historical column → count field, per kind. */
+const BATTING_COLUMNS: Record<string, keyof BattingCounts> = {
+  bat_pa: 'pa', bat_ab: 'ab', bat_r: 'r', bat_h: 'h', bat_2b: '2b', bat_3b: '3b', bat_hr: 'hr', bat_rbi: 'rbi',
+  bat_bb: 'bb', bat_so: 'so', bat_hbp: 'hbp', bat_sf: 'sf', bat_sh: 'sh', bat_sb: 'sb', bat_cs: 'cs',
+};
+const PITCHING_COLUMNS: Record<string, keyof PitchingCounts> = {
+  pit_g: 'g', pit_gs: 'gs', pit_cg: 'cg', pit_w: 'w', pit_l: 'l', pit_sv: 'sv', pit_svo: 'svo',
+  pit_ip_outs: 'ipOuts', pit_bf: 'bf', pit_pitches: 'pitches', pit_strikes: 'strikes', pit_balls: 'balls',
+  pit_h: 'h', pit_r: 'r', pit_er: 'er', pit_hr: 'hr', pit_bb: 'bb', pit_ibb: 'ibb', pit_so: 'so',
+  pit_hbp: 'hbp', pit_wp: 'wp',
+};
+const FIELDING_COLUMNS: Record<string, keyof FieldingCounts> = { fld_po: 'po', fld_a: 'a', fld_e: 'e' };
+
+/** Ids per `.in()` read, keeping request URLs short. */
+const ID_CHUNK = 200;
+
+/** The counts of one kind, or null when the row has none of its columns. */
+function countsOf<T>(row: Row, columns: Record<string, keyof T>): T | null {
+  const counts: Partial<Record<keyof T, number>> = {};
+  let any = false;
+  for (const [column, field] of Object.entries(columns)) {
+    const value = row[column];
+    if (value === null || value === undefined) continue;
+    counts[field] = Number(value);
+    any = true;
+  }
+  return any ? (counts as T) : null;
+}
+
+function subjectOf(row: Row): ImportedSubject {
+  return row.team_id ? { teamId: row.team_id as string } : { opponentTeamId: row.opponent_team_id as string };
+}
+
+function fail(what: string, leagueId: string, season: string, message: string): never {
+  throw new Error(`imported snapshot ${what} failed (league=${leagueId} season=${season}): ${message}`);
+}
+
+async function completedBatches(db: SupabaseClient, leagueId: string, season: string): Promise<Map<string, string>> {
+  const { data, error } = await db
+    .from('import_batches')
+    .select('id, committed_at')
+    .eq('league_id', leagueId)
+    .eq('status', 'completed');
+  if (error) fail('import_batches read', leagueId, season, error.message);
+  return new Map(((data ?? []) as Row[]).map((b) => [b.id as string, (b.committed_at as string | null) ?? '']));
+}
+
+async function historyRows(
+  db: SupabaseClient,
+  table: 'historical_player_game_stats' | 'historical_team_game_stats',
+  batchIds: string[],
+  leagueId: string,
+  season: string,
+  columns = '*',
+): Promise<Row[]> {
+  if (batchIds.length === 0) return [];
+  return readAllPages<Row>(
+    (from, to) => db.from(table).select(columns).eq('league_id', leagueId).in('batch_id', batchIds).order('id').range(from, to),
+    table,
+    leagueId,
+    season,
+  );
+}
+
+async function readByIds(
+  db: SupabaseClient,
+  table: string,
+  columns: string,
+  column: string,
+  ids: string[],
+  leagueId: string,
+  season: string,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const { data, error } = await db.from(table).select(columns).in(column, ids.slice(i, i + ID_CHUNK));
+    if (error) fail(`${table} read`, leagueId, season, error.message);
+    rows.push(...((data ?? []) as unknown as Row[]));
+  }
+  return rows;
+}
+
+/**
+ * Rebuild one imported season of a league into the snapshot (`source =
+ * 'import'`) from every completed import batch whose season has this name.
+ * Throws with the league and season on any read or write error.
+ */
+export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId: string, season: string): Promise<void> {
+  const { data: league, error: leagueError } = await db
+    .from('leagues')
+    .select('scoring_settings')
+    .eq('id', leagueId)
+    .maybeSingle();
+  if (leagueError) fail('league read', leagueId, season, leagueError.message);
+  const statInnings = statInningsFromSettings((league as Row | null)?.scoring_settings);
+
+  const batches = await completedBatches(db, leagueId, season);
+  const batchIds = [...batches.keys()];
+  const inSeason = (row: Row) => importedSeasonName(row.season_label as string | null, Number(row.season_year)) === season;
+  const [playerRows, teamRows] = await Promise.all([
+    historyRows(db, 'historical_player_game_stats', batchIds, leagueId, season).then((rows) => rows.filter(inSeason)),
+    historyRows(db, 'historical_team_game_stats', batchIds, leagueId, season).then((rows) => rows.filter(inSeason)),
+  ]);
+
+  const players: ImportedPlayerLine[] = playerRows.map((row) => ({
+    batchId: row.batch_id as string,
+    committedAt: batches.get(row.batch_id as string) ?? '',
+    playerId: (row.player_id as string | null) ?? null,
+    subject: subjectOf(row),
+    playerName: row.player_name as string,
+    gameDate: (row.game_date as string | null) ?? null,
+    gamesPlayed: Number(row.games_played ?? 1),
+    batting: countsOf<BattingCounts>(row, BATTING_COLUMNS),
+    pitching: countsOf<PitchingCounts>(row, PITCHING_COLUMNS),
+    fielding: countsOf<FieldingCounts>(row, FIELDING_COLUMNS),
+  }));
+  const teams: ImportedTeamLine[] = teamRows.map((row) => ({
+    batchId: row.batch_id as string,
+    committedAt: batches.get(row.batch_id as string) ?? '',
+    subject: subjectOf(row),
+    wins: Number(row.wins ?? 0),
+    losses: Number(row.losses ?? 0),
+    ties: Number(row.ties ?? 0),
+    runsFor: Number(row.runs_for ?? 0),
+    runsAgainst: Number(row.runs_against ?? 0),
+  }));
+
+  const subjects = [...players, ...teams].map((line) => line.subject);
+  const teamIds = [...new Set(subjects.flatMap((s) => ('teamId' in s ? [s.teamId] : [])))];
+  const opponentIds = [...new Set(subjects.flatMap((s) => ('opponentTeamId' in s ? [s.opponentTeamId] : [])))];
+  const playerIds = [...new Set(players.flatMap((p) => (p.playerId ? [p.playerId] : [])))];
+
+  const [teamNames, opponentNames, members, playerNames, optOuts] = await Promise.all([
+    readByIds(db, 'teams', 'id, name', 'id', teamIds, leagueId, season),
+    readByIds(db, 'opponent_teams', 'id, name', 'id', opponentIds, leagueId, season),
+    db.from('league_members').select('team_id, opponent_team_id, division_id').eq('league_id', leagueId),
+    readByIds(db, 'players', 'id, first_name, last_name', 'id', playerIds, leagueId, season),
+    db.from('league_players').select('player_id, public_opt_out').eq('league_id', leagueId),
+  ]);
+  if (members.error) fail('league_members read', leagueId, season, members.error.message);
+  if (optOuts.error) fail('league_players read', leagueId, season, optOuts.error.message);
+
+  const divisionOf = new Map<string, string | null>();
+  for (const m of (members.data ?? []) as Row[]) {
+    const id = (m.team_id ?? m.opponent_team_id) as string | null;
+    if (id) divisionOf.set(id, (m.division_id as string | null) ?? null);
+  }
+  const teamInfo = new Map<string, { name: string; divisionId: string | null }>();
+  for (const t of [...teamNames, ...opponentNames]) {
+    teamInfo.set(t.id as string, { name: t.name as string, divisionId: divisionOf.get(t.id as string) ?? null });
+  }
+  const optOut = new Map(((optOuts.data ?? []) as Row[]).map((o) => [o.player_id as string, o.public_opt_out === true]));
+  const playerInfo = new Map(
+    playerNames.map((p) => [
+      p.id as string,
+      { firstName: p.first_name as string, lastName: p.last_name as string, optOut: optOut.get(p.id as string) ?? false },
+    ]),
+  );
+
+  const snapshot = buildImportedSeasonSnapshot({ leagueId, season, statInnings, players, teams, teamInfo, playerInfo });
+  await replaceLeagueSeasonSnapshot(db, leagueId, season, snapshot, 'import');
+}
+
+/** The names of every season the league's completed imports cover. */
+export async function listImportedSeasons(db: SupabaseClient, leagueId: string): Promise<string[]> {
+  const batches = await completedBatches(db, leagueId, '*');
+  const batchIds = [...batches.keys()];
+  const [playerRows, teamRows] = await Promise.all([
+    historyRows(db, 'historical_player_game_stats', batchIds, leagueId, '*', 'id, season_year, season_label'),
+    historyRows(db, 'historical_team_game_stats', batchIds, leagueId, '*', 'id, season_year, season_label'),
+  ]);
+  const names = new Set<string>();
+  for (const row of [...playerRows, ...teamRows]) {
+    names.add(importedSeasonName(row.season_label as string | null, Number(row.season_year)));
+  }
+  return [...names];
+}
