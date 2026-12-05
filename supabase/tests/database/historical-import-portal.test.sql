@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(42);
+SELECT plan(43);
 
 -- Users: 1 league admin of L, 2 platform admin (no league seat), 3 outsider,
 -- 4 league manager of L.
@@ -231,9 +231,13 @@ INSERT INTO public.import_batches (id, league_id, source_platform, file_name, st
   ('d6000000-0000-4000-8000-000000000006', 'd2000000-0000-4000-8000-000000000001', 'home_team',
    'new-players-again.csv', 'previewed', 'd1000000-0000-4000-8000-000000000002');
 
--- A player on no team and in no league.
+-- A player on no team and in no league, and one on team T's roster (added
+-- singly, so not registered in the league).
 INSERT INTO public.players (id, team_id, first_name, last_name) VALUES
-  ('d4000000-0000-4000-8000-000000000003', NULL, 'Nobody', 'Known');
+  ('d4000000-0000-4000-8000-000000000003', NULL, 'Nobody', 'Known'),
+  ('d4000000-0000-4000-8000-000000000004', 'd3000000-0000-4000-8000-000000000001', 'Rosa', 'Roster');
+INSERT INTO public.player_team_memberships (player_id, team_id, is_active) VALUES
+  ('d4000000-0000-4000-8000-000000000004', 'd3000000-0000-4000-8000-000000000001', true);
 
 -- Two game lines for one new source player on team T.
 CREATE FUNCTION pg_temp.new_rows(p_extra jsonb DEFAULT '{}'::jsonb)
@@ -286,13 +290,22 @@ SELECT is(
 SELECT is(
   (public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000006',
      'd1000000-0000-4000-8000-000000000002', pg_temp.new_rows()))->'created',
-  '0'::jsonb,
-  'a retried or later commit of the same source player makes no second player');
+  '1'::jsonb,
+  'choosing (new) again for a linked source player makes a new player, as the admin asked');
 
-SELECT is(
-  (SELECT count(*)::int FROM public.players WHERE first_name = 'Grace' AND last_name = 'Hopper'),
-  1,
-  'so there is still one Grace Hopper');
+SELECT results_eq(
+  $$ SELECT (SELECT count(*)::int FROM public.players WHERE first_name = 'Grace' AND last_name = 'Hopper'),
+            (SELECT player_id FROM public.player_external_ids
+              WHERE service = 'home_team:d2000000-0000-4000-8000-000000000001'
+                AND external_id = 'syn:grace hopper@comets')
+              = (SELECT DISTINCT player_id FROM public.historical_player_game_stats
+                  WHERE batch_id = 'd6000000-0000-4000-8000-000000000006'),
+            (SELECT DISTINCT player_id FROM public.historical_player_game_stats
+              WHERE batch_id = 'd6000000-0000-4000-8000-000000000005')
+              <> (SELECT DISTINCT player_id FROM public.historical_player_game_stats
+                  WHERE batch_id = 'd6000000-0000-4000-8000-000000000006') $$,
+  $$ VALUES (2, true, true) $$,
+  'the earlier import keeps its player, and the link now names the new one');
 
 SELECT throws_ok(
   $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000006',
@@ -306,8 +319,16 @@ SELECT lives_ok(
   format($f$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000006',
        'd1000000-0000-4000-8000-000000000002',
        pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'), %L::uuid)) $f$,
-    (SELECT id FROM public.players WHERE first_name = 'Grace' AND last_name = 'Hopper')),
+    (SELECT player_id FROM public.player_external_ids
+      WHERE service = 'home_team:d2000000-0000-4000-8000-000000000001' AND external_id = 'syn:grace hopper@comets')),
   'a player known only to the league''s imports can be matched');
+
+SELECT lives_ok(
+  $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000006',
+       'd1000000-0000-4000-8000-000000000002',
+       pg_temp.stat_rows(jsonb_build_object('teamId', 'd3000000-0000-4000-8000-000000000001'),
+                         'd4000000-0000-4000-8000-000000000004')) $$,
+  'a player on the roster of a team in the league can be matched, registered in it or not');
 
 SELECT throws_ok(
   $$ SELECT public.fn_commit_historical_player_stats('d6000000-0000-4000-8000-000000000006',

@@ -131,8 +131,15 @@ a failed import leaves no players behind:
   service, or with stat rows from an earlier import of this league.
 - Every created or matched player gets a `player_external_ids` link (service
   `<platform>:<league>`), so the next season's import suggests them.
-- A retried commit reuses the player its first try created for the same source
-  player, never a second one.
+- (new) always makes a new player, even when an earlier import linked that
+  source player, and the link is pointed at it (revised after review: reusing
+  the linked player silently overrode the admin's choice). The commit is one
+  transaction, so a failed try leaves no player behind.
+- The stat writer also accepts a player on the active roster of an active team
+  of the league, since a coach's single roster add registers nobody in the
+  league (found in review).
+- A source PlayerID that appears on two teams' lines is one person: they are
+  offered both teams' players, and one decision covers all their lines.
 
 This needs a migration: `fn_commit_historical_player_stats` (called by
 `fn_commit_historical_import`) takes rows marked new and creates the players

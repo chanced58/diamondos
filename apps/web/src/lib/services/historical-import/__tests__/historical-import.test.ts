@@ -55,10 +55,11 @@ function accessResults(access: Access): Record<string, FakeResult | ((call: Fake
 function importDb(
   results: Record<string, FakeResult | FakeResult[] | ((call: FakeCall) => FakeResult)>,
   rpcResults: Record<string, FakeResult> = {},
+  battingCsv: string = BATTING,
 ) {
   const { db, calls } = fakeDb(results);
   const files: Record<string, string> = {
-    [`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`]: BATTING,
+    [`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`]: battingCsv,
     [`${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]: PITCHING,
   };
   const uploads: string[] = [];
@@ -521,6 +522,52 @@ describe('previewImportPlayers', () => {
     };
     const [, zed] = await players(results, teamMapFor({ kind: 'opponent', opponentTeamId: HISTORICAL_ID }));
     expect(zed.options).toEqual([{ playerId: GRACE_ID, label: 'Grace Hopper' }]);
+  });
+
+  it("offers a source player on two teams every player of both teams, as one player", async () => {
+    // A source PlayerID names one person, traded between the two teams.
+    const traded = ['PlayerID,Name,Team,AB,H', '123,"Lovelace, Ada",Comets,10,3', '123,"Lovelace, Ada",Rockets,8,2'].join('\n');
+    const results = {
+      ...leagueResults(),
+      'opponent_teams.select': { data: [{ id: HISTORICAL_ID, name: 'Old Rockets', is_historical: true, linked_team_id: null }] },
+      'historical_player_game_stats.select': (call: FakeCall): FakeResult =>
+        call.filters.opponent_team_id === HISTORICAL_ID ? { data: [{ player_id: GRACE_ID }] } : { data: [] },
+      'players.select': { data: [grace] },
+    };
+    const input = {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      includedFiles: ['batting.csv'],
+      mappings: { 'batting.csv': { PlayerID: 'externalPlayerId', Name: 'fullName', Team: 'teamName', AB: 'bat_ab', H: 'bat_h' } },
+      seasonContext: SEASON,
+      teamMap: teamMapFor({ kind: 'opponent', opponentTeamId: HISTORICAL_ID }),
+    };
+
+    const result = await previewImportPlayers(importDb(results, {}, traded).db, ACTOR, input);
+
+    expect(result.ok && result.data.players).toEqual([
+      expect.objectContaining({
+        externalPlayerId: '123',
+        sourceTeam: 'Comets, Rockets',
+        options: [
+          { playerId: GRACE_ID, label: 'Grace Hopper' },
+          { playerId: PLAYER_ID, label: 'Ada Lovelace #5 (roster)' },
+        ],
+        suggestion: { playerId: PLAYER_ID, reason: 'same_name' },
+      }),
+    ]);
+
+    // Matching him to the second team's player is allowed at commit.
+    const commit = await commitHistoricalImport(
+      importDb(results, { fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 2, teamLines: 0 } } }, traded).db,
+      ACTOR,
+      {
+        ...input,
+        teamMap: input.teamMap,
+        reconciliation: [{ action: 'match', externalPlayerId: '123', playerId: GRACE_ID }],
+      },
+    );
+    expect(commit.ok).toBe(true);
   });
 
   it('refuses a team map pointing at a team the league does not offer', async () => {

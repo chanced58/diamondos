@@ -7,14 +7,17 @@
 -- the commit's transaction, makes one player per source player: inactive, no
 -- team, no league_players registration and no player_team_memberships row, so
 -- they stay out of rosters, League Players, free agents and guest pickers.
--- Their team history is the stat rows. Each is linked in player_external_ids
--- under the import's service, so a retried commit and the next season's import
--- reuse it rather than make another.
+-- Their team history is the stat rows. (new) always makes a new player, even
+-- for a source player an earlier import linked, since the admin chose it over
+-- that match; the link under the import's service then names the new player,
+-- so the next season's import suggests it. The commit is one transaction, so a
+-- failed try leaves no player behind.
 --
 -- The stat writer used to refuse any player outside league_players
--- (PLAYER_NOT_IN_LEAGUE). It now also accepts a player this league's imports
--- already know: linked under the import's service, or on an earlier import's
--- stat rows. Results gain "created" / "playersCreated", and the batch's counts
+-- (PLAYER_NOT_IN_LEAGUE). It now also accepts a player on the active roster of
+-- an active team of the league (a coach's single roster add registers nobody in
+-- the league), and a player this league's imports already know: linked under
+-- the import's service, or on an earlier import's stat rows. Results gain "created" / "playersCreated", and the batch's counts
 -- "players_created".
 --
 -- Both functions are copied whole from 20261203000000_historical_import_portal.sql
@@ -60,10 +63,9 @@ begin
 
   delete from public.historical_player_game_stats where batch_id = p_batch_id;
 
-  -- Players marked new: one player per source player, reusing the one a
-  -- link under this import's service already names (a retried commit, or an
-  -- earlier import), else a new inactive player with no team, league
-  -- registration or membership. Their history is the stat rows.
+  -- Players marked new: one new inactive player per source player, with no
+  -- team, league registration or membership; their history is the stat rows.
+  -- The link under this import's service is pointed at it.
   for v_elem in select * from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb))
   loop
     continue when coalesce((v_elem->>'newPlayer')::boolean, false) is false;
@@ -73,24 +75,23 @@ begin
     end if;
     continue when v_new_players ? v_ext;
 
-    select player_id into v_new_id
-      from public.player_external_ids
-      where service = v_service and external_id = v_ext;
-    if v_new_id is null then
-      insert into public.players (team_id, first_name, last_name, jersey_number, is_active, is_guest_only)
-      values (
-        null,
-        coalesce(v_elem->>'firstName', ''),
-        coalesce(v_elem->>'lastName', ''),
-        nullif(v_elem->>'jerseyNumber', '')::smallint,
-        false,
-        false
-      )
-      returning id into v_new_id;
-      insert into public.player_external_ids (player_id, service, external_id, linked_by, confidence)
-      values (v_new_id, v_service, v_ext, p_actor, 'coach_confirmed');
-      v_created := v_created + 1;
-    end if;
+    insert into public.players (team_id, first_name, last_name, jersey_number, is_active, is_guest_only)
+    values (
+      null,
+      coalesce(v_elem->>'firstName', ''),
+      coalesce(v_elem->>'lastName', ''),
+      nullif(v_elem->>'jerseyNumber', '')::smallint,
+      false,
+      false
+    )
+    returning id into v_new_id;
+    insert into public.player_external_ids (player_id, service, external_id, linked_by, confidence)
+    values (v_new_id, v_service, v_ext, p_actor, 'coach_confirmed')
+    on conflict (service, external_id) do update
+      set player_id = excluded.player_id,
+          linked_by = excluded.linked_by,
+          confidence = excluded.confidence;
+    v_created := v_created + 1;
     v_new_players := v_new_players || jsonb_build_object(v_ext, v_new_id);
   end loop;
 
@@ -108,12 +109,18 @@ begin
     perform public.historical_import_check_team(v_league_id, v_team_id, v_opponent_id);
 
     if v_player_id is not null then
-      -- A league player, or one this league's imports already know: linked
-      -- under this import's service (players made above included), or on an
-      -- earlier import's stat rows.
+      -- A league player, one on the active roster of an active team of the
+      -- league, or one this league's imports already know: linked under this
+      -- import's service (players made above included), or on an earlier
+      -- import's stat rows.
       if not exists (
         select 1 from public.league_players
         where league_id = v_league_id and player_id = v_player_id
+      ) and not exists (
+        select 1 from public.player_team_memberships m
+        join public.league_members lm on lm.team_id = m.team_id
+        where m.player_id = v_player_id and m.is_active
+          and lm.league_id = v_league_id and lm.is_active
       ) and not exists (
         select 1 from public.player_external_ids
         where service = v_service and player_id = v_player_id

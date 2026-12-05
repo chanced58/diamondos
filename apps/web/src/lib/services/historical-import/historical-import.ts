@@ -521,11 +521,40 @@ function teamPlayerLabel(player: TeamPlayer): string {
   return `${name}${number}${player.onRoster ? ' (roster)' : ''}`;
 }
 
-/** Each source player's first line, which carries their name, number and team. */
+/** Each source player's first line, which carries their name and number. */
 function firstLines(build: HistoricalImportBuild): Map<string, ImportedPlayerLine> {
   const lines = new Map<string, ImportedPlayerLine>();
   for (const line of build.playerLines) if (!lines.has(line.externalPlayerId)) lines.set(line.externalPlayerId, line);
   return lines;
+}
+
+/**
+ * The players a source player may be matched to: those of every team their
+ * lines are on. A source PlayerID names one person even when they changed
+ * teams, so one decision covers all of their lines.
+ */
+function offeredPlayers(
+  build: HistoricalImportBuild,
+  bySourceTeam: Map<string, TeamPlayer[]>,
+): Map<string, { players: TeamPlayer[]; teamNames: string[] }> {
+  const offered = new Map<string, { players: TeamPlayer[]; teamNames: string[]; keys: Set<string> }>();
+  for (const line of build.playerLines) {
+    let entry = offered.get(line.externalPlayerId);
+    if (!entry) {
+      entry = { players: [], teamNames: [], keys: new Set() };
+      offered.set(line.externalPlayerId, entry);
+    }
+    if (entry.keys.has(line.sourceTeamKey)) continue;
+    entry.keys.add(line.sourceTeamKey);
+    if (line.sourceTeam) entry.teamNames.push(line.sourceTeam);
+    for (const player of bySourceTeam.get(line.sourceTeamKey) ?? []) {
+      if (!entry.players.some((p) => p.playerId === player.playerId)) entry.players.push(player);
+    }
+  }
+  for (const entry of offered.values()) {
+    entry.players.sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
+  }
+  return offered;
 }
 
 /** Players an earlier import of this platform matched these source ids to. */
@@ -944,6 +973,7 @@ export async function previewImportPlayers(
   );
   if (!playersResult.ok) return playersResult;
   const lines = firstLines(build);
+  const offered = offeredPlayers(build, playersResult.data);
   const linksResult = await loadEarlierMatches(
     db,
     `${batch.source_platform}:${batch.league_id}`,
@@ -959,7 +989,7 @@ export async function previewImportPlayers(
       existing.hasPitching ||= Boolean(line.pitching);
       continue;
     }
-    const teamPlayers = playersResult.data.get(line.sourceTeamKey) ?? [];
+    const { players: teamPlayers, teamNames } = offered.get(line.externalPlayerId) ?? { players: [], teamNames: [] };
     const linkedId = linksResult.data.get(line.externalPlayerId);
     const linked = teamPlayers.find((p) => p.playerId === linkedId);
     const sameName = linked ? null : findSameNamePlayer(line, teamPlayers);
@@ -967,7 +997,7 @@ export async function previewImportPlayers(
       externalPlayerId: line.externalPlayerId,
       playerName: line.playerName,
       jerseyNumber: line.jerseyNumber,
-      sourceTeam: line.sourceTeam,
+      sourceTeam: teamNames.length > 0 ? teamNames.join(', ') : null,
       hasBatting: Boolean(line.batting),
       hasPitching: Boolean(line.pitching),
       options: teamPlayers.map((p) => ({ playerId: p.playerId, label: teamPlayerLabel(p) })),
@@ -1086,13 +1116,12 @@ export async function commitHistoricalImport(
   if (input.reconciliation.some((d) => d.action === 'match')) {
     const playersResult = await loadPlayersByTeam(db, input.leagueId, build.sourceTeams, teamMap);
     if (!playersResult.ok) return playersResult;
-    const lines = firstLines(build);
-    const offMatch = input.reconciliation.some((d) => {
-      if (d.action !== 'match') return false;
-      const line = lines.get(d.externalPlayerId);
-      const offered = line ? (playersResult.data.get(line.sourceTeamKey) ?? []) : [];
-      return !offered.some((p) => p.playerId === d.playerId);
-    });
+    const offered = offeredPlayers(build, playersResult.data);
+    const offMatch = input.reconciliation.some(
+      (d) =>
+        d.action === 'match' &&
+        !(offered.get(d.externalPlayerId)?.players ?? []).some((p) => p.playerId === d.playerId),
+    );
     if (offMatch) return serviceError('invalid', "A matched player isn't on that team.");
   }
 
