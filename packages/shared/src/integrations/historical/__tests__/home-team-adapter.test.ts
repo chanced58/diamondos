@@ -82,6 +82,9 @@ describe('homeTeamAdapter mapping proposals', () => {
       SB: 'bat_sb',
       CS: 'bat_cs',
       AVG: 'check_avg',
+      OBP: 'check_obp',
+      SLG: 'check_slg',
+      OPS: 'check_ops',
     });
   });
 
@@ -110,12 +113,27 @@ describe('homeTeamAdapter mapping proposals', () => {
       SO: 'pit_so',
       WHIP: 'check_whip',
       WP: 'pit_wp',
+      OBA: 'check_oba',
+      ERA: 'rate_era',
     });
   });
 
   it('offers every player-stat field for manual correction', () => {
     const options = homeTeamAdapter.fieldOptions('player_stats');
     expect(options).toEqual(expect.arrayContaining(['teamName', 'bat_sb', 'pit_g', 'pit_ip', 'fld_e']));
+  });
+
+  it('offers the rate fields in the player-stat field list', () => {
+    expect(homeTeamAdapter.fieldOptions('player_stats')).toEqual(
+      expect.arrayContaining(['rate_era', 'check_obp', 'check_slg', 'check_ops', 'check_oba']),
+    );
+  });
+
+  it('maps an "Opp Avg" or BAA column to the opponent average check', () => {
+    const csv = ['Name,INN,H,BF,Opp Avg', 'Ada,6.1,6,33,.240'].join('\n');
+    expect(mappingFor(parseOne('pitching.csv', csv))['Opp Avg']).toBe('check_oba');
+    const baa = ['Name,INN,H,BF,BAA', 'Ada,6.1,6,33,.240'].join('\n');
+    expect(mappingFor(parseOne('pitching.csv', baa)).BAA).toBe('check_oba');
   });
 });
 
@@ -143,7 +161,7 @@ describe('homeTeamAdapter.normalizePlayerStat', () => {
         pa: 74, ab: 45, r: 18, h: 20, '2b': 0, '3b': 2, hr: 1, rbi: 13,
         hbp: 3, bb: 17, so: 7, sh: 2, sf: 7, sb: 2, cs: 0,
       },
-      published: { avg: 0.444 },
+      published: { avg: 0.444, obp: 0.556, slg: 0.6, ops: 1.156 },
     });
   });
 
@@ -176,8 +194,9 @@ describe('homeTeamAdapter.normalizePlayerStat', () => {
         g: 3, gs: 3, cg: 0, w: 0, l: 2, sv: 0, svo: 0, ipOuts: 19, bf: 33,
         h: 6, r: 8, er: 6, hr: 0, hbp: 2, bb: 6, ibb: 0, so: 3, wp: 1,
       },
-      published: { whip: 1.89 },
+      published: { whip: 1.89, oba: 0.24, era: 8.53 },
     });
+    expect(row?.published).toEqual({ whip: 1.89, oba: 0.24, era: 8.53 });
     expect(row?.batting).toBeUndefined();
   });
 

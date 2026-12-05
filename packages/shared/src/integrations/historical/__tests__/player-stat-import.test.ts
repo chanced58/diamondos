@@ -14,7 +14,11 @@ import type { ColumnMapping, NormalizedPlayerGameStatRow } from '../types';
 
 const SEASON = { seasonYear: 2009, seasonLabel: 'Summer 2009' };
 
-function build(files: { name: string; csv: string }[], edit?: (m: Record<string, ColumnMapping>) => void) {
+function build(
+  files: { name: string; csv: string }[],
+  edit?: (m: Record<string, ColumnMapping>) => void,
+  statInnings?: number,
+) {
   const parsed = homeTeamAdapter.detectAndParse(files.map((f) => ({ name: f.name, bytes: f.csv })));
   const mappings: Record<string, ColumnMapping> = {};
   for (const file of parsed.files) {
@@ -24,7 +28,7 @@ function build(files: { name: string; csv: string }[], edit?: (m: Record<string,
     );
   }
   edit?.(mappings);
-  return buildHistoricalImport(homeTeamAdapter, parsed.files, mappings, SEASON);
+  return buildHistoricalImport(homeTeamAdapter, parsed.files, mappings, SEASON, statInnings);
 }
 
 const BOTH = [
@@ -77,7 +81,81 @@ describe('buildHistoricalImport', () => {
         severity: 'note',
         message: 'Grace Hopper is listed with "(Coach)"; the note is left off the name.',
       }),
+      expect.objectContaining({
+        fileName: 'pitching.csv',
+        line: null,
+        playerName: null,
+        severity: 'note',
+        message: "ERA in pitching.csv is read as per 9 innings, which matches the file's earned runs and innings.",
+      }),
     ]);
+  });
+
+  it("fills in a pitcher's earned runs from ERA when ER isn't mapped", () => {
+    const { playerLines, issues } = build(
+      BOTH,
+      (m) => {
+        delete m['pitching.csv'].ER;
+      },
+      9,
+    );
+    expect(playerLines.find((l) => l.playerName === 'Ada Lovelace')?.pitching?.er).toBe(6);
+    expect(issues.filter((i) => i.severity === 'warning')).toEqual([]);
+    expect(issues.map((i) => i.message)).toEqual(
+      expect.arrayContaining([
+        "ERA in pitching.csv is read as per 9 innings, the league's setting; the file has no earned runs to check it against.",
+        'Earned runs on 1 pitching line in pitching.csv were worked out from ERA.',
+      ]),
+    );
+  });
+
+  it("warns on a pitcher whose ERA can't fill in earned runs, and skips an unreadable ERA", () => {
+    const noInnings = (era: string) =>
+      `${HTO_PITCHING_CSV}\n3,"Noether, Emmy",Comets,1,0,0,0,0,0,0,0,3,2,3,3,0,1,0,0,0,,0,,${era}`;
+    const withoutEr = (m: Record<string, ColumnMapping>) => {
+      delete m['pitching.csv'].ER;
+    };
+
+    const infinite = build([{ name: 'pitching.csv', csv: noInnings('INF') }], withoutEr);
+    expect(infinite.issues.some((i) => i.playerName === 'Emmy Noether')).toBe(false);
+
+    const { issues } = build([{ name: 'pitching.csv', csv: noInnings('13.50') }], withoutEr);
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        severity: 'warning',
+        playerName: 'Emmy Noether',
+        message: "Emmy Noether: ERA 13.50 can't fill in earned runs without innings pitched.",
+      }),
+    );
+  });
+
+  it("says why it fell back when the file's ERA matches no basis", () => {
+    // Ada's 6 ER over 6.1 IP at 6 innings a game = 5.68
+    const pitching = HTO_PITCHING_CSV.replace(/,8\.53$/m, ',5.68');
+    const { issues } = build([{ name: 'pitching.csv', csv: pitching }]);
+    expect(issues.map((i) => i.message)).toContain(
+      "ERA in pitching.csv is read as per 7 innings, the league's setting; the file's ERA doesn't match its earned runs and innings at 7 or 9 innings a game.",
+    );
+  });
+
+  it('counts pitching lines, once per line, when ERA fills in earned runs in a per-game file', () => {
+    const games = [
+      'Name,Team,Date,INN,H,R,ERA',
+      'Ada,Rockets,2009-06-01,3.0,2,1,3.00',
+      'Ada,Rockets,2009-06-08,3.0,2,2,6.00',
+      'Ada,Rockets,2009-06-08,3.0,2,2,6.00',
+    ].join('\n');
+    const { issues } = build([{ name: 'games.csv', csv: games }], undefined, 9);
+    expect(issues.map((i) => i.message)).toContain(
+      'Earned runs on 2 pitching lines in games.csv were worked out from ERA.',
+    );
+  });
+
+  it('says nothing about ERA when the file has no ERA column', () => {
+    const { issues } = build(BOTH, (m) => {
+      delete m['pitching.csv'].ERA;
+    });
+    expect(issues.some((i) => i.message.includes('ERA'))).toBe(false);
   });
 
   it('catches a column mapped to the wrong field through the published rates', () => {
@@ -174,6 +252,51 @@ describe('checkPlayerStatRow', () => {
         published: { avg: 0.386, whip: 1.89 },
       }),
     ).toEqual([]);
+  });
+
+  it('accepts consistent OBP, SLG, OPS and OBA', () => {
+    expect(
+      checkPlayerStatRow({
+        ...base,
+        batting: { ab: 45, h: 20, '2b': 0, '3b': 2, hr: 1, bb: 17, hbp: 3, sf: 7 },
+        pitching: { ipOuts: 19, h: 6, bb: 6, hbp: 2, bf: 33, r: 8, er: 6 },
+        published: { obp: 0.556, slg: 0.6, ops: 1.156, oba: 0.24 },
+      }),
+    ).toEqual([]);
+  });
+
+  it('flags rates that disagree with the counts', () => {
+    expect(
+      checkPlayerStatRow({
+        ...base,
+        batting: { ab: 45, h: 20, '2b': 0, '3b': 2, hr: 1, bb: 17, hbp: 3, sf: 7 },
+        pitching: { ipOuts: 19, h: 6, bb: 6, hbp: 2, bf: 33, r: 8, er: 6 },
+        published: { obp: 0.5, slg: 0.5, ops: 1.0, oba: 0.3 },
+      }),
+    ).toEqual([
+      "the file's OBP 0.500 doesn't match (H+BB+HBP)/(AB+BB+HBP+SF) 0.556",
+      "the file's SLG 0.500 doesn't match TB/AB 0.600",
+      "the file's OPS 1.000 doesn't match OBP+SLG 1.156",
+      "the file's OBA 0.300 doesn't match H/(BF−BB−HBP) 0.240",
+    ]);
+  });
+
+  it('skips a rate check when a count it needs is missing', () => {
+    expect(
+      checkPlayerStatRow({
+        ...base,
+        batting: { ab: 45, h: 20, bb: 17 },
+        pitching: { ipOuts: 19, h: 6 },
+        published: { obp: 0.1, slg: 0.1, ops: 0.1, oba: 0.9 },
+      }),
+    ).toEqual([]);
+  });
+
+  it('checks ERA at the innings basis it is given', () => {
+    const pitcher = { ...base, pitching: { ipOuts: 19, r: 8, er: 6 }, published: { era: 8.53 } };
+    expect(checkPlayerStatRow(pitcher, 9)).toEqual([]);
+    expect(checkPlayerStatRow(pitcher, 7)).toEqual(["the file's ERA 8.53 doesn't match ER×7/IP 6.63"]);
+    expect(checkPlayerStatRow({ ...pitcher, pitching: { ipOuts: 19 } }, 7)).toEqual([]);
   });
 
   it('flags impossible batting and pitching lines', () => {

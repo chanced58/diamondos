@@ -108,6 +108,12 @@ export const commitImportInputSchema = z.object({
   teamMap: z.array(teamMapEntrySchema).max(500),
   reconciliation: z.array(reconcileDecisionSchema).max(20000),
   seasonContext: seasonContextSchema,
+  /**
+   * The league stat innings the reviewed preview read ERA by. The commit refuses
+   * when the league's setting has changed since, so earned runs filled in from
+   * ERA are the ones the admin saw. Optional for clients from before it.
+   */
+  statInnings: z.number().int().min(1).max(20).optional(),
 });
 export type CommitImportInput = z.infer<typeof commitImportInputSchema>;
 
