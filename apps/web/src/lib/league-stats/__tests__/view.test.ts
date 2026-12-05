@@ -6,7 +6,7 @@ const mins = { paMin: 10, ipOutsMin: 9 };
 
 function p(over: Partial<StatsPlayer> & { playerId: string }): StatsPlayer {
   return {
-    name: over.playerId, teamId: 'hawks', teamName: 'Hawks', pa: 20, ipOuts: 0,
+    name: over.playerId, teamId: 'hawks', hasTeamPage: true, teamName: 'Hawks', pa: 20, ipOuts: 0,
     stats: {}, mine: false, ourTeam: false, ...over,
   };
 }

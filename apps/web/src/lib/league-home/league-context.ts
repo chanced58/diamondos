@@ -7,20 +7,6 @@ import {
   type mergeWithThemeDefaults,
 } from '@baseball/shared';
 
-/**
- * Resolve the available seasons (distinct, newest first) and the active one:
- * explicit param, else the league's current season, else the newest snapshot.
- */
-export function resolveSeason(
-  seasonRows: Array<{ season: string }>,
-  currentSeason: string | null,
-  seasonParam?: string,
-): { season: string; seasons: string[] } {
-  const seasons = Array.from(new Set(seasonRows.map((r) => r.season))).sort((a, b) => b.localeCompare(a));
-  const season = seasonParam ?? currentSeason ?? seasons[0] ?? '';
-  return { season, seasons };
-}
-
 /** Ids of the home-page sections the league has enabled. */
 export function enabledSections(theme: ReturnType<typeof mergeWithThemeDefaults>): Set<SectionId> {
   return new Set(theme.sections.filter((s) => s.enabled).map((s) => s.id));

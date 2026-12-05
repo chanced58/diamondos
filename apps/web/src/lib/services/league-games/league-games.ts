@@ -4,7 +4,7 @@ import {
   createLeagueGameInputSchema,
   leagueGameIdInputSchema,
   listLeagueGamesInputSchema,
-  SEASON_TERMS,
+  compareSeasonNames,
   updateLeagueGameInputSchema,
   utcToZonedDateTime,
   zonedDateTimeToUtc,
@@ -648,21 +648,6 @@ export async function listLeagueGames(
 
 // ── Seasons ──────────────────────────────────────────────────────────────────
 
-const SEASON_NAME = /^(\S+) (\d{4})$/;
-
-/** Newest first: by year, then term (Fall after Summer after Spring); other names last, A–Z. */
-function compareSeasons(a: string, b: string): number {
-  const rank = (name: string): [number, number] | null => {
-    const match = SEASON_NAME.exec(name);
-    const term = match ? (SEASON_TERMS as readonly string[]).indexOf(match[1]) : -1;
-    return match && term >= 0 ? [Number(match[2]), term] : null;
-  };
-  const [rankA, rankB] = [rank(a), rank(b)];
-  if (rankA && rankB) return rankB[0] - rankA[0] || rankB[1] - rankA[1];
-  if (rankA || rankB) return rankA ? -1 : 1;
-  return a.localeCompare(b);
-}
-
 /** The seasons the league has games in, plus its current season, for the season filter. */
 export async function listLeagueGameSeasons(
   db: SupabaseClient,
@@ -701,7 +686,7 @@ export async function listLeagueGameSeasons(
     const currentSeason = (league?.current_season as string | null | undefined)?.trim() || null;
     if (currentSeason) seasons.add(currentSeason);
 
-    return serviceOk({ seasons: [...seasons].sort(compareSeasons), currentSeason });
+    return serviceOk({ seasons: [...seasons].sort(compareSeasonNames), currentSeason });
   } catch (error) {
     return failed('listLeagueGameSeasons', `league=${leagueId}`, actorUserId, error);
   }

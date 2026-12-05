@@ -9,6 +9,7 @@ import { pitchRuleOptionLabel } from '@baseball/shared';
 import { canChangeLeagueScheduling } from '@/lib/services/league-admin/scheduling-control';
 import { LeagueAdminClient } from './LeagueAdminClient';
 import { HomePageSettingsForm } from './HomePageSettingsForm';
+import { LeagueSeasonCard } from './LeagueSeasonCard';
 
 export const metadata: Metadata = { title: 'League Admin' };
 
@@ -53,7 +54,7 @@ export default async function LeagueAdminPage({
   // league settings with the platform defaults.
   const { data: scoringRow, error: scoringErr } = await db
     .from('leagues')
-    .select('scoring_settings, slug, visibility, home_theme, leader_config, schedules_games')
+    .select('scoring_settings, slug, visibility, home_theme, leader_config, schedules_games, current_season')
     .eq('id', league.id)
     .maybeSingle();
   if (scoringErr) {
@@ -126,6 +127,15 @@ export default async function LeagueAdminPage({
           city: t.city,
         }))}
       />
+
+      <div className="mt-10">
+        <LeagueSeasonCard
+          key={league.id}
+          leagueId={league.id}
+          currentSeason={(scoringRow?.current_season as string | null | undefined)?.trim() || null}
+          canEdit={resolved.isLeagueAdmin}
+        />
+      </div>
 
       <section className="mt-10 border-t slate-divider pt-8">
         <h2 className="text-xl font-bold text-gray-900">Home Page</h2>

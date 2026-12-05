@@ -1284,7 +1284,15 @@ function ReviewStep(props: {
         {preview.alreadyImportedLines > 0 && (
           <p role="alert" className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded px-3 py-2">
             {props.leagueName} already has {preview.alreadyImportedLines} imported stat lines for {props.season}.
-            Importing again adds a second copy; undo the earlier import first if this replaces it.
+            Season lines in these files replace the earlier ones, and a game already imported counts once.
+          </p>
+        )}
+        {preview.ambiguousGames > 0 && (
+          <p role="alert" className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded px-3 py-2">
+            {preview.ambiguousGames} {preview.ambiguousGames === 1 ? 'game in these files has' : 'games in these files have'} no
+            game id and match the date and opponent of a game an earlier import of {props.season} already has. Each
+            replaces that game&apos;s lines; if they are different games (a doubleheader), add game ids to the files or
+            undo the earlier import first.
           </p>
         )}
 

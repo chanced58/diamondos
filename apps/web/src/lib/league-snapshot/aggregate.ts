@@ -7,12 +7,18 @@ import { perGameRate, selectSpotlights, type BattingStats, type PitchingStats, t
  */
 export type SnapshotScope = 'season' | 'team';
 
+/** `live`: rebuilt from games. `import`: rebuilt from the league's imported history. */
+export type SnapshotSource = 'live' | 'import';
+
 export interface PlayerTeamInfo {
+  /** The team's id, or a historical (opponent) team's when `isOpponentTeam`. */
   teamId: string;
   teamName: string;
   firstName: string;
   lastName: string;
   optOut: boolean;
+  /** An imported line for a historical team: written under `opponent_team_id`. */
+  isOpponentTeam?: boolean;
 }
 
 export interface CombineInput {
@@ -31,7 +37,8 @@ export interface PlayerSnapshotRow {
   season: string;
   scope: SnapshotScope;
   player_id: string;
-  team_id: string;
+  team_id: string | null;
+  opponent_team_id?: string | null;
   team_name: string;
   first_name: string;
   last_name: string;
@@ -87,7 +94,8 @@ export function combinePlayerStats(input: CombineInput): PlayerSnapshotRow[] {
       season: input.season,
       scope: input.scope ?? 'season',
       player_id: id,
-      team_id: info.teamId,
+      team_id: info.isOpponentTeam ? null : info.teamId,
+      opponent_team_id: info.isOpponentTeam ? info.teamId : null,
       team_name: info.teamName,
       first_name: info.firstName,
       last_name: info.lastName,
@@ -150,7 +158,8 @@ export function standingRow(input: {
 export interface TeamStatSnapshotRow {
   league_id: string;
   season: string;
-  team_id: string;
+  team_id: string | null;
+  opponent_team_id?: string | null;
   team_name: string;
   stats: { teamAvg: number; teamEra: number; runsScored: number; runDiff: number };
 }
@@ -170,6 +179,8 @@ export function teamStatRow(input: {
   pitching: Iterable<Partial<PitchingStats>>;
   /** Innings per game for team ERA: the league's `getStatInnings`. */
   statInnings: number;
+  /** A historical (opponent) team's imported line: written under `opponent_team_id`. */
+  isOpponentTeam?: boolean;
 }): TeamStatSnapshotRow {
   let hits = 0;
   let atBats = 0;
@@ -186,7 +197,8 @@ export function teamStatRow(input: {
   return {
     league_id: input.leagueId,
     season: input.season,
-    team_id: input.teamId,
+    team_id: input.isOpponentTeam ? null : input.teamId,
+    opponent_team_id: input.isOpponentTeam ? input.teamId : null,
     team_name: input.teamName,
     stats: {
       teamAvg: atBats > 0 ? Number((hits / atBats).toFixed(3)) : 0,
@@ -224,8 +236,9 @@ export function spotlightRows(
       score: (row.stats.ops ?? 0) * Math.min(row.plate_appearances, 50),
       qualifierValue: row.plate_appearances,
     }));
-  const teamCandidates = teamStats.map((team) => ({
-    id: team.team_id,
+  // Spotlights come from live rows, whose teams are all app teams.
+  const teamCandidates = teamStats.flatMap((team) => (team.team_id ? [team] : [])).map((team) => ({
+    id: team.team_id as string,
     name: team.team_name,
     score: team.stats.runDiff,
     qualifierValue: 1,

@@ -12,6 +12,8 @@ import {
 } from '@/lib/services/league-admin/league-teams';
 import { createLeagueManagedTeam, setLeagueSchedulesGames } from '@/lib/services/league-admin/league-managed-teams';
 import { removeLeagueStaff } from '@/lib/services/league-admin/league-staff';
+import { startLeagueSeason } from '@/lib/services/league-admin/league-seasons';
+import type { SeasonTerm, StartLeagueSeasonResult } from '@baseball/shared';
 import type { ServiceResult } from '@/lib/services/result';
 
 // Thin wrappers over lib/services/league-admin/league-teams and league-staff,
@@ -75,4 +77,27 @@ export async function createLeagueManagedTeamAction(
 
 export async function setLeagueSchedulesGamesAction(leagueId: string, schedulesGames: boolean): Promise<string | null> {
   return run((db, userId) => setLeagueSchedulesGames(db, userId, { leagueId, schedulesGames }));
+}
+
+/**
+ * Start new season, from the league admin page and the platform admin league
+ * page; refreshes both and the public league pages.
+ */
+export async function startLeagueSeasonAction(
+  leagueId: string,
+  term: SeasonTerm,
+  year: number,
+): Promise<{ error: string } | { result: StartLeagueSeasonResult }> {
+  const auth = createServerClient();
+  const { data: { user } } = await auth.auth.getUser();
+  if (!user) return { error: 'Not authenticated — please log in again.' };
+
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const result = await startLeagueSeason(db, user.id, { leagueId, term, year });
+  if (!result.ok) return { error: result.error };
+
+  revalidatePath('/league/admin');
+  revalidatePath('/admin/organizations', 'layout');
+  revalidatePath('/l/[slug]', 'layout');
+  return { result: result.data };
 }

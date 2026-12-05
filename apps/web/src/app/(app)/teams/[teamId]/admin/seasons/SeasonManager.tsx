@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react';
 import { useFormState } from 'react-dom';
+import { SEASON_TERMS } from '@baseball/shared';
 import { createSeasonAction, setActiveSeasonAction, deactivateSeasonAction } from './actions';
 
 type Season = {
@@ -30,9 +31,11 @@ function CreateForm({ teamId }: { teamId: string }) {
           name="seasonName"
           className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
         >
-          <option value="Spring">Spring</option>
-          <option value="Summer">Summer</option>
-          <option value="Fall">Fall</option>
+          {SEASON_TERMS.map((term) => (
+            <option key={term} value={term}>
+              {term}
+            </option>
+          ))}
         </select>
       </div>
       <div>

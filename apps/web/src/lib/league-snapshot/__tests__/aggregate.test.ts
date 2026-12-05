@@ -37,6 +37,18 @@ describe('combinePlayerStats', () => {
     });
     expect(rows).toHaveLength(0);
   });
+
+  it("should write an opponent team's player line under opponent_team_id", () => {
+    const rows = combinePlayerStats({
+      batting: new Map([['p1', { hits: 1 }]]),
+      pitching: new Map(),
+      fielding: new Map(),
+      teamOf: new Map([['p1', { teamId: 'ot1', teamName: 'Old Team', firstName: 'A', lastName: 'B', optOut: false, isOpponentTeam: true }]]),
+      leagueId: 'L',
+      season: 'Summer 2009',
+    });
+    expect(rows[0]).toMatchObject({ team_id: null, opponent_team_id: 'ot1' });
+  });
 });
 
 describe('teamStatRow', () => {
@@ -54,6 +66,10 @@ describe('teamStatRow', () => {
 
   it('should calculate team ERA over 9 innings for an adult league', () => {
     expect(teamStatRow({ ...input, statInnings: 9 }).stats.teamEra).toBe(18);
+  });
+
+  it("should write an opponent team's stat line under opponent_team_id", () => {
+    expect(teamStatRow({ ...input, statInnings: 7, isOpponentTeam: true })).toMatchObject({ team_id: null, opponent_team_id: 't1' });
   });
 });
 
