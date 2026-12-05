@@ -99,9 +99,24 @@ export async function createTeamSeason(db: SupabaseClient, actorUserId: string, 
     .single();
   if (error || !season) return failed('createTeamSeason', teamId, actorUserId, error);
   const seasonId = season.id as string;
+  const gamesAttached = await attachDatedGames(db, teamId, seasonId, startDate, endDate);
+  return serviceOk({ seasonId, gamesAttached });
+}
 
-  // The season is made either way; games left out can still be given one.
-  const { data: attached, error: attachError } = await db
+/**
+ * Gives a new season the team's games in its dates that have no season; how
+ * many it took. The season stands either way, and games left out can still
+ * be given one, so a failure is logged, not returned. No authorization: the
+ * caller has checked it.
+ */
+export async function attachDatedGames(
+  db: SupabaseClient,
+  teamId: string,
+  seasonId: string,
+  startDate: string,
+  endDate: string,
+): Promise<number> {
+  const { data: attached, error } = await db
     .from('games')
     .update({ season_id: seasonId })
     .eq('team_id', teamId)
@@ -109,9 +124,8 @@ export async function createTeamSeason(db: SupabaseClient, actorUserId: string, 
     .gte('scheduled_at', `${startDate}T00:00:00`)
     .lte('scheduled_at', `${endDate}T23:59:59`)
     .select('id');
-  if (attachError) console.error(`[seasons] attaching games failed team=${teamId} season=${seasonId}:`, attachError);
-
-  return serviceOk({ seasonId, gamesAttached: (attached ?? []).length });
+  if (error) console.error(`[seasons] attaching games failed team=${teamId} season=${seasonId}:`, error);
+  return (attached ?? []).length;
 }
 
 /**
@@ -125,7 +139,20 @@ export async function setActiveTeamSeason(db: SupabaseClient, actorUserId: strin
 
   const authorized = await authorizeSeasonManager(db, actorUserId, teamId);
   if (!authorized.ok) return authorized;
+  return activateTeamSeason(db, teamId, seasonId, actorUserId);
+}
 
+/**
+ * The switch behind `setActiveTeamSeason`, with no authorization (the caller
+ * has checked it): makes the season the team's active one, deactivating the
+ * one before it and putting it back if the switch fails.
+ */
+export async function activateTeamSeason(
+  db: SupabaseClient,
+  teamId: string,
+  seasonId: string,
+  actorUserId: string,
+): Promise<ServiceResult<SeasonWriteResponse>> {
   const { data: season, error: seasonError } = await db
     .from('seasons')
     .select('id, is_active')
