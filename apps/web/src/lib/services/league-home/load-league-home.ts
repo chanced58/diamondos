@@ -89,6 +89,7 @@ export async function loadLeagueHome(
       // Optional and outside `sections`, so older apps keep parsing; the app places them (withPromotionBlocks).
       ...(data.announcements ? { announcements: data.announcements } : {}),
       ...(data.sponsorAds ? { sponsorAds: data.sponsorAds } : {}),
+      ...(data.promotionsChangeAt ? { promotionsChangeAt: data.promotionsChangeAt } : {}),
     });
   } catch (error) {
     console.error(`[loadLeagueHome] slug=${slug} actor=${actorUserId} failed:`, error);

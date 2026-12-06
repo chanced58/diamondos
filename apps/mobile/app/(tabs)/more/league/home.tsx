@@ -10,6 +10,7 @@ import { HOME_STANDINGS_COLUMNS, seasonChipLabel, updatedLabel } from '../../../
 import { describeApiError, isApiError } from '../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../src/theme/ThemeScope';
 import { AnnouncementsBlock, SponsorsBlock } from '../../../../src/features/league/promotions/PromoBlocks';
+import { usePromotionRefresh } from '../../../../src/features/league/promotions/use-promotion-refresh';
 
 const TAB_OPTIONS: ReadonlyArray<{ value: LeaderTab; label: string }> = [
   { value: 'batting', label: 'Batting' },
@@ -30,6 +31,8 @@ export default function LeagueHomeScreen() {
   const { activeTeam } = useRole();
   const [season, setSeason] = useState<string | undefined>(seasonParam || undefined);
   const query = useLeagueHome(slug, season, activeTeam?.teamId);
+  // Reload when an announcement or sponsor ad next starts or ends.
+  usePromotionRefresh(query.data?.promotionsChangeAt, query.refetch);
 
   const header = <Stack.Screen options={{ title: query.data?.league.name ?? 'League home' }} />;
   if (query.isPending) {

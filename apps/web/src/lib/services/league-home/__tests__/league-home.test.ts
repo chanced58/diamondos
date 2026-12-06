@@ -104,11 +104,20 @@ describe('loadLeagueHome', () => {
     expect(data.sponsorAds).toEqual(sponsorAds);
   });
 
-  it('should omit the fields when the league shows none', async () => {
-    mockHome.mockResolvedValue({ ...homeData(), announcements: null, sponsorAds: null });
+  it('should pass on when the promotions next change', async () => {
+    mockHome.mockResolvedValue({ ...homeData(), announcements: null, sponsorAds: null, promotionsChangeAt: '2027-05-02T07:00:00.000Z' });
     const { db } = fakeDb({});
     const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
     if (!result.ok) throw new Error(result.error);
+    expect(leagueHomeResponseSchema.parse(result.data).promotionsChangeAt).toBe('2027-05-02T07:00:00.000Z');
+  });
+
+  it('should omit the fields when the league shows none', async () => {
+    mockHome.mockResolvedValue({ ...homeData(), announcements: null, sponsorAds: null, promotionsChangeAt: null });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data).not.toHaveProperty('promotionsChangeAt');
     expect(result.data).not.toHaveProperty('announcements');
     expect(result.data).not.toHaveProperty('sponsorAds');
   });

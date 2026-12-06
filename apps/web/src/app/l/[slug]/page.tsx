@@ -15,6 +15,7 @@ import { NotStartedNote, notStartedNoteAfter } from './_components/NotStartedNot
 import { LeagueFooter } from './_components/LeagueFooter';
 import { Announcements } from './_components/Announcements';
 import { Sponsors } from './_components/Sponsors';
+import { PromotionRefresh } from './_components/PromotionRefresh';
 import { withPromotionBlocks } from '@baseball/shared';
 import type { SeasonOption } from '@/lib/league-home/season-view';
 
@@ -207,6 +208,7 @@ export default async function LeagueHomePage({
         );
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
+      <PromotionRefresh changeAt={data.promotionsChangeAt} />
       <LeagueFooter slug={params.slug} statsHref={statsHref} hasHistory={data.hasHistory} />
     </main>
   );

@@ -240,6 +240,7 @@ export type LeagueHomeData =
       /** Current announcements and sponsor ads; null when hidden, empty or not on the plan. */
       announcements: LeaguePromotionBlocks['announcements'];
       sponsorAds: LeaguePromotionBlocks['sponsorAds'];
+      promotionsChangeAt: LeaguePromotionBlocks['promotionsChangeAt'];
     };
 
 /** Minimal league identity/visibility lookup for metadata (no snapshot reads). */
@@ -558,7 +559,7 @@ export async function getLeagueHomeData(
   if (historyErr) console.error(`[league-home] history count failed league=${league.id}: ${historyErr.message}`);
 
   // Announcements and sponsor ads never fail the page (a failed read is reported and shows none).
-  const { announcements, sponsorAds } = await loadLeaguePromotions(db, league, new Date());
+  const { announcements, sponsorAds, promotionsChangeAt } = await loadLeaguePromotions(db, league, new Date());
 
   // Most-recent snapshot write across the loaded tables, for the "Updated N ago" pill.
   const updatedAt =
@@ -598,5 +599,6 @@ export async function getLeagueHomeData(
     hasHistory: (historyCount ?? 0) > 0,
     announcements,
     sponsorAds,
+    promotionsChangeAt,
   };
 }

@@ -3,6 +3,7 @@ import {
   Feature,
   hasFeature,
   isPromotionCurrent,
+  nextPromotionChange,
   type LeagueHomeAnnouncement,
   type LeagueHomePromotionBlock,
   type LeagueHomeSponsorAd,
@@ -22,6 +23,8 @@ export const LEAGUE_MEDIA_BUCKET = 'league-media';
 export interface LeaguePromotionBlocks {
   announcements: LeagueHomePromotionBlock<LeagueHomeAnnouncement> | null;
   sponsorAds: LeagueHomePromotionBlock<LeagueHomeSponsorAd> | null;
+  /** When a shown item next starts or ends (an open page reloads then); null when nothing changes. */
+  promotionsChangeAt: string | null;
 }
 
 /** Whether the league's plan (its own or its organization's, the higher) includes the feature. */
@@ -81,7 +84,7 @@ export async function loadLeaguePromotions(
   league: { id: string; announcements_display?: string | null; sponsor_ads_display?: string | null },
   now: Date,
 ): Promise<LeaguePromotionBlocks> {
-  const none: LeaguePromotionBlocks = { announcements: null, sponsorAds: null };
+  const none: LeaguePromotionBlocks = { announcements: null, sponsorAds: null, promotionsChangeAt: null };
   const announcementsDisplay = shownDisplay(league.announcements_display);
   const sponsorAdsDisplay = shownDisplay(league.sponsor_ads_display);
   if (!announcementsDisplay && !sponsorAdsDisplay) return none;
@@ -115,7 +118,18 @@ export async function loadLeaguePromotions(
         linkUrl: row.link_url,
       }));
 
-    return { announcements: block(announcementsDisplay, announcements), sponsorAds: block(sponsorAdsDisplay, sponsorAds) };
+    const promotionsChangeAt = nextPromotionChange(
+      [
+        ...announcementRows.map((row) => ({ startsAt: null, endsAt: row.ends_at })),
+        ...adRows.map((row) => ({ startsAt: row.starts_at, endsAt: row.ends_at })),
+      ],
+      now,
+    );
+    return {
+      announcements: block(announcementsDisplay, announcements),
+      sponsorAds: block(sponsorAdsDisplay, sponsorAds),
+      promotionsChangeAt,
+    };
   } catch (error) {
     reportError('league.promotions', error, { details: { leagueId: league.id, step: 'loadLeaguePromotions' } });
     return none;

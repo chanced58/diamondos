@@ -130,6 +130,25 @@ describe('loadLeaguePromotions', () => {
     expect(result.announcements?.items.map((item) => item.id)).toEqual(['mine']);
   });
 
+  it('should give when the next item starts or ends, so an open page can refresh then', async () => {
+    const { db } = fakeDb({
+      league_announcements: [announcement('a', 0, '2027-05-04T00:00:00.000Z')],
+      league_sponsor_ads: [
+        ad('scheduled', 0, '2027-05-02T07:00:00.000Z', null),
+        ad('running', 1, '2027-04-01T00:00:00.000Z', '2027-07-01T00:00:00.000Z'),
+      ],
+    });
+    const result = await loadLeaguePromotions(db, league(), NOW);
+    expect(result.sponsorAds?.items.map((item) => item.id)).toEqual(['running']);
+    expect(result.promotionsChangeAt).toBe('2027-05-02T07:00:00.000Z');
+  });
+
+  it('should give the start of a scheduled item even while nothing shows yet', async () => {
+    const { db } = fakeDb({ league_sponsor_ads: [ad('scheduled', 0, '2027-05-02T07:00:00.000Z', null)] });
+    const result = await loadLeaguePromotions(db, league('hidden', 'constant'), NOW);
+    expect(result).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: '2027-05-02T07:00:00.000Z' });
+  });
+
   it('should return null for a hidden display without querying its table', async () => {
     const { db, queried } = fakeDb({ league_sponsor_ads: [ad('running', 0, null, null)] });
     const result = await loadLeaguePromotions(db, league('hidden', 'constant'), NOW);
@@ -141,28 +160,28 @@ describe('loadLeaguePromotions', () => {
   it('should return null for a block with no current items', async () => {
     const { db } = fakeDb({ league_announcements: [announcement('ended', 0, '2027-04-01T00:00:00.000Z')] });
     const result = await loadLeaguePromotions(db, league(), NOW);
-    expect(result).toEqual({ announcements: null, sponsorAds: null });
+    expect(result).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
   });
 
   it('should return nothing when the league plan lacks league management', async () => {
     resolveLeagueTier.mockResolvedValue(SubscriptionTier.STARTER);
     const { db, queried } = fakeDb({ league_announcements: [announcement('a', 0, null)] });
     const result = await loadLeaguePromotions(db, league(), NOW);
-    expect(result).toEqual({ announcements: null, sponsorAds: null });
+    expect(result).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
     expect(queried).toEqual([]);
   });
 
   it('should not look up the plan when both blocks are hidden', async () => {
     const { db } = fakeDb({});
     const result = await loadLeaguePromotions(db, league('hidden', 'hidden'), NOW);
-    expect(result).toEqual({ announcements: null, sponsorAds: null });
+    expect(result).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
     expect(resolveLeagueTier).not.toHaveBeenCalled();
   });
 
   it('should return nothing and report the error when a read fails', async () => {
     const { db } = fakeDb({ league_announcements: [announcement('a', 0, null)] }, 'league_sponsor_ads');
     const result = await loadLeaguePromotions(db, league(), NOW);
-    expect(result).toEqual({ announcements: null, sponsorAds: null });
+    expect(result).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
     expect(reportError).toHaveBeenCalledWith(
       'league.promotions',
       expect.anything(),
