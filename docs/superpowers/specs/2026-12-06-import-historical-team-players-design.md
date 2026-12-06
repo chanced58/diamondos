@@ -66,7 +66,7 @@ A league admin importing past seasons hit two walls in the import wizard:
   team with its file name, and the preview carries `similarTeam` (id, name, kind).
 - The row shows "Similar to **X** in this league — Use it" (or "a historical team"),
   the same pattern as the existing same-name warning. The `similar_name` reason
-  stays in the schema for older clients but is no longer produced.
+  is removed (the preview and the wizard ship together).
 - Labels: the intro says plainly that teams that no longer play go under
   Historical teams or New historical team; the "New historical team…" option
   moves to the top of the historical section, right under the league's teams.
