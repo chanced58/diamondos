@@ -29,6 +29,13 @@ const TEAM_ID = '44444444-4444-4444-8444-444444444444';
 const HISTORICAL_ID = '55555555-5555-4555-8555-555555555555';
 const PLAYER_ID = '66666666-6666-4666-8666-666666666666';
 const GRACE_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const BOB_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+const leaguePlayers = [
+  { playerId: GRACE_ID, label: 'Grace Hopper — Comets' },
+  { playerId: PLAYER_ID, label: 'Ada Lovelace #5 — Comets' },
+  { playerId: BOB_ID, label: 'Bob Zane — imported' },
+];
 
 const leagues: ImportLeagueOption[] = [
   { id: LEAGUE_ID, name: 'Valley MSBL', setupComplete: true },
@@ -73,6 +80,7 @@ function preview(alreadyImportedLines = 0, ambiguousGames = 0): PreviewResult {
         marked: false,
         suggestion: { kind: 'team', teamId: TEAM_ID },
         suggestionReason: 'same_name',
+        similarTeam: null,
       },
       {
         key: 'rockets',
@@ -83,6 +91,7 @@ function preview(alreadyImportedLines = 0, ambiguousGames = 0): PreviewResult {
         marked: true,
         suggestion: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
         suggestionReason: 'none',
+        similarTeam: null,
       },
     ],
     issues: [],
@@ -157,7 +166,7 @@ async function reachTeams(
 ) {
   jest.mocked(analyzeImportAction).mockResolvedValue({ ok: true, data: analysis });
   jest.mocked(previewImportAction).mockResolvedValue({ ok: true, data: previewResult });
-  jest.mocked(previewImportPlayersAction).mockResolvedValue({ ok: true, data: { players: playersPreview() } });
+  jest.mocked(previewImportPlayersAction).mockResolvedValue({ ok: true, data: { players: playersPreview(), leaguePlayers } });
   renderWizard(overrides);
   chooseFiles();
   fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
@@ -255,14 +264,74 @@ describe('ImportWizardClient players', () => {
     expect(Array.from(ada.options).map((o) => o.textContent)).toEqual([
       'Match Ada Lovelace #5 (roster)',
       'Match Grace Hopper',
+      'Find another player in the league…',
       '(new)',
     ]);
     expect(ada.value).toBe(PLAYER_ID);
     expect(screen.getByText('Same name, check it')).toBeTruthy();
 
     const zed = screen.getByLabelText('What to do with Zed') as HTMLSelectElement;
-    expect(Array.from(zed.options).map((o) => o.textContent)).toEqual(['(new)']);
+    expect(Array.from(zed.options).map((o) => o.textContent)).toEqual(['Find another player in the league…', '(new)']);
     expect(zed.value).toBe('new');
+  });
+
+  it('preselects a suggested player from elsewhere in the league and says why', async () => {
+    const players = playersPreview();
+    players[1] = { ...players[1], suggestion: { playerId: BOB_ID, reason: 'same_name_league' } };
+    await reachTeams();
+    jest.mocked(previewImportPlayersAction).mockResolvedValue({ ok: true, data: { players, leaguePlayers } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const zed = (await screen.findByLabelText('What to do with Zed')) as HTMLSelectElement;
+    expect(zed.value).toBe(BOB_ID);
+    expect(Array.from(zed.options).map((o) => o.textContent)).toEqual([
+      'Match Bob Zane — imported',
+      'Find another player in the league…',
+      '(new)',
+    ]);
+    expect(screen.getByText('Same name elsewhere in the league, check it')).toBeTruthy();
+  });
+
+  it('searches the league for a player outside the team and sends that match on import', async () => {
+    jest.mocked(commitImportAction).mockResolvedValue({
+      ok: true,
+      data: { playerLines: 2, matchedPlayers: 2, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 0, games: 0 },
+    });
+    await reachPlayers();
+    const zed = screen.getByLabelText('What to do with Zed') as HTMLSelectElement;
+    fireEvent.change(zed, { target: { value: '__league_search__' } });
+    expect(zed.value).toBe('new');
+
+    fireEvent.change(screen.getByLabelText('Search the league for Zed'), { target: { value: 'grace' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Grace Hopper — Comets' }));
+    expect(zed.value).toBe(GRACE_ID);
+    expect(screen.queryByLabelText('Search the league for Zed')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(commitImportAction).toHaveBeenCalled());
+    expect(jest.mocked(commitImportAction).mock.calls[0][0].reconciliation).toEqual([
+      { action: 'match', externalPlayerId: 'syn:ada lovelace@comets', playerId: PLAYER_ID },
+      { action: 'match', externalPlayerId: 'syn:zed@rockets', playerId: GRACE_ID },
+    ]);
+  });
+
+  it("lists a league player who is already one of the team's players only once", async () => {
+    const ada = await reachPlayers();
+    fireEvent.change(ada, { target: { value: '__league_search__' } });
+    fireEvent.change(screen.getByLabelText('Search the league for Ada Lovelace'), { target: { value: 'hopper' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Grace Hopper — Comets' }));
+
+    expect(ada.value).toBe(GRACE_ID);
+    expect(Array.from(ada.options).filter((o) => o.value === GRACE_ID)).toHaveLength(1);
+  });
+
+  it('says when no league player matches the search', async () => {
+    await reachPlayers();
+    fireEvent.change(screen.getByLabelText('What to do with Zed'), { target: { value: '__league_search__' } });
+    fireEvent.change(screen.getByLabelText('Search the league for Zed'), { target: { value: 'nobody' } });
+    expect(screen.getByText('No players in the league match.')).toBeTruthy();
   });
 
   it('sends matches and new players on import, and says how many were created', async () => {
@@ -296,7 +365,7 @@ describe('ImportWizardClient players', () => {
     expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getAllByLabelText('Confirmed')[0] as HTMLInputElement).disabled).toBe(true);
 
-    finish({ ok: true, data: { players: playersPreview() } });
+    finish({ ok: true, data: { players: playersPreview(), leaguePlayers } });
     expect(await screen.findByLabelText('What to do with Ada Lovelace')).toBeTruthy();
   });
 
@@ -374,11 +443,38 @@ describe('ImportWizardClient team confirmation', () => {
     expect(screen.queryByText('Matched by an earlier import')).toBeNull();
   });
 
-  it('asks the admin to check a similar-name suggestion', async () => {
+  it('offers a similar team as a hint on a new historical team, and puts the team there on Use it', async () => {
     const p = preview();
-    p.sourceTeams[0] = { ...p.sourceTeams[0], suggestionReason: 'similar_name' };
+    p.sourceTeams[1] = { ...p.sourceTeams[1], similarTeam: { id: HISTORICAL_ID, name: 'Rockford Rockets', kind: 'opponent' } };
+    await reachTeams(p, { historicalTeams: [{ id: HISTORICAL_ID, name: 'Rockford Rockets', kind: 'opponent' }] });
+    expect(screen.getByText(/Similar to the historical team/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+    expect((screen.getByLabelText('Rockets') as HTMLSelectElement).value).toBe(`opponent:${HISTORICAL_ID}`);
+    expect(screen.queryByText(/Similar to the historical team/)).toBeNull();
+  });
+
+  it('names a similar league team as in this league, and drops the hint once a team is chosen', async () => {
+    const p = preview();
+    p.sourceTeams[1] = { ...p.sourceTeams[1], similarTeam: { id: TEAM_ID, name: 'Comets', kind: 'team' } };
     await reachTeams(p);
-    expect(screen.getByText('Similar name, check it')).toBeTruthy();
+    expect(screen.getByText(/in this league\. Is it the same team\?/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Rockets'), { target: { value: `team:${TEAM_ID}` } });
+    expect(screen.queryByText(/Is it the same team\?/)).toBeNull();
+  });
+
+  it('lists the new historical team option right after the teams in this league', async () => {
+    await reachTeams(preview(), { historicalTeams: [{ id: HISTORICAL_ID, name: 'Old Comets', kind: 'opponent' }] });
+    const select = screen.getByLabelText('Comets');
+    const labels = Array.from(select.children).map((c) =>
+      c.tagName === 'OPTGROUP' ? (c as HTMLOptGroupElement).label : c.textContent,
+    );
+    expect(labels).toEqual([
+      'Teams in this league',
+      'New historical team (no longer in the league)…',
+      'Historical teams (no longer in the league)',
+    ]);
   });
 
   it('offers a league-owned opponent team as a team in this league', async () => {

@@ -521,12 +521,19 @@ describe('previewHistoricalImport team suggestions', () => {
     ]);
   });
 
-  it('suggests one clearly similar team', async () => {
+  it('offers a clearly similar team as a hint, keeping a new historical team', async () => {
     const results = leagueResults();
     results['league_members.select'] = {
       data: [{ team_id: TEAM_ID, opponent_team_id: null, teams: { id: TEAM_ID, name: 'Valley Comets' }, opponent_teams: null }],
     };
-    expect(suggestions(await preview(results))[0]).toEqual(['Comets', { kind: 'team', teamId: TEAM_ID }, 'similar_name']);
+    const result = await preview(results);
+    expect(suggestions(result)[0]).toEqual(['Comets', { kind: 'new_historical', name: 'Comets', abbreviation: null }, 'none']);
+    expect(result.ok && result.data.sourceTeams[0].similarTeam).toEqual({ id: TEAM_ID, name: 'Valley Comets', kind: 'team' });
+  });
+
+  it('gives no similar-team hint when a team has the same name', async () => {
+    const result = await preview(leagueResults());
+    expect(result.ok && result.data.sourceTeams.map((t) => t.similarTeam)).toEqual([null, null]);
   });
 
   it('lists opponent-team members as league teams and leaves roster records out', async () => {
@@ -706,6 +713,165 @@ describe('previewImportPlayers', () => {
       },
     );
     expect(commit.ok).toBe(true);
+  });
+
+  describe('league players', () => {
+    const BOB_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const GUEST_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const ref = (id: string, first: string, last: string, jersey: number | null = null, guest = false) => ({
+      id, first_name: first, last_name: last, jersey_number: jersey, is_guest_only: guest,
+    });
+    const bothHistorical = [
+      { sourceTeamKey: 'comets', target: { kind: 'new_historical', name: 'Comets', abbreviation: null }, confirmed: true },
+      { sourceTeamKey: 'rockets', target: { kind: 'new_historical', name: 'Rockets', abbreviation: null }, confirmed: true },
+    ];
+    /** Ada on the Comets' roster, Bob and a guest in league_players, Grace known only through an earlier import. */
+    const leagueWide = (overrides: Results = {}): Results => ({
+      ...leagueResults(),
+      'player_team_memberships.select': {
+        data: [{ team_id: TEAM_ID, player_id: PLAYER_ID, players: ref(PLAYER_ID, 'Ada', 'Lovelace', 5) }],
+      },
+      'league_players.select': {
+        data: [
+          { player_id: PLAYER_ID, players: ref(PLAYER_ID, 'Ada', 'Lovelace', 5) },
+          { player_id: BOB_ID, players: ref(BOB_ID, 'Bob', 'Zane') },
+          { player_id: GUEST_ID, players: ref(GUEST_ID, 'Gus', 'Guest', null, true) },
+        ],
+      },
+      // Only the league-wide read (no team filter) finds Grace.
+      'historical_player_game_stats.select': (call: FakeCall): FakeResult =>
+        'team_id' in call.filters || 'opponent_team_id' in call.filters ? { data: [] } : { data: [{ player_id: GRACE_ID }] },
+      'players.select': { data: [ref(GRACE_ID, 'Grace', 'Hopper')] },
+      ...overrides,
+    });
+    const leaguePlayers = async (results: Results, teamMap?: unknown) => {
+      const result = await run(results, teamMap).promise;
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    };
+
+    it("offers the league's players once each, with where they are now, leaving guest-only players out", async () => {
+      const data = await leaguePlayers(leagueWide());
+      expect(data.leaguePlayers).toEqual([
+        { playerId: GRACE_ID, label: 'Grace Hopper — imported' },
+        { playerId: PLAYER_ID, label: 'Ada Lovelace #5 — Comets' },
+        { playerId: BOB_ID, label: 'Bob Zane' },
+      ]);
+    });
+
+    it('suggests the one same-name league player when the team offers nobody', async () => {
+      const [ada] = (await leaguePlayers(leagueWide(), bothHistorical)).players;
+      expect(ada).toMatchObject({ options: [], suggestion: { playerId: PLAYER_ID, reason: 'same_name_league' } });
+    });
+
+    it('reads every page of the league registry and the rosters', async () => {
+      const many = (prefix: string) =>
+        Array.from({ length: 1001 }, (_, i) => {
+          const id = `${prefix}-${String(i).padStart(4, '0')}`;
+          return { team_id: TEAM_ID, player_id: id, players: ref(id, 'P', `${prefix}${i}`) };
+        });
+      // Like the server, a read that asks for no range gets the first 1,000 rows only.
+      const capped = (rows: unknown[]) => (call: FakeCall): FakeResult => ({ data: call.range ? rows : rows.slice(0, 1000) });
+      const data = await leaguePlayers(
+        leagueWide({
+          'player_team_memberships.select': capped(many('roster')),
+          'league_players.select': capped(many('registry')),
+        }),
+      );
+      const ids = new Set(data.leaguePlayers.map((p) => p.playerId));
+      expect(ids.has('roster-1000')).toBe(true);
+      expect(ids.has('registry-1000')).toBe(true);
+    });
+
+    it("suggests nobody from the league when the team has players of that name it can't tell apart", async () => {
+      const twins = [
+        { team_id: TEAM_ID, player_id: GRACE_ID, players: ref(GRACE_ID, 'Ada', 'Lovelace', 7) },
+        { team_id: TEAM_ID, player_id: OTHER_PLAYER_ID, players: ref(OTHER_PLAYER_ID, 'Ada', 'Lovelace', 8) },
+      ];
+      const [ada] = (
+        await leaguePlayers(
+          leagueWide({
+            'player_team_memberships.select': { data: twins },
+            'league_players.select': { data: [{ player_id: BOB_ID, players: ref(BOB_ID, 'Ada', 'Lovelace') }] },
+          }),
+        )
+      ).players;
+      expect(ada.suggestion).toBeNull();
+    });
+
+    it('suggests nobody from the league when two players in the files would get the same one', async () => {
+      const twoSmiths = ['Name,Team,AB,H', '"Smith, Matt",Comets,10,3', '"Smith, Matt",Rockets,8,2'].join('\n');
+      const results = leagueWide({
+        'league_players.select': { data: [{ player_id: BOB_ID, players: ref(BOB_ID, 'Matt', 'Smith') }] },
+      });
+      const result = await previewImportPlayers(importDb(results, {}, twoSmiths).db, ACTOR, {
+        batchId: BATCH_ID,
+        leagueId: LEAGUE_ID,
+        includedFiles: ['batting.csv'],
+        mappings: { 'batting.csv': { Name: 'fullName', Team: 'teamName', AB: 'bat_ab', H: 'bat_h' } },
+        seasonContext: SEASON,
+        teamMap: bothHistorical,
+      });
+      if (!result.ok) throw new Error(result.error);
+      expect(result.data.players.map((p) => p.suggestion)).toEqual([null, null]);
+    });
+
+    it("doesn't preselect a league player another row of the import is already matched to", async () => {
+      // Ada on the Comets (same name on its roster) and a different Ada on the former Rockets.
+      const twoAdas = ['Name,Team,AB,H', '"Lovelace, Ada",Comets,10,3', '"Lovelace, Ada",Rockets,8,2'].join('\n');
+      const result = await previewImportPlayers(importDb(leagueWide(), {}, twoAdas).db, ACTOR, {
+        batchId: BATCH_ID,
+        leagueId: LEAGUE_ID,
+        includedFiles: ['batting.csv'],
+        mappings: { 'batting.csv': { Name: 'fullName', Team: 'teamName', AB: 'bat_ab', H: 'bat_h' } },
+        seasonContext: SEASON,
+        teamMap: teamMapFor(),
+      });
+      if (!result.ok) throw new Error(result.error);
+      expect(result.data.players.map((p) => [p.sourceTeam, p.suggestion])).toEqual([
+        ['Comets', { playerId: PLAYER_ID, reason: 'same_name' }],
+        ['Rockets', null],
+      ]);
+    });
+
+    it('suggests nobody from the league when two league players share the name, even if a jersey matches', async () => {
+      const results = leagueWide({
+        'league_players.select': {
+          data: [
+            { player_id: BOB_ID, players: ref(BOB_ID, 'Ada', 'Lovelace', 5) },
+            { player_id: GUEST_ID, players: ref(GUEST_ID, 'Ada', 'Lovelace', 19) },
+          ],
+        },
+        'player_team_memberships.select': { data: [] },
+      });
+      const data = await leaguePlayers(results, bothHistorical);
+      expect(data.players[0].suggestion).toBeNull();
+      // Both stay findable in the league search.
+      expect(data.leaguePlayers.map((p) => p.playerId)).toEqual(expect.arrayContaining([BOB_ID, GUEST_ID]));
+    });
+
+    it("prefers the team's own same-name player to one elsewhere in the league", async () => {
+      const [ada] = (await leaguePlayers(leagueWide())).players;
+      expect(ada.suggestion).toEqual({ playerId: PLAYER_ID, reason: 'same_name' });
+    });
+
+    it('suggests the league player an earlier import linked, outside the team', async () => {
+      const results = leagueWide({
+        'player_external_ids.select': (call: FakeCall): FakeResult =>
+          'external_id' in call.filters
+            ? { data: [{ external_id: 'syn:ada lovelace@comets', player_id: BOB_ID }] }
+            : { data: [] },
+      });
+      const [ada] = (await leaguePlayers(results, bothHistorical)).players;
+      expect(ada.suggestion).toEqual({ playerId: BOB_ID, reason: 'earlier_import' });
+    });
+
+    it('reads the players linked under this import\'s service as league players', async () => {
+      const { promise, calls } = run(leagueWide());
+      await promise;
+      const serviceReads = calls.filter((c) => c.table === 'player_external_ids' && 'service' in c.filters && !('external_id' in c.filters));
+      expect(serviceReads.map((c) => c.filters.service)).toEqual([`home_team:${LEAGUE_ID}`]);
+    });
   });
 
   it('refuses a team map pointing at a team the league does not offer', async () => {
@@ -915,16 +1081,32 @@ describe('commitHistoricalImport', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("refuses a match to a player who isn't offered for that player's team, writing nothing", async () => {
-    const { db, rpc } = importDb(leagueResults());
+  it("accepts a match to a league player outside the player's team, such as one now on a current roster", async () => {
+    const { db, rpcCall } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 1, teamLines: 0 } },
+    });
 
-    // Ada is on the Comets' roster, but Zed's team (a new historical team) offers nobody.
+    // Zed's team (a new historical team) offers nobody of its own; Ada is on the Comets' roster.
     const result = await commitHistoricalImport(db, ACTOR, {
       ...commitInput,
       reconciliation: [{ action: 'match', externalPlayerId: 'syn:zed@rockets', playerId: PLAYER_ID }],
     });
 
-    expect(result).toMatchObject({ ok: false, code: 'invalid', error: "A matched player isn't on that team." });
+    expect(result).toMatchObject({ ok: true });
+    const rows = rpcCall('fn_commit_historical_import')?.p_player_rows as { externalPlayerId: string; playerId: string | null }[];
+    expect(rows.find((r) => r.externalPlayerId === 'syn:zed@rockets')?.playerId).toBe(PLAYER_ID);
+  });
+
+  it("refuses a match to a player who isn't in the league, writing nothing", async () => {
+    const { db, rpc } = importDb(leagueResults());
+
+    const result = await commitHistoricalImport(db, ACTOR, {
+      ...commitInput,
+      reconciliation: [{ action: 'match', externalPlayerId: 'syn:zed@rockets', playerId: OTHER_PLAYER_ID }],
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'invalid', error: "A matched player isn't in this league." });
     expect(rpc).not.toHaveBeenCalled();
   });
 

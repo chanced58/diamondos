@@ -1,4 +1,4 @@
-import { findSameNamePlayer, findSimilarTeam, teamNameWords } from '../team-matching';
+import { findSameNamePlayer, findSimilarTeam, sameNamePlayers, teamNameWords } from '../team-matching';
 
 const t = (name: string) => ({ name });
 
@@ -71,5 +71,23 @@ describe('findSameNamePlayer', () => {
   it('needs both names', () => {
     expect(findSameNamePlayer(p('', 'Lovelace'), [p('', 'Lovelace')])).toBeNull();
     expect(findSameNamePlayer(p('Ada', 'Lovelace'), [p('Ada', 'Byron')])).toBeNull();
+  });
+});
+
+describe('sameNamePlayers', () => {
+  const p = (firstName: string, lastName: string, jerseyNumber: number | null = null) => ({
+    firstName,
+    lastName,
+    jerseyNumber,
+  });
+
+  it('should list every player with the same first and last name, ignoring case and accents', () => {
+    const players = [p('Ada', 'Lovelace', 7), p('ADA', 'lovelace', 8), p('José', 'Ruiz'), p('Grace', 'Hopper')];
+    expect(sameNamePlayers(p('ada', 'Lovelace'), players)).toEqual([players[0], players[1]]);
+    expect(sameNamePlayers(p('Jose', 'Ruiz'), players)).toEqual([players[2]]);
+  });
+
+  it('should list nobody without both names', () => {
+    expect(sameNamePlayers(p('', 'Lovelace'), [p('', 'Lovelace')])).toEqual([]);
   });
 });
