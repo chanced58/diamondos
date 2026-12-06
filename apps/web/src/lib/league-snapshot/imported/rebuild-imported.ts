@@ -5,6 +5,7 @@ import { readAllPages } from '../scheduled/load-inputs';
 import type { LeagueSeasonSnapshot } from '../write';
 import {
   buildImportedSeasonSnapshot,
+  type ImportedGame,
   type ImportedPlayerLine,
   type ImportedSubject,
   type ImportedTeamLine,
@@ -56,6 +57,39 @@ function subjectOf(row: Row): ImportedSubject {
   return row.team_id ? { teamId: row.team_id as string } : { opponentTeamId: row.opponent_team_id as string };
 }
 
+/** One side of a game score: its app team, else its historical team; null when the side has neither. */
+function gameSideOf(row: Row, side: 'home' | 'away'): ImportedSubject | null {
+  const teamId = row[`${side}_team_id`] as string | null;
+  if (teamId) return { teamId };
+  const opponentTeamId = row[`${side}_opponent_team_id`] as string | null;
+  return opponentTeamId ? { opponentTeamId } : null;
+}
+
+const GAME_COLUMNS =
+  'batch_id, season_year, season_label, external_game_id, game_date, game_time, is_playoff, outcome, ' +
+  'home_team_id, home_opponent_team_id, away_team_id, away_opponent_team_id, home_runs, away_runs';
+
+/** A stored game score for the builder; null when a side isn't mapped to a team. */
+function toImportedGame(row: Row, committedAt: string): ImportedGame | null {
+  const home = gameSideOf(row, 'home');
+  const away = gameSideOf(row, 'away');
+  if (!home || !away) return null;
+  const runs = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+  return {
+    batchId: row.batch_id as string,
+    committedAt,
+    externalGameId: (row.external_game_id as string | null) ?? null,
+    gameDate: (row.game_date as string | null) ?? null,
+    gameTime: (row.game_time as string | null) ?? null,
+    isPlayoff: row.is_playoff === true,
+    outcome: row.outcome as ImportedGame['outcome'],
+    home,
+    away,
+    homeRuns: runs(row.home_runs),
+    awayRuns: runs(row.away_runs),
+  };
+}
+
 function fail(what: string, leagueId: string, season: string, message: string): never {
   throw new Error(`imported snapshot ${what} failed (league=${leagueId} season=${season}): ${message}`);
 }
@@ -69,7 +103,7 @@ interface CompletedBatch {
 
 /** A batch committed before its season was saved on it: read the season off one of its rows. */
 export async function seasonFromRows(db: SupabaseClient, batchId: string, leagueId: string): Promise<string | null> {
-  for (const table of ['historical_player_game_stats', 'historical_team_game_stats']) {
+  for (const table of ['historical_player_game_stats', 'historical_team_game_stats', 'historical_games']) {
     const { data, error } = await db.from(table).select('season_year, season_label').eq('batch_id', batchId).limit(1);
     if (error) fail(`${table} season read`, leagueId, '*', error.message);
     const row = ((data ?? []) as Row[])[0];
@@ -105,7 +139,7 @@ async function completedBatches(db: SupabaseClient, leagueId: string): Promise<C
 
 async function historyRows(
   db: SupabaseClient,
-  table: 'historical_player_game_stats' | 'historical_team_game_stats',
+  table: 'historical_player_game_stats' | 'historical_team_game_stats' | 'historical_games',
   batchIds: string[],
   leagueId: string,
   season: string,
@@ -215,9 +249,10 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
   const batches = new Map(seasonBatches.map((b) => [b.id, b.committedAt]));
   const batchIds = [...batches.keys()];
   const inSeason = (row: Row) => importedSeasonName(row.season_label as string | null, Number(row.season_year)) === season;
-  const [playerRows, teamRows] = await Promise.all([
+  const [playerRows, teamRows, gameRows] = await Promise.all([
     historyRows(db, 'historical_player_game_stats', batchIds, leagueId, season).then((rows) => rows.filter(inSeason)),
     historyRows(db, 'historical_team_game_stats', batchIds, leagueId, season).then((rows) => rows.filter(inSeason)),
+    historyRows(db, 'historical_games', batchIds, leagueId, season, GAME_COLUMNS).then((rows) => rows.filter(inSeason)),
   ]);
 
   const players: ImportedPlayerLine[] = playerRows.map((row) => ({
@@ -247,7 +282,9 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     runsAgainst: Number(row.runs_against ?? 0),
   }));
 
-  const subjects = [...players, ...teams].map((line) => line.subject);
+  const games = gameRows.flatMap((row) => toImportedGame(row, batches.get(row.batch_id as string) ?? '') ?? []);
+
+  const subjects = [...players, ...teams].map((line) => line.subject).concat(games.flatMap((game) => [game.home, game.away]));
   const teamIds = [...new Set(subjects.flatMap((s) => ('teamId' in s ? [s.teamId] : [])))];
   const opponentIds = [...new Set(subjects.flatMap((s) => ('opponentTeamId' in s ? [s.opponentTeamId] : [])))];
   const playerIds = [...new Set(players.flatMap((p) => (p.playerId ? [p.playerId] : [])))];
@@ -280,7 +317,7 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     ]),
   );
 
-  const snapshot = buildImportedSeasonSnapshot({ leagueId, season, statInnings, players, teams, teamInfo, playerInfo });
+  const snapshot = buildImportedSeasonSnapshot({ leagueId, season, statInnings, players, teams, games, teamInfo, playerInfo });
   const { error } = await db.rpc('replace_league_import_snapshot', {
     p_league_id: leagueId,
     p_season: season,

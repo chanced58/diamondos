@@ -12,7 +12,7 @@ export function parseTab(v: string | undefined): StatsTab {
 
 /** Batting columns for the team page, in display order. */
 export const TEAM_BATTING_KEYS = [
-  'avg', 'obp', 'slg', 'ops', 'homeRuns', 'rbi', 'hits', 'runs',
+  'atBats', 'avg', 'obp', 'slg', 'ops', 'homeRuns', 'rbi', 'hits', 'runs',
   'doubles', 'triples', 'walks', 'qabPct', 'hardHitPct',
 ] as const satisfies readonly StatKey[];
 

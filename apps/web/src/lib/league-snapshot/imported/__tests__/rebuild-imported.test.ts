@@ -39,10 +39,11 @@ function tables() {
       historyRow({ batch_id: 'undone', bat_h: 30 }),
       historyRow({ batch_id: 'done-2008', season_label: 'Summer', season_year: 2008, bat_h: 5 }),
     ],
-    historical_team_game_stats: [],
+    historical_team_game_stats: [] as Record<string, unknown>[],
+    historical_games: [] as Record<string, unknown>[],
     league_members: [{ league_id: LEAGUE, team_id: 't1', opponent_team_id: null, division_id: null }],
     teams: [{ id: 't1', name: 'Reds' }],
-    opponent_teams: [],
+    opponent_teams: [] as Record<string, unknown>[],
     players: [{ id: 'p1', first_name: 'Ada', last_name: 'Lovelace' }],
     league_players: [{ league_id: LEAGUE, player_id: 'p1', public_opt_out: false }],
   };
@@ -175,5 +176,52 @@ describe('listImportedSeasons', () => {
   it("should name each completed import's season", async () => {
     const fake = fakeDb(tables());
     expect((await listImportedSeasons(fake.db, LEAGUE)).sort()).toEqual(['Summer 2008', 'Summer 2009']);
+  });
+});
+
+function gameRow(over: Record<string, unknown>) {
+  return {
+    id: `game-${Math.random()}`,
+    batch_id: 'done',
+    league_id: LEAGUE,
+    season_year: 2009,
+    season_label: 'Summer 2009',
+    external_game_id: null,
+    game_date: '2009-06-01',
+    game_time: '19:00',
+    is_playoff: false,
+    outcome: 'home',
+    home_team_id: 't1',
+    home_opponent_team_id: null,
+    away_team_id: null,
+    away_opponent_team_id: 'ot1',
+    home_runs: 6,
+    away_runs: 2,
+    ...over,
+  };
+}
+
+describe('rebuildImportedSeasonSnapshot game scores', () => {
+  it("should build standings and team runs from the season's imported game scores", async () => {
+    const data = tables();
+    data.opponent_teams = [{ id: 'ot1', name: 'Old Team' }];
+    data.historical_games = [
+      gameRow({}),
+      gameRow({ game_date: '2009-06-08', outcome: 'away', home_runs: 1, away_runs: 3 }),
+      // Another season's import and a rolled-back import don't count.
+      gameRow({ batch_id: 'done-2008', season_year: 2008, season_label: 'Summer' }),
+      gameRow({ batch_id: 'undone', game_date: '2009-06-15' }),
+    ];
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    const written = lastReplacement(fake);
+    expect(written?.standings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ team_id: 't1', wins: 1, losses: 1, runs_for: 7, runs_against: 5 }),
+        expect.objectContaining({ opponent_team_id: 'ot1', team_name: 'Old Team', wins: 1, losses: 1 }),
+      ]),
+    );
+    const reds = written?.teamStats.find((row) => row.team_id === 't1');
+    expect(reds?.stats).toMatchObject({ runsScored: 7, runDiff: 2 });
   });
 });

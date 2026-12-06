@@ -299,6 +299,21 @@ describe('LeagueStatsView', () => {
     expect(tab()).toBe('pitching');
   });
 
+  it('the Team filter lists the teams of an imported season that has no standings', () => {
+    const imported = [
+      player({ playerId: 'h1', name: 'Hal Hart', teamId: 'opp-mud', teamName: 'Mudcats', hasTeamPage: false, pa: 20, stats: { avg: 0.3 } }),
+      player({ playerId: 'h2', name: 'Ike Ito', teamId: 'Bisons', teamName: 'Bisons', hasTeamPage: false, pa: 20, stats: { avg: 0.2 } }),
+    ];
+    render(
+      <LeagueStatsView {...viewProps} players={imported} ranks={null} teams={[]} myPlayers={[]} rankingEnabled={false} />,
+    );
+    const select = screen.getByRole('combobox', { name: 'Team' }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['All teams', 'Bisons', 'Mudcats']);
+    fireEvent.change(select, { target: { value: 'opp-mud' } });
+    expect(screen.getByText('Hal Hart')).toBeTruthy();
+    expect(screen.queryByText('Ike Ito')).toBeNull();
+  });
+
   it('hides the season picker when there is only one season', () => {
     render(<LeagueStatsView {...viewProps} seasons={[{ season: '2026', imported: false, current: true }]} />);
     expect(screen.queryByLabelText('Season')).toBeNull();
