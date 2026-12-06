@@ -3,13 +3,16 @@
 import { useState } from 'react';
 import { sortPlayerRows, cellDisplay, type SortColumnSpec } from '@/lib/league-home/team-table-sort';
 import type { TeamPlayerStatRow } from '@/lib/league-home/team-load';
+import { playerHref } from '@/lib/league-home/player-href';
 
 export function SortablePlayerTable({
+  slug,
   nameHeader,
   rows,
   columns,
   defaultSortKey,
 }: {
+  slug: string;
   nameHeader: string;
   rows: TeamPlayerStatRow[];
   columns: SortColumnSpec[];
@@ -75,7 +78,9 @@ export function SortablePlayerTable({
         <tbody className="divide-y divide-app-border">
           {sorted.map((p) => (
             <tr key={p.playerId}>
-              <td className="px-3 py-2.5 font-medium text-app-fg">{p.name}</td>
+              <td className="px-3 py-2.5 font-medium text-app-fg">
+                <RowName slug={slug} row={p} />
+              </td>
               {columns.map((c) => (
                 <td key={c.key} className="mono px-2 py-2.5 text-center">
                   {cellDisplay(p, c)}
@@ -86,5 +91,16 @@ export function SortablePlayerTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** A row's player name, linking to the player page unless the player opted out for this viewer. */
+function RowName({ slug, row }: { slug: string; row: TeamPlayerStatRow }): JSX.Element {
+  const href = row.optedOut ? null : playerHref(slug, row.playerId);
+  if (!href) return <>{row.name}</>;
+  return (
+    <a href={href} className="hover:underline">
+      {row.name}
+    </a>
   );
 }

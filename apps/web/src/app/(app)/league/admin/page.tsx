@@ -54,7 +54,7 @@ export default async function LeagueAdminPage({
   // league settings with the platform defaults.
   const { data: scoringRow, error: scoringErr } = await db
     .from('leagues')
-    .select('scoring_settings, slug, visibility, home_theme, leader_config, schedules_games, current_season')
+    .select('scoring_settings, slug, visibility, home_theme, leader_config, schedules_games, current_season, players_may_be_minors')
     .eq('id', league.id)
     .maybeSingle();
   if (scoringErr) {
@@ -120,6 +120,7 @@ export default async function LeagueAdminPage({
         scoringSettings={scoringSettings}
         schedulesGames={scoringRow?.schedules_games ?? false}
         canChangeScheduling={canChangeScheduling}
+        playersMayBeMinors={scoringRow?.players_may_be_minors ?? true}
         pitchRuleOptions={pitchRuleOptions}
         availableOpponentTeams={(availableOpponentTeams ?? []).map((t) => ({
           id: t.id,

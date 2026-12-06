@@ -15,6 +15,7 @@ import {
   removeLeagueTeamAction,
   setLeagueTeamActiveAction,
   setLeagueSchedulesGamesAction,
+  setLeaguePlayersMayBeMinorsAction,
   setLeagueTeamDivisionAction,
 } from './actions';
 
@@ -68,6 +69,8 @@ interface LeagueAdminClientProps {
   schedulesGames?: boolean;
   /** Only organization and platform admins change who schedules games. */
   canChangeScheduling: boolean;
+  /** Players may be under 18: player pages are visible only to people in the league. */
+  playersMayBeMinors?: boolean;
   pitchRuleOptions?: Array<{ id: string; label: string }>;
   availableTeams?: AvailableTeam[];
   availableOpponentTeams?: AvailableOpponentTeam[];
@@ -84,6 +87,7 @@ export function LeagueAdminClient({
   scoringSettings,
   schedulesGames = false,
   canChangeScheduling,
+  playersMayBeMinors = true,
   pitchRuleOptions,
   availableTeams,
   availableOpponentTeams,
@@ -276,6 +280,18 @@ export function LeagueAdminClient({
     }
   }
 
+  async function handleTogglePlayersMayBeMinors(next: boolean) {
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const error = await setLeaguePlayersMayBeMinorsAction(leagueId, next);
+      if (error) { setErrorMsg(error); return; }
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleRemoveTeam(membershipId: string) {
     if (!isAdmin) { setErrorMsg('Only league admins can remove teams.'); return; }
     setSaving(true);
@@ -449,6 +465,22 @@ export function LeagueAdminClient({
                 {!canChangeScheduling && (
                   <span className="block text-xs text-gray-500">Set by your organization's admins.</span>
                 )}
+              </span>
+            </label>
+            <label className="mt-4 flex items-start gap-3 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={playersMayBeMinors}
+                disabled={saving}
+                onChange={(e) => handleTogglePlayersMayBeMinors(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+              />
+              <span>
+                <span className="font-medium text-gray-900">Some players may be under 18</span>
+                <span className="block text-xs text-gray-500">
+                  Player pages are then visible only to people in the league.
+                </span>
               </span>
             </label>
           </div>

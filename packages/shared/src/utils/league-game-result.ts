@@ -230,6 +230,7 @@ function lineToBattingStats(line: ManualBattingLine): BattingStats {
     hitByPitch: line.hbp,
     sacrificeFlies: line.sf,
     sacrificeHits: 0,
+    stolenBases: line.sb,
     avg: NaN,
     obp: NaN,
     slg: NaN,
@@ -286,6 +287,8 @@ const BATTING_COUNT_KEYS = [
 export function mergeBattingStats(a: BattingStats, b: BattingStats): BattingStats {
   const merged: BattingStats = { ...a, playerName: a.playerName || b.playerName };
   for (const key of BATTING_COUNT_KEYS) merged[key] = a[key] + b[key];
+  merged.stolenBases =
+    a.stolenBases !== undefined && b.stolenBases !== undefined ? a.stolenBases + b.stolenBases : undefined;
   merged.qabPlateAppearances =
     (a.qabPlateAppearances ?? a.plateAppearances) + (b.qabPlateAppearances ?? b.plateAppearances);
   finalizeBattingRates(merged);

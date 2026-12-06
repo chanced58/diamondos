@@ -56,6 +56,7 @@ function makeEmptyStats(playerId: string, playerName: string): BattingStats {
     playerName,
     gamesAppeared: 0,
     plateAppearances: 0,
+    stolenBases: 0,
     atBats: 0,
     runs: 0,
     hits: 0,
@@ -795,6 +796,10 @@ export function deriveBattingStats(
         const runnerId: string | undefined = payload?.runnerId;
         const toBase: number | undefined = payload?.toBase;
         if (!runnerId || !toBase) continue;
+        if (payload?.isOpponentRunner !== true) {
+          const runnerStats = getStats(runnerId);
+          runnerStats.stolenBases = (runnerStats.stolenBases ?? 0) + 1;
+        }
         // Remove from current base
         if (r1 === runnerId) r1 = null;
         else if (r2 === runnerId) r2 = null;

@@ -2582,6 +2582,7 @@ export type Database = {
           logo_url: string | null
           name: string
           organization_id: string
+          players_may_be_minors: boolean
           scoring_settings: Json
           setup_completed_at: string | null
           slug: string
@@ -2603,6 +2604,7 @@ export type Database = {
           logo_url?: string | null
           name: string
           organization_id?: string | null
+          players_may_be_minors?: boolean
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug: string
@@ -2624,6 +2626,7 @@ export type Database = {
           logo_url?: string | null
           name?: string
           organization_id?: string | null
+          players_may_be_minors?: boolean
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug?: string

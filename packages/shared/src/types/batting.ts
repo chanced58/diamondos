@@ -17,6 +17,8 @@ export interface BattingStats {
   hitByPitch: number;
   sacrificeFlies: number;
   sacrificeHits: number;  // sacrifice bunts
+  /** Stolen bases. Absent when the source doesn't record them (some imports). */
+  stolenBases?: number;
 
   // Traditional rate stats
   /** H / AB; NaN when AB === 0 */

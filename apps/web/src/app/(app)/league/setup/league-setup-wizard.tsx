@@ -12,6 +12,7 @@ import {
   leagueSetupStep2Schema,
 } from '@baseball/shared';
 import { completeLeagueSetupAction } from './actions';
+import { defaultPlayersMayBeMinors } from '@/lib/league-setup/minors-default';
 
 interface Props {
   leagueId: string;
@@ -29,6 +30,9 @@ export function LeagueSetupWizard({ leagueId, initialName, initialStateCode }: P
   const [name, setName] = useState(initialName);
   const [leagueType, setLeagueType] = useState('');
   const [level, setLevel] = useState('');
+  // Starts from the type and level until the admin answers it themselves.
+  const [minorsAnswer, setMinorsAnswer] = useState<boolean | null>(null);
+  const playersMayBeMinors = minorsAnswer ?? defaultPlayersMayBeMinors(leagueType, level);
   const [stateCode, setStateCode] = useState(initialStateCode);
   const [seasonName, setSeasonName] = useState('Spring');
   const [seasonYear, setSeasonYear] = useState(new Date().getFullYear());
@@ -62,6 +66,7 @@ export function LeagueSetupWizard({ leagueId, initialName, initialStateCode }: P
       seasonName,
       seasonYear,
       teamCount,
+      playersMayBeMinors,
     });
     if (!parsed.success) {
       setError(parsed.error.errors[0]?.message ?? 'Please check your inputs.');
@@ -129,6 +134,7 @@ export function LeagueSetupWizard({ leagueId, initialName, initialStateCode }: P
         name,
         leagueType,
         level,
+        playersMayBeMinors,
         stateCode: stateCode || null,
         currentSeason: `${seasonName} ${seasonYear}`,
         logoUrl: logoUrl ?? null,
@@ -234,6 +240,22 @@ export function LeagueSetupWizard({ leagueId, initialName, initialStateCode }: P
                 ))}
               </select>
             </div>
+
+            {/* Minors */}
+            <label className="flex items-start gap-3 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={playersMayBeMinors}
+                onChange={(e) => setMinorsAnswer(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+              />
+              <span>
+                <span className="font-medium text-gray-900">Some players may be under 18</span>
+                <span className="block text-xs text-gray-500">
+                  Player pages are then visible only to people in the league.
+                </span>
+              </span>
+            </label>
 
             {/* State Code */}
             <div>

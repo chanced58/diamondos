@@ -276,3 +276,9 @@ export const setLeagueSchedulesGamesInputSchema = z.object({
   schedulesGames: z.boolean(),
 });
 export type SetLeagueSchedulesGamesInput = z.infer<typeof setLeagueSchedulesGamesInputSchema>;
+
+export const setLeaguePlayersMayBeMinorsInputSchema = z.object({
+  leagueId: uuid,
+  playersMayBeMinors: z.boolean(),
+});
+export type SetLeaguePlayersMayBeMinorsInput = z.infer<typeof setLeaguePlayersMayBeMinorsInputSchema>;

@@ -10,6 +10,7 @@ type SetupInput = {
   name: string;
   leagueType: string;
   level: string;
+  playersMayBeMinors: boolean;
   stateCode: string | null;
   currentSeason: string;
   logoUrl: string | null;
@@ -73,6 +74,7 @@ export async function completeLeagueSetupAction(input: SetupInput): Promise<{ er
       name: input.name.trim(),
       league_type: input.leagueType,
       level: input.level,
+      players_may_be_minors: input.playersMayBeMinors,
       state_code: input.stateCode || null,
       current_season: input.currentSeason,
       logo_url: input.logoUrl,

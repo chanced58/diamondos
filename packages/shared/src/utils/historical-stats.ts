@@ -58,6 +58,7 @@ export function battingStatsFromCounts(
   const hitByPitch = sumKey(rows, 'hbp');
   const sacrificeFlies = sumKey(rows, 'sf');
   const sacrificeHits = sumKey(rows, 'sh');
+  const stolenBases = rows.some((row) => row.sb !== undefined) ? sumKey(rows, 'sb') : undefined;
 
   const singles = hits - doubles - triples - homeRuns;
   const totalBases = singles + 2 * doubles + 3 * triples + 4 * homeRuns;
@@ -98,6 +99,7 @@ export function battingStatsFromCounts(
     rbi,
     walks,
     strikeouts,
+    stolenBases,
     hitByPitch,
     sacrificeFlies,
     sacrificeHits,

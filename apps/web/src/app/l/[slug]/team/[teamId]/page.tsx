@@ -75,11 +75,11 @@ export default async function TeamStatPage({
       <TeamStatPanel stats={data.teamStats} />
       <section>
         <h2 className="display mb-3 text-xl font-bold">Batting</h2>
-        <TeamBattingTable players={data.players} />
+        <TeamBattingTable slug={data.slug} players={data.players} />
       </section>
       <section>
         <h2 className="display mb-3 text-xl font-bold">Pitching</h2>
-        <TeamPitchingTable players={data.players} />
+        <TeamPitchingTable slug={data.slug} players={data.players} />
       </section>
     </main>
   );

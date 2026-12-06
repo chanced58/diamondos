@@ -1,3 +1,4 @@
+import { setLeaguePlayersMayBeMinorsInputSchema } from '../league-admin';
 import {
   addLeagueDivisionInputSchema,
   filterLeaguePlayers,
@@ -90,5 +91,19 @@ describe('groupLeagueTeamsByDivision', () => {
 
   it('should keep an empty division and leave out an empty "No division"', () => {
     expect(groupLeagueTeamsByDivision([], [{ id: 'north', name: 'North' }])).toEqual([{ divisionId: 'north', name: 'North', teams: [] }]);
+  });
+});
+
+describe('setLeaguePlayersMayBeMinorsInputSchema', () => {
+  it('should accept a league id and a boolean', () => {
+    expect(
+      setLeaguePlayersMayBeMinorsInputSchema.safeParse({ leagueId: '11111111-1111-4111-8111-111111111111', playersMayBeMinors: false }).success,
+    ).toBe(true);
+  });
+
+  it('should refuse a non-boolean answer', () => {
+    expect(
+      setLeaguePlayersMayBeMinorsInputSchema.safeParse({ leagueId: '11111111-1111-4111-8111-111111111111', playersMayBeMinors: 'no' }).success,
+    ).toBe(false);
   });
 });

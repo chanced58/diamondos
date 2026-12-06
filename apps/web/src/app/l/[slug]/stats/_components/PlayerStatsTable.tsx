@@ -2,6 +2,7 @@ import type { SortColumnSpec } from '@/lib/league-home/team-table-sort';
 import { formatStat } from '@/lib/league-home/format-stat';
 import { getStatValue } from '@/lib/league-home/stat-value';
 import { teamHref } from '@/lib/league-home/team-href';
+import { playerHref } from '@/lib/league-home/player-href';
 import type { RankTable, StatsPlayer } from '@/lib/league-stats/ranks';
 
 type SortDir = 'asc' | 'desc';
@@ -131,9 +132,7 @@ export function PlayerStatsTable({
             unranked ? '' : 'text-app-fg'
           } ${tone.sticky}`}
         >
-          <span title={p.name} className="inline-block max-w-[8rem] truncate align-bottom">
-            {p.name}
-          </span>
+          <PlayerName name={p.name} href={playerHref(slug, p.playerId)} />
           {highlighted ? (
             <span
               aria-label="Your player"
@@ -209,5 +208,22 @@ export function PlayerStatsTable({
         ) : null}
       </table>
     </div>
+  );
+}
+
+/** A player's name, capped in width, linking to their player page. */
+function PlayerName({ name, href }: { name: string; href: string | null }): JSX.Element {
+  const className = 'inline-block max-w-[8rem] truncate align-bottom';
+  if (!href) {
+    return (
+      <span title={name} className={className}>
+        {name}
+      </span>
+    );
+  }
+  return (
+    <a href={href} title={name} className={`${className} hover:underline`}>
+      {name}
+    </a>
   );
 }
