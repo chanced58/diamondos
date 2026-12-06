@@ -55,7 +55,7 @@ const tableProps = {
   season: '2026',
 };
 
-const rowFor = (name: string): HTMLElement => screen.getByText(name).closest('tr') as HTMLElement;
+const rowFor = (name: string): HTMLElement => screen.getByTitle(name).closest('tr') as HTMLElement;
 
 describe('PlayerStatsTable', () => {
   it('hides Lg/Tm when ranks is null', () => {
@@ -122,6 +122,12 @@ describe('PlayerStatsTable', () => {
     render(<PlayerStatsTable {...tableProps} ranks={null} />);
     expect(screen.getAllByRole('columnheader')[0].className).toContain('left-0');
     expect(within(rowFor('Alice Avery')).getAllByRole('cell')[0].className).toContain('left-0');
+  });
+
+  it('links player names to the player page', () => {
+    render(<PlayerStatsTable {...tableProps} ranks={null} />);
+    const link = within(rowFor('Cara Cole')).getByRole('link', { name: 'Cara Cole' });
+    expect(link.getAttribute('href')).toBe('/l/metro/player/c');
   });
 
   it('links team names to the season-scoped team page', () => {
@@ -341,9 +347,9 @@ describe('LeagueStatsView', () => {
     Element.prototype.scrollIntoView = scrollIntoView;
     render(<LeagueStatsView {...viewProps} />);
     fireEvent.change(screen.getByRole('combobox', { name: /team/i }), { target: { value: 't2' } });
-    expect(screen.queryByText('Alice Avery', { selector: 'td span' })).toBeNull();
+    expect(screen.queryByText('Alice Avery', { selector: 'td a' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Show in table/ }));
-    expect(screen.getByText('Alice Avery', { selector: 'td span' })).toBeTruthy();
+    expect(screen.getByText('Alice Avery', { selector: 'td a' })).toBeTruthy();
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 

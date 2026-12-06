@@ -1,4 +1,5 @@
 import { teamHref } from '@/lib/league-home/team-href';
+import { playerHref } from '@/lib/league-home/player-href';
 
 export function Spotlights({
   items,
@@ -18,7 +19,7 @@ export function Spotlights({
         const isPlayer = s.type === 'player_of_week';
         // Hot-team spotlights carry the team id directly; player spotlights resolve
         // their team via the standings name→id map (unmatched name → no link).
-        const subjectHref = isPlayer ? null : teamHref(slug, s.subject_id, season);
+        const subjectHref = isPlayer ? playerHref(slug, s.subject_id) : teamHref(slug, s.subject_id, season);
         const tagTeamId = s.team_name ? teamIdByName.get(s.team_name.trim().toLowerCase()) : undefined;
         const tagHref = tagTeamId ? teamHref(slug, tagTeamId, season) : null;
         return (
