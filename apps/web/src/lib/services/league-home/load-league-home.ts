@@ -86,6 +86,9 @@ export async function loadLeagueHome(
       }))),
       upcoming: data.leagueGames ? data.leagueGames.upcoming.map(toLegacyUpcoming) : data.upcoming,
       ...(data.leagueGames ? { leagueGames: data.leagueGames } : {}),
+      // Optional and outside `sections`, so older apps keep parsing; the app places them (withPromotionBlocks).
+      ...(data.announcements ? { announcements: data.announcements } : {}),
+      ...(data.sponsorAds ? { sponsorAds: data.sponsorAds } : {}),
     });
   } catch (error) {
     console.error(`[loadLeagueHome] slug=${slug} actor=${actorUserId} failed:`, error);
