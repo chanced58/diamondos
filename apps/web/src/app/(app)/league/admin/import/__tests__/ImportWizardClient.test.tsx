@@ -73,6 +73,7 @@ function preview(alreadyImportedLines = 0, ambiguousGames = 0): PreviewResult {
         marked: false,
         suggestion: { kind: 'team', teamId: TEAM_ID },
         suggestionReason: 'same_name',
+        similarTeam: null,
       },
       {
         key: 'rockets',
@@ -83,6 +84,7 @@ function preview(alreadyImportedLines = 0, ambiguousGames = 0): PreviewResult {
         marked: true,
         suggestion: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
         suggestionReason: 'none',
+        similarTeam: null,
       },
     ],
     issues: [],
@@ -374,11 +376,38 @@ describe('ImportWizardClient team confirmation', () => {
     expect(screen.queryByText('Matched by an earlier import')).toBeNull();
   });
 
-  it('asks the admin to check a similar-name suggestion', async () => {
+  it('offers a similar team as a hint on a new historical team, and puts the team there on Use it', async () => {
     const p = preview();
-    p.sourceTeams[0] = { ...p.sourceTeams[0], suggestionReason: 'similar_name' };
+    p.sourceTeams[1] = { ...p.sourceTeams[1], similarTeam: { id: HISTORICAL_ID, name: 'Rockford Rockets', kind: 'opponent' } };
+    await reachTeams(p, { historicalTeams: [{ id: HISTORICAL_ID, name: 'Rockford Rockets', kind: 'opponent' }] });
+    expect(screen.getByText(/Similar to the historical team/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+    expect((screen.getByLabelText('Rockets') as HTMLSelectElement).value).toBe(`opponent:${HISTORICAL_ID}`);
+    expect(screen.queryByText(/Similar to the historical team/)).toBeNull();
+  });
+
+  it('names a similar league team as in this league, and drops the hint once a team is chosen', async () => {
+    const p = preview();
+    p.sourceTeams[1] = { ...p.sourceTeams[1], similarTeam: { id: TEAM_ID, name: 'Comets', kind: 'team' } };
     await reachTeams(p);
-    expect(screen.getByText('Similar name, check it')).toBeTruthy();
+    expect(screen.getByText(/in this league\. Is it the same team\?/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Rockets'), { target: { value: `team:${TEAM_ID}` } });
+    expect(screen.queryByText(/Is it the same team\?/)).toBeNull();
+  });
+
+  it('lists the new historical team option right after the teams in this league', async () => {
+    await reachTeams(preview(), { historicalTeams: [{ id: HISTORICAL_ID, name: 'Old Comets', kind: 'opponent' }] });
+    const select = screen.getByLabelText('Comets');
+    const labels = Array.from(select.children).map((c) =>
+      c.tagName === 'OPTGROUP' ? (c as HTMLOptGroupElement).label : c.textContent,
+    );
+    expect(labels).toEqual([
+      'Teams in this league',
+      'New historical team (no longer in the league)…',
+      'Historical teams (no longer in the league)',
+    ]);
   });
 
   it('offers a league-owned opponent team as a team in this league', async () => {

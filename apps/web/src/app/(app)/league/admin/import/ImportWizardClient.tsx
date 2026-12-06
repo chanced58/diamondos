@@ -979,7 +979,6 @@ function optionTarget(option: ImportTeamOption): SubjectTeam {
 const TEAM_SUGGESTION_REASON_LABELS: Record<TeamSuggestionReason, string | null> = {
   earlier_import: 'Matched by an earlier import',
   same_name: 'Same name',
-  similar_name: 'Similar name, check it',
   none: null,
 };
 
@@ -1052,9 +1051,10 @@ function TeamsStep(props: {
         <div>
           <h2 className="font-medium text-gray-900">Confirm the teams ({props.sourceTeams.length})</h2>
           <p className="text-sm text-gray-500">
-            Check each team name from the files and where it goes: a team already in this league, or a historical
-            team, one no longer in the league (already here, or new). Suggestions come from earlier imports, the
-            same name or a similar name. {existingCount} of {props.sourceTeams.length} are already in the league.
+            Check each team name from the files and where it goes: a team still in this league, or, for a team that
+            no longer plays here, a historical team (one you imported before, or a new one). Suggestions come from
+            earlier imports or the same name; a similar name is only offered as a hint.{' '}
+            {existingCount} of {props.sourceTeams.length} are already in the league.
           </p>
         </div>
         <div className="divide-y divide-gray-100">
@@ -1071,6 +1071,7 @@ function TeamsStep(props: {
               target.kind === 'new_historical'
                 ? existingTeamNamed(target.name, props.teams, props.historicalTeams)
                 : null;
+            const similarTeam = target.kind === 'new_historical' && !sameName ? source.similarTeam : null;
             return (
               <div key={source.key} className="py-3 space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -1101,6 +1102,7 @@ function TeamsStep(props: {
                           ))}
                         </optgroup>
                       )}
+                      <option value="new">New historical team (no longer in the league)…</option>
                       {props.historicalTeams.length > 0 && (
                         <optgroup label="Historical teams (no longer in the league)">
                           {props.historicalTeams.map((t) => (
@@ -1110,7 +1112,6 @@ function TeamsStep(props: {
                           ))}
                         </optgroup>
                       )}
-                      <option value="new">New historical team (no longer in the league)…</option>
                     </select>
                     {target.kind === 'new_historical' && (
                       <input
@@ -1148,6 +1149,14 @@ function TeamsStep(props: {
                     so the league doesn&apos;t get two.
                   </p>
                 )}
+                {similarTeam && (
+                  <SimilarTeamHint
+                    team={similarTeam}
+                    inLeague={teamStatus(optionTarget(similarTeam), props.teams) === 'league_team'}
+                    disabled={props.busy}
+                    onUse={() => props.onTarget(source.key, optionTarget(similarTeam))}
+                  />
+                )}
               </div>
             );
           })}
@@ -1169,6 +1178,25 @@ function TeamsStep(props: {
         />
       </div>
     </Card>
+  );
+}
+
+/** A team whose name is close to a new historical team's: never chosen for the admin, only offered. */
+function SimilarTeamHint(props: {
+  team: ImportTeamOption;
+  inLeague: boolean;
+  disabled: boolean;
+  onUse: () => void;
+}): JSX.Element {
+  return (
+    <p className="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded px-3 py-2">
+      {props.inLeague ? 'Similar to ' : 'Similar to the historical team '}
+      <span className="font-medium">{props.team.name}</span>
+      {props.inLeague ? ' in this league. Is it the same team? ' : '. Is it the same team? '}
+      <button type="button" onClick={props.onUse} disabled={props.disabled} className="underline">
+        Use it
+      </button>
+    </p>
   );
 }
 

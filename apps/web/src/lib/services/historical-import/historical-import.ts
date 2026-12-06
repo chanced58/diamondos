@@ -77,15 +77,20 @@ export interface AnalyzeResult {
 }
 
 /** Why the wizard suggested a source team's destination. */
-export type TeamSuggestionReason = 'earlier_import' | 'same_name' | 'similar_name' | 'none';
+export type TeamSuggestionReason = 'earlier_import' | 'same_name' | 'none';
 
 export interface SourceTeamPreview extends SourceTeamSummary {
   /**
    * Where an earlier import of this league sent the same name, else the team
-   * with the same name, else one clearly similar team, else a new historical team.
+   * with the same name, else a new historical team.
    */
   suggestion: SubjectTeam;
   suggestionReason: TeamSuggestionReason;
+  /**
+   * One clearly similar league or historical team, offered as a hint when the
+   * suggestion is a new historical team: a similar name alone never picks a team.
+   */
+  similarTeam: ImportTeamOption | null;
 }
 
 /** A player a source player can be matched to: on their team's roster, or put on it by an earlier import. */
@@ -434,21 +439,20 @@ function suggestTeam(
   source: SourceTeamSummary,
   lists: ImportTeamLists,
   remembered: RememberedTeam[],
-): { suggestion: SubjectTeam; reason: TeamSuggestionReason } {
+): { suggestion: SubjectTeam; reason: TeamSuggestionReason; similarTeam: ImportTeamOption | null } {
   if (source.key) {
     for (const entry of remembered) {
       if (entry.sourceTeamKey !== source.key) continue;
       const option = offeredOption(entry.target, lists);
-      if (option) return { suggestion: optionTarget(option), reason: 'earlier_import' };
+      if (option) return { suggestion: optionTarget(option), reason: 'earlier_import', similarTeam: null };
     }
     const sameName = [...lists.teams, ...lists.historicalTeams].find((t) => sourceTeamKey(t.name) === source.key);
-    if (sameName) return { suggestion: optionTarget(sameName), reason: 'same_name' };
-    const similar = findSimilarTeam(source.name, lists.teams, lists.historicalTeams);
-    if (similar) return { suggestion: optionTarget(similar), reason: 'similar_name' };
+    if (sameName) return { suggestion: optionTarget(sameName), reason: 'same_name', similarTeam: null };
   }
   return {
     suggestion: { kind: 'new_historical', name: source.name || 'Unknown team', abbreviation: null },
     reason: 'none',
+    similarTeam: source.key ? findSimilarTeam(source.name, lists.teams, lists.historicalTeams) : null,
   };
 }
 
@@ -1048,8 +1052,8 @@ export async function previewHistoricalImport(
     ambiguousGames,
     statInnings,
     sourceTeams: build.sourceTeams.map((team) => {
-      const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);
-      return { ...team, suggestion, suggestionReason: reason };
+      const { suggestion, reason, similarTeam } = suggestTeam(team, teamsResult.data, remembered);
+      return { ...team, suggestion, suggestionReason: reason, similarTeam };
     }),
     issues: build.issues,
     totals,

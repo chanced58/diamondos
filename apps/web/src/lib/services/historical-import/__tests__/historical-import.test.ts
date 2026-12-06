@@ -521,12 +521,19 @@ describe('previewHistoricalImport team suggestions', () => {
     ]);
   });
 
-  it('suggests one clearly similar team', async () => {
+  it('offers a clearly similar team as a hint, keeping a new historical team', async () => {
     const results = leagueResults();
     results['league_members.select'] = {
       data: [{ team_id: TEAM_ID, opponent_team_id: null, teams: { id: TEAM_ID, name: 'Valley Comets' }, opponent_teams: null }],
     };
-    expect(suggestions(await preview(results))[0]).toEqual(['Comets', { kind: 'team', teamId: TEAM_ID }, 'similar_name']);
+    const result = await preview(results);
+    expect(suggestions(result)[0]).toEqual(['Comets', { kind: 'new_historical', name: 'Comets', abbreviation: null }, 'none']);
+    expect(result.ok && result.data.sourceTeams[0].similarTeam).toEqual({ id: TEAM_ID, name: 'Valley Comets', kind: 'team' });
+  });
+
+  it('gives no similar-team hint when a team has the same name', async () => {
+    const result = await preview(leagueResults());
+    expect(result.ok && result.data.sourceTeams.map((t) => t.similarTeam)).toEqual([null, null]);
   });
 
   it('lists opponent-team members as league teams and leaves roster records out', async () => {
