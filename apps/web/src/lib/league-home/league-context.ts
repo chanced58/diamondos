@@ -33,8 +33,8 @@ const gamesOf = (row: StandingGames): number => row.wins + row.losses + row.ties
 /**
  * Parse the league's leader config (tolerating a malformed, hand-edited value by
  * falling back to defaults) and build the rate-stat qualifying rule: the top-40%
- * percentile cutoffs from every player row, and a floor per game of each player's
- * own team (see `leaderQualifierRule` in `@baseball/shared`).
+ * cutoff of PA and IP outs per own-team game over every player row, and a floor
+ * per own-team game (see `leaderQualifierRule` in `@baseball/shared`).
  *
  * `gameStandings` sets the league's games, the cap on any team's: pass platform-team
  * rows only (non-null team_id) for a live season, since opponent rows aggregate
@@ -53,20 +53,25 @@ export function qualifierBasisFor(input: {
   const parsed = leagueLeaderConfigSchema.safeParse(input.leaderConfigRaw ?? {});
   const leaderConfig = parsed.success ? parsed.data : DEFAULT_LEADER_CONFIG;
   const leagueGames = input.gameStandings.reduce((max, r) => Math.max(max, gamesOf(r)), 0);
-  const rule = leaderQualifierRule({
-    leagueGames,
-    players: input.players.map((p) => ({ pa: p.plate_appearances, ipOuts: p.innings_pitched_outs })),
-    overrides: leaderConfig.qualifierOverrides,
-    level: input.level,
-  });
   const teamGames = new Map<string, number>();
   for (const row of input.allStandings) {
     const key = teamKey(row);
     if (key) teamGames.set(key, gamesOf(row));
   }
-  const minsFor = (row: TeamRef): QualifierMins => {
+  const gamesFor = (row: TeamRef): number | undefined => {
     const key = teamKey(row);
-    return playerQualifierMinimums(rule, key ? teamGames.get(key) : undefined);
+    return key ? teamGames.get(key) : undefined;
   };
+  const rule = leaderQualifierRule({
+    leagueGames,
+    players: input.players.map((p) => ({
+      pa: p.plate_appearances,
+      ipOuts: p.innings_pitched_outs,
+      teamGames: gamesFor(p),
+    })),
+    overrides: leaderConfig.qualifierOverrides,
+    level: input.level,
+  });
+  const minsFor = (row: TeamRef): QualifierMins => playerQualifierMinimums(rule, gamesFor(row));
   return { leaderConfig, minsFor };
 }

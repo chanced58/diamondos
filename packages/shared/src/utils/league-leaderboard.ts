@@ -17,11 +17,12 @@ export interface BuildOpts { minQualifier: number; limit: number; }
  * Who qualifies for a rate-stat leaderboard (AVG/OBP, ERA/WHIP).
  *
  * Below the pro level a player must be in the top 40% of the league by plate
- * appearances (or by innings pitched, in outs), among everyone with any, and
- * also reach a floor of 1 PA (or 1 out) per game their own team has played.
- * The percentile follows each league's own playing time, which a fixed per-game
- * bar could not: amateur rosters rotate far more and NFHS pitch-count limits cap
- * how long any one arm throws. The floor keeps 1-3 PA samples off the boards.
+ * appearances (or innings pitched, in outs) per game their own team has played,
+ * among everyone with any, and also reach a floor of 1 PA (or 1 out) per own-team
+ * game. Rating per own-team game keeps a team that lost games to rainouts on equal
+ * footing. The percentile follows each league's own playing time, which a fixed
+ * per-game bar could not: amateur rosters rotate far more and NFHS pitch-count
+ * limits cap how long any one arm throws. The floor keeps 1-3 PA samples off.
  *
  * Professional leagues keep the MLB qualified-player rule (3.1 PA and 1.0 IP per
  * team game) with no percentile. Either way the games are the player's own
@@ -57,9 +58,9 @@ export function percentileCutoff(activities: number[], share: number = LEADER_QU
 
 /** A league's qualifying rule for one season, before each player's own team games. */
 export interface QualifierRule {
-  /** Percentile cutoffs (PA, IP outs); 0 for pro leagues. */
-  paCutoff: number;
-  ipOutsCutoff: number;
+  /** Percentile cutoffs as PA and IP outs per own-team game; 0 for pro leagues. */
+  paCutoffPerGame: number;
+  ipOutsCutoffPerGame: number;
   /** The floor (below pro) or the MLB rate (pro), per own-team game. */
   paPerGame: number;
   ipPerGame: number;
@@ -67,17 +68,25 @@ export interface QualifierRule {
   leagueGames: number;
 }
 
+/**
+ * `players` is every player row with their own team's games played (`teamGames`,
+ * undefined when unknown); each is rated over those games, capped at `leagueGames`.
+ */
 export function leaderQualifierRule(input: {
   leagueGames: number;
-  players: Array<{ pa: number; ipOuts: number }>;
+  players: Array<{ pa: number; ipOuts: number; teamGames?: number }>;
   overrides?: QualifierOverrides;
   level?: string | null;
 }): QualifierRule {
   const { leagueGames, players, overrides = {}, level } = input;
   const pro = isProfessionalLevel(level);
+  const perGame = (count: number, teamGames: number | undefined): number => {
+    const games = ownGames(leagueGames, teamGames);
+    return games > 0 ? count / games : 0;
+  };
   return {
-    paCutoff: pro ? 0 : percentileCutoff(players.map((p) => p.pa)),
-    ipOutsCutoff: pro ? 0 : percentileCutoff(players.map((p) => p.ipOuts)),
+    paCutoffPerGame: pro ? 0 : percentileCutoff(players.map((p) => perGame(p.pa, p.teamGames))),
+    ipOutsCutoffPerGame: pro ? 0 : percentileCutoff(players.map((p) => perGame(p.ipOuts, p.teamGames))),
     paPerGame: overrides.paPerGame ?? (pro ? PRO_PA_PER_GAME : FLOOR_PA_PER_GAME),
     ipPerGame: overrides.ipPerGame ?? (pro ? PRO_IP_PER_GAME : FLOOR_IP_PER_GAME),
     leagueGames,
@@ -85,22 +94,27 @@ export function leaderQualifierRule(input: {
 }
 
 /**
- * One player's minimum PA and IP outs: the higher of the percentile cutoff and
- * the per-game amount over their own team's games (the league's when unknown,
+ * One player's minimum PA and IP outs: the higher of the percentile cutoff rate and
+ * the per-game amount, times their own team's games (the league's when unknown,
  * never more than the league's).
  */
 export function playerQualifierMinimums(
   rule: QualifierRule,
   teamGames: number | undefined,
 ): { paMin: number; ipOutsMin: number } {
-  const games = Math.min(teamGames ?? rule.leagueGames, rule.leagueGames);
+  const games = ownGames(rule.leagueGames, teamGames);
   return {
-    paMin: Math.max(rule.paCutoff, trimFloat(rule.paPerGame * games)),
-    ipOutsMin: Math.max(rule.ipOutsCutoff, trimFloat(rule.ipPerGame * games * 3)),
+    paMin: trimFloat(Math.max(rule.paCutoffPerGame, rule.paPerGame) * games),
+    ipOutsMin: trimFloat(Math.max(rule.ipOutsCutoffPerGame, rule.ipPerGame * 3) * games),
   };
 }
 
-/** Drop binary floating-point noise (⅓ × 21 = 6.999…), so a whole-number bar stays whole. */
+/** A team's own games played, the league's when unknown, never more than the league's. */
+function ownGames(leagueGames: number, teamGames: number | undefined): number {
+  return Math.min(teamGames ?? leagueGames, leagueGames);
+}
+
+/** Drop binary floating-point noise (⅓ × 3 × 7 = 6.999…), so a whole-number bar stays whole. */
 function trimFloat(value: number): number {
   return Math.round(value * 1e9) / 1e9;
 }

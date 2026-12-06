@@ -42,6 +42,17 @@ describe('qualifierBasisFor', () => {
     expect(minsFor(player('a', 11)).paMin).toBe(14);
   });
 
+  it("rates players over their own team's games, so a team that lost games to rain is on equal footing", () => {
+    const standings = [standing('a', 10), standing('b', 5)];
+    // Both teams' players bat 4, 3 and 1 times a game; ceil(0.4 × 6) = 3rd best rate = 3 PA a game.
+    const players = [player('a', 40), player('a', 30), player('a', 10), player('b', 20), player('b', 15), player('b', 5)];
+    const { minsFor } = qualifierBasisFor({
+      gameStandings: standings, allStandings: standings, players, leaderConfigRaw: {}, level: null,
+    });
+    expect(minsFor(player('a', 0)).paMin).toBe(30);
+    expect(minsFor(player('b', 0)).paMin).toBe(15);
+  });
+
   it('matches an opponent team by opponent_team_id, capped at the league games', () => {
     const gameStandings = [standing('a', 8)];
     const allStandings = [standing('a', 8), standing('opp', 12, true)];

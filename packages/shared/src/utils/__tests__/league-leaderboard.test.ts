@@ -72,58 +72,77 @@ describe('percentileCutoff', () => {
 });
 
 describe('leaderQualifierRule', () => {
+  // Every player's team has played 10 games, so rates are PA / 10 and outs / 10.
   const players = [
-    { pa: 50, ipOuts: 40 },
-    { pa: 40, ipOuts: 20 },
-    { pa: 30, ipOuts: 9 },
-    { pa: 20, ipOuts: 3 },
-    { pa: 10, ipOuts: 0 },
+    { pa: 50, ipOuts: 40, teamGames: 10 },
+    { pa: 40, ipOuts: 20, teamGames: 10 },
+    { pa: 30, ipOuts: 9, teamGames: 10 },
+    { pa: 20, ipOuts: 3, teamGames: 10 },
+    { pa: 10, ipOuts: 0, teamGames: 10 },
   ];
 
-  it('uses the percentile cutoffs and the 1 PA / 1 out per game floor below pro', () => {
+  it('takes the percentile over PA and outs per own-team game, with the 1 PA / 1 out per game floor below pro', () => {
     expect(FLOOR_PA_PER_GAME).toBe(1);
     expect(FLOOR_IP_PER_GAME).toBeCloseTo(1 / 3);
-    const rule = leaderQualifierRule({ leagueGames: 14, players, level: 'high_school' });
-    expect(rule.paCutoff).toBe(40); // 5 batters → 2nd
-    expect(rule.ipOutsCutoff).toBe(20); // 4 pitchers → 2nd
+    const rule = leaderQualifierRule({ leagueGames: 10, players, level: 'high_school' });
+    expect(rule.paCutoffPerGame).toBe(4); // 5 batters → 2nd highest rate, 40 / 10
+    expect(rule.ipOutsCutoffPerGame).toBe(2); // 4 pitchers → 2nd, 20 / 10
     expect(rule.paPerGame).toBe(1);
     expect(rule.ipPerGame).toBeCloseTo(1 / 3);
-    expect(rule.leagueGames).toBe(14);
+    expect(rule.leagueGames).toBe(10);
+  });
+
+  it("rates each player over their own team's games, capped at the league games", () => {
+    const rule = leaderQualifierRule({
+      leagueGames: 10,
+      players: [
+        { pa: 30, ipOuts: 0, teamGames: 5 }, // 6.0 per game
+        { pa: 30, ipOuts: 0, teamGames: 30 }, // capped at 10 → 3.0
+        { pa: 20, ipOuts: 0 }, // unknown team → league games → 2.0
+      ],
+    });
+    expect(rule.paCutoffPerGame).toBe(3); // ceil(0.4 × 3) = 2nd highest
   });
 
   it('treats a missing level as amateur', () => {
-    expect(leaderQualifierRule({ leagueGames: 14, players }).paPerGame).toBe(1);
-    expect(leaderQualifierRule({ leagueGames: 14, players, level: null }).paCutoff).toBe(40);
+    expect(leaderQualifierRule({ leagueGames: 10, players }).paPerGame).toBe(1);
+    expect(leaderQualifierRule({ leagueGames: 10, players, level: null }).paCutoffPerGame).toBe(4);
   });
 
   it("keeps the MLB rate and no percentile for level 'pro'", () => {
-    const rule = leaderQualifierRule({ leagueGames: 14, players, level: 'pro' });
-    expect(rule.paCutoff).toBe(0);
-    expect(rule.ipOutsCutoff).toBe(0);
+    const rule = leaderQualifierRule({ leagueGames: 10, players, level: 'pro' });
+    expect(rule.paCutoffPerGame).toBe(0);
+    expect(rule.ipOutsCutoffPerGame).toBe(0);
     expect(rule.paPerGame).toBe(PRO_PA_PER_GAME);
     expect(rule.ipPerGame).toBe(PRO_IP_PER_GAME);
   });
 
   it('lets per-league overrides replace the per-game amount at any level', () => {
     const overrides = { paPerGame: 2, ipPerGame: 0.5 };
-    const hs = leaderQualifierRule({ leagueGames: 14, players, overrides, level: 'high_school' });
-    expect([hs.paPerGame, hs.ipPerGame, hs.paCutoff]).toEqual([2, 0.5, 40]);
-    const pro = leaderQualifierRule({ leagueGames: 14, players, overrides, level: 'pro' });
+    const hs = leaderQualifierRule({ leagueGames: 10, players, overrides, level: 'high_school' });
+    expect([hs.paPerGame, hs.ipPerGame, hs.paCutoffPerGame]).toEqual([2, 0.5, 4]);
+    const pro = leaderQualifierRule({ leagueGames: 10, players, overrides, level: 'pro' });
     expect([pro.paPerGame, pro.ipPerGame]).toEqual([2, 0.5]);
   });
 });
 
 describe('playerQualifierMinimums', () => {
-  const rule: QualifierRule = { paCutoff: 8, ipOutsCutoff: 6, paPerGame: 1, ipPerGame: 1 / 3, leagueGames: 14 };
+  const rule: QualifierRule = {
+    paCutoffPerGame: 0.8,
+    ipOutsCutoffPerGame: 0.6,
+    paPerGame: 1,
+    ipPerGame: 1 / 3,
+    leagueGames: 14,
+  };
 
-  it("uses the floor over the player's own team games when it is above the cutoff", () => {
+  it("uses the floor over the player's own team games when it is above the cutoff rate", () => {
     const mins = playerQualifierMinimums(rule, 10);
     expect(mins.paMin).toBe(10);
-    expect(mins.ipOutsMin).toBeCloseTo(10);
+    expect(mins.ipOutsMin).toBe(10);
   });
   it('gives an exact whole-out floor, so a pitcher at exactly one out per game qualifies', () => {
     for (let games = 1; games <= 40; games++) {
-      const { ipOutsMin } = playerQualifierMinimums({ ...rule, ipOutsCutoff: 0, leagueGames: 40 }, games);
+      const { ipOutsMin } = playerQualifierMinimums({ ...rule, ipOutsCutoffPerGame: 0, leagueGames: 40 }, games);
       expect(ipOutsMin).toBe(games);
     }
   });
@@ -133,8 +152,10 @@ describe('playerQualifierMinimums', () => {
   it('uses the league games when the team is unknown', () => {
     expect(playerQualifierMinimums(rule, undefined).paMin).toBe(14);
   });
-  it('uses the percentile cutoff when it is above the floor', () => {
-    expect(playerQualifierMinimums({ ...rule, paCutoff: 25 }, 10).paMin).toBe(25);
+  it("scales the cutoff rate by the player's own games when it is above the floor", () => {
+    const hot = { ...rule, paCutoffPerGame: 2.5 };
+    expect(playerQualifierMinimums(hot, 10).paMin).toBe(25);
+    expect(playerQualifierMinimums(hot, 8).paMin).toBe(20);
   });
   it('is zero in an empty league, so any active player ranks', () => {
     const empty = leaderQualifierRule({ leagueGames: 0, players: [] });
@@ -148,6 +169,26 @@ describe('playerQualifierMinimums', () => {
     expect(out.map((r) => r.id)).toEqual(['a']);
   });
 
+  // Regression (final review): 6 high-school teams of 12 — 9 regulars at 3.2-4.2
+  // PA a game and 3 bench players at 1 — five at 14 games, one at 8 after
+  // rainouts. A raw-PA cutoff (50 PA) left the 8-game team with no qualifiers,
+  // though its best hitter batted 4.25 times a game.
+  it('lets a team that lost games to rainouts qualify its regulars', () => {
+    const regularRates = [4.2, 4.1, 4.0, 3.9, 3.7, 3.6, 3.5, 3.3, 3.2];
+    const roster = (games: number) => [
+      ...regularRates.map((rate) => ({ pa: Math.round(rate * games), ipOuts: 0, teamGames: games })),
+      ...[1, 1, 1].map((rate) => ({ pa: rate * games, ipOuts: 0, teamGames: games })),
+    ];
+    const players = [...roster(14), ...roster(14), ...roster(14), ...roster(14), ...roster(14), ...roster(8)];
+    const rainedOut = roster(8);
+    const rule = leaderQualifierRule({ leagueGames: 14, players, level: 'high_school' });
+    const { paMin } = playerQualifierMinimums(rule, 8);
+    expect(rainedOut.filter((p) => p.pa >= paMin).length).toBeGreaterThanOrEqual(4);
+    const fullSeason = roster(14);
+    const fullMin = playerQualifierMinimums(rule, 14).paMin;
+    expect(rainedOut.filter((p) => p.pa >= paMin).length).toBe(fullSeason.filter((p) => p.pa >= fullMin).length);
+  });
+
   // Regression: Idaho 2A, Spring 2026 — 9 pitchers, every team at 14 games. The
   // percentile bar (4th of 9 = 24 outs) keeps a real ERA board with the league's
   // best ERA (0.60 over 11.7 IP) on top, and leaves the one-inning arms off.
@@ -156,7 +197,7 @@ describe('playerQualifierMinimums', () => {
     const era = [9.78, 0.6, 8.91, 14, 12.6, 12.6, 11.45, 33.6, 21];
     const idahoRule = leaderQualifierRule({
       leagueGames: 14,
-      players: ipOuts.map((outs) => ({ pa: 0, ipOuts: outs })),
+      players: ipOuts.map((outs) => ({ pa: 0, ipOuts: outs, teamGames: 14 })),
       level: 'high_school',
     });
     const { ipOutsMin } = playerQualifierMinimums(idahoRule, 14);

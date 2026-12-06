@@ -12,19 +12,27 @@ should instead follow the league itself, without letting tiny samples onto the b
 
 Non-pro leagues (every `leagues.level` except `pro`):
 
-- **Batting:** a player qualifies when they are in the **top 40% of the league by PA** among
-  everyone with at least 1 PA, **and** have at least **1 PA per game their own team has played**.
-- **Pitching:** the same with innings: top 40% by IP-outs among everyone with at least one out,
-  and at least **1 out (⅓ IP) per own-team game**.
-- Ties at the percentile cutoff all qualify. The cutoff is the activity of the player at
-  position `ceil(0.4 × n)` when sorted by activity, highest first.
+- **Batting:** a player qualifies when they are in the **top 40% of the league by PA per game
+  their own team has played**, among everyone with at least 1 PA, **and** have at least
+  **1 PA per own-team game**.
+- **Pitching:** the same with innings: top 40% by IP-outs per own-team game among everyone
+  with at least one out, and at least **1 out (⅓ IP) per own-team game**.
+- Ties at the percentile cutoff all qualify. The cutoff rate is the rate of the player at
+  position `ceil(0.4 × n)` when sorted by rate, highest first.
 
 Pro leagues keep the MLB rule (3.1 PA and 1.0 IP per team game, no percentile), but the games
 are the player's own team's.
 
-A player's bar is `max(percentile cutoff, floor per game × own-team games)` (pro: just the
-per-game part). `leader_config.qualifierOverrides.paPerGame` / `ipPerGame`, when set, replace
-the per-game amount (the floor for non-pro, the MLB rate for pro).
+A player's bar is `max(cutoff rate, floor per game) × own-team games` (pro: just the per-game
+part). `leader_config.qualifierOverrides.paPerGame` / `ipPerGame`, when set, replace the
+per-game amount (the floor for non-pro, the MLB rate for pro).
+
+*Revised after the final review:* the approved version took the percentile over raw PA. Since
+regulars bat 3–4 times a game, that one league-wide number sat above every floor, so a team
+that lost games to rainouts still got almost no qualifiers (6 teams, one at 8 of 14 games: a
+50 PA cutoff, and that team's best hitter had 34 PA at 4.25 a game). Rating per own-team game
+fixes it; the user chose this change. Any top-40% rule still leaves out 60% of active players,
+which in an all-play league includes some everyday regulars.
 
 ## Details (builder's calls, approved with the design)
 
