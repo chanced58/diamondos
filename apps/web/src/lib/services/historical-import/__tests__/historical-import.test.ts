@@ -783,6 +783,39 @@ describe('previewImportPlayers', () => {
       expect(ids.has('registry-1000')).toBe(true);
     });
 
+    it("suggests nobody from the league when the team has players of that name it can't tell apart", async () => {
+      const twins = [
+        { team_id: TEAM_ID, player_id: GRACE_ID, players: ref(GRACE_ID, 'Ada', 'Lovelace', 7) },
+        { team_id: TEAM_ID, player_id: OTHER_PLAYER_ID, players: ref(OTHER_PLAYER_ID, 'Ada', 'Lovelace', 8) },
+      ];
+      const [ada] = (
+        await leaguePlayers(
+          leagueWide({
+            'player_team_memberships.select': { data: twins },
+            'league_players.select': { data: [{ player_id: BOB_ID, players: ref(BOB_ID, 'Ada', 'Lovelace') }] },
+          }),
+        )
+      ).players;
+      expect(ada.suggestion).toBeNull();
+    });
+
+    it('suggests nobody from the league when two players in the files would get the same one', async () => {
+      const twoSmiths = ['Name,Team,AB,H', '"Smith, Matt",Comets,10,3', '"Smith, Matt",Rockets,8,2'].join('\n');
+      const results = leagueWide({
+        'league_players.select': { data: [{ player_id: BOB_ID, players: ref(BOB_ID, 'Matt', 'Smith') }] },
+      });
+      const result = await previewImportPlayers(importDb(results, {}, twoSmiths).db, ACTOR, {
+        batchId: BATCH_ID,
+        leagueId: LEAGUE_ID,
+        includedFiles: ['batting.csv'],
+        mappings: { 'batting.csv': { Name: 'fullName', Team: 'teamName', AB: 'bat_ab', H: 'bat_h' } },
+        seasonContext: SEASON,
+        teamMap: bothHistorical,
+      });
+      if (!result.ok) throw new Error(result.error);
+      expect(result.data.players.map((p) => p.suggestion)).toEqual([null, null]);
+    });
+
     it("prefers the team's own same-name player to one elsewhere in the league", async () => {
       const [ada] = (await leaguePlayers(leagueWide())).players;
       expect(ada.suggestion).toEqual({ playerId: PLAYER_ID, reason: 'same_name' });

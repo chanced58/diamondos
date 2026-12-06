@@ -70,22 +70,27 @@ export function findSimilarTeam<T extends { name: string }>(
   return null;
 }
 
+type NamedPlayer = { firstName: string; lastName: string; jerseyNumber: number | null };
+
+/**
+ * Every player with the same first and last name as a source player (case,
+ * accents and punctuation ignored); nobody without both names.
+ */
+export function sameNamePlayers<T extends NamedPlayer>(source: NamedPlayer, players: readonly T[]): T[] {
+  const first = sourceIdentityKey(source.firstName);
+  const last = sourceIdentityKey(source.lastName);
+  if (!first || !last) return [];
+  return players.filter((p) => sourceIdentityKey(p.firstName) === first && sourceIdentityKey(p.lastName) === last);
+}
+
 /**
  * The one offered player with the same first and last name as a source
  * player (case, accents and punctuation ignored), for the import's Players
  * step. Several with that name: the one wearing the source's jersey, when
  * exactly one does. Otherwise, or without both names, nobody.
  */
-export function findSameNamePlayer<T extends { firstName: string; lastName: string; jerseyNumber: number | null }>(
-  source: { firstName: string; lastName: string; jerseyNumber: number | null },
-  players: readonly T[],
-): T | null {
-  const first = sourceIdentityKey(source.firstName);
-  const last = sourceIdentityKey(source.lastName);
-  if (!first || !last) return null;
-  const sameName = players.filter(
-    (p) => sourceIdentityKey(p.firstName) === first && sourceIdentityKey(p.lastName) === last,
-  );
+export function findSameNamePlayer<T extends NamedPlayer>(source: NamedPlayer, players: readonly T[]): T | null {
+  const sameName = sameNamePlayers(source, players);
   if (sameName.length === 1) return sameName[0];
   if (source.jerseyNumber === null) return null;
   const sameJersey = sameName.filter((p) => p.jerseyNumber === source.jerseyNumber);

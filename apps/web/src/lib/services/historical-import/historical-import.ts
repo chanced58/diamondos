@@ -7,6 +7,7 @@ import {
   buildHistoricalImport,
   commitImportInputSchema,
   findSameNamePlayer,
+  sameNamePlayers,
   findSimilarTeam,
   guessSeasonFromFileNames,
   historicalImportAdapterFor,
@@ -1283,8 +1284,10 @@ export async function previewImportPlayers(
     const linked =
       teamPlayers.find((p) => p.playerId === linkedId) ?? (linkedId ? leagueResult.data.get(linkedId) : undefined);
     const sameName = linked ? null : findSameNamePlayer(line, teamPlayers);
+    // Elsewhere in the league only when the team has nobody of that name: a
+    // team tie it can't break is the admin's to settle, not a stranger's.
     const sameNameInLeague =
-      linked || sameName
+      linked || sameName || sameNamePlayers(line, teamPlayers).length > 0
         ? null
         : findSameNamePlayer(
             line,
@@ -1307,10 +1310,28 @@ export async function previewImportPlayers(
             : null,
     });
   }
+  dropSharedLeagueSuggestions(previews);
   return serviceOk({
     players: Array.from(previews.values()),
     leaguePlayers: leaguePlayers.map((p) => ({ playerId: p.playerId, label: leaguePlayerLabel(p) })),
   });
+}
+
+/**
+ * A league player suggested by name alone to two source players of this
+ * import: two different people would land on one record, so neither gets it.
+ */
+function dropSharedLeagueSuggestions(previews: Map<string, ImportPlayerPreview>): void {
+  const counts = new Map<string, number>();
+  for (const preview of previews.values()) {
+    if (preview.suggestion?.reason !== 'same_name_league') continue;
+    counts.set(preview.suggestion.playerId, (counts.get(preview.suggestion.playerId) ?? 0) + 1);
+  }
+  for (const preview of previews.values()) {
+    if (preview.suggestion?.reason === 'same_name_league' && (counts.get(preview.suggestion.playerId) ?? 0) > 1) {
+      preview.suggestion = null;
+    }
+  }
 }
 
 interface ResolvedTeam {
