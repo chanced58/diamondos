@@ -44,15 +44,9 @@ export interface TeamGameLeagueInputs {
   optOut: Map<string, boolean>;
 }
 
-const PAYLOAD_PLAYER_KEYS = ['batterId', 'pitcherId', 'runnerId'] as const;
-
 function gameIdOf(event: GameEvent): string | undefined {
   const row = event as unknown as { game_id?: string; gameId?: string };
   return row.game_id ?? row.gameId;
-}
-
-function payloadOf(event: GameEvent): Record<string, unknown> {
-  return ((event as unknown as { payload?: Record<string, unknown> }).payload ?? {}) as Record<string, unknown>;
 }
 
 function mergeInto<T>(target: Map<string, T>, lines: Map<string, T>, merge: (a: T, b: T) => T): void {
@@ -80,27 +74,18 @@ export function buildTeamGameSnapshot(
     .map((g, index) => ({ g, index }))
     .sort((a, b) => (a.g.scheduled_at ?? '').localeCompare(b.g.scheduled_at ?? '') || a.index - b.index)
     .map(({ g }) => g);
-  const gameOrder = new Map(games.map((g, index) => [g.id, index]));
   const teamOfGame = new Map(games.map((g) => [g.id, g.team_id]));
 
-  // Each team's events, and each player's latest game (by date) and its team.
-  const eventsByTeam = new Map<string, GameEvent[]>();
-  const latestGame = new Map<string, { order: number; teamId: string }>();
+  // Each game's events. Lines are built game by game (oldest first) so each
+  // player's latest game is the last one he was credited in, recovered
+  // lineup appearances included.
+  const eventsByGame = new Map<string, GameEvent[]>();
   for (const event of inputs.events) {
     const gameId = gameIdOf(event);
-    const teamId = gameId ? teamOfGame.get(gameId) : undefined;
-    if (!gameId || !teamId) continue;
-    const teamEvents = eventsByTeam.get(teamId);
-    if (teamEvents) teamEvents.push(event);
-    else eventsByTeam.set(teamId, [event]);
-    const order = gameOrder.get(gameId) ?? 0;
-    const payload = payloadOf(event);
-    for (const key of PAYLOAD_PLAYER_KEYS) {
-      const id = payload[key];
-      if (typeof id !== 'string' || !realPlayers.has(id)) continue;
-      const seen = latestGame.get(id);
-      if (!seen || order >= seen.order) latestGame.set(id, { order, teamId });
-    }
+    if (!gameId || !teamOfGame.has(gameId)) continue;
+    const gameEvents = eventsByGame.get(gameId);
+    if (gameEvents) gameEvents.push(event);
+    else eventsByGame.set(gameId, [event]);
   }
 
   const teamName = (teamId: string) => inputs.teamNames.get(teamId) ?? '';
@@ -112,38 +97,38 @@ export function buildTeamGameSnapshot(
     optOut: inputs.optOut.get(playerId) ?? false,
   });
   const onlyReal = <T>(lines: Map<string, T>) => new Map([...lines].filter(([id]) => realPlayers.has(id)));
+  const mergePitching = (a: PitchingStats, b: PitchingStats) => mergePitchingStats(a, b, statInnings);
 
-  const players: PlayerSnapshotRow[] = [];
   const battingByTeam = new Map<string, Map<string, BattingStats>>();
   const pitchingByTeam = new Map<string, Map<string, PitchingStats>>();
-  const seasonBatting = new Map<string, BattingStats>();
-  const seasonPitching = new Map<string, PitchingStats>();
-  // Fallback for a player with a line but no id in a payload (a recovered stub):
-  // the team of his latest team game.
-  const lastTeamGame = new Map<string, number>();
-  for (const g of games) lastTeamGame.set(g.team_id, gameOrder.get(g.id) ?? 0);
-  const fallbackTeam = new Map<string, string>();
-
-  for (const [teamId, events] of eventsByTeam) {
+  const latestTeam = new Map<string, string>();
+  for (const game of games) {
+    const events = eventsByGame.get(game.id);
+    if (!events) continue;
     const batting = onlyReal(deriveBattingStats(events, inputs.players, inputs.lineupsByGameId));
     const pitching = onlyReal(derivePitchingStats(events, inputs.players, statInnings));
-    battingByTeam.set(teamId, batting);
-    pitchingByTeam.set(teamId, pitching);
+    if (!battingByTeam.has(game.team_id)) battingByTeam.set(game.team_id, new Map());
+    if (!pitchingByTeam.has(game.team_id)) pitchingByTeam.set(game.team_id, new Map());
+    mergeInto(battingByTeam.get(game.team_id)!, batting, mergeBattingStats);
+    mergeInto(pitchingByTeam.get(game.team_id)!, pitching, mergePitching);
+    for (const id of [...batting.keys(), ...pitching.keys()]) latestTeam.set(id, game.team_id);
+  }
+
+  const players: PlayerSnapshotRow[] = [];
+  const seasonBatting = new Map<string, BattingStats>();
+  const seasonPitching = new Map<string, PitchingStats>();
+  for (const teamId of new Set([...battingByTeam.keys(), ...pitchingByTeam.keys()])) {
+    const batting = battingByTeam.get(teamId) ?? new Map<string, BattingStats>();
+    const pitching = pitchingByTeam.get(teamId) ?? new Map<string, PitchingStats>();
     const ids = new Set([...batting.keys(), ...pitching.keys()]);
-    for (const id of ids) {
-      const current = fallbackTeam.get(id);
-      if (!current || (lastTeamGame.get(teamId) ?? 0) >= (lastTeamGame.get(current) ?? 0)) fallbackTeam.set(id, teamId);
-    }
     const teamOf = new Map([...ids].map((id) => [id, playerInfo(id, teamId)]));
     players.push(...combinePlayerStats({ batting, pitching, fielding: new Map(), teamOf, leagueId, season, scope: 'team' }));
     mergeInto(seasonBatting, batting, mergeBattingStats);
-    mergeInto(seasonPitching, pitching, (a, b) => mergePitchingStats(a, b, statInnings));
+    mergeInto(seasonPitching, pitching, mergePitching);
   }
 
   const seasonIds = new Set([...seasonBatting.keys(), ...seasonPitching.keys()]);
-  const seasonTeamOf = new Map(
-    [...seasonIds].map((id) => [id, playerInfo(id, latestGame.get(id)?.teamId ?? fallbackTeam.get(id) ?? '')]),
-  );
+  const seasonTeamOf = new Map([...seasonIds].map((id) => [id, playerInfo(id, latestTeam.get(id) ?? '')]));
   const seasonPlayers = combinePlayerStats({
     batting: seasonBatting,
     pitching: seasonPitching,

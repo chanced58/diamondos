@@ -222,8 +222,14 @@ function careerCells(kind: Kind, lines: PlayerLine[], columns: ColumnDef[], stat
   );
 }
 
+/**
+ * Whether a line has batting (a plate appearance) or pitching. A pitcher can
+ * appear and give up runs without recording an out, so an appearance counts
+ * as pitching even with no innings.
+ */
 function hasData(kind: Kind, line: PlayerLine): boolean {
-  return kind === 'batting' ? line.plate_appearances > 0 : line.innings_pitched_outs > 0;
+  if (kind === 'batting') return line.plate_appearances > 0;
+  return line.innings_pitched_outs > 0 || (statOf(line, 'pitchingGames') ?? 0) > 0;
 }
 
 function buildTable(

@@ -115,6 +115,36 @@ describe('buildTeamGameSnapshot', () => {
     expect(snapshot.players.some((r) => r.player_id === 'P')).toBe(true);
   });
 
+  it('should use an appearance recovered from the lineup when choosing the season team', () => {
+    const snapshot = build({
+      games: [game('g1', 'A', '2026-04-01T18:00:00Z'), game('g2', 'B', '2026-04-08T18:00:00Z')],
+      events: [hit('g1', 'P'), hit('g2', 'unknown-batter')],
+      lineupsByGameId: new Map([['g2', { ourLineup: [{ playerId: 'P', battingOrder: 1 }], isHome: false }]]),
+    });
+    expect(snapshot.players.find((r) => r.scope === 'team' && r.team_id === 'B')?.stats.hits).toBe(1);
+    expect(snapshot.players.find((r) => r.scope === 'season')?.team_id).toBe('B');
+  });
+
+  it("should not move the season row to a team's later game the player missed", () => {
+    const snapshot = build({
+      games: [
+        game('g1', 'B', '2026-04-01T18:00:00Z'),
+        game('g2', 'A', '2026-04-08T18:00:00Z'),
+        game('g3', 'B', '2026-04-15T18:00:00Z'),
+      ],
+      events: [hit('g1', 'unknown-batter'), hit('g2', 'unknown-batter'), hit('g3', 'Q')],
+      lineupsByGameId: new Map([
+        ['g1', { ourLineup: [{ playerId: 'P', battingOrder: 1 }], isHome: false }],
+        ['g2', { ourLineup: [{ playerId: 'P', battingOrder: 1 }], isHome: false }],
+      ]),
+      players: [
+        { id: 'P', firstName: 'Pat', lastName: 'Player' },
+        { id: 'Q', firstName: 'Quinn', lastName: 'Other' },
+      ],
+    });
+    expect(snapshot.players.find((r) => r.scope === 'season' && r.player_id === 'P')?.team_id).toBe('A');
+  });
+
   it('should seed standings for every member team', () => {
     const snapshot = build({ games: [game('g1', 'A', '2026-04-01T18:00:00Z')], events: [] });
     expect(snapshot.standings.map((s) => s.team_id).sort()).toEqual(['A', 'B']);

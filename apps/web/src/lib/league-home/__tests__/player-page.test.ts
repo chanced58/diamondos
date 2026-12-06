@@ -138,6 +138,23 @@ describe('buildPlayerCard', () => {
     expect(card.pitching!.rows[1].cells.w).toBe('—');
   });
 
+  it('should keep a pitching season with no outs recorded in the table and the career', () => {
+    const pitching = { pitchingGames: 1, hitsAllowed: 2, runsAllowed: 2, walksAllowed: 1, strikeoutsP: 0, era: 0, whip: 0 };
+    const lines = [
+      ...both({ season: 'Spring 2024', plate_appearances: 0, innings_pitched_outs: 0, stats: { ...pitching, earnedRunsAllowed: 2 } }),
+      ...both({ season: 'Spring 2025', plate_appearances: 0, innings_pitched_outs: 9, stats: { ...pitching, earnedRunsAllowed: 0 } }),
+    ];
+    const rows = buildPlayerCard(lines, leagues(league('L1')), 'L1').pitching!.rows;
+    expect(rows.map((r) => r.kind)).toEqual(['season', 'season', 'career']);
+    expect(rows.at(-1)!.cells.er).toBe('2');
+    expect(rows.at(-1)!.cells.era).toBe('4.67');
+  });
+
+  it('should show a pitcher whose only appearance recorded no outs', () => {
+    const lines = both({ plate_appearances: 0, innings_pitched_outs: 0, stats: { pitchingGames: 1, hitsAllowed: 3, earnedRunsAllowed: 3 } });
+    expect(buildPlayerCard(lines, leagues(league('L1')), 'L1').pitching).not.toBeNull();
+  });
+
   it('should leave a pitcher who never batted out of the batting table', () => {
     const lines = both({ plate_appearances: 0, innings_pitched_outs: 12, stats: { pitchingGames: 2 } });
     const card = buildPlayerCard(lines, leagues(league('L1')), 'L1');
