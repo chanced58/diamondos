@@ -10,7 +10,14 @@ import {
   type PitchingStats,
   type TeamRecord,
 } from '@baseball/shared';
-import { combinePlayerStats, standingRow, teamStatRow, type PlayerSnapshotRow, type PlayerTeamInfo } from '../aggregate';
+import {
+  combinePlayerStats,
+  standingRow,
+  teamStatRow,
+  type PlayerSnapshotRow,
+  type PlayerTeamInfo,
+  type SnapshotCounts,
+} from '../aggregate';
 import type { LeagueSeasonSnapshot } from '../write';
 
 /** The team an imported line belongs to: an app team or a historical (opponent) team. */
@@ -160,6 +167,50 @@ function statsFor(group: PlayerTeamLines[], statInnings: number) {
   };
 }
 
+/** A count summed over the lines, or undefined when any line lacks it (a partial sum is never written). */
+function sumWhenAll<T>(rows: T[], value: (row: T) => number | undefined): number | undefined {
+  let total = 0;
+  for (const row of rows) {
+    const v = value(row);
+    if (v === undefined || v === null) return undefined;
+    total += v;
+  }
+  return total;
+}
+
+const BATTING_COUNT_SOURCES = [
+  ['atBats', 'ab'], ['strikeoutsB', 'so'], ['hitByPitch', 'hbp'], ['sacrificeFlies', 'sf'], ['sacrificeHits', 'sh'],
+  ['stolenBases', 'sb'],
+] as const satisfies readonly (readonly [keyof SnapshotCounts, keyof BattingCounts])[];
+
+const PITCHING_COUNT_SOURCES = [
+  ['gamesStarted', 'gs'], ['wins', 'w'], ['losses', 'l'], ['saves', 'sv'], ['hitsAllowed', 'h'], ['runsAllowed', 'r'],
+  ['earnedRunsAllowed', 'er'], ['walksAllowed', 'bb'], ['homeRunsAllowed', 'hr'],
+] as const satisfies readonly (readonly [keyof SnapshotCounts, keyof PitchingCounts])[];
+
+/**
+ * The player page's count keys from imported lines: each written only when
+ * every line of its kind has the source column. Games come from the lines'
+ * games played (pitching: `g` when every pitching line has it).
+ */
+export function importedCounts(lines: { batting: ImportedPlayerLine[]; pitching: ImportedPlayerLine[] }): SnapshotCounts {
+  const counts: SnapshotCounts = {};
+  const { batting, pitching } = lines;
+  if (batting.length) {
+    counts.battingGames = batting.reduce((sum, row) => sum + row.gamesPlayed, 0);
+    for (const [key, source] of BATTING_COUNT_SOURCES) counts[key] = sumWhenAll(batting, (row) => row.batting?.[source]);
+  }
+  if (pitching.length) {
+    counts.pitchingGames =
+      sumWhenAll(pitching, (row) => row.pitching?.g) ?? pitching.reduce((sum, row) => sum + row.gamesPlayed, 0);
+    for (const [key, source] of PITCHING_COUNT_SOURCES) counts[key] = sumWhenAll(pitching, (row) => row.pitching?.[source]);
+  }
+  for (const key of Object.keys(counts) as (keyof SnapshotCounts)[]) {
+    if (counts[key] === undefined) delete counts[key];
+  }
+  return counts;
+}
+
 /** The team a player's whole-season line shows under: their latest game's, else where they did the most. */
 function latestTeam(groups: PlayerTeamLines[]): PlayerTeamLines {
   const activity = (g: PlayerTeamLines) =>
@@ -232,6 +283,9 @@ export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSe
       leagueId,
       season,
       scope,
+      counts: new Map([
+        [id, importedCounts({ batting: group.flatMap((g) => g.lines.batting), pitching: group.flatMap((g) => g.lines.pitching) })],
+      ]),
     });
   };
 

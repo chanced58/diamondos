@@ -1,4 +1,4 @@
-import { buildImportedSeasonSnapshot, type ImportedPlayerLine, type ImportedTeamLine } from '../build-imported';
+import { buildImportedSeasonSnapshot, importedCounts, type ImportedPlayerLine, type ImportedTeamLine } from '../build-imported';
 
 const OLDER = { batchId: 'A', committedAt: '2026-01-01T00:00:00Z' };
 const NEWER = { batchId: 'B', committedAt: '2026-02-01T00:00:00Z' };
@@ -172,5 +172,46 @@ describe('buildImportedSeasonSnapshot', () => {
       line({ isSeasonSummary: false, gamesPlayed: 1, gameKey: 'date:2009-06-01|Rockets', ...over });
     const snapshot = build([game({ batting: { pa: 4, ab: 4, h: 1 } }), game({ batting: { pa: 4, ab: 4, h: 2 } })]);
     expect(seasonRow(snapshot)?.stats.hits).toBe(3);
+  });
+});
+
+describe('importedCounts', () => {
+  it('should write wins only when every pitching line has them', () => {
+    const partial = importedCounts({ batting: [], pitching: [line({ pitching: { w: 2 } }), line({ pitching: { ipOuts: 3 } })] });
+    expect('wins' in partial).toBe(false);
+    const full = importedCounts({ batting: [], pitching: [line({ pitching: { w: 2 } }), line({ pitching: { w: 1 } })] });
+    expect(full.wins).toBe(3);
+  });
+
+  it('should use games played for pitchingGames when a line lacks g', () => {
+    const counts = importedCounts({
+      batting: [],
+      pitching: [line({ gamesPlayed: 4, pitching: { g: 3 } }), line({ gamesPlayed: 2, pitching: {} })],
+    });
+    expect(counts.pitchingGames).toBe(6);
+  });
+
+  it('should take pitchingGames from g when every line has it', () => {
+    const counts = importedCounts({ batting: [], pitching: [line({ gamesPlayed: 10, pitching: { g: 3 } })] });
+    expect(counts.pitchingGames).toBe(3);
+  });
+
+  it('should write batting games from games played and counts from the lines', () => {
+    const counts = importedCounts({ batting: [line({ gamesPlayed: 5, batting: { ab: 20, so: 4, sb: 2 } })], pitching: [] });
+    expect(counts).toMatchObject({ battingGames: 5, atBats: 20, strikeoutsB: 4, stolenBases: 2 });
+    expect('pitchingGames' in counts).toBe(false);
+  });
+});
+
+describe('buildImportedSeasonSnapshot — counts', () => {
+  it('should write import counts on team and season rows', () => {
+    const snapshot = build([
+      line({ subject: { teamId: 't1' }, batting: { pa: 10, ab: 9, h: 3, sb: 2 } }),
+      line({ subject: { teamId: 't2' }, batting: { pa: 10, ab: 9, h: 3, sb: 1 } }),
+    ]);
+    const teamRows = snapshot.players.filter((r) => r.scope === 'team');
+    expect(teamRows.find((r) => r.team_id === 't1')?.stats.stolenBases).toBe(2);
+    expect(teamRows.find((r) => r.team_id === 't2')?.stats.stolenBases).toBe(1);
+    expect(seasonRow(snapshot)?.stats.stolenBases).toBe(3);
   });
 });
