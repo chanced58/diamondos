@@ -1632,6 +1632,59 @@ export type Database = {
         }
         Relationships: []
       }
+      league_announcements: {
+        Row: {
+          body: string
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          image_path: string | null
+          league_id: string
+          link_url: string | null
+          sort_order: number
+          time_zone: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string | null
+          league_id: string
+          link_url?: string | null
+          sort_order?: number
+          time_zone: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string | null
+          league_id?: string
+          link_url?: string | null
+          sort_order?: number
+          time_zone?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_announcements_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       league_channel_members: {
         Row: {
           can_post: boolean
@@ -2389,6 +2442,59 @@ export type Database = {
           },
         ]
       }
+      league_sponsor_ads: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          image_path: string
+          league_id: string
+          link_url: string | null
+          sort_order: number
+          sponsor_name: string
+          starts_at: string | null
+          time_zone: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path: string
+          league_id: string
+          link_url?: string | null
+          sort_order?: number
+          sponsor_name: string
+          starts_at?: string | null
+          time_zone: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string
+          league_id?: string
+          link_url?: string | null
+          sort_order?: number
+          sponsor_name?: string
+          starts_at?: string | null
+          time_zone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_sponsor_ads_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       league_staff: {
         Row: {
           direct_role: Database["public"]["Enums"]["league_role"] | null
@@ -2570,6 +2676,7 @@ export type Database = {
       }
       leagues: {
         Row: {
+          announcements_display: string
           created_at: string
           created_by: string
           current_season: string | null
@@ -2586,12 +2693,14 @@ export type Database = {
           scoring_settings: Json
           setup_completed_at: string | null
           slug: string
+          sponsor_ads_display: string
           state_code: string | null
           updated_at: string
           visibility: string
           schedules_games: boolean
         }
         Insert: {
+          announcements_display?: string
           created_at?: string
           created_by: string
           current_season?: string | null
@@ -2608,12 +2717,14 @@ export type Database = {
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug: string
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
           visibility?: string
           schedules_games?: boolean
         }
         Update: {
+          announcements_display?: string
           created_at?: string
           created_by?: string
           current_season?: string | null
@@ -2630,6 +2741,7 @@ export type Database = {
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug?: string
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
           visibility?: string
