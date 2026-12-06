@@ -21,8 +21,8 @@ function usePrefersReducedMotion(): boolean {
 
 /**
  * One slide at a time, moving on every few seconds and wrapping. Pauses while
- * the pointer or focus is inside; never moves by itself for visitors who ask
- * for reduced motion (the buttons still work). Every slide sits in the same
+ * the pointer or focus is inside, and on Pause until Play; never moves by
+ * itself for visitors who ask for reduced motion (the buttons still work). Every slide sits in the same
  * grid cell, so the box is as tall as the tallest slide and the page doesn't
  * jump. A single slide shows with no controls.
  */
@@ -30,15 +30,17 @@ export function PromoSlideshow({ label, slides }: { label: string; slides: React
   const [index, setIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  /** Pause / Play: stays paused wherever the pointer or focus goes, until Play. */
+  const [playing, setPlaying] = useState(true);
   const reducedMotion = usePrefersReducedMotion();
   const count = slides.length;
   const current = Math.min(index, Math.max(count - 1, 0));
 
   useEffect(() => {
-    if (count <= 1 || hovered || focused || reducedMotion) return;
+    if (count <= 1 || !playing || hovered || focused || reducedMotion) return;
     const timer = setTimeout(() => setIndex((i) => nextSlideIndex(i, count, 1)), SLIDESHOW_INTERVAL_MS);
     return () => clearTimeout(timer);
-  }, [current, count, hovered, focused, reducedMotion]);
+  }, [current, count, playing, hovered, focused, reducedMotion]);
 
   const control = 'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50';
 
@@ -90,6 +92,16 @@ export function PromoSlideshow({ label, slides }: { label: string; slides: React
             <span aria-hidden>›</span>
             <span className="sr-only">Next</span>
           </button>
+          {reducedMotion ? null : (
+            <button
+              type="button"
+              className={control}
+              aria-label={playing ? 'Pause slideshow' : 'Play slideshow'}
+              onClick={() => setPlaying((value) => !value)}
+            >
+              {playing ? 'Pause' : 'Play'}
+            </button>
+          )}
         </div>
       ) : null}
     </div>

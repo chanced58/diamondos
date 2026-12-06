@@ -59,6 +59,15 @@ describe('PromoCarousel', () => {
     expect(selectedDot()).toBe(1);
   });
 
+  it('should keep a valid item selected when the list shrinks', async () => {
+    const { rerender } = render(<PromoCarousel label="Sponsors" count={3} renderItem={renderItem} />);
+    await flushReduceMotion();
+    fireEvent.press(screen.getByLabelText('Show item 3 of 3'));
+    rerender(<PromoCarousel label="Sponsors" count={2} renderItem={renderItem} />);
+    const dots = screen.getAllByLabelText(/^Show item \d of 2$/);
+    expect(dots.findIndex((dot) => dot.props.accessibilityState?.selected === true)).toBe(1);
+  });
+
   it('should show one item without dots', async () => {
     render(<PromoCarousel label="Sponsors" count={1} renderItem={renderItem} />);
     await flushReduceMotion();

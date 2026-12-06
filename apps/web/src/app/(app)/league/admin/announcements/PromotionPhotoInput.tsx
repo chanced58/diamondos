@@ -20,6 +20,7 @@ export function PromotionPhotoInput({
   onChange,
   disabled,
   optional,
+  onUploadingChange,
 }: {
   leagueId: string;
   kind: PromotionKind;
@@ -27,6 +28,8 @@ export function PromotionPhotoInput({
   onChange: (photo: PromotionPhoto | null) => void;
   disabled: boolean;
   optional: boolean;
+  /** Told when an upload starts and ends, so the form can hold its Save until the photo is in. */
+  onUploadingChange?: (uploading: boolean) => void;
 }): JSX.Element {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +37,7 @@ export function PromotionPhotoInput({
 
   async function upload(file: File): Promise<void> {
     setUploading(true);
+    onUploadingChange?.(true);
     setError(null);
     try {
       const form = new FormData();
@@ -52,6 +56,7 @@ export function PromotionPhotoInput({
       setError('Upload failed. Please try again.');
     } finally {
       setUploading(false);
+      onUploadingChange?.(false);
     }
   }
 

@@ -72,8 +72,8 @@ SELECT ok(
 -- RLS: nobody but the service role reads or writes.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'd1000000-0000-4000-8000-000000000001', true);
-SELECT is_empty('SELECT * FROM public.league_announcements', 'a league admin cannot read announcements directly');
-SELECT is_empty('SELECT * FROM public.league_sponsor_ads', 'a league admin cannot read sponsor ads directly');
+SELECT throws_ok('SELECT * FROM public.league_announcements', '42501', NULL, 'a league admin cannot read announcements directly');
+SELECT throws_ok('SELECT * FROM public.league_sponsor_ads', '42501', NULL, 'a league admin cannot read sponsor ads directly');
 SELECT throws_ok(
   $$INSERT INTO public.league_sponsor_ads (league_id, sponsor_name, image_path, time_zone)
     VALUES ('d2000000-0000-4000-8000-000000000001', 'Ace', 'x/ads/b.png', 'UTC')$$,
@@ -81,8 +81,8 @@ SELECT throws_ok(
 RESET ROLE;
 
 SET LOCAL ROLE anon;
-SELECT is_empty('SELECT * FROM public.league_announcements', 'anon cannot read announcements');
-SELECT is_empty('SELECT * FROM public.league_sponsor_ads', 'anon cannot read sponsor ads');
+SELECT throws_ok('SELECT * FROM public.league_announcements', '42501', NULL, 'anon cannot read announcements');
+SELECT throws_ok('SELECT * FROM public.league_sponsor_ads', '42501', NULL, 'anon cannot read sponsor ads');
 RESET ROLE;
 
 SELECT ok(

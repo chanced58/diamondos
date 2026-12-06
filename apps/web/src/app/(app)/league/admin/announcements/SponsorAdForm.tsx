@@ -26,10 +26,12 @@ export function SponsorAdForm({
   const [endsOn, setEndsOn] = useState(initialDates?.endsOn ?? '');
   const [photo, setPhoto] = useState<PromotionPhoto | null>(item ? { path: item.imagePath, url: item.imageUrl } : null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save(event: React.FormEvent): Promise<void> {
     event.preventDefault();
+    if (uploading) return;
     if (!photo) {
       setError('Add a photo for the ad.');
       return;
@@ -67,7 +69,7 @@ export function SponsorAdForm({
         <span className={LABEL_CLASS}>Sponsor name</span>
         <input className={INPUT_CLASS} value={sponsorName} maxLength={80} required onChange={(e) => setSponsorName(e.target.value)} />
       </label>
-      <PromotionPhotoInput leagueId={leagueId} kind="sponsorAds" value={photo} onChange={setPhoto} disabled={saving} optional={false} />
+      <PromotionPhotoInput leagueId={leagueId} kind="sponsorAds" value={photo} onChange={setPhoto} disabled={saving} onUploadingChange={setUploading} optional={false} />
       <label className="block text-sm">
         <span className={LABEL_CLASS}>{"Link to the sponsor's site (optional)"}</span>
         <input
@@ -95,10 +97,10 @@ export function SponsorAdForm({
         </p>
       ) : null}
       <div className="flex gap-2">
-        <button type="submit" disabled={saving} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        <button type="submit" disabled={saving || uploading} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
           {saving ? 'Saving…' : 'Save sponsor ad'}
         </button>
-        <button type="button" onClick={onCancel} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700">
+        <button type="button" onClick={onCancel} disabled={saving} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 disabled:opacity-50">
           Cancel
         </button>
       </div>

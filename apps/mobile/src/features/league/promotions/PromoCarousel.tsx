@@ -41,16 +41,18 @@ export function PromoCarousel({
   const [touched, setTouched] = useState(false);
   const reduceMotion = useReduceMotion();
   const scroller = useRef<ScrollView>(null);
+  // A refresh can shrink the list under the selected item: keep a valid one selected.
+  const current = Math.min(index, Math.max(count - 1, 0));
 
   useEffect(() => {
     if (count <= 1 || touched || reduceMotion) return;
-    const timer = setTimeout(() => setIndex((i) => nextSlideIndex(i, count, 1)), SLIDESHOW_INTERVAL_MS);
+    const timer = setTimeout(() => setIndex(nextSlideIndex(current, count, 1)), SLIDESHOW_INTERVAL_MS);
     return () => clearTimeout(timer);
-  }, [index, count, touched, reduceMotion]);
+  }, [current, count, touched, reduceMotion]);
 
   useEffect(() => {
-    if (width > 0) scroller.current?.scrollTo({ x: index * width, animated: !reduceMotion });
-  }, [index, width, reduceMotion]);
+    if (width > 0) scroller.current?.scrollTo({ x: current * width, animated: !reduceMotion });
+  }, [current, width, reduceMotion]);
 
   if (count <= 1) return count === 1 ? renderItem(0) : null;
 
@@ -85,10 +87,10 @@ export function PromoCarousel({
             key={i}
             accessibilityRole="button"
             accessibilityLabel={`Show item ${i + 1} of ${count}`}
-            accessibilityState={{ selected: i === index }}
+            accessibilityState={{ selected: i === current }}
             hitSlop={8}
             onPress={() => setIndex(i)}
-            className={`h-2 w-2 rounded-full ${i === index ? 'bg-gray-700' : 'bg-gray-300'}`}
+            className={`h-2 w-2 rounded-full ${i === current ? 'bg-gray-700' : 'bg-gray-300'}`}
           />
         ))}
       </View>

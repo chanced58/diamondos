@@ -18,14 +18,27 @@ import { reportError } from '@/lib/errors/report-error';
 
 const fieldsSchema = z.object({ leagueId: z.string().uuid(), kind: z.enum(PROMOTION_KINDS) });
 
-const EXTENSION_BY_TYPE: Record<(typeof LEAGUE_MEDIA_TYPES)[number], string> = {
+const EXTENSION_BY_TYPE: Record<MediaType, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
 };
 
-function isMediaType(type: string): type is (typeof LEAGUE_MEDIA_TYPES)[number] {
-  return (LEAGUE_MEDIA_TYPES as readonly string[]).includes(type);
+type MediaType = (typeof LEAGUE_MEDIA_TYPES)[number];
+
+/** Room for the form's other fields and multipart framing beside a 5 MB photo. */
+const MAX_BODY_BYTES = LEAGUE_MEDIA_MAX_BYTES + 64 * 1024;
+
+function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean {
+  return signature.every((byte, i) => bytes[offset + i] === byte);
+}
+
+/** The image type the file's own bytes show (its declared type can say anything), or null. */
+function sniffMediaType(bytes: Uint8Array): MediaType | null {
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
+  return null;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -34,6 +47,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     data: { user },
   } = await auth.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  // Refuse an oversized upload before reading it into memory.
+  const declaredLength = Number(request.headers.get('content-length') ?? 0);
+  if (declaredLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'Photos can be at most 5 MB.' }, { status: 413 });
+  }
 
   let formData: FormData;
   try {
@@ -45,18 +64,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!fields.success) return NextResponse.json({ error: 'Invalid league or kind.' }, { status: 400 });
   const file = formData.get('file');
   if (!(file instanceof Blob)) return NextResponse.json({ error: 'No photo provided.' }, { status: 400 });
-  if (!isMediaType(file.type)) return NextResponse.json({ error: 'Use a PNG, JPEG or WebP photo.' }, { status: 400 });
   if (file.size > LEAGUE_MEDIA_MAX_BYTES) return NextResponse.json({ error: 'Photos can be at most 5 MB.' }, { status: 400 });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = sniffMediaType(bytes);
+  if (!type) return NextResponse.json({ error: 'Use a PNG, JPEG or WebP photo.' }, { status: 400 });
 
   const { leagueId, kind } = fields.data;
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   const access = await authorizePromotionWrite(db, user.id, leagueId);
   if (!access.ok) return serviceResponse(access);
 
-  const path = `${leagueId}/${mediaFolder(kind)}/${crypto.randomUUID()}.${EXTENSION_BY_TYPE[file.type]}`;
-  const { error } = await db.storage
-    .from(LEAGUE_MEDIA_BUCKET)
-    .upload(path, await file.arrayBuffer(), { contentType: file.type, upsert: false });
+  const path = `${leagueId}/${mediaFolder(kind)}/${crypto.randomUUID()}.${EXTENSION_BY_TYPE[type]}`;
+  const { error } = await db.storage.from(LEAGUE_MEDIA_BUCKET).upload(path, bytes, { contentType: type, upsert: false });
   if (error) {
     reportError('league.promotions', error, { userId: user.id, details: { leagueId, kind, step: 'upload' } });
     return NextResponse.json({ error: 'Upload failed. Please try again.' }, { status: 500 });

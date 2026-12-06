@@ -18,15 +18,24 @@ function fakeDb(tables: Record<string, Row[]>, failing: string | null = null) {
   const db = {
     from(table: string) {
       queried.push(table);
+      const filters: Array<[string, unknown]> = [];
       const builder: Record<string, unknown> = {
         select: () => builder,
-        eq: () => builder,
+        eq: (key: string, value: unknown) => {
+          filters.push([key, value]);
+          return builder;
+        },
         order: () => builder,
         then: (resolve: (value: unknown) => unknown) =>
           Promise.resolve(
             table === failing
               ? { data: null, error: { message: 'boom' } }
-              : { data: [...(tables[table] ?? [])].sort((a, b) => Number(a.sort_order) - Number(b.sort_order)), error: null },
+              : {
+                  data: (tables[table] ?? [])
+                    .filter((row) => filters.every(([key, value]) => (row[key] ?? LEAGUE_ID) === value))
+                    .sort((a, b) => Number(a.sort_order) - Number(b.sort_order)),
+                  error: null,
+                },
           ).then(resolve),
       };
       return builder;
@@ -111,6 +120,14 @@ describe('loadLeaguePromotions', () => {
         },
       ],
     });
+  });
+
+  it("should leave out another league's items", async () => {
+    const { db } = fakeDb({
+      league_announcements: [{ ...announcement('mine', 0, null) }, { ...announcement('theirs', 1, null), league_id: 'other-league' }],
+    });
+    const result = await loadLeaguePromotions(db, league(), NOW);
+    expect(result.announcements?.items.map((item) => item.id)).toEqual(['mine']);
   });
 
   it('should return null for a hidden display without querying its table', async () => {

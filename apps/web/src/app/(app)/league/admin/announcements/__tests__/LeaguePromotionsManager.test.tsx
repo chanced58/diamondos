@@ -131,6 +131,47 @@ describe('LeaguePromotionsManager', () => {
     );
   });
 
+  it('should put the display choice back when the request fails', async () => {
+    mockActions.setLeaguePromotionDisplayAction.mockRejectedValue(new Error('network'));
+    render(<LeaguePromotionsManager leagueId={L} initial={view()} />);
+    const ads = screen.getByRole('region', { name: 'Sponsor ads' });
+    fireEvent.click(within(ads).getByLabelText('Hidden'));
+    await screen.findByRole('alert');
+    expect((within(ads).getByLabelText('Slideshow') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('should follow the saved display choice when the page refreshes', () => {
+    const { rerender } = render(<LeaguePromotionsManager leagueId={L} initial={view()} />);
+    rerender(<LeaguePromotionsManager leagueId={L} initial={view({ sponsorAdsDisplay: 'hidden' })} />);
+    const ads = screen.getByRole('region', { name: 'Sponsor ads' });
+    expect((within(ads).getByLabelText('Hidden') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('should not save while a photo is still uploading', async () => {
+    let finishUpload: (value: unknown) => void = () => undefined;
+    global.fetch = jest.fn().mockReturnValue(new Promise((resolve) => { finishUpload = resolve; })) as unknown as typeof fetch;
+    render(<LeaguePromotionsManager leagueId={L} initial={view()} />);
+    fireEvent.click(screen.getByRole('button', { name: "Edit Joe's Pizza" }));
+    fireEvent.change(screen.getByLabelText('Photo'), {
+      target: { files: [new File([new Uint8Array(4)], 'b.png', { type: 'image/png' })] },
+    });
+    const save = screen.getByRole('button', { name: 'Save sponsor ad' }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(true));
+    finishUpload({ ok: true, json: async () => ({ path: `${L}/ads/b.png`, publicUrl: 'https://cdn.test/b.png' }) });
+    await waitFor(() => expect(save.disabled).toBe(false));
+  });
+
+  it('should not let a save in flight be cancelled', async () => {
+    let finishSave: (value: string | null) => void = () => undefined;
+    mockActions.saveLeagueSponsorAdAction.mockReturnValue(new Promise((resolve) => { finishSave = resolve; }));
+    render(<LeaguePromotionsManager leagueId={L} initial={view()} />);
+    fireEvent.click(screen.getByRole('button', { name: "Edit Joe's Pizza" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save sponsor ad' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true));
+    finishSave(null);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull());
+  });
+
   it('should confirm before deleting', async () => {
     render(<LeaguePromotionsManager leagueId={L} initial={view()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete Registration opens' }));

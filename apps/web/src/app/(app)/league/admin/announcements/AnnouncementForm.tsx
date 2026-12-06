@@ -28,10 +28,12 @@ export function AnnouncementForm({
     item?.imagePath && item.imageUrl ? { path: item.imagePath, url: item.imageUrl } : null,
   );
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save(event: React.FormEvent): Promise<void> {
     event.preventDefault();
+    if (uploading) return;
     setSaving(true);
     setError(null);
     const dates = { startsOn: null, endsOn: dateOrNull(endsOn) };
@@ -69,7 +71,7 @@ export function AnnouncementForm({
         <span className={LABEL_CLASS}>Message</span>
         <textarea className={INPUT_CLASS} rows={4} value={body} maxLength={2000} onChange={(e) => setBody(e.target.value)} />
       </label>
-      <PromotionPhotoInput leagueId={leagueId} kind="announcements" value={photo} onChange={setPhoto} disabled={saving} optional />
+      <PromotionPhotoInput leagueId={leagueId} kind="announcements" value={photo} onChange={setPhoto} disabled={saving} onUploadingChange={setUploading} optional />
       <label className="block text-sm">
         <span className={LABEL_CLASS}>Link (optional)</span>
         <input
@@ -91,10 +93,10 @@ export function AnnouncementForm({
         </p>
       ) : null}
       <div className="flex gap-2">
-        <button type="submit" disabled={saving} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        <button type="submit" disabled={saving || uploading} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
           {saving ? 'Saving…' : 'Save announcement'}
         </button>
-        <button type="button" onClick={onCancel} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700">
+        <button type="button" onClick={onCancel} disabled={saving} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 disabled:opacity-50">
           Cancel
         </button>
       </div>

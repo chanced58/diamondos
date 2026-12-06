@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { promotionStatus, type PromotionDisplay, type PromotionKind, type PromotionStatus } from '@baseball/shared';
 import type {
@@ -50,6 +50,10 @@ export function LeaguePromotionsManager({
     announcements: initial.announcementsDisplay,
     sponsorAds: initial.sponsorAdsDisplay,
   });
+  // A refresh brings the saved settings (another admin may have changed them): follow them.
+  useEffect(() => {
+    setDisplays({ announcements: initial.announcementsDisplay, sponsorAds: initial.sponsorAdsDisplay });
+  }, [initial.announcementsDisplay, initial.sponsorAdsDisplay]);
   const locked = !initial.allowed || busy;
   const now = new Date();
 
@@ -74,10 +78,16 @@ export function LeaguePromotionsManager({
   function changeDisplay(kind: PromotionKind, display: PromotionDisplay): void {
     const previous = displays[kind];
     setDisplays((current) => ({ ...current, [kind]: display }));
+    const restore = () => setDisplays((current) => ({ ...current, [kind]: previous }));
     void act(async () => {
-      const message = await setLeaguePromotionDisplayAction(leagueId, kind, display);
-      if (message) setDisplays((current) => ({ ...current, [kind]: previous }));
-      return message;
+      try {
+        const message = await setLeaguePromotionDisplayAction(leagueId, kind, display);
+        if (message) restore();
+        return message;
+      } catch (err) {
+        restore();
+        throw err;
+      }
     });
   }
 

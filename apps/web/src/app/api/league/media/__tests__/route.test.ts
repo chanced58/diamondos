@@ -31,7 +31,18 @@ function form(file: Blob | null, fields: Record<string, string> = { leagueId: LE
   return new Request('https://example.test/api/league/media', { method: 'POST', body });
 }
 
-const image = (type: string, bytes = 10) => new Blob([new Uint8Array(bytes)], { type });
+const SIGNATURES: Record<string, number[]> = {
+  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+  'image/webp': [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
+};
+
+/** A file of `bytes` bytes that starts with the real signature of `type` (zeros for any other type). */
+function image(type: string, bytes = 16) {
+  const data = new Uint8Array(Math.max(bytes, 16));
+  data.set(SIGNATURES[type] ?? []);
+  return new Blob([data.slice(0, bytes)], { type });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -68,6 +79,29 @@ describe('POST /api/league/media', () => {
     const response = await POST(form(image('image/png', 5 * 1024 * 1024 + 1)) as never);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'Photos can be at most 5 MB.' });
+  });
+
+  it('should refuse bytes that are not the image they claim to be', async () => {
+    const response = await POST(form(new Blob([new Uint8Array(16)], { type: 'image/webp' })) as never);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Use a PNG, JPEG or WebP photo.' });
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should store a photo as the type its bytes show', async () => {
+    const pngLabelledJpeg = new Blob([new Uint8Array(SIGNATURES['image/png'].concat(new Array(8).fill(0)))], { type: 'image/jpeg' });
+    const response = await POST(form(pngLabelledJpeg) as never);
+    const body = await response.json();
+    expect(body.path).toMatch(/\.png$/);
+    expect(mockUpload).toHaveBeenCalledWith('league-media', body.path, expect.anything(), { contentType: 'image/png', upsert: false });
+  });
+
+  it('should refuse a body declared larger than a photo can be before reading it', async () => {
+    const request = form(image('image/png'));
+    const big = new Request(request.url, { method: 'POST', body: request.body, headers: { ...Object.fromEntries(request.headers), 'content-length': String(7 * 1024 * 1024) }, duplex: 'half' } as RequestInit);
+    const response = await POST(big as never);
+    expect(response.status).toBe(413);
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 
   it('should refuse an unknown kind', async () => {

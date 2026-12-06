@@ -61,6 +61,18 @@ describe('PromoSlideshow', () => {
     expect(shown()).toBe('Two');
   });
 
+  it('should stay paused after Pause until Play, wherever the pointer goes', () => {
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    const region = screen.getByRole('region', { name: 'Sponsors' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause slideshow' }));
+    fireEvent.mouseLeave(region);
+    act(() => jest.advanceTimersByTime(20000));
+    expect(shown()).toBe('One');
+    fireEvent.click(screen.getByRole('button', { name: 'Play slideshow' }));
+    act(() => jest.advanceTimersByTime(6000));
+    expect(shown()).toBe('Two');
+  });
+
   it('should show one slide without controls or a timer', () => {
     render(<PromoSlideshow label="Sponsors" slides={[<p key="only">Only</p>]} />);
     expect(screen.getByText('Only')).toBeTruthy();
