@@ -28,7 +28,9 @@ function form(file: Blob | null, fields: Record<string, string> = { leagueId: LE
   const body = new FormData();
   for (const [key, value] of Object.entries(fields)) body.append(key, value);
   if (file) body.append('file', file, 'photo');
-  return new Request('https://example.test/api/league/media', { method: 'POST', body });
+  // Browsers send the length of a form upload; the route refuses one without it.
+  const length = (file?.size ?? 0) + 1024;
+  return new Request('https://example.test/api/league/media', { method: 'POST', body, headers: { 'content-length': String(length) } });
 }
 
 const SIGNATURES: Record<string, number[]> = {
@@ -101,6 +103,16 @@ describe('POST /api/league/media', () => {
     const big = new Request(request.url, { method: 'POST', body: request.body, headers: { ...Object.fromEntries(request.headers), 'content-length': String(7 * 1024 * 1024) }, duplex: 'half' } as RequestInit);
     const response = await POST(big as never);
     expect(response.status).toBe(413);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should refuse an upload that does not say how big it is before reading it', async () => {
+    const body = new FormData();
+    body.append('leagueId', LEAGUE_ID);
+    body.append('kind', 'sponsorAds');
+    body.append('file', image('image/png'), 'photo');
+    const response = await POST(new Request('https://example.test/api/league/media', { method: 'POST', body }) as never);
+    expect(response.status).toBe(411);
     expect(mockUpload).not.toHaveBeenCalled();
   });
 

@@ -48,9 +48,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } = await auth.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  // Refuse an oversized upload before reading it into memory.
-  const declaredLength = Number(request.headers.get('content-length') ?? 0);
-  if (declaredLength > MAX_BODY_BYTES) {
+  // Refuse an oversized upload before reading it into memory. Browsers always
+  // send the length of a form upload, so one without it (chunked) is refused
+  // rather than read to the end.
+  const lengthHeader = request.headers.get('content-length');
+  if (!lengthHeader) return NextResponse.json({ error: 'Send the photo as a form upload.' }, { status: 411 });
+  const declaredLength = Number(lengthHeader);
+  if (!Number.isFinite(declaredLength) || declaredLength > MAX_BODY_BYTES) {
     return NextResponse.json({ error: 'Photos can be at most 5 MB.' }, { status: 413 });
   }
 

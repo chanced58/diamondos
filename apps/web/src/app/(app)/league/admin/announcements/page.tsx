@@ -23,7 +23,8 @@ export default async function LeagueAnnouncementsPage({
   if (!user) redirect('/login');
 
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-  const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId);
+  // An admin-only page: land on a league the user administers, not a manager seat.
+  const league = await resolveAdminLeague(supabase, db, user.id, searchParams.leagueId, { preferAdmin: true });
   if (!league) redirect('/dashboard');
 
   const adminHref = `/league/admin?leagueId=${encodeURIComponent(league.id)}`;

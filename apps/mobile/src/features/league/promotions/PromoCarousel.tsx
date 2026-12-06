@@ -67,6 +67,8 @@ export function PromoCarousel({
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       onTouchStart={() => setTouched(true)}
       onTouchEnd={() => setTouched(false)}
+      // The page's vertical scroll can take the gesture over: that ends the touch too.
+      onTouchCancel={() => setTouched(false)}
     >
       <ScrollView
         ref={scroller}

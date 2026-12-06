@@ -59,6 +59,15 @@ describe('PromoCarousel', () => {
     expect(selectedDot()).toBe(1);
   });
 
+  it('should start again after a touch the page scroll took over', async () => {
+    render(<PromoCarousel label="Sponsors" count={3} renderItem={renderItem} />);
+    await flushReduceMotion();
+    fireEvent(screen.getByLabelText('Sponsors'), 'touchStart');
+    fireEvent(screen.getByLabelText('Sponsors'), 'touchCancel');
+    act(() => jest.advanceTimersByTime(6000));
+    expect(selectedDot()).toBe(1);
+  });
+
   it('should keep a valid item selected when the list shrinks', async () => {
     const { rerender } = render(<PromoCarousel label="Sponsors" count={3} renderItem={renderItem} />);
     await flushReduceMotion();
