@@ -23,6 +23,7 @@ import { qualifierBasisFor, type QualifierMins } from './league-context';
 import { fetchAllPlayerSnapshots } from './player-snapshots';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
+import { loadLeaguePromotions, type LeaguePromotionBlocks } from './promotions';
 
 export { getStatValue } from './stat-value';
 
@@ -236,6 +237,9 @@ export type LeagueHomeData =
       updatedAt: string | null;
       /** The league has imported game results, so the page links its History page. */
       hasHistory: boolean;
+      /** Current announcements and sponsor ads; null when hidden, empty or not on the plan. */
+      announcements: LeaguePromotionBlocks['announcements'];
+      sponsorAds: LeaguePromotionBlocks['sponsorAds'];
     };
 
 /** Minimal league identity/visibility lookup for metadata (no snapshot reads). */
@@ -553,6 +557,9 @@ export async function getLeagueHomeData(
     .eq('league_id', league.id);
   if (historyErr) console.error(`[league-home] history count failed league=${league.id}: ${historyErr.message}`);
 
+  // Announcements and sponsor ads never fail the page (a failed read is reported and shows none).
+  const { announcements, sponsorAds } = await loadLeaguePromotions(db, league, new Date());
+
   // Most-recent snapshot write across the loaded tables, for the "Updated N ago" pill.
   const updatedAt =
     [...(standings ?? []), ...(playerSnap ?? []), ...(teamSnap ?? [])]
@@ -589,5 +596,7 @@ export async function getLeagueHomeData(
     },
     updatedAt,
     hasHistory: (historyCount ?? 0) > 0,
+    announcements,
+    sponsorAds,
   };
 }
