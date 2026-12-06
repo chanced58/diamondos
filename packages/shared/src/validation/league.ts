@@ -55,6 +55,8 @@ export const leagueSetupStep1Schema = z.object({
   }),
   seasonYear: z.number().int().min(2020).max(2050),
   teamCount: z.number().int().min(2, 'At least 2 teams required').max(64, 'Maximum 64 teams'),
+  /** Some players may be under 18: player pages are then visible only to people in the league. */
+  playersMayBeMinors: z.boolean({ required_error: 'Say whether players may be under 18' }),
 });
 
 export type LeagueSetupStep1 = z.infer<typeof leagueSetupStep1Schema>;

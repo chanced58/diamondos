@@ -12,6 +12,7 @@ import {
 } from '@/lib/services/league-admin/league-teams';
 import { createLeagueManagedTeam, setLeagueSchedulesGames } from '@/lib/services/league-admin/league-managed-teams';
 import { removeLeagueStaff } from '@/lib/services/league-admin/league-staff';
+import { setLeaguePlayersMayBeMinors } from '@/lib/services/league-admin/league-minors';
 import { startLeagueSeason } from '@/lib/services/league-admin/league-seasons';
 import type { SeasonTerm, StartLeagueSeasonResult } from '@baseball/shared';
 import type { ServiceResult } from '@/lib/services/result';
@@ -77,6 +78,10 @@ export async function createLeagueManagedTeamAction(
 
 export async function setLeagueSchedulesGamesAction(leagueId: string, schedulesGames: boolean): Promise<string | null> {
   return run((db, userId) => setLeagueSchedulesGames(db, userId, { leagueId, schedulesGames }));
+}
+
+export async function setLeaguePlayersMayBeMinorsAction(leagueId: string, playersMayBeMinors: boolean): Promise<string | null> {
+  return run((db, userId) => setLeaguePlayersMayBeMinors(db, userId, { leagueId, playersMayBeMinors }));
 }
 
 /**

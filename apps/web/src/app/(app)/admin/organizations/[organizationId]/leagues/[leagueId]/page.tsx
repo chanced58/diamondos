@@ -29,7 +29,7 @@ export default async function PlatformAdminLeaguePage({
 
   const [{ organizationName }, details, members, divisions, staff, allTeamsResult, allOpponentTeamsResult] = await Promise.all([
     readCrumbNames(db, organizationId),
-    db.from('leagues').select('description, state_code, current_season').eq('id', leagueId).maybeSingle(),
+    db.from('leagues').select('description, state_code, current_season, players_may_be_minors').eq('id', leagueId).maybeSingle(),
     getLeagueTeamsAll(db, leagueId),
     getLeagueDivisions(db, leagueId),
     getLeagueStaff(db, leagueId),
@@ -145,6 +145,7 @@ export default async function PlatformAdminLeaguePage({
         leagueId={leagueId}
         schedulesGames={league.schedulesGames}
         canChangeScheduling
+        playersMayBeMinors={(details.data as { players_may_be_minors?: boolean } | null)?.players_may_be_minors ?? true}
         leagueName={league.name}
         leagueDescription={description ?? null}
         teams={members.map((member) => ({
