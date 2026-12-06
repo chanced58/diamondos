@@ -102,6 +102,19 @@ describe('buildTeamGameSnapshot', () => {
     expect(snapshot.players.some((r) => r.player_id === 'opp-1')).toBe(false);
   });
 
+  it('should leave guest-only identities off the snapshot', () => {
+    const snapshot = build({
+      games: [game('g1', 'A', '2026-04-01T18:00:00Z')],
+      events: [hit('g1', 'P'), hit('g1', 'G')],
+      players: [
+        { id: 'P', firstName: 'Pat', lastName: 'Player' },
+        { id: 'G', firstName: 'Gus', lastName: 'Guest', isGuestOnly: true },
+      ],
+    });
+    expect(snapshot.players.some((r) => r.player_id === 'G')).toBe(false);
+    expect(snapshot.players.some((r) => r.player_id === 'P')).toBe(true);
+  });
+
   it('should seed standings for every member team', () => {
     const snapshot = build({ games: [game('g1', 'A', '2026-04-01T18:00:00Z')], events: [] });
     expect(snapshot.standings.map((s) => s.team_id).sort()).toEqual(['A', 'B']);

@@ -47,7 +47,7 @@ jest.mock('../player-access', () => ({
     Promise.resolve(new Set(ids.filter((id) => belongsTo.has(id)))),
 }));
 
-import { getPlayerPageData } from '../player-load';
+import { getPlayerMeta, getPlayerPageData } from '../player-load';
 
 function leagueRow(id: string, over: Row = {}): Row {
   return {
@@ -173,5 +173,26 @@ describe('getPlayerPageData', () => {
     tables.league_player_stat_snapshot = many;
     const data = await getPlayerPageData('l1', 'p1', null);
     expect(seasonsOf(data)).toHaveLength(700);
+  });
+});
+
+describe('getPlayerMeta', () => {
+  it('should name a listed player of a public league', async () => {
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toEqual({ leagueName: 'League L1', publicName: 'Jordan S.', private: false });
+  });
+
+  it('should not name a player of a minors league', async () => {
+    tables.leagues = [leagueRow('L1', { players_may_be_minors: true })];
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null, private: true });
+  });
+
+  it('should not name a player of a signed-in-only league', async () => {
+    tables.leagues = [leagueRow('L1', { visibility: 'signed_in' })];
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null, private: true });
+  });
+
+  it('should not name an opted-out player', async () => {
+    tables.league_player_stat_snapshot = snap({ public_opt_out: true });
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null });
   });
 });

@@ -15,6 +15,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const meta = await getPlayerMeta(params.slug, params.playerId);
   if (!meta) return { title: 'Player not found' };
+  if (!meta.publicName) return { title: meta.leagueName, robots: { index: false, follow: false } };
   return {
     title: `${meta.publicName} — ${meta.leagueName}`,
     description: `${meta.publicName}'s statistics in ${meta.leagueName}.`,

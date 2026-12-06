@@ -153,7 +153,8 @@ function groupBySeason(lines: PlayerLine[], leagues: Map<string, PlayerPageLeagu
   for (const line of lines) {
     const league = leagues.get(line.league_id);
     if (!league) continue;
-    const key = `${line.league_id}|${line.season}`;
+    // Per record: two records linked to one account each have their own season line.
+    const key = `${line.league_id}|${line.season}|${line.player_id}`;
     let group = groups.get(key);
     if (!group) {
       group = { league, season: line.season, teamLines: [], seasonLine: undefined };

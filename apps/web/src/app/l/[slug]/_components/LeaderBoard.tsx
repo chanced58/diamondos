@@ -78,7 +78,7 @@ export function LeaderBoard({
               {r.rank}
             </span>
             <span className="relative z-10 min-w-0 flex-1 truncate">
-<LeaderName row={r} slug={slug} season={season} />
+              <LeaderName row={r} slug={slug} season={season} />
               {r.ours ? (
                 <span
                   aria-label="Your team"

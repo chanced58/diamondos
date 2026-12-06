@@ -134,7 +134,7 @@ async function recomputeTeamGameSnapshot(
     ]),
   ];
   const playerRows = await inChunks(creditedIds, IN_CHUNK_SIZE, async (chunk) => {
-    const { data, error } = await db.from('players').select('id, first_name, last_name').in('id', chunk);
+    const { data, error } = await db.from('players').select('id, first_name, last_name, is_guest_only').in('id', chunk);
     assertOk(error, 'players', leagueId, season);
     return data ?? [];
   });
@@ -149,7 +149,12 @@ async function recomputeTeamGameSnapshot(
       games: (games ?? []) as TeamGameRow[],
       events,
       lineupsByGameId,
-      players: playerRows.map((p) => ({ id: p.id, firstName: p.first_name, lastName: p.last_name })),
+      players: playerRows.map((p) => ({
+        id: p.id,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        isGuestOnly: p.is_guest_only,
+      })),
       optOut: new Map((optOuts ?? []).map((o) => [o.player_id, o.public_opt_out])),
     },
     leagueId,

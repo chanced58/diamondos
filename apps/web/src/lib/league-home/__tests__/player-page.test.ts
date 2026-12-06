@@ -168,6 +168,17 @@ describe('buildPlayerCard', () => {
     expect(rows.find((r) => r.season === 'Summer 2009')!.team).toEqual({ name: 'Old Team', href: null });
   });
 
+  it('should count two linked records in the same league and season separately', () => {
+    const lines = [
+      ...both({ player_id: 'p1', team_id: 't1', team_name: 'Hawks', stats: { hits: 3, atBats: 9 } }),
+      ...both({ player_id: 'p9', team_id: 't2', team_name: 'Owls', stats: { hits: 2, atBats: 6 } }),
+    ];
+    const rows = buildPlayerCard(lines, leagues(league('L1')), 'L1').batting!.rows;
+    expect(rows.filter((r) => r.kind === 'season').map((r) => r.team?.name)).toEqual(['Hawks', 'Owls']);
+    expect(rows.at(-1)!.cells.h).toBe('5');
+    expect(rows.at(-1)!.cells.ab).toBe('15');
+  });
+
   it('should return no tables for no lines', () => {
     expect(buildPlayerCard([], leagues(league('L1')), 'L1')).toEqual({
       batting: null,

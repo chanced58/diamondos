@@ -195,11 +195,16 @@ export async function getPlayerPageData(
   };
 }
 
-/** What the page's metadata needs, without the snapshot reads; null for an unknown league. */
+/**
+ * What the page's metadata needs, without the snapshot reads; null for an
+ * unknown league. The name is withheld (null) where the page itself could be
+ * hidden — a signed-in-only or minors league — and for an opted-out player, so
+ * the title never names a player or says whether one is in the league.
+ */
 export async function getPlayerMeta(
   slug: string,
   playerId: string,
-): Promise<{ leagueName: string; publicName: string; private: boolean } | null> {
+): Promise<{ leagueName: string; publicName: string | null; private: boolean } | null> {
   const db = serviceClient();
   const { data: leagueData, error } = await db.from('leagues').select(LEAGUE_COLUMNS).eq('slug', slug).maybeSingle();
   if (error) {
@@ -208,17 +213,19 @@ export async function getPlayerMeta(
   }
   const league = leagueData as LeagueRow | null;
   if (!league) return null;
+  const isPrivate = league.visibility === 'signed_in' || league.players_may_be_minors;
+  if (isPrivate) return { leagueName: league.name, publicName: null, private: true };
   const { data: rows, error: rowError } = await db
     .from('league_player_stat_snapshot')
-    .select('first_name, last_name')
+    .select('first_name, last_name, public_opt_out')
     .eq('league_id', league.id)
     .eq('player_id', playerId)
     .limit(1);
   if (rowError) console.error(`[player-page] meta name lookup failed league=${league.id} player=${playerId}: ${rowError.message}`);
-  const row = (rows ?? [])[0] as { first_name: string; last_name: string } | undefined;
+  const row = (rows ?? [])[0] as { first_name: string; last_name: string; public_opt_out: boolean } | undefined;
   return {
     leagueName: league.name,
-    publicName: row ? publicDisplayName({ firstName: row.first_name, lastName: row.last_name }) : 'Player',
-    private: league.visibility === 'signed_in' || league.players_may_be_minors,
+    publicName: row && !row.public_opt_out ? publicDisplayName({ firstName: row.first_name, lastName: row.last_name }) : null,
+    private: false,
   };
 }

@@ -36,8 +36,11 @@ export interface TeamGameLeagueInputs {
   /** Those games' events, reset and reverted ones already removed. */
   events: GameEvent[];
   lineupsByGameId: Map<string, BattingLineupContext>;
-  /** Every `players` row credited in the events (whatever team they are on now). */
-  players: { id: string; firstName: string; lastName: string }[];
+  /**
+   * Every `players` row credited in the events (whatever team they are on now).
+   * Guest-only identities (`players.is_guest_only`) get no line, as before.
+   */
+  players: { id: string; firstName: string; lastName: string; isGuestOnly?: boolean }[];
   optOut: Map<string, boolean>;
 }
 
@@ -71,7 +74,7 @@ export function buildTeamGameSnapshot(
   season: string,
   statInnings: number,
 ): LeagueSeasonSnapshot {
-  const realPlayers = new Set(inputs.players.map((p) => p.id));
+  const realPlayers = new Set(inputs.players.filter((p) => !p.isGuestOnly).map((p) => p.id));
   const names = new Map(inputs.players.map((p) => [p.id, p]));
   const games = inputs.games
     .map((g, index) => ({ g, index }))
