@@ -12,7 +12,7 @@ import {
  */
 
 export const historicalImportPlatformSchema = z.enum(['home_team']);
-export const historicalCategorySchema = z.enum(['rosters', 'player_stats', 'team_stats']);
+export const historicalCategorySchema = z.enum(['rosters', 'player_stats', 'team_stats', 'game_scores']);
 
 /** Phase A: which league + platform is being imported (the files ride in FormData). */
 export const analyzeImportInputSchema = z.object({

@@ -217,6 +217,8 @@ export type LeagueHomeData =
       counters: { teams: number; games: number | null };
       /** ISO timestamp of the most recent snapshot row, for the "Updated N ago" pill. */
       updatedAt: string | null;
+      /** The league has imported game results, so the page links its History page. */
+      hasHistory: boolean;
     };
 
 /** Minimal league identity/visibility lookup for metadata (no snapshot reads). */
@@ -524,6 +526,13 @@ export async function getLeagueHomeData(
     0,
   );
 
+  // Imported past seasons only add a link, so a failed read hides it rather than failing the page.
+  const { count: historyCount, error: historyErr } = await db
+    .from('historical_games')
+    .select('id', { count: 'exact', head: true })
+    .eq('league_id', league.id);
+  if (historyErr) console.error(`[league-home] history count failed league=${league.id}: ${historyErr.message}`);
+
   // Most-recent snapshot write across the loaded tables, for the "Updated N ago" pill.
   const updatedAt =
     [...(standings ?? []), ...(playerSnap ?? []), ...(teamSnap ?? [])]
@@ -559,5 +568,6 @@ export async function getLeagueHomeData(
             : Math.floor(totalGames / 2),
     },
     updatedAt,
+    hasHistory: (historyCount ?? 0) > 0,
   };
 }

@@ -179,14 +179,14 @@ SELECT is(
       'seasonYear', 2009, 'isSeasonSummary', true, 'gamesPlayed', 18, 'wins', 12, 'losses', 6)),
     jsonb_build_object('categories', jsonb_build_array('player_stats', 'team_stats'),
                        'counts', jsonb_build_object('players_matched', 0))),
-  '{"playerLines": 2, "linkedLines": 0, "teamLines": 1, "playersCreated": 0}'::jsonb,
+  '{"playerLines": 2, "linkedLines": 0, "teamLines": 1, "playersCreated": 0, "games": 0}'::jsonb,
   'one call writes player and team stats');
 
 SELECT results_eq(
   $$ SELECT status::text, confirmed_categories::text[], counts FROM public.import_batches
       WHERE id = 'd6000000-0000-4000-8000-000000000002' $$,
   $$ VALUES ('completed'::text, ARRAY['player_stats', 'team_stats']::text[],
-             '{"players_matched": 0, "player_lines": 2, "team_lines": 1, "players_created": 0}'::jsonb) $$,
+             '{"players_matched": 0, "player_lines": 2, "team_lines": 1, "players_created": 0, "games": 0}'::jsonb) $$,
   'and marks the batch completed with its counts in the same transaction');
 
 SELECT throws_ok(

@@ -1183,6 +1183,136 @@ export type Database = {
           },
         ]
       }
+      historical_games: {
+        Row: {
+          away_errors: number | null
+          away_hits: number | null
+          away_opponent_team_id: string | null
+          away_runs: number | null
+          away_source_label: string
+          away_team_id: string | null
+          batch_id: string
+          external_game_id: string | null
+          game_date: string | null
+          game_time: string | null
+          home_errors: number | null
+          home_hits: number | null
+          home_opponent_team_id: string | null
+          home_runs: number | null
+          home_source_label: string
+          home_team_id: string | null
+          id: string
+          imported_at: string
+          is_forfeit: boolean
+          is_playoff: boolean
+          league_id: string
+          location: string | null
+          outcome: string
+          round: string | null
+          season_label: string | null
+          season_year: number
+        }
+        Insert: {
+          away_errors?: number | null
+          away_hits?: number | null
+          away_opponent_team_id?: string | null
+          away_runs?: number | null
+          away_source_label: string
+          away_team_id?: string | null
+          batch_id: string
+          external_game_id?: string | null
+          game_date?: string | null
+          game_time?: string | null
+          home_errors?: number | null
+          home_hits?: number | null
+          home_opponent_team_id?: string | null
+          home_runs?: number | null
+          home_source_label: string
+          home_team_id?: string | null
+          id?: string
+          imported_at?: string
+          is_forfeit?: boolean
+          is_playoff: boolean
+          league_id: string
+          location?: string | null
+          outcome: string
+          round?: string | null
+          season_label?: string | null
+          season_year: number
+        }
+        Update: {
+          away_errors?: number | null
+          away_hits?: number | null
+          away_opponent_team_id?: string | null
+          away_runs?: number | null
+          away_source_label?: string
+          away_team_id?: string | null
+          batch_id?: string
+          external_game_id?: string | null
+          game_date?: string | null
+          game_time?: string | null
+          home_errors?: number | null
+          home_hits?: number | null
+          home_opponent_team_id?: string | null
+          home_runs?: number | null
+          home_source_label?: string
+          home_team_id?: string | null
+          id?: string
+          imported_at?: string
+          is_forfeit?: boolean
+          is_playoff?: boolean
+          league_id?: string
+          location?: string | null
+          outcome?: string
+          round?: string | null
+          season_label?: string | null
+          season_year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historical_games_away_opponent_team_id_fkey"
+            columns: ["away_opponent_team_id"]
+            isOneToOne: false
+            referencedRelation: "opponent_teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historical_games_away_team_id_fkey"
+            columns: ["away_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historical_games_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "import_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historical_games_home_opponent_team_id_fkey"
+            columns: ["home_opponent_team_id"]
+            isOneToOne: false
+            referencedRelation: "opponent_teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historical_games_home_team_id_fkey"
+            columns: ["home_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historical_games_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       historical_team_game_stats: {
         Row: {
           batch_id: string
@@ -5898,11 +6028,16 @@ export type Database = {
         Returns: Json
       }
       find_auth_user_id_by_email: { Args: { p_email: string }; Returns: string }
+      fn_commit_historical_games: {
+        Args: { p_actor: string; p_batch_id: string; p_rows: Json }
+        Returns: Json
+      }
       fn_commit_historical_import: {
         Args: {
           p_actor: string
           p_batch_id: string
           p_details: Json
+          p_game_rows?: Json
           p_player_rows: Json
           p_team_rows: Json
         }
@@ -6376,7 +6511,11 @@ export type Database = {
         | "cancelled"
         | "postponed"
       highlight_video_provider: "youtube" | "hudl" | "vimeo" | "other"
-      import_category: "rosters" | "player_stats" | "team_stats"
+      import_category:
+        | "rosters"
+        | "player_stats"
+        | "team_stats"
+        | "game_scores"
       import_source_platform: "home_team"
       import_status:
         | "analyzing"
@@ -6667,7 +6806,7 @@ export const Constants = {
         "postponed",
       ],
       highlight_video_provider: ["youtube", "hudl", "vimeo", "other"],
-      import_category: ["rosters", "player_stats", "team_stats"],
+      import_category: ["rosters", "player_stats", "team_stats", "game_scores"],
       import_source_platform: ["home_team"],
       import_status: [
         "analyzing",

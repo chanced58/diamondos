@@ -1,4 +1,6 @@
-import { homeTeamAdapter, ipToOuts, historicalImportAdapterFor } from '../home-team-adapter';
+import { homeTeamAdapter, ipToOuts, historicalImportAdapterFor, parseGameTime } from '../home-team-adapter';
+import { toHomeTeamTeamStatsCsv } from '../home-team-export';
+import { MSBL_2009_PLAYOFF_SCORES_CSV } from '../__fixtures__/game-scores';
 import { parseCSVWithLines } from '../parse';
 import { autoDetectMapping } from '../mapping-engine';
 import type { ParsedImportFile } from '../types';
@@ -363,3 +365,109 @@ describe('parseCSVWithLines', () => {
     expect(lines).toEqual([2, 5]);
   });
 });
+
+describe('game scores files', () => {
+  it('classifies a game scores file as game_scores', () => {
+    const file = parseOne('msbl_summer_2009_scores.csv', MSBL_2009_PLAYOFF_SCORES_CSV);
+    expect(file.category).toBe('game_scores');
+    expect(file.statKind).toBeNull();
+    expect(file.rows).toHaveLength(14);
+  });
+
+  it('keeps the per-game team export as team_stats', () => {
+    const csv = toHomeTeamTeamStatsCsv({
+      teamName: 'Comets',
+      date: '2009-06-01',
+      opponent: 'Rockets',
+      wins: 1,
+      losses: 0,
+      ties: 0,
+      runsFor: 5,
+      runsAgainst: 3,
+    });
+    expect(parseOne('team.csv', csv).category).toBe('team_stats');
+  });
+
+  it('proposes the game score mapping', () => {
+    const file = parseOne('scores.csv', MSBL_2009_PLAYOFF_SCORES_CSV);
+    expect(mappingFor(file)).toEqual({
+      game_id: 'externalGameId',
+      date: 'gameDate',
+      time: 'gameTime',
+      location: 'location',
+      round: 'round',
+      team: 'teamName',
+      opponent: 'opponentLabel',
+      home_away: 'homeAway',
+      result: 'result',
+      runs: 'runs',
+      hits: 'hits',
+      errors: 'errors',
+    });
+    expect(homeTeamAdapter.fieldOptions('game_scores')).toContain('homeAway');
+  });
+
+  it('normalizes a game score row', () => {
+    const file = parseOne('scores.csv', MSBL_2009_PLAYOFF_SCORES_CSV);
+    const mapping = mappingFor(file);
+    expect(homeTeamAdapter.normalizeGameScore(file.rows[0], mapping)).toEqual({
+      externalGameId: '1',
+      teamName: 'Athletics',
+      opponentName: 'Isotopes',
+      gameDate: '2009-08-12',
+      gameTime: '19:00',
+      location: 'Storey Park',
+      round: 'Playoffs',
+      homeAway: 'away',
+      result: 'L',
+      runs: 9,
+      hits: 14,
+      errors: 7,
+    });
+    expect(homeTeamAdapter.normalizeGameScore(file.rows[2], mapping)).toMatchObject({
+      teamName: 'Brewers',
+      hits: null,
+      errors: null,
+    });
+  });
+
+  it('returns null when the team or opponent is blank', () => {
+    const file = parseOne('scores.csv', 'team,opponent,runs\nComets,,4');
+    expect(homeTeamAdapter.normalizeGameScore(file.rows[0], mappingFor(file))).toBeNull();
+  });
+
+  it('reads home and away spellings', () => {
+    const file = parseOne('scores.csv', 'team,opponent,home_away,runs\nA,B,x,1');
+    const mapping = mappingFor(file);
+    const side = (value: string) =>
+      homeTeamAdapter.normalizeGameScore({ ...file.rows[0], home_away: value }, mapping)?.homeAway;
+    for (const value of ['H', 'home', 'Home']) expect(side(value)).toBe('home');
+    for (const value of ['A', 'away', 'V', 'visitor']) expect(side(value)).toBe('away');
+    expect(side('x')).toBeNull();
+  });
+
+  it('parses game times', () => {
+    expect(parseGameTime('19:00')).toBe('19:00');
+    expect(parseGameTime('7:00 PM')).toBe('19:00');
+    expect(parseGameTime('7:05pm')).toBe('19:05');
+    expect(parseGameTime('12:00 AM')).toBe('00:00');
+    expect(parseGameTime('noon')).toBeNull();
+    expect(parseGameTime('')).toBeNull();
+  });
+
+  it('names game scores in the skip message', () => {
+    const parsed = homeTeamAdapter.detectAndParse([{ name: 'x.csv', bytes: 'foo,bar\n1,2' }]);
+    expect(parsed.skippedFiles[0].reason).toContain('game scores');
+  });
+
+  it('reads an impossible date as no date', () => {
+    const file = parseOne('scores.csv', 'date,team,opponent,runs\n2/30/2009,A,B,1\n13/05/2009,A,B,1\n2009-02-28,A,B,1');
+    const mapping = mappingFor(file);
+    expect(file.rows.map((row) => homeTeamAdapter.normalizeGameScore(row, mapping)?.gameDate)).toEqual([
+      null,
+      null,
+      '2009-02-28',
+    ]);
+  });
+});
+

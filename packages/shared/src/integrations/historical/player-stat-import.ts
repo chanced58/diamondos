@@ -26,6 +26,7 @@ import {
   inferEraInnings,
   type EraBasis,
 } from './era-basis';
+import { buildGameScores, emptyGameCounts, type GameCounts, type ImportedGame } from './game-score-import';
 
 export interface ImportIssue {
   fileName: string;
@@ -73,6 +74,8 @@ export interface SourceTeamSummary {
   name: string;
   players: number;
   teamRows: number;
+  /** Games from scores files the team played in (as either side). */
+  games: number;
   /** The source marked the team with an asterisk on at least one row. */
   marked: boolean;
 }
@@ -80,6 +83,9 @@ export interface SourceTeamSummary {
 export interface HistoricalImportBuild {
   playerLines: ImportedPlayerLine[];
   teamLines: ImportedTeamLine[];
+  /** One per game from game scores files, its two rows paired. */
+  gameLines: ImportedGame[];
+  gameCounts: GameCounts;
   sourceTeams: SourceTeamSummary[];
   issues: ImportIssue[];
   /** Which league totals every contributing file maps a column for. */
@@ -348,7 +354,7 @@ function addSourceTeam(
   const key = name ? sourceTeamKey(name) : '';
   let team = teams.get(key);
   if (!team) {
-    team = { key, name: name ?? '', players: 0, teamRows: 0, marked: false };
+    team = { key, name: name ?? '', players: 0, teamRows: 0, games: 0, marked: false };
     teams.set(key, team);
   }
   if (marked) team.marked = true;
@@ -375,6 +381,8 @@ export function buildHistoricalImport(
   // numbers; each keeps one line per season (or game).
   const identities = new Map<string, PlayerIdentity[]>();
   const teamLines: ImportedTeamLine[] = [];
+  const gameLines: ImportedGame[] = [];
+  const gameCounts = emptyGameCounts();
   const teams = new Map<string, SourceTeamSummary>();
 
   for (const file of files) {
@@ -503,6 +511,35 @@ export function buildHistoricalImport(
         teamLines.push({ ...row, sourceFile: file.fileName });
       });
     }
+
+    if (file.category === 'game_scores') {
+      const rows = file.rows.map((raw) => adapter.normalizeGameScore(raw, mapping));
+      const built = buildGameScores(file, rows, season);
+      issues.push(...built.issues);
+      for (const key of Object.keys(gameCounts) as (keyof GameCounts)[]) gameCounts[key] += built.counts[key];
+      for (const game of built.games) {
+        if (
+          game.home.sourceTeamKey.length > MAX_IMPORT_TEAM_KEY_LENGTH ||
+          game.away.sourceTeamKey.length > MAX_IMPORT_TEAM_KEY_LENGTH
+        ) {
+          gameCounts.leftOut += 1;
+          if (game.isPlayoff) gameCounts.playoffs -= 1;
+          else gameCounts.regularSeason -= 1;
+          if (game.isForfeit) gameCounts.forfeits -= 1;
+          issues.push({
+            fileName: file.fileName,
+            line: null,
+            playerName: null,
+            severity: 'warning',
+            message: `A game in ${file.fileName} names a team too long to import and was left out.`,
+          });
+          continue;
+        }
+        addSourceTeam(teams, game.home.sourceTeam, false).games += 1;
+        addSourceTeam(teams, game.away.sourceTeam, false).games += 1;
+        gameLines.push(game);
+      }
+    }
   }
 
   for (const group of identities.values()) {
@@ -542,7 +579,15 @@ export function buildHistoricalImport(
   }
 
   const sourceTeams = Array.from(teams.values()).sort((a, b) => a.name.localeCompare(b.name));
-  return { playerLines, teamLines, sourceTeams, issues, coverage: importCoverage(files, mappings) };
+  return {
+    playerLines,
+    teamLines,
+    gameLines,
+    gameCounts,
+    sourceTeams,
+    issues,
+    coverage: importCoverage(files, mappings),
+  };
 }
 
 const BATTING_TOTAL_KEYS = ['ab', 'h', 'r', 'hr', 'bb', 'so'] as const;

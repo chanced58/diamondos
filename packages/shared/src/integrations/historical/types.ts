@@ -15,12 +15,13 @@
 /** Platforms the importer reads. The id is stored in `import_batches.source_platform`. */
 export type HistoricalImportPlatform = 'home_team';
 
-export type HistoricalCategory = 'rosters' | 'player_stats' | 'team_stats';
+export type HistoricalCategory = 'rosters' | 'player_stats' | 'team_stats' | 'game_scores';
 
 export const HISTORICAL_CATEGORIES: readonly HistoricalCategory[] = [
   'rosters',
   'player_stats',
   'team_stats',
+  'game_scores',
 ];
 
 /**
@@ -150,6 +151,34 @@ export interface NormalizedTeamGameStatRow {
   teamStats?: Record<string, number>;
 }
 
+/**
+ * One row of a game-by-game scores file: one team's side of one game. A game
+ * has two such rows, which `buildGameScores` (game-score-import.ts) pairs.
+ */
+export interface NormalizedGameScoreRow {
+  externalGameId: string | null;
+  /** The row's team, cleaned (`cleanSourceTeam`). */
+  teamName: string;
+  /** The row's opponent, cleaned (`cleanSourceTeam`). */
+  opponentName: string;
+  gameDate: string | null; // YYYY-MM-DD
+  /** Local wall-clock start, 'HH:MM' 24-hour. */
+  gameTime: string | null;
+  location: string | null;
+  round: string | null;
+  homeAway: 'home' | 'away' | null;
+  /** The result text as the file has it (W, L, FW, PPD…). */
+  result: string | null;
+  runs: number | null;
+  hits: number | null;
+  errors: number | null;
+  /**
+   * Runs, hits or errors values that aren't a whole number from 0 to 32767
+   * (read as null above); absent when there are none.
+   */
+  invalidCounts?: { field: 'runs' | 'hits' | 'errors'; value: string }[];
+}
+
 export interface HistoricalImportFile {
   name: string;
   bytes: Uint8Array | string;
@@ -189,4 +218,6 @@ export interface HistoricalImportAdapter {
     mapping: ColumnMapping,
     seasonContext: HistoricalSeasonContext,
   ): NormalizedTeamGameStatRow | null;
+  /** One side of one game from a game scores file; null when the team or opponent is blank. */
+  normalizeGameScore(row: Record<string, string>, mapping: ColumnMapping): NormalizedGameScoreRow | null;
 }

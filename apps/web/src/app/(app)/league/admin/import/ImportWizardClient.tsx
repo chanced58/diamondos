@@ -147,6 +147,14 @@ const FIELD_LABELS: Record<string, string> = {
   throws: 'Throws',
   dateOfBirth: 'Date of birth',
   graduationYear: 'Graduation year',
+  gameTime: 'Time',
+  location: 'Location',
+  round: 'Round',
+  homeAway: 'Home/away',
+  result: 'Result',
+  runs: 'Runs',
+  hits: 'Hits',
+  errors: 'Errors',
 };
 
 function fieldLabel(field: string): string {
@@ -155,10 +163,22 @@ function fieldLabel(field: string): string {
 
 function fileKindLabel(file: AnalyzedFile): string {
   if (file.category === 'team_stats') return 'Team standings';
+  if (file.category === 'game_scores') return 'Game scores';
   if (file.category === 'rosters') return 'Roster';
   if (file.statKind === 'batting') return 'Batting stats';
   if (file.statKind === 'pitching') return 'Pitching stats';
   return 'Batting and pitching stats';
+}
+
+/** What the files have for a source team: "3 players · 12 games · marked * in the file". */
+function sourceTeamSummary(source: SourceTeamPreview): string {
+  const parts = [
+    source.players > 0 ? `${source.players} players` : null,
+    source.teamRows > 0 ? `${source.teamRows} team rows` : null,
+    source.games > 0 ? `${source.games} game${source.games === 1 ? '' : 's'}` : null,
+    source.marked ? 'marked * in the file' : null,
+  ];
+  return parts.filter(Boolean).join(' · ');
 }
 
 function isImportable(file: AnalyzedFile): boolean {
@@ -343,6 +363,12 @@ export function ImportWizardClient(props: Props): JSX.Element {
   /** Who each player can be matched to depends on where their team went, so this runs after Teams. */
   async function loadPlayers() {
     if (!previewRequest) return;
+    // Only player stat files have players to match: game scores and standings go straight to review.
+    if (preview?.totals.players === 0) {
+      setPlayers([]);
+      setStep('review');
+      return;
+    }
     const teamMap = confirmedTeamMap();
     const teamKey = JSON.stringify([...teamMap].sort((a, b) => a.sourceTeamKey.localeCompare(b.sourceTeamKey)));
     if (teamKey === playersTeamKey) {
@@ -409,7 +435,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
   }
 
   async function rollback(batchId: string) {
-    if (!window.confirm('Remove every stat line this import added? Teams it created stay.')) return;
+    if (!window.confirm('Remove every stat line and game this import added? Teams it created stay.')) return;
     if (!leagueId) return;
     const res = await run(
       () => rollbackImportAction({ batchId, leagueId }),
@@ -587,7 +613,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
           newPlayers={reconciliation().filter((d) => d.action === 'create').length}
           newTeams={Object.values(teamTargets).filter((t) => t.kind === 'new_historical').length}
           busy={busy}
-          onBack={() => setStep('players')}
+          onBack={() => setStep(preview.totals.players === 0 ? 'teams' : 'players')}
           onCommit={commit}
         />
       )}
@@ -1052,12 +1078,7 @@ function TeamsStep(props: {
                     <label htmlFor={selectId} className="font-medium text-gray-900">
                       {source.name || 'Rows with no team'}
                     </label>
-                    <div className="text-xs text-gray-500">
-                      {source.players > 0 && `${source.players} players`}
-                      {source.players > 0 && source.teamRows > 0 && ' · '}
-                      {source.teamRows > 0 && `${source.teamRows} team rows`}
-                      {source.marked && ' · marked * in the file'}
-                    </div>
+                    <div className="text-xs text-gray-500">{sourceTeamSummary(source)}</div>
                     <div className="mt-1">
                       <TeamStatusBadge status={status} />
                     </div>
@@ -1267,6 +1288,8 @@ function ReviewStep(props: {
   const warnings = preview.issues.filter((i) => i.severity === 'warning');
   const notes = preview.issues.filter((i) => i.severity === 'note');
   const { totals } = preview;
+  const games = preview.gameCounts;
+  const gamesBuilt = games.regularSeason + games.playoffs;
   return (
     <Card>
       <div className="p-6 space-y-5">
@@ -1277,8 +1300,19 @@ function ReviewStep(props: {
           <Fact label="Source" value={historicalImportPlatformLabel(props.platform)} />
           <Fact label="Files" value={String(props.fileCount)} />
           <Fact label="Teams" value={`${preview.sourceTeams.length}${props.newTeams > 0 ? ` (${props.newTeams} new)` : ''}`} />
-          <Fact label="Players" value={`${totals.players} (${props.matched} matched, ${props.newPlayers} new)`} />
+          {totals.players > 0 && (
+            <Fact label="Players" value={`${totals.players} (${props.matched} matched, ${props.newPlayers} new)`} />
+          )}
           {preview.teamLineCount > 0 && <Fact label="Team rows" value={String(preview.teamLineCount)} />}
+          {gamesBuilt + games.notPlayed + games.leftOut > 0 && (
+            <Fact
+              label="Games"
+              value={`${gamesBuilt} (${games.regularSeason} regular season, ${games.playoffs} playoffs)`}
+            />
+          )}
+          {games.forfeits > 0 && <Fact label="Forfeits" value={String(games.forfeits)} />}
+          {games.notPlayed > 0 && <Fact label="Not played" value={String(games.notPlayed)} />}
+          {games.leftOut > 0 && <Fact label="Left out" value={String(games.leftOut)} />}
         </dl>
 
         {preview.alreadyImportedLines > 0 && (
@@ -1434,10 +1468,13 @@ function DoneStep(props: {
       <div className="p-6 space-y-3">
         <h2 className="font-medium text-green-700">Import complete</h2>
         <ul className="text-sm text-gray-700 space-y-1">
-          <li>
-            {result.playerLines} player stat lines imported, {result.matchedPlayers} on existing players
-          </li>
+          {(result.playerLines > 0 || result.games === 0) && (
+            <li>
+              {result.playerLines} player stat lines imported, {result.matchedPlayers} on existing players
+            </li>
+          )}
           {result.teamLines > 0 && <li>{result.teamLines} team rows imported</li>}
+          {result.games > 0 && <li>{result.games} games imported</li>}
           {result.playersCreated > 0 && <li>{result.playersCreated} new players created</li>}
           {result.historicalTeamsCreated > 0 && <li>{result.historicalTeamsCreated} historical teams created</li>}
         </ul>
@@ -1481,6 +1518,7 @@ function ImportHistory(props: {
                 <th className="py-1 pr-3 font-medium">Source</th>
                 <th className="py-1 pr-3 font-medium">Status</th>
                 <th className="py-1 pr-3 font-medium">Lines</th>
+                <th className="py-1 pr-3 font-medium">Games</th>
                 <th className="py-1 pr-3 font-medium">Date</th>
                 <th />
               </tr>
@@ -1494,6 +1532,7 @@ function ImportHistory(props: {
                   <td className="py-1 pr-3">{historicalImportPlatformLabel(b.sourcePlatform)}</td>
                   <td className="py-1 pr-3">{STATUS_LABELS[b.status] ?? b.status}</td>
                   <td className="py-1 pr-3">{typeof b.counts.player_lines === 'number' ? b.counts.player_lines : '—'}</td>
+                  <td className="py-1 pr-3">{typeof b.counts.games === 'number' ? b.counts.games : '—'}</td>
                   <td className="py-1 pr-3">
                     <LocalDate iso={b.createdAt} />
                   </td>

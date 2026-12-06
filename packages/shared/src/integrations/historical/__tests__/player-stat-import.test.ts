@@ -63,8 +63,8 @@ describe('buildHistoricalImport', () => {
   it('folds an asterisked team into the plain team and marks it', () => {
     const { sourceTeams, playerLines } = build(BOTH);
     expect(sourceTeams).toEqual([
-      { key: 'comets', name: 'Comets', players: 3, teamRows: 0, marked: false },
-      { key: 'rockets', name: 'Rockets', players: 2, teamRows: 0, marked: true },
+      { key: 'comets', name: 'Comets', players: 3, teamRows: 0, games: 0, marked: false },
+      { key: 'rockets', name: 'Rockets', players: 2, teamRows: 0, games: 0, marked: true },
     ]);
     expect(playerLines.find((l) => l.playerName === 'Alan Turing')?.externalPlayerId).toBe(
       'syn:alan turing@rockets',
@@ -532,5 +532,33 @@ describe('totals coverage', () => {
     );
     expect(totals.pitching).toMatchObject({ bb: null, w: null, l: null, h: 24 });
     expect(totalsBalanceWarnings(totals)).toEqual([]);
+  });
+});
+
+describe('buildHistoricalImport with game scores', () => {
+  it('adds game scores to the build and lists opponent-only teams', () => {
+    const csv = [
+      'game_id,date,team,opponent,home_away,result,runs',
+      '1,2009-06-01,Comets,Rockets,away,L,1',
+      '1,2009-06-01,Rockets,Comets,home,W,2',
+      '2,2009-06-02,Comets,Meteors,home,W,4',
+      '2,2009-06-02,Meteors,Comets,away,L,3',
+      '3,2009-06-03,Comets,Rockets,home,,',
+      '3,2009-06-03,Rockets,Comets,away,,',
+    ].join('\n');
+    const result = build([...BOTH, { name: 'scores.csv', csv }]);
+    expect(result.gameLines).toHaveLength(2);
+    expect(result.gameCounts).toEqual({ regularSeason: 2, playoffs: 0, forfeits: 0, notPlayed: 1, leftOut: 0 });
+    const comets = result.sourceTeams.find((t) => t.key === 'comets');
+    expect(comets?.games).toBe(2);
+    const meteors = result.sourceTeams.find((t) => t.key === 'meteors');
+    expect(meteors).toMatchObject({ name: 'Meteors', games: 1, players: 0, teamRows: 0 });
+  });
+
+  it('has no games and zero counts without a scores file', () => {
+    const result = build(BOTH);
+    expect(result.gameLines).toEqual([]);
+    expect(result.gameCounts).toEqual({ regularSeason: 0, playoffs: 0, forfeits: 0, notPlayed: 0, leftOut: 0 });
+    expect(result.sourceTeams.every((t) => t.games === 0)).toBe(true);
   });
 });

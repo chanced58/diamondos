@@ -71,11 +71,13 @@ function importDb(
   results: Record<string, FakeResult | FakeResult[] | ((call: FakeCall) => FakeResult)>,
   rpcResults: Record<string, FakeResult> = {},
   battingCsv: string = BATTING,
+  extraFiles: Record<string, string> = {},
 ) {
   const { db, calls } = fakeDb(results);
   const files: Record<string, string> = {
     [`${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`]: battingCsv,
     [`${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`]: PITCHING,
+    ...extraFiles,
   };
   const uploads: string[] = [];
   const removed: string[][] = [];
@@ -316,12 +318,13 @@ describe('previewHistoricalImport', () => {
     expect(result.data.issues.filter((i) => i.severity === 'warning')).toEqual([]);
   });
 
-  it('counts the player and team stat lines earlier imports put in this league for the same season', async () => {
+  it('counts the player stat lines earlier imports put in this league for the same season, not other kinds', async () => {
     // Labelled "Summer" with the year 2009: the same season as "Summer 2009".
     const { db, calls } = importDb({
       ...leagueResults(BATCH, [EARLIER_SAME_SEASON, EARLIER_OTHER_SEASON]),
       'historical_player_game_stats.select': { count: 77 },
       'historical_team_game_stats.select': { count: 6 },
+      'historical_games.select': { count: 12 },
     });
 
     const result = await previewHistoricalImport(db, ACTOR, {
@@ -332,13 +335,13 @@ describe('previewHistoricalImport', () => {
       seasonContext: SEASON,
     });
 
-    expect(result.ok && result.data.alreadyImportedLines).toBe(83);
-    for (const table of ['historical_player_game_stats', 'historical_team_game_stats']) {
-      expect(calls.find((c) => c.table === table)?.filters).toEqual({
-        league_id: LEAGUE_ID,
-        batch_id: ['earlier-summer'],
-      });
-    }
+    // A player stats import adds a second copy only of player lines: standings or games
+    // imported for the season before are a different kind and aren't counted.
+    expect(result.ok && result.data.alreadyImportedLines).toBe(77);
+    expect(calls.find((c) => c.table === 'historical_player_game_stats')?.filters).toEqual({
+      league_id: LEAGUE_ID,
+      batch_id: ['earlier-summer'],
+    });
   });
 
   it('counts nothing when no earlier import is of the same season', async () => {
@@ -794,7 +797,7 @@ describe('commitHistoricalImport', () => {
 
     expect(result).toEqual({
       ok: true,
-      data: { playerLines: 2, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 0 },
+      data: { playerLines: 2, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 0, games: 0 },
     });
     expect(rpcCall('fn_create_historical_opponent_team')).toEqual({
       p_league_id: LEAGUE_ID,
@@ -1048,6 +1051,190 @@ describe('commitHistoricalImport', () => {
       status: 'failed',
       error_log: [{ message: 'TEAM_NOT_IN_LEAGUE:abc' }],
     });
+  });
+});
+
+describe('game scores imports', () => {
+  const SCORES_PATH = `${LEAGUE_ID}/${BATCH_ID}/2-scores.csv`;
+  const SCORES = [
+    'game_id,date,time,location,round,team,opponent,home_away,result,runs,hits,errors',
+    '1,2009-06-01,19:00,Storey Park,Regular Season,Rockets,Comets,away,L,3,7,1',
+    '1,2009-06-01,19:00,Storey Park,Regular Season,Comets,Rockets,home,W,5,9,0',
+    '2,2009-08-12,19:00,Storey Park,Playoffs,Comets,Rockets,away,FW,,,',
+    '2,2009-08-12,19:00,Storey Park,Playoffs,Rockets,Comets,home,FL,,,',
+  ].join('\n');
+  const SCORES_BATCH = {
+    ...BATCH,
+    storage_path: JSON.stringify([
+      { path: `${LEAGUE_ID}/${BATCH_ID}/0-batting.csv`, name: 'batting.csv' },
+      { path: `${LEAGUE_ID}/${BATCH_ID}/1-pitching.csv`, name: 'pitching.csv' },
+      { path: SCORES_PATH, name: 'scores.csv' },
+    ]),
+  };
+  const SCORES_MAPPING = {
+    game_id: 'externalGameId', date: 'gameDate', time: 'gameTime', location: 'location', round: 'round',
+    team: 'teamName', opponent: 'opponentLabel', home_away: 'homeAway', result: 'result', runs: 'runs',
+    hits: 'hits', errors: 'errors',
+  };
+  const scoresOnly = { includedFiles: ['scores.csv'], mappings: { 'scores.csv': SCORES_MAPPING } };
+  const teamMap = [
+    { sourceTeamKey: 'comets', target: { kind: 'team' as const, teamId: TEAM_ID }, confirmed: true as const },
+    {
+      sourceTeamKey: 'rockets',
+      target: { kind: 'opponent' as const, opponentTeamId: HISTORICAL_ID },
+      confirmed: true as const,
+    },
+  ];
+  function scoresDb(results: Record<string, FakeResult | ((call: FakeCall) => FakeResult)> = {}, rpcResults = {}) {
+    return importDb(
+      {
+        ...leagueResults(SCORES_BATCH),
+        'opponent_teams.select': {
+          data: [{ id: HISTORICAL_ID, name: 'Rockets', is_historical: true, linked_team_id: null }],
+        } as FakeResult,
+        ...results,
+      },
+      rpcResults,
+      BATTING,
+      { [SCORES_PATH]: SCORES },
+    );
+  }
+  const commitInput = {
+    batchId: BATCH_ID,
+    leagueId: LEAGUE_ID,
+    ...scoresOnly,
+    teamMap,
+    reconciliation: [],
+    seasonContext: SEASON,
+  };
+
+  it('returns game counts in the preview', async () => {
+    const { db } = scoresDb();
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...scoresOnly,
+      seasonContext: SEASON,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.gameCounts).toEqual({ regularSeason: 1, playoffs: 1, forfeits: 1, notPlayed: 0, leftOut: 0 });
+    expect(result.data.sourceTeams.map((t) => [t.name, t.games])).toEqual([
+      ['Comets', 2],
+      ['Rockets', 2],
+    ]);
+  });
+
+  it('counts earlier imported games as already imported', async () => {
+    const { db, calls } = scoresDb({
+      'import_batches.select': (call: FakeCall): FakeResult =>
+        call.filters.status === 'completed' ? { data: [EARLIER_SAME_SEASON] } : { data: SCORES_BATCH },
+      'historical_player_game_stats.select': { data: [], count: 5 },
+      'historical_team_game_stats.select': { count: 0 },
+      'historical_games.select': { count: 40 },
+    });
+    const result = await previewHistoricalImport(db, ACTOR, {
+      batchId: BATCH_ID,
+      leagueId: LEAGUE_ID,
+      ...scoresOnly,
+      seasonContext: SEASON,
+    });
+    // Only earlier games count: player lines of the season are a different kind.
+    expect(result.ok && result.data.alreadyImportedLines).toBe(40);
+    expect(calls.find((c) => c.table === 'historical_games')?.filters).toEqual({
+      league_id: LEAGUE_ID,
+      batch_id: ['earlier-summer'],
+    });
+  });
+
+  it('sends one game row per game with both teams resolved', async () => {
+    const { db, rpcCall } = scoresDb({}, { fn_commit_historical_import: { data: { playerLines: 0, teamLines: 0, games: 2 } } });
+
+    const result = await commitHistoricalImport(db, ACTOR, commitInput);
+
+    expect(result).toEqual({
+      ok: true,
+      data: { playerLines: 0, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 0, playersCreated: 0, games: 2 },
+    });
+    const commit = rpcCall('fn_commit_historical_import') as Record<string, unknown>;
+    expect(commit.p_game_rows).toEqual([
+      {
+        externalGameId: 'scores.csv#1',
+        seasonYear: 2009,
+        seasonLabel: 'Summer 2009',
+        gameDate: '2009-06-01',
+        gameTime: '19:00',
+        location: 'Storey Park',
+        round: 'Regular Season',
+        isPlayoff: false,
+        isForfeit: false,
+        outcome: 'home',
+        homeTeamId: TEAM_ID,
+        homeOpponentTeamId: null,
+        homeSourceLabel: 'Comets',
+        homeRuns: 5,
+        homeHits: 9,
+        homeErrors: 0,
+        awayTeamId: null,
+        awayOpponentTeamId: HISTORICAL_ID,
+        awaySourceLabel: 'Rockets',
+        awayRuns: 3,
+        awayHits: 7,
+        awayErrors: 1,
+      },
+      expect.objectContaining({
+        externalGameId: 'scores.csv#2',
+        isPlayoff: true,
+        isForfeit: true,
+        outcome: 'away',
+        homeOpponentTeamId: HISTORICAL_ID,
+        awayTeamId: TEAM_ID,
+        homeRuns: null,
+        awayRuns: null,
+      }),
+    ]);
+    expect(commit.p_details).toMatchObject({ categories: ['game_scores'] });
+  });
+
+  it('commits a scores-only import', async () => {
+    const { db, rpc } = scoresDb({}, { fn_commit_historical_import: { data: { playerLines: 0, teamLines: 0, games: 2 } } });
+    const result = await commitHistoricalImport(db, ACTOR, commitInput);
+    expect(result.ok).toBe(true);
+    expect(rpc.mock.calls.some((c) => c[0] === 'fn_commit_historical_import')).toBe(true);
+  });
+
+  it('refuses a game whose two teams were put on the same team', async () => {
+    const { db, rpc } = scoresDb();
+    const sameTeam = teamMap.map((entry) => ({
+      ...entry,
+      target: { kind: 'team' as const, teamId: TEAM_ID },
+    }));
+
+    const result = await commitHistoricalImport(db, ACTOR, { ...commitInput, teamMap: sameTeam });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'invalid',
+      error: 'Rockets and Comets were put on the same team. Choose different teams for them.',
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('refuses two teams sent to one new historical team when they play each other', async () => {
+    const { db, rpc } = scoresDb();
+    const oneNew = teamMap.map((entry) => ({
+      ...entry,
+      target: { kind: 'new_historical' as const, name: 'Old Timers', abbreviation: null },
+    }));
+
+    const result = await commitHistoricalImport(db, ACTOR, { ...commitInput, teamMap: oneNew });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'invalid',
+      error: 'Rockets and Comets were put on the same team. Choose different teams for them.',
+    });
+    expect(rpc).not.toHaveBeenCalled();
   });
 });
 
