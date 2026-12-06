@@ -127,7 +127,15 @@ export default async function LeagueHomePage({
             ) : (
               <StandingsTable rows={data.standings} slug={params.slug} season={data.season} />
             )}
-            <div className="mt-3 text-right">
+            <div className="mt-3 flex justify-end gap-4">
+              {data.hasHistory && (
+                <a
+                  href={`/l/${params.slug}/history`}
+                  className="text-sm font-semibold text-app-fg-muted hover:text-app-fg"
+                >
+                  League history →
+                </a>
+              )}
               <a href={statsHref} className="text-sm font-semibold text-app-fg-muted hover:text-app-fg">
                 Full league stats →
               </a>

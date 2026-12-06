@@ -1,6 +1,7 @@
 import type { Database } from '@baseball/database';
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
+import { mergeWithThemeDefaults } from '@baseball/shared';
 import { resolveVisibility } from './load';
 import {
   buildHistoryStandings,
@@ -19,6 +20,8 @@ export type LeagueHistoryData =
   | { blocked: true; league: { name: string } }
   | {
       league: { name: string; logoUrl: string | null };
+      /** The league page's color scheme, so the page matches it. */
+      colorScheme: ReturnType<typeof mergeWithThemeDefaults>['colorScheme'];
       seasons: HistorySeason[];
       /** Null when the league has no imported games. */
       season: HistorySeason | null;
@@ -115,7 +118,7 @@ export async function getLeagueHistoryData(
 
   const { data: league, error: leagueErr } = await db
     .from('leagues')
-    .select('id, name, logo_url, visibility')
+    .select('id, name, logo_url, visibility, home_theme')
     .eq('slug', slug)
     .maybeSingle();
   if (leagueErr) {
@@ -139,7 +142,12 @@ export async function getLeagueHistoryData(
   );
   const seasons = historySeasons(seasonRows);
   const season = pickHistorySeason(seasons, seasonParam);
-  const base = { league: { name: league.name, logoUrl: league.logo_url }, seasons, season };
+  const base = {
+    league: { name: league.name, logoUrl: league.logo_url },
+    colorScheme: mergeWithThemeDefaults(league.home_theme).colorScheme,
+    seasons,
+    season,
+  };
   if (!season) return { ...base, standings: [], regularSeason: [], playoffs: [] };
 
   const isLabelled = season.key !== String(season.year);
