@@ -40,6 +40,7 @@ export * from './dashboard';
 export * from './tournament-detail';
 export * from './league-page';
 export * from './league-home';
+export * from './league-promotions';
 export * from './training';
 export * from './roster-admin';
 export * from './team-members';

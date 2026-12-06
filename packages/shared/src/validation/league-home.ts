@@ -75,6 +75,34 @@ const leagueGameItemSchema = z.object({
   timeZone: z.string().nullable(),
 });
 
+/** One current announcement on the league home. */
+export const leagueHomeAnnouncementSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  imageUrl: z.string().nullable(),
+  linkUrl: z.string().nullable(),
+});
+export type LeagueHomeAnnouncement = z.infer<typeof leagueHomeAnnouncementSchema>;
+
+/** One current sponsor ad on the league home. */
+export const leagueHomeSponsorAdSchema = z.object({
+  id: z.string(),
+  sponsorName: z.string(),
+  imageUrl: z.string(),
+  linkUrl: z.string().nullable(),
+});
+export type LeagueHomeSponsorAd = z.infer<typeof leagueHomeSponsorAdSchema>;
+
+/** How a block shows (never `hidden`: a hidden block is left out) and its current items, in the league's order. */
+export interface LeagueHomePromotionBlock<T> {
+  display: 'constant' | 'slideshow';
+  items: T[];
+}
+
+const promotionBlockSchema = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({ display: z.enum(['constant', 'slideshow']), items: z.array(item) });
+
 export const leagueHomeResponseSchema = z.object({
   slug: z.string(),
   league: z.object({ id: z.string(), name: z.string(), logoUrl: z.string().nullable() }),
@@ -129,6 +157,13 @@ export const leagueHomeResponseSchema = z.object({
   leagueGames: z
     .object({ recent: z.array(leagueGameItemSchema), upcoming: z.array(leagueGameItemSchema) })
     .optional(),
+  /**
+   * The league's announcements and sponsor ads, when it shows any now. Placed
+   * by `withPromotionBlocks`, not listed in `sections`, so older apps (whose
+   * `sections` enum doesn't know them) keep parsing. Absent from older web deploys.
+   */
+  announcements: promotionBlockSchema(leagueHomeAnnouncementSchema).optional(),
+  sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
 });
 export type LeagueHomeResponse = z.infer<typeof leagueHomeResponseSchema>;
 
