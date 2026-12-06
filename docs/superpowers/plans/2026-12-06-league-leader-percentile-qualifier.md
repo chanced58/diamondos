@@ -12,7 +12,9 @@
 
 ## Global Constraints
 
-- Percentile share: `0.4` (top 40%); cutoff = activity of the player at position `ceil(0.4 × n)`, sorted highest first, over players with activity > 0; ties at the cutoff qualify.
+> **Revised after the final review:** the percentile is taken over PA and IP outs **per own-team game**, not raw activity. `QualifierRule` carries `paCutoffPerGame` / `ipOutsCutoffPerGame`, `leaderQualifierRule` takes `players: Array<{ pa; ipOuts; teamGames? }>`, and a player's bar is `max(cutoff rate, per-game amount) × own-team games`. The spec (Revised section) and the shared tests are authoritative where the tasks below still show the raw-PA version.
+
+- Percentile share: `0.4` (top 40%); cutoff = PA or outs per own-team game of the player at position `ceil(0.4 × n)`, sorted highest first, over players with activity > 0; ties at the cutoff qualify.
 - Non-pro floor: `1` PA per own-team game; `1/3` IP (1 out) per own-team game.
 - Pro (`level === 'pro'`): no percentile; `3.1` PA and `1.0` IP per own-team game (existing `PRO_PA_PER_GAME`, `PRO_IP_PER_GAME`).
 - `leader_config.qualifierOverrides.paPerGame` / `ipPerGame` replace the per-game amount (floor or pro rate).
