@@ -4,6 +4,8 @@ export interface LeaderRow {
   id: string; name: string; value: number; qualifierValue: number; teamName?: string; teamId?: string;
   /** PA for batting/special stats, IP outs for pitching stats; omitted for team rows (always eligible). */
   activity?: number;
+  /** This row's own qualifying minimum; overrides the board-wide `minQualifier`. */
+  qualifierMin?: number;
 }
 /** Fixed-locale collation so server (SSR) and browser order ties identically. */
 const collator = new Intl.Collator('en');
@@ -12,19 +14,25 @@ export interface RankedLeaderRow extends LeaderRow { rank: number; }
 export interface BuildOpts { minQualifier: number; limit: number; }
 
 /**
- * Per-game qualifier rates for rate-stat leaderboards (AVG/OBP, ERA/WHIP),
- * keyed by a league's competition `level`.
+ * Who qualifies for a rate-stat leaderboard (AVG/OBP, ERA/WHIP).
  *
- * Professional leagues use the real MLB qualified-player thresholds. Every other
- * level (youth/HS/college/etc.) uses a lower bar: amateur rosters rotate far more
- * aggressively — NFHS pitch-count limits cap how long any one arm throws — so the
- * MLB 1.0 IP/game bar collapses the ERA/WHIP boards to a single workhorse.
- * A league can still override either rate via `leader_config.qualifierOverrides`.
+ * Below the pro level a player must be in the top 40% of the league by plate
+ * appearances (or by innings pitched, in outs), among everyone with any, and
+ * also reach a floor of 1 PA (or 1 out) per game their own team has played.
+ * The percentile follows each league's own playing time, which a fixed per-game
+ * bar could not: amateur rosters rotate far more and NFHS pitch-count limits cap
+ * how long any one arm throws. The floor keeps 1-3 PA samples off the boards.
+ *
+ * Professional leagues keep the MLB qualified-player rule (3.1 PA and 1.0 IP per
+ * team game) with no percentile. Either way the games are the player's own
+ * team's, capped at the league's most. A league can replace the per-game amount
+ * via `leader_config.qualifierOverrides`.
  */
+export const LEADER_QUALIFIER_SHARE = 0.4;
+export const FLOOR_PA_PER_GAME = 1;
+export const FLOOR_IP_PER_GAME = 1 / 3;
 export const PRO_PA_PER_GAME = 3.1;
 export const PRO_IP_PER_GAME = 1.0;
-export const DEFAULT_PA_PER_GAME = 2.0;
-export const DEFAULT_IP_PER_GAME = 0.5;
 
 export interface QualifierOverrides {
   paPerGame?: number;
@@ -37,21 +45,64 @@ export function isProfessionalLevel(level?: string | null): boolean {
 }
 
 /**
- * Minimum plate appearances and innings pitched (expressed in outs) a player
- * must reach to appear on a rate-stat leaderboard, scaled by the number of
- * games the league has played. Professional leagues (`level === 'pro'`) use the
- * MLB qualified-player bar; all other levels use the lower amateur bar.
- * Explicit per-league `overrides` take precedence over the level default.
+ * The activity a player needs to be in the top `share` of everyone with any:
+ * the value at position ceil(share × n), sorted highest first. Everyone tied
+ * with it qualifies. 0 when nobody has any.
  */
-export function leaderQualifierMinimums(
-  leagueGames: number,
-  overrides: QualifierOverrides = {},
-  level?: string | null,
-): { paMin: number; ipOutsMin: number } {
+export function percentileCutoff(activities: number[], share: number = LEADER_QUALIFIER_SHARE): number {
+  const active = activities.filter((a) => a > 0).sort((a, b) => b - a);
+  if (active.length === 0) return 0;
+  return active[Math.ceil(share * active.length) - 1];
+}
+
+/** A league's qualifying rule for one season, before each player's own team games. */
+export interface QualifierRule {
+  /** Percentile cutoffs (PA, IP outs); 0 for pro leagues. */
+  paCutoff: number;
+  ipOutsCutoff: number;
+  /** The floor (below pro) or the MLB rate (pro), per own-team game. */
+  paPerGame: number;
+  ipPerGame: number;
+  /** The most games any team has played; caps a player's own-team games. */
+  leagueGames: number;
+}
+
+export function leaderQualifierRule(input: {
+  leagueGames: number;
+  players: Array<{ pa: number; ipOuts: number }>;
+  overrides?: QualifierOverrides;
+  level?: string | null;
+}): QualifierRule {
+  const { leagueGames, players, overrides = {}, level } = input;
   const pro = isProfessionalLevel(level);
-  const paPerGame = overrides.paPerGame ?? (pro ? PRO_PA_PER_GAME : DEFAULT_PA_PER_GAME);
-  const ipPerGame = overrides.ipPerGame ?? (pro ? PRO_IP_PER_GAME : DEFAULT_IP_PER_GAME);
-  return { paMin: paPerGame * leagueGames, ipOutsMin: ipPerGame * leagueGames * 3 };
+  return {
+    paCutoff: pro ? 0 : percentileCutoff(players.map((p) => p.pa)),
+    ipOutsCutoff: pro ? 0 : percentileCutoff(players.map((p) => p.ipOuts)),
+    paPerGame: overrides.paPerGame ?? (pro ? PRO_PA_PER_GAME : FLOOR_PA_PER_GAME),
+    ipPerGame: overrides.ipPerGame ?? (pro ? PRO_IP_PER_GAME : FLOOR_IP_PER_GAME),
+    leagueGames,
+  };
+}
+
+/**
+ * One player's minimum PA and IP outs: the higher of the percentile cutoff and
+ * the per-game amount over their own team's games (the league's when unknown,
+ * never more than the league's).
+ */
+export function playerQualifierMinimums(
+  rule: QualifierRule,
+  teamGames: number | undefined,
+): { paMin: number; ipOutsMin: number } {
+  const games = Math.min(teamGames ?? rule.leagueGames, rule.leagueGames);
+  return {
+    paMin: Math.max(rule.paCutoff, trimFloat(rule.paPerGame * games)),
+    ipOutsMin: Math.max(rule.ipOutsCutoff, trimFloat(rule.ipPerGame * games * 3)),
+  };
+}
+
+/** Drop binary floating-point noise (⅓ × 21 = 6.999…), so a whole-number bar stays whole. */
+function trimFloat(value: number): number {
+  return Math.round(value * 1e9) / 1e9;
 }
 
 /** All eligible rows, ranked (ties share a rank, shown in name order). No limit. */
@@ -63,7 +114,7 @@ export function rankLeaderRows(
   const eligible = rows.filter(
     (r) =>
       (r.activity === undefined || r.activity > 0) &&
-      (!stat.isRate || stat.qualifier === 'none' || r.qualifierValue >= minQualifier),
+      (!stat.isRate || stat.qualifier === 'none' || r.qualifierValue >= (r.qualifierMin ?? minQualifier)),
   );
   const sorted = [...eligible].sort((a, b) => {
     const diff = stat.sortDir === 'asc' ? a.value - b.value : b.value - a.value;
