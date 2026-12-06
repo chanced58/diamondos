@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -140,6 +141,16 @@ export default async function LeagueAdminPage({
 
       <section className="mt-10 border-t slate-divider pt-8">
         <h2 className="text-xl font-bold text-gray-900">Home Page</h2>
+        {resolved.isLeagueAdmin ? (
+          <p className="mb-4 text-sm">
+            <Link
+              href={`/league/admin/announcements?leagueId=${encodeURIComponent(league.id)}`}
+              className="font-semibold text-brand-700 hover:underline"
+            >
+              Announcements &amp; sponsors →
+            </Link>
+          </p>
+        ) : null}
         {scoringRow?.slug ? (
           <p className="mb-4 text-sm slate-fg-muted">
             Public address:{' '}
