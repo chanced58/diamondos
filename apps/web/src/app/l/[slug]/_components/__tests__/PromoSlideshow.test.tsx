@@ -1,0 +1,82 @@
+/** @jest-environment jsdom */
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { PromoSlideshow } from '../PromoSlideshow';
+
+function stubReducedMotion(reduce: boolean) {
+  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+    matches: reduce && query === '(prefers-reduced-motion: reduce)',
+    media: query,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  })) as unknown as typeof window.matchMedia;
+}
+
+const slides = ['One', 'Two', 'Three'].map((text) => <p key={text}>{text}</p>);
+const shown = () => screen.getAllByRole('group').find((slide) => slide.getAttribute('aria-hidden') !== 'true')?.textContent;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  stubReducedMotion(false);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('PromoSlideshow', () => {
+  it('should advance every six seconds and wrap', () => {
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    expect(shown()).toBe('One');
+    act(() => jest.advanceTimersByTime(5999));
+    expect(shown()).toBe('One');
+    act(() => jest.advanceTimersByTime(1));
+    expect(shown()).toBe('Two');
+    act(() => jest.advanceTimersByTime(6000));
+    expect(shown()).toBe('Three');
+    act(() => jest.advanceTimersByTime(6000));
+    expect(shown()).toBe('One');
+  });
+
+  it('should pause while hovered', () => {
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    const region = screen.getByRole('region', { name: 'Sponsors' });
+    fireEvent.mouseEnter(region);
+    act(() => jest.advanceTimersByTime(20000));
+    expect(shown()).toBe('One');
+    fireEvent.mouseLeave(region);
+    act(() => jest.advanceTimersByTime(6000));
+    expect(shown()).toBe('Two');
+  });
+
+  it('should not rotate when the visitor prefers reduced motion', () => {
+    stubReducedMotion(true);
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    act(() => jest.advanceTimersByTime(20000));
+    expect(shown()).toBe('One');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(shown()).toBe('Two');
+    fireEvent.click(screen.getByRole('button', { name: 'Show slide 3 of 3' }));
+    expect(shown()).toBe('Three');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(shown()).toBe('Two');
+  });
+
+  it('should stay paused after Pause until Play, wherever the pointer goes', () => {
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    const region = screen.getByRole('region', { name: 'Sponsors' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause slideshow' }));
+    fireEvent.mouseLeave(region);
+    act(() => jest.advanceTimersByTime(20000));
+    expect(shown()).toBe('One');
+    fireEvent.click(screen.getByRole('button', { name: 'Play slideshow' }));
+    act(() => jest.advanceTimersByTime(6000));
+    expect(shown()).toBe('Two');
+  });
+
+  it('should show one slide without controls or a timer', () => {
+    render(<PromoSlideshow label="Sponsors" slides={[<p key="only">Only</p>]} />);
+    expect(screen.getByText('Only')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});

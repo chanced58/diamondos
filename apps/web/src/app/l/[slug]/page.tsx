@@ -13,6 +13,10 @@ import { Spotlights } from './_components/Spotlights';
 import { SeasonSelect } from './_components/SeasonSelect';
 import { NotStartedNote, notStartedNoteAfter } from './_components/NotStartedNote';
 import { LeagueFooter } from './_components/LeagueFooter';
+import { Announcements } from './_components/Announcements';
+import { Sponsors } from './_components/Sponsors';
+import { PromotionRefresh } from './_components/PromotionRefresh';
+import { withPromotionBlocks } from '@baseball/shared';
 import type { SeasonOption } from '@/lib/league-home/season-view';
 
 export const dynamic = 'force-dynamic';
@@ -164,6 +168,10 @@ export default async function LeagueHomePage({
             statsHref={statsHref}
           />
         );
+      case 'announcements':
+        return <Announcements key="announcements" block={data.announcements} />;
+      case 'sponsors':
+        return <Sponsors key="sponsors" block={data.sponsorAds} />;
       case 'customLeaders':
         // Custom boards are surfaced inside the Special tab of the Leaders section.
         return null;
@@ -194,9 +202,13 @@ export default async function LeagueHomePage({
         ) : null;
         // The note follows the standings (else the hero), or leads the page when neither shows.
         const after = notStartedNoteAfter(sections.map((s) => s.id));
-        const nodes = sections.flatMap((s) => (note && s.id === after ? [sectionNode(s.id), note] : [sectionNode(s.id)]));
+        // Announcements and sponsors sit at fixed spots among the sections (withPromotionBlocks).
+        const nodes = withPromotionBlocks(sections.map((s) => s.id)).flatMap((id) =>
+          note && id === after ? [sectionNode(id), note] : [sectionNode(id)],
+        );
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
+      <PromotionRefresh changeAt={data.promotionsChangeAt} />
       <LeagueFooter slug={params.slug} statsHref={statsHref} hasHistory={data.hasHistory} />
     </main>
   );

@@ -7,6 +7,8 @@ import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadLeagueInOrganization } from '@/lib/services/platform-admin/platform-admin-tree';
 import { LeagueAdminClient } from '@/app/(app)/league/admin/LeagueAdminClient';
 import { LeagueSeasonCard } from '@/app/(app)/league/admin/LeagueSeasonCard';
+import { LeaguePromotionsManager } from '@/app/(app)/league/admin/announcements/LeaguePromotionsManager';
+import { listLeaguePromotions } from '@/lib/services/league-admin/league-promotions';
 import { leagueHref, organizationHref, pageData, platformAdminSession, readCrumbNames } from '@/app/(app)/admin/platform-admin-page';
 import { LeagueAdmins, type LeagueAdminLine } from './league-admins';
 import { PlanControl } from '../../plan-control';
@@ -27,7 +29,7 @@ export default async function PlatformAdminLeaguePage({
     'the league',
   );
 
-  const [{ organizationName }, details, members, divisions, staff, allTeamsResult, allOpponentTeamsResult] = await Promise.all([
+  const [{ organizationName }, details, members, divisions, staff, allTeamsResult, allOpponentTeamsResult, promotions] = await Promise.all([
     readCrumbNames(db, organizationId),
     db.from('leagues').select('description, state_code, current_season, players_may_be_minors').eq('id', leagueId).maybeSingle(),
     getLeagueTeamsAll(db, leagueId),
@@ -35,6 +37,7 @@ export default async function PlatformAdminLeaguePage({
     getLeagueStaff(db, leagueId),
     db.from('teams').select('id, name, organization').order('name'),
     db.from('opponent_teams').select('id, name, city').order('name'),
+    listLeaguePromotions(db, userId, { leagueId }),
   ]);
   if (details.error) {
     console.error(`[platform-admin] league details read failed league=${leagueId}:`, details.error);
@@ -140,6 +143,17 @@ export default async function PlatformAdminLeaguePage({
         currentSeason={(details.data?.current_season as string | null | undefined)?.trim() || null}
         canEdit
       />
+
+      <section className="space-y-3">
+        <h2 className="text-xl font-bold text-gray-900">Announcements &amp; sponsors</h2>
+        {promotions.ok ? (
+          <LeaguePromotionsManager leagueId={leagueId} initial={promotions.data} />
+        ) : (
+          <p role="alert" className="text-sm text-red-600">
+            The announcements and sponsor ads could not be loaded: {promotions.error}
+          </p>
+        )}
+      </section>
 
       <LeagueAdminClient
         leagueId={leagueId}

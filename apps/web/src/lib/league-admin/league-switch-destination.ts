@@ -19,6 +19,7 @@ const LIST_PAGES = new Set([
   `${LEAGUE_ADMIN}/fields`,
   `${LEAGUE_ADMIN}/schedule`,
   `${LEAGUE_ADMIN}/import`,
+  `${LEAGUE_ADMIN}/announcements`,
 ]);
 
 /** Record pages by section prefix, mapped to the list page they fall back to. */
