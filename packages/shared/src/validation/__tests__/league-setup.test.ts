@@ -27,7 +27,8 @@ describe('league setup competitive level', () => {
 
 describe('league setup minors question', () => {
   it('should require an answer to whether players may be minors', () => {
-    const { playersMayBeMinors: _omitted, ...withoutAnswer } = step1;
+    const withoutAnswer: Partial<typeof step1> = { ...step1 };
+    delete withoutAnswer.playersMayBeMinors;
     expect(leagueSetupStep1Schema.safeParse({ ...withoutAnswer, level: 'youth' }).success).toBe(false);
   });
 
