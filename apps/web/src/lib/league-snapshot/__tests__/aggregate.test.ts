@@ -1,5 +1,56 @@
 import { combinePlayerStats, standingRow, teamStatRow } from '../aggregate';
 
+const reds = new Map([['p1', { teamId: 't1', teamName: 'Reds', firstName: 'A', lastName: 'B', optOut: false }]]);
+const combineOne = (input: Partial<Parameters<typeof combinePlayerStats>[0]>) =>
+  combinePlayerStats({
+    batting: new Map(), pitching: new Map(), fielding: new Map(), teamOf: reds, leagueId: 'L', season: 'S', ...input,
+  })[0];
+
+describe('combinePlayerStats — counting stats', () => {
+  it('should write batting counts from the batting line', () => {
+    const row = combineOne({
+      batting: new Map([['p1', {
+        gamesAppeared: 3, atBats: 10, strikeouts: 2, hitByPitch: 1, sacrificeFlies: 1, sacrificeHits: 0, stolenBases: 4,
+      }]]),
+    });
+    expect(row.stats).toMatchObject({
+      battingGames: 3, atBats: 10, strikeoutsB: 2, hitByPitch: 1, sacrificeFlies: 1, sacrificeHits: 0, stolenBases: 4,
+    });
+  });
+
+  it('should write pitching counts from the pitching line', () => {
+    const row = combineOne({
+      pitching: new Map([['p1', {
+        gamesAppeared: 2, hitsAllowed: 5, runsAllowed: 3, earnedRunsAllowed: 2, walksAllowed: 1, inningsPitchedOuts: 9,
+      }]]),
+    });
+    expect(row.stats).toMatchObject({ pitchingGames: 2, hitsAllowed: 5, runsAllowed: 3, earnedRunsAllowed: 2, walksAllowed: 1 });
+    expect('wins' in row.stats).toBe(false);
+    expect('homeRunsAllowed' in row.stats).toBe(false);
+  });
+
+  it('should omit batting count keys for a pitcher with no batting line', () => {
+    const row = combineOne({ pitching: new Map([['p1', { gamesAppeared: 1, inningsPitchedOuts: 3 }]]) });
+    expect('atBats' in row.stats).toBe(false);
+    expect('battingGames' in row.stats).toBe(false);
+    expect(row.stats.avg).toBe(0);
+  });
+
+  it('should omit stolenBases when the batting line has none', () => {
+    const row = combineOne({ batting: new Map([['p1', { gamesAppeared: 1, atBats: 3 }]]) });
+    expect('stolenBases' in row.stats).toBe(false);
+  });
+
+  it('should take count keys only from the counts map when one is given', () => {
+    const row = combineOne({
+      batting: new Map([['p1', { gamesAppeared: 1, atBats: 10, strikeouts: 3 }]]),
+      counts: new Map([['p1', { atBats: 7, wins: 2 }]]),
+    });
+    expect(row.stats).toMatchObject({ atBats: 7, wins: 2 });
+    expect('strikeoutsB' in row.stats).toBe(false);
+  });
+});
+
 describe('combinePlayerStats', () => {
   it('merges batting, pitching, fielding maps into one row per player keyed by stat-catalog fields', () => {
     const batting = new Map([

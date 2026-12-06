@@ -21,6 +21,49 @@ export interface PlayerTeamInfo {
   isOpponentTeam?: boolean;
 }
 
+/**
+ * Counting stats on a player's line beyond the leaderboard fields, for the
+ * player page. A key a source doesn't record is left out, never written as 0.
+ */
+export const SNAPSHOT_COUNT_KEYS = [
+  'battingGames', 'atBats', 'strikeoutsB', 'hitByPitch', 'sacrificeFlies', 'sacrificeHits', 'stolenBases',
+  'pitchingGames', 'gamesStarted', 'wins', 'losses', 'saves', 'hitsAllowed', 'runsAllowed', 'earnedRunsAllowed',
+  'walksAllowed', 'homeRunsAllowed',
+] as const;
+export type SnapshotCountKey = (typeof SNAPSHOT_COUNT_KEYS)[number];
+export type SnapshotCounts = Partial<Record<SnapshotCountKey, number>>;
+
+/** The count keys a batting and a pitching line carry (games scored in the app or hand-entered). */
+function countsFromLines(b?: Partial<BattingStats>, p?: Partial<PitchingStats>): SnapshotCounts {
+  const counts: SnapshotCounts = {};
+  if (b) {
+    counts.battingGames = b.gamesAppeared;
+    counts.atBats = b.atBats;
+    counts.strikeoutsB = b.strikeouts;
+    counts.hitByPitch = b.hitByPitch;
+    counts.sacrificeFlies = b.sacrificeFlies;
+    counts.sacrificeHits = b.sacrificeHits;
+    counts.stolenBases = b.stolenBases;
+  }
+  if (p) {
+    counts.pitchingGames = p.gamesAppeared;
+    counts.hitsAllowed = p.hitsAllowed;
+    counts.runsAllowed = p.runsAllowed;
+    counts.earnedRunsAllowed = p.earnedRunsAllowed;
+    counts.walksAllowed = p.walksAllowed;
+  }
+  return counts;
+}
+
+function definedCounts(counts: SnapshotCounts): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const key of SNAPSHOT_COUNT_KEYS) {
+    const value = counts[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+  }
+  return out;
+}
+
 export interface CombineInput {
   batting: ReadonlyMap<string, Partial<BattingStats>>;
   pitching: ReadonlyMap<string, Partial<PitchingStats>>;
@@ -30,6 +73,8 @@ export interface CombineInput {
   season: string;
   /** Which snapshot the rows belong to; defaults to `season`. */
   scope?: SnapshotScope;
+  /** Per player: the count keys to write instead of those derived from the lines (imports). */
+  counts?: ReadonlyMap<string, SnapshotCounts>;
 }
 
 export interface PlayerSnapshotRow {
@@ -88,6 +133,7 @@ export function combinePlayerStats(input: CombineInput): PlayerSnapshotRow[] {
       strikeoutsP: p?.strikeouts ?? 0,
       // fielding
       fieldingPct: f?.fieldingPct ?? 0,
+      ...definedCounts(input.counts?.get(id) ?? countsFromLines(b, p)),
     };
     rows.push({
       league_id: input.leagueId,
