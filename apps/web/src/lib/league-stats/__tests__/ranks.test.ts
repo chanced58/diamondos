@@ -76,6 +76,7 @@ describe('columns', () => {
     expect(CARD_KEYS.batting).toEqual(['avg', 'obp', 'homeRuns', 'rbi']);
     expect(CARD_KEYS.pitching).toEqual(['era', 'whip', 'strikeoutsP', 'ip']);
     expect(BATTING_COLUMNS[0].key).toBe('pa');
+    expect(BATTING_COLUMNS.slice(0, 3).map((c) => c.label)).toEqual(['PA', 'AB', 'AVG']);
     expect(PITCHING_COLUMNS[0].key).toBe('ip');
   });
 });
