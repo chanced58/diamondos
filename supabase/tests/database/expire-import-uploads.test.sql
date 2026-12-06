@@ -28,8 +28,11 @@ VALUES
   ('e3000000-0000-4000-8000-000000000006', 'e2000000-0000-4000-8000-000000000001', 'home_team', 'new-previewed.csv',
    'previewed', '[{"path":"e2/e3-6/0-f.csv","name":"f.csv"}]', 'e1000000-0000-4000-8000-000000000001', now() - interval '1 day');
 
--- Files: the old batches' files, an old file whose batch is gone, and a recent file.
+-- Files: the old batches' files, an old file whose batch is gone, a recent file,
+-- and an old file in another bucket, which is never touched.
+INSERT INTO storage.buckets (id, name, public) VALUES ('expire-imports-other', 'expire-imports-other', false);
 INSERT INTO storage.objects (bucket_id, name, created_at) VALUES
+  ('expire-imports-other', 'e2/e3-1/0-other.csv', now() - interval '10 days'),
   ('imports', 'e2/e3-1/0-a.csv', now() - interval '10 days' + interval '1 second'),
   ('imports', 'e2/e3-3/0-c.csv', now() - interval '10 days' + interval '2 seconds'),
   ('imports', 'e2/e3-5/0-e.csv', now() - interval '10 days' + interval '3 seconds'),
