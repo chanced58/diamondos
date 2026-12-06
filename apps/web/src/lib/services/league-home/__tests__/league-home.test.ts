@@ -1,4 +1,4 @@
-import { leagueHomeResponseSchema, leagueTeamResponseSchema, getStatDef, mergeWithThemeDefaults } from '@baseball/shared';
+import { LEAGUE_HOME_SECTIONS, leagueHomeResponseSchema, leagueTeamResponseSchema, getStatDef, mergeWithThemeDefaults } from '@baseball/shared';
 import { loadLeagueHome } from '../load-league-home';
 import { loadLeagueTeam } from '../load-league-team';
 import { fakeDb } from '../../__tests__/fake-db';
@@ -84,6 +84,52 @@ describe('loadLeagueHome', () => {
       expect.objectContaining({ kind: 'player', subjectTeamId: null, teamId: TEAM }),
       expect.objectContaining({ kind: 'team', subjectTeamId: RIVAL, teamId: null }),
     ]);
+  });
+
+  it('should include current announcements and sponsor ads', async () => {
+    const announcements = {
+      display: 'slideshow' as const,
+      items: [{ id: 'a1', title: 'Tryouts', body: 'Saturday', imageUrl: null, linkUrl: 'https://league.test' }],
+    };
+    const sponsorAds = {
+      display: 'constant' as const,
+      items: [{ id: 's1', sponsorName: "Joe's Pizza", imageUrl: 'https://cdn.test/a.png', linkUrl: null }],
+    };
+    mockHome.mockResolvedValue({ ...homeData(), announcements, sponsorAds });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
+    if (!result.ok) throw new Error(result.error);
+    const data = leagueHomeResponseSchema.parse(result.data);
+    expect(data.announcements).toEqual(announcements);
+    expect(data.sponsorAds).toEqual(sponsorAds);
+  });
+
+  it('should pass on when the promotions next change', async () => {
+    mockHome.mockResolvedValue({ ...homeData(), announcements: null, sponsorAds: null, promotionsChangeAt: '2027-05-02T07:00:00.000Z' });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
+    if (!result.ok) throw new Error(result.error);
+    expect(leagueHomeResponseSchema.parse(result.data).promotionsChangeAt).toBe('2027-05-02T07:00:00.000Z');
+  });
+
+  it('should omit the fields when the league shows none', async () => {
+    mockHome.mockResolvedValue({ ...homeData(), announcements: null, sponsorAds: null, promotionsChangeAt: null });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data).not.toHaveProperty('promotionsChangeAt');
+    expect(result.data).not.toHaveProperty('announcements');
+    expect(result.data).not.toHaveProperty('sponsorAds');
+  });
+
+  it('should never add the new blocks to sections', async () => {
+    const announcements = { display: 'constant' as const, items: [{ id: 'a1', title: 'T', body: '', imageUrl: null, linkUrl: null }] };
+    mockHome.mockResolvedValue({ ...homeData(), announcements, sponsorAds: null });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.sections.every((id) => (LEAGUE_HOME_SECTIONS as readonly string[]).includes(id))).toBe(true);
+    expect(result.data.sections).not.toContain('announcements');
   });
 
   it('should return importedSeasons for imported options', async () => {

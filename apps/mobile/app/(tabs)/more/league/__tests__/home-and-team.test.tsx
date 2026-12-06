@@ -1,3 +1,4 @@
+import { Linking } from 'react-native';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { ApiError } from '../../../../../src/lib/api-client';
 import { renderWithQuery } from '../../../../../src/__tests__/render-with-query';
@@ -79,6 +80,44 @@ describe('LeagueHomeScreen', () => {
     expect(screen.getByText('2.50')).toBeTruthy();
     fireEvent.press(screen.getByText('2025'));
     expect(mockUseHome).toHaveBeenLastCalledWith('idaho-2a', '2025', 'mine');
+  });
+
+  it('should show announcements right after the hero and sponsors right after the standings', () => {
+    mockParams.mockReturnValue({ slug: 'idaho-2a' });
+    mockUseHome.mockReturnValue({
+      data: home({
+        announcements: { display: 'constant', items: [{ id: 'a1', title: 'Tryouts Saturday', body: 'Bring a glove', imageUrl: null, linkUrl: null }] },
+        sponsorAds: { display: 'constant', items: [{ id: 's1', sponsorName: "Joe's Pizza", imageUrl: 'https://cdn.test/a.png', linkUrl: null }] },
+      }),
+    });
+    renderWithQuery(<LeagueHomeScreen />);
+    expect(screen.getByText('Tryouts Saturday')).toBeTruthy();
+    expect(screen.getByText("Joe's Pizza")).toBeTruthy();
+    const order = screen.getAllByTestId(/^league-(announcements|standings|sponsors)$/).map((node) => node.props.testID);
+    expect(order).toEqual(['league-announcements', 'league-standings', 'league-sponsors']);
+  });
+
+  it('should render as before when the response has no announcements or sponsor ads', () => {
+    mockParams.mockReturnValue({ slug: 'idaho-2a' });
+    mockUseHome.mockReturnValue({ data: home() });
+    renderWithQuery(<LeagueHomeScreen />);
+    expect(screen.queryByTestId('league-announcements')).toBeNull();
+    expect(screen.queryByTestId('league-sponsors')).toBeNull();
+    expect(screen.queryByText('Our sponsors')).toBeNull();
+  });
+
+  it("should open a sponsor's link when tapped", () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    mockParams.mockReturnValue({ slug: 'idaho-2a' });
+    mockUseHome.mockReturnValue({
+      data: home({
+        sponsorAds: { display: 'constant', items: [{ id: 's1', sponsorName: "Joe's Pizza", imageUrl: 'https://cdn.test/a.png', linkUrl: 'https://joes.test' }] },
+      }),
+    });
+    renderWithQuery(<LeagueHomeScreen />);
+    fireEvent.press(screen.getByRole('link', { name: "Joe's Pizza" }));
+    expect(openURL).toHaveBeenCalledWith('https://joes.test');
+    openURL.mockRestore();
   });
 
   it('should say when the league is not found', () => {
