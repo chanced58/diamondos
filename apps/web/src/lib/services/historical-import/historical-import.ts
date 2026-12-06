@@ -100,8 +100,19 @@ export interface TeamPlayerOption {
   label: string;
 }
 
-/** Why a player was suggested. */
-export type PlayerSuggestionReason = 'earlier_import' | 'same_name';
+/** Why a player was suggested: `same_name_league` is a same-name player on no list of the player's team. */
+export type PlayerSuggestionReason = 'earlier_import' | 'same_name' | 'same_name_league';
+
+/**
+ * A player anywhere in the league a source player can be matched to: the
+ * players the commit accepts (`fn_commit_historical_player_stats`), guest-only
+ * identities left out. Label "First Last #J — Team", "— imported" for a player
+ * known only through imports.
+ */
+export interface LeaguePlayerOption {
+  playerId: string;
+  label: string;
+}
 
 export interface ImportPlayerPreview {
   externalPlayerId: string;
@@ -112,7 +123,7 @@ export interface ImportPlayerPreview {
   hasPitching: boolean;
   /** The players of the team this player's team was put on; empty for a new historical team. */
   options: TeamPlayerOption[];
-  /** One of `options`, or null for a new player. */
+  /** One of `options` or of the league players, or null for a new player. */
   suggestion: { playerId: string; reason: PlayerSuggestionReason } | null;
 }
 
@@ -591,6 +602,140 @@ async function loadPlayersByTeam(
     bySourceTeam.set(source.key, players);
   }
   return serviceOk(bySourceTeam);
+}
+
+type LeaguePlayer = TeamPlayer & { teamName: string | null; importedOnly: boolean };
+type GuestFlaggedRef = PlayerRef & { is_guest_only?: boolean | null };
+
+function oneRef<T>(ref: T | T[] | null | undefined): T | null {
+  return (Array.isArray(ref) ? ref[0] : ref) ?? null;
+}
+
+/** Every distinct non-null `player_id` a paged read returns. */
+async function readPlayerIds(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+  what: string,
+): Promise<ServiceResult<Set<string>>> {
+  const ids = new Set<string>();
+  for (let from = 0; ; from += LINK_PAGE_SIZE) {
+    const { data, error } = await read(from, from + LINK_PAGE_SIZE - 1);
+    if (error) {
+      console.error(`[historical-import] ${what} read failed:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    const page = (Array.isArray(data) ? data : []) as { player_id: string | null }[];
+    for (const row of page) if (row.player_id) ids.add(row.player_id);
+    if (page.length < LINK_PAGE_SIZE) break;
+  }
+  return serviceOk(ids);
+}
+
+/**
+ * Every player a source player may be matched to across the league, the same
+ * set the commit function accepts: the league's `league_players`, players on
+ * the active roster of an active member app team, and players the league's
+ * imports know (linked under `service`, or on its imported stat rows).
+ * Guest-only identities are left out.
+ */
+async function loadLeaguePlayers(
+  db: SupabaseClient,
+  leagueId: string,
+  service: string,
+): Promise<ServiceResult<Map<string, LeaguePlayer>>> {
+  const teamsResult = await loadLeagueTeams(db, leagueId);
+  if (!teamsResult.ok) return teamsResult;
+  const teamNames = new Map(teamsResult.data.teams.filter((t) => t.kind === 'team').map((t) => [t.id, t.name]));
+  const byId = new Map<string, LeaguePlayer>();
+  const add = (ref: GuestFlaggedRef, teamName: string | null, importedOnly: boolean) => {
+    if (ref.is_guest_only) return;
+    const existing = byId.get(ref.id);
+    if (existing) {
+      if (!existing.teamName && teamName) existing.teamName = teamName;
+      existing.importedOnly &&= importedOnly;
+      return;
+    }
+    byId.set(ref.id, { ...toTeamPlayer(ref, false), teamName, importedOnly });
+  };
+  const refColumns = 'players(id, first_name, last_name, jersey_number, is_guest_only)';
+
+  const activeTeamIds = Array.from(teamsResult.data.activeAppTeamIds);
+  if (activeTeamIds.length > 0) {
+    const { data, error } = await db
+      .from('player_team_memberships')
+      .select(`team_id, player_id, ${refColumns}`)
+      .in('team_id', activeTeamIds)
+      .eq('is_active', true);
+    if (error) {
+      console.error(`[historical-import] league rosters read failed league=${leagueId}:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    type Row = { team_id?: string | null; players: GuestFlaggedRef | GuestFlaggedRef[] | null };
+    const rows = ((data ?? []) as Row[]).sort((a, b) =>
+      (teamNames.get(a.team_id ?? '') ?? '').localeCompare(teamNames.get(b.team_id ?? '') ?? ''),
+    );
+    for (const row of rows) {
+      const ref = oneRef(row.players);
+      if (ref) add(ref, teamNames.get(row.team_id ?? '') ?? null, false);
+    }
+  }
+
+  const registered = await db
+    .from('league_players')
+    .select(`player_id, ${refColumns}`)
+    .eq('league_id', leagueId);
+  if (registered.error) {
+    console.error(`[historical-import] league players read failed league=${leagueId}:`, registered.error);
+    return serviceError('failed', GENERIC_FAILURE);
+  }
+  for (const row of (registered.data ?? []) as { players: GuestFlaggedRef | GuestFlaggedRef[] | null }[]) {
+    const ref = oneRef(row.players);
+    if (ref) add(ref, null, false);
+  }
+
+  const [imported, linked] = await Promise.all([
+    readPlayerIds(
+      (from, to) =>
+        db
+          .from('historical_player_game_stats')
+          .select('player_id')
+          .eq('league_id', leagueId)
+          .not('player_id', 'is', null)
+          .order('player_id')
+          .range(from, to),
+      `imported league players league=${leagueId}`,
+    ),
+    readPlayerIds(
+      (from, to) =>
+        db.from('player_external_ids').select('player_id').eq('service', service).order('player_id').range(from, to),
+      `linked league players service=${service}`,
+    ),
+  ]);
+  if (!imported.ok) return imported;
+  if (!linked.ok) return linked;
+  const unknown = Array.from(new Set([...imported.data, ...linked.data])).filter((id) => !byId.has(id));
+  for (let i = 0; i < unknown.length; i += ID_CHUNK) {
+    const { data, error } = await db
+      .from('players')
+      .select('id, first_name, last_name, jersey_number, is_guest_only')
+      .in('id', unknown.slice(i, i + ID_CHUNK));
+    if (error) {
+      console.error(`[historical-import] imported league players read failed league=${leagueId}:`, error);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+    for (const ref of (data ?? []) as GuestFlaggedRef[]) add(ref, null, true);
+  }
+  return serviceOk(byId);
+}
+
+function leaguePlayerLabel(player: LeaguePlayer): string {
+  const name = `${player.firstName} ${player.lastName}`.trim();
+  const number = player.jerseyNumber === null ? '' : ` #${player.jerseyNumber}`;
+  const where = player.teamName ?? (player.importedOnly ? 'imported' : null);
+  return `${name}${number}${where ? ` — ${where}` : ''}`;
+}
+
+function byName(a: TeamPlayer, b: TeamPlayer): number {
+  return a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
 }
 
 function teamPlayerLabel(player: TeamPlayer): string {
@@ -1074,7 +1219,7 @@ export async function previewImportPlayers(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ players: ImportPlayerPreview[] }>> {
+): Promise<ServiceResult<{ players: ImportPlayerPreview[]; leaguePlayers: LeaguePlayerOption[] }>> {
   const parsed = previewImportPlayersInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
@@ -1100,12 +1245,12 @@ export async function previewImportPlayers(
   if (!playersResult.ok) return playersResult;
   const lines = firstLines(build);
   const offered = offeredPlayers(build, playersResult.data);
-  const linksResult = await loadEarlierMatches(
-    db,
-    `${batch.source_platform}:${batch.league_id}`,
-    Array.from(lines.keys()),
-  );
+  const service = `${batch.source_platform}:${batch.league_id}`;
+  const linksResult = await loadEarlierMatches(db, service, Array.from(lines.keys()));
   if (!linksResult.ok) return linksResult;
+  const leagueResult = await loadLeaguePlayers(db, input.leagueId, service);
+  if (!leagueResult.ok) return leagueResult;
+  const leaguePlayers = Array.from(leagueResult.data.values()).sort(byName);
 
   const previews = new Map<string, ImportPlayerPreview>();
   for (const line of build.playerLines) {
@@ -1117,8 +1262,16 @@ export async function previewImportPlayers(
     }
     const { players: teamPlayers, teamNames } = offered.get(line.externalPlayerId) ?? { players: [], teamNames: [] };
     const linkedId = linksResult.data.get(line.externalPlayerId);
-    const linked = teamPlayers.find((p) => p.playerId === linkedId);
+    const linked =
+      teamPlayers.find((p) => p.playerId === linkedId) ?? (linkedId ? leagueResult.data.get(linkedId) : undefined);
     const sameName = linked ? null : findSameNamePlayer(line, teamPlayers);
+    const sameNameInLeague =
+      linked || sameName
+        ? null
+        : findSameNamePlayer(
+            line,
+            leaguePlayers.filter((p) => !teamPlayers.some((t) => t.playerId === p.playerId)),
+          );
     previews.set(line.externalPlayerId, {
       externalPlayerId: line.externalPlayerId,
       playerName: line.playerName,
@@ -1131,10 +1284,15 @@ export async function previewImportPlayers(
         ? { playerId: linked.playerId, reason: 'earlier_import' }
         : sameName
           ? { playerId: sameName.playerId, reason: 'same_name' }
-          : null,
+          : sameNameInLeague
+            ? { playerId: sameNameInLeague.playerId, reason: 'same_name_league' }
+            : null,
     });
   }
-  return serviceOk({ players: Array.from(previews.values()) });
+  return serviceOk({
+    players: Array.from(previews.values()),
+    leaguePlayers: leaguePlayers.map((p) => ({ playerId: p.playerId, label: leaguePlayerLabel(p) })),
+  });
 }
 
 interface ResolvedTeam {
@@ -1272,17 +1430,23 @@ export async function commitHistoricalImport(
   const plannedSameTeam = gamePutOnOneTeam(build.gameLines, (key) => targetKey(teamMap.get(key)));
   if (plannedSameTeam) return plannedSameTeam;
   const decisions = new Map(input.reconciliation.map((d) => [d.externalPlayerId, d]));
-  // A match must be one of the players its player's team offers.
+  // A match must be one of the players its player's team offers, or a league player.
   if (input.reconciliation.some((d) => d.action === 'match')) {
     const playersResult = await loadPlayersByTeam(db, input.leagueId, build.sourceTeams, teamMap);
     if (!playersResult.ok) return playersResult;
     const offered = offeredPlayers(build, playersResult.data);
-    const offMatch = input.reconciliation.some(
-      (d) =>
+    const offMatches = input.reconciliation.filter(
+      (d): d is Extract<typeof d, { action: 'match' }> =>
         d.action === 'match' &&
         !(offered.get(d.externalPlayerId)?.players ?? []).some((p) => p.playerId === d.playerId),
     );
-    if (offMatch) return serviceError('invalid', "A matched player isn't on that team.");
+    if (offMatches.length > 0) {
+      const leagueResult = await loadLeaguePlayers(db, input.leagueId, `${batch.source_platform}:${batch.league_id}`);
+      if (!leagueResult.ok) return leagueResult;
+      if (offMatches.some((d) => !leagueResult.data.has(d.playerId))) {
+        return serviceError('invalid', "A matched player isn't in this league.");
+      }
+    }
   }
 
   // Historical teams are created first (reused by name, so a retry makes no

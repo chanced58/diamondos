@@ -1205,6 +1205,7 @@ function SimilarTeamHint(props: {
 const PLAYER_SUGGESTION_REASON_LABELS: Record<PlayerSuggestionReason, string> = {
   earlier_import: 'Matched by an earlier import',
   same_name: 'Same name, check it',
+  same_name_league: 'Same name elsewhere in the league, check it',
 };
 
 function PlayersStep(props: {

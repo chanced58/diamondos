@@ -715,6 +715,79 @@ describe('previewImportPlayers', () => {
     expect(commit.ok).toBe(true);
   });
 
+  describe('league players', () => {
+    const BOB_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const GUEST_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const ref = (id: string, first: string, last: string, jersey: number | null = null, guest = false) => ({
+      id, first_name: first, last_name: last, jersey_number: jersey, is_guest_only: guest,
+    });
+    const bothHistorical = [
+      { sourceTeamKey: 'comets', target: { kind: 'new_historical', name: 'Comets', abbreviation: null }, confirmed: true },
+      { sourceTeamKey: 'rockets', target: { kind: 'new_historical', name: 'Rockets', abbreviation: null }, confirmed: true },
+    ];
+    /** Ada on the Comets' roster, Bob and a guest in league_players, Grace known only through an earlier import. */
+    const leagueWide = (overrides: Results = {}): Results => ({
+      ...leagueResults(),
+      'player_team_memberships.select': {
+        data: [{ team_id: TEAM_ID, player_id: PLAYER_ID, players: ref(PLAYER_ID, 'Ada', 'Lovelace', 5) }],
+      },
+      'league_players.select': {
+        data: [
+          { player_id: PLAYER_ID, players: ref(PLAYER_ID, 'Ada', 'Lovelace', 5) },
+          { player_id: BOB_ID, players: ref(BOB_ID, 'Bob', 'Zane') },
+          { player_id: GUEST_ID, players: ref(GUEST_ID, 'Gus', 'Guest', null, true) },
+        ],
+      },
+      // Only the league-wide read (no team filter) finds Grace.
+      'historical_player_game_stats.select': (call: FakeCall): FakeResult =>
+        'team_id' in call.filters || 'opponent_team_id' in call.filters ? { data: [] } : { data: [{ player_id: GRACE_ID }] },
+      'players.select': { data: [ref(GRACE_ID, 'Grace', 'Hopper')] },
+      ...overrides,
+    });
+    const leaguePlayers = async (results: Results, teamMap?: unknown) => {
+      const result = await run(results, teamMap).promise;
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    };
+
+    it("offers the league's players once each, with where they are now, leaving guest-only players out", async () => {
+      const data = await leaguePlayers(leagueWide());
+      expect(data.leaguePlayers).toEqual([
+        { playerId: GRACE_ID, label: 'Grace Hopper — imported' },
+        { playerId: PLAYER_ID, label: 'Ada Lovelace #5 — Comets' },
+        { playerId: BOB_ID, label: 'Bob Zane' },
+      ]);
+    });
+
+    it('suggests the one same-name league player when the team offers nobody', async () => {
+      const [ada] = (await leaguePlayers(leagueWide(), bothHistorical)).players;
+      expect(ada).toMatchObject({ options: [], suggestion: { playerId: PLAYER_ID, reason: 'same_name_league' } });
+    });
+
+    it("prefers the team's own same-name player to one elsewhere in the league", async () => {
+      const [ada] = (await leaguePlayers(leagueWide())).players;
+      expect(ada.suggestion).toEqual({ playerId: PLAYER_ID, reason: 'same_name' });
+    });
+
+    it('suggests the league player an earlier import linked, outside the team', async () => {
+      const results = leagueWide({
+        'player_external_ids.select': (call: FakeCall): FakeResult =>
+          'external_id' in call.filters
+            ? { data: [{ external_id: 'syn:ada lovelace@comets', player_id: BOB_ID }] }
+            : { data: [] },
+      });
+      const [ada] = (await leaguePlayers(results, bothHistorical)).players;
+      expect(ada.suggestion).toEqual({ playerId: BOB_ID, reason: 'earlier_import' });
+    });
+
+    it('reads the players linked under this import\'s service as league players', async () => {
+      const { promise, calls } = run(leagueWide());
+      await promise;
+      const serviceReads = calls.filter((c) => c.table === 'player_external_ids' && 'service' in c.filters && !('external_id' in c.filters));
+      expect(serviceReads.map((c) => c.filters.service)).toEqual([`home_team:${LEAGUE_ID}`]);
+    });
+  });
+
   it('refuses a team map pointing at a team the league does not offer', async () => {
     const result = await run(leagueResults(), teamMapFor({ kind: 'opponent', opponentTeamId: ROSTER_RECORD_ID })).promise;
     expect(result).toMatchObject({ ok: false, code: 'invalid' });
@@ -922,16 +995,32 @@ describe('commitHistoricalImport', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("refuses a match to a player who isn't offered for that player's team, writing nothing", async () => {
-    const { db, rpc } = importDb(leagueResults());
+  it("accepts a match to a league player outside the player's team, such as one now on a current roster", async () => {
+    const { db, rpcCall } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { data: { playerLines: 2, linkedLines: 1, teamLines: 0 } },
+    });
 
-    // Ada is on the Comets' roster, but Zed's team (a new historical team) offers nobody.
+    // Zed's team (a new historical team) offers nobody of its own; Ada is on the Comets' roster.
     const result = await commitHistoricalImport(db, ACTOR, {
       ...commitInput,
       reconciliation: [{ action: 'match', externalPlayerId: 'syn:zed@rockets', playerId: PLAYER_ID }],
     });
 
-    expect(result).toMatchObject({ ok: false, code: 'invalid', error: "A matched player isn't on that team." });
+    expect(result).toMatchObject({ ok: true });
+    const rows = rpcCall('fn_commit_historical_import')?.p_player_rows as { externalPlayerId: string; playerId: string | null }[];
+    expect(rows.find((r) => r.externalPlayerId === 'syn:zed@rockets')?.playerId).toBe(PLAYER_ID);
+  });
+
+  it("refuses a match to a player who isn't in the league, writing nothing", async () => {
+    const { db, rpc } = importDb(leagueResults());
+
+    const result = await commitHistoricalImport(db, ACTOR, {
+      ...commitInput,
+      reconciliation: [{ action: 'match', externalPlayerId: 'syn:zed@rockets', playerId: OTHER_PLAYER_ID }],
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'invalid', error: "A matched player isn't in this league." });
     expect(rpc).not.toHaveBeenCalled();
   });
 
