@@ -12,13 +12,15 @@ export interface FakeDb {
   db: SupabaseClient;
   tables: Record<string, Row[]>;
   removed: string[][];
+  rpcCalls: Array<[string, Record<string, unknown>]>;
 }
 
 export function promotionFakeDb(
   tables: Record<string, Row[]>,
-  options: { failTable?: string; failRemove?: boolean } = {},
+  options: { failTable?: string; failRemove?: boolean; rpcResult?: { data: unknown; error: { message: string } | null } } = {},
 ): FakeDb {
   const removed: string[][] = [];
+  const rpcCalls: Array<[string, Record<string, unknown>]> = [];
   let nextId = 1;
 
   function query(table: string) {
@@ -66,6 +68,10 @@ export function promotionFakeDb(
 
   const db = {
     from: (table: string) => query(table),
+    rpc: (name: string, args: Record<string, unknown>) => {
+      rpcCalls.push([name, args]);
+      return Promise.resolve(options.rpcResult ?? { data: true, error: null });
+    },
     storage: {
       from: (bucket: string) => ({
         remove: (paths: string[]) => {
@@ -76,5 +82,5 @@ export function promotionFakeDb(
       }),
     },
   };
-  return { db: db as unknown as SupabaseClient, tables, removed };
+  return { db: db as unknown as SupabaseClient, tables, removed, rpcCalls };
 }

@@ -1,5 +1,7 @@
 import {
   isPromotionCurrent,
+  nextPromotionChange,
+  promotionRefreshDelay,
   nextSlideIndex,
   promotionDatesForForm,
   promotionStatus,
@@ -114,5 +116,47 @@ describe('withPromotionBlocks', () => {
 
   it('should put announcements first when the standings lead', () => {
     expect(withPromotionBlocks(['standings', 'recent'])).toEqual(['announcements', 'standings', 'sponsors', 'recent']);
+  });
+});
+
+describe('nextPromotionChange', () => {
+  const now = new Date('2027-05-01T12:00:00.000Z');
+
+  it('should give the earliest start or end still ahead', () => {
+    expect(
+      nextPromotionChange(
+        [
+          { startsAt: '2027-04-01T00:00:00.000Z', endsAt: '2027-06-01T00:00:00.000Z' },
+          { startsAt: '2027-05-03T00:00:00.000Z', endsAt: null },
+          { startsAt: null, endsAt: '2027-05-02T07:00:00.000Z' },
+        ],
+        now,
+      ),
+    ).toBe('2027-05-02T07:00:00.000Z');
+  });
+
+  it('should give null when nothing changes later', () => {
+    expect(nextPromotionChange([{ startsAt: '2027-04-01T00:00:00.000Z', endsAt: '2027-05-01T12:00:00.000Z' }], now)).toBeNull();
+  });
+});
+
+describe('promotionRefreshDelay', () => {
+  const now = new Date('2027-05-01T12:00:00.000Z');
+
+  it('should wait until just after the change', () => {
+    expect(promotionRefreshDelay('2027-05-01T12:10:00.000Z', now)).toBe(10 * 60 * 1000 + 1000);
+  });
+
+  it('should check again within a day for a change further off', () => {
+    expect(promotionRefreshDelay('2027-09-01T00:00:00.000Z', now)).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('should refresh soon for a change already passed', () => {
+    expect(promotionRefreshDelay('2027-05-01T11:00:00.000Z', now)).toBe(1000);
+  });
+
+  it('should not refresh without a change or with a bad time', () => {
+    expect(promotionRefreshDelay(null, now)).toBeNull();
+    expect(promotionRefreshDelay('soon', now)).toBeNull();
   });
 });

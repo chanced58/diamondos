@@ -101,3 +101,15 @@ describe('setLeaguePromotionDisplayInputSchema', () => {
     expect(setLeaguePromotionDisplayInputSchema.safeParse(input).success).toBe(true);
   });
 });
+
+describe('editing an existing item', () => {
+  it('should ask for the version the editor opened', () => {
+    const result = saveLeagueSponsorAdInputSchema.safeParse({ ...ad, id: '22222222-2222-4222-8222-222222222222' });
+    expect(result.success).toBe(false);
+  });
+
+  it('should accept an edit that names its version', () => {
+    const edit = { ...announcement, id: '22222222-2222-4222-8222-222222222222', expectedUpdatedAt: '2027-01-01T00:00:00.123456+00:00' };
+    expect(saveLeagueAnnouncementInputSchema.safeParse(edit).success).toBe(true);
+  });
+});

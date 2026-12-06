@@ -10,6 +10,7 @@ const { resolveLeagueTier } = jest.requireMock('@/lib/league-tier') as { resolve
 
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
 const PHOTO = `${LEAGUE_ID}/ads/0b6c7c8e-1d2f-4a3b-9c4d-5e6f7a8b9c0d.png`;
+const VERSION = '2027-01-01T00:00:00.123456+00:00';
 const id = (n: number) => `bbbbbbbb-bbbb-4bbb-8bbb-${String(n).padStart(12, '0')}`;
 
 const input = (overrides: Record<string, unknown> = {}) => ({
@@ -25,7 +26,7 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 const row = (n: number, overrides: Row = {}): Row => ({
   id: id(n), league_id: LEAGUE_ID, sponsor_name: `S${n}`, image_path: `${LEAGUE_ID}/ads/${n}.png`, link_url: null,
-  starts_at: null, ends_at: null, time_zone: 'UTC', sort_order: n, ...overrides,
+  starts_at: null, ends_at: null, time_zone: 'UTC', sort_order: n, updated_at: VERSION, ...overrides,
 });
 
 beforeEach(() => {
@@ -73,10 +74,25 @@ describe('saveLeagueSponsorAd', () => {
 
   it('should update an ad and remove the replaced photo', async () => {
     const fake = promotionFakeDb({ league_sponsor_ads: [row(2)] });
-    const result = await saveLeagueSponsorAd(fake.db, 'actor', input({ id: id(2), startsOn: null, endsOn: null }));
+    const result = await saveLeagueSponsorAd(fake.db, 'actor', input({ id: id(2), expectedUpdatedAt: VERSION, startsOn: null, endsOn: null }));
     expect(result).toEqual({ ok: true, data: { id: id(2) } });
     expect(fake.tables.league_sponsor_ads[0]).toMatchObject({ image_path: PHOTO, starts_at: null, ends_at: null, sort_order: 2 });
     expect(fake.removed).toEqual([[`${LEAGUE_ID}/ads/2.png`]]);
+  });
+});
+
+describe('saveLeagueSponsorAd with a stale version', () => {
+  it("should not point the ad back at a photo another admin replaced, nor delete the replacement", async () => {
+    // Admin one replaced photo 2.png with PHOTO; admin two still has the form open on the old version.
+    const fake = promotionFakeDb({ league_sponsor_ads: [row(2, { image_path: PHOTO, updated_at: '2027-01-02T00:00:00+00:00' })] });
+    const result = await saveLeagueSponsorAd(
+      fake.db,
+      'actor',
+      input({ id: id(2), expectedUpdatedAt: VERSION, imagePath: `${LEAGUE_ID}/ads/2.png`, sponsorName: 'Renamed' }),
+    );
+    expect(result).toMatchObject({ ok: false, code: 'conflict' });
+    expect(fake.tables.league_sponsor_ads[0]).toMatchObject({ image_path: PHOTO, sponsor_name: 'S2' });
+    expect(fake.removed).toEqual([]);
   });
 });
 
@@ -90,10 +106,11 @@ describe('deleteLeagueSponsorAd', () => {
 });
 
 describe('moveLeagueSponsorAd', () => {
-  it('should move an ad down', async () => {
+  it('should move an ad through the locking database function', async () => {
     const fake = promotionFakeDb({ league_sponsor_ads: [row(0), row(1), row(2)] });
     await moveLeagueSponsorAd(fake.db, 'actor', { leagueId: LEAGUE_ID, id: id(0), direction: 'down' });
-    const order = [...fake.tables.league_sponsor_ads].sort((a, b) => Number(a.sort_order) - Number(b.sort_order)).map((r) => r.id);
-    expect(order).toEqual([id(1), id(0), id(2)]);
+    expect(fake.rpcCalls).toEqual([
+      ['move_league_promotion', { p_kind: 'sponsorAds', p_league_id: LEAGUE_ID, p_id: id(0), p_direction: 'down' }],
+    ]);
   });
 });

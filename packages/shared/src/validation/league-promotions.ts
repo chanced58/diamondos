@@ -50,6 +50,9 @@ function isCalendarDate(value: string): boolean {
 const dateSchema = z.string().refine(isCalendarDate, 'Enter a real date.').nullable();
 const timeZoneSchema = z.string().min(1).max(64).refine(isValidTimeZone, 'Unknown time zone.');
 const leagueIdSchema = z.string().uuid();
+/** The row's `updated_at` when the editor opened it: an edit of a row changed since is refused. */
+const expectedUpdatedAtSchema = z.string().min(1).max(64).optional();
+const EDIT_VERSION_MESSAGE = 'Reload the page and try the edit again.';
 
 export const leaguePromotionsInputSchema = z.object({ leagueId: leagueIdSchema });
 
@@ -62,7 +65,8 @@ export const saveLeagueAnnouncementInputSchema = z.object({
   linkUrl: linkUrlSchema,
   endsOn: dateSchema,
   timeZone: timeZoneSchema,
-});
+  expectedUpdatedAt: expectedUpdatedAtSchema,
+}).refine((item) => !item.id || Boolean(item.expectedUpdatedAt), { message: EDIT_VERSION_MESSAGE, path: ['expectedUpdatedAt'] });
 export type SaveLeagueAnnouncementInput = z.input<typeof saveLeagueAnnouncementInputSchema>;
 
 export const saveLeagueSponsorAdInputSchema = z
@@ -75,11 +79,13 @@ export const saveLeagueSponsorAdInputSchema = z
     startsOn: dateSchema,
     endsOn: dateSchema,
     timeZone: timeZoneSchema,
+    expectedUpdatedAt: expectedUpdatedAtSchema,
   })
   .refine((ad) => !ad.startsOn || !ad.endsOn || ad.endsOn >= ad.startsOn, {
     message: "The end date can't be before the start date.",
     path: ['endsOn'],
-  });
+  })
+  .refine((ad) => !ad.id || Boolean(ad.expectedUpdatedAt), { message: EDIT_VERSION_MESSAGE, path: ['expectedUpdatedAt'] });
 export type SaveLeagueSponsorAdInput = z.input<typeof saveLeagueSponsorAdInputSchema>;
 
 export const leaguePromotionItemInputSchema = z.object({ leagueId: leagueIdSchema, id: z.string().uuid() });

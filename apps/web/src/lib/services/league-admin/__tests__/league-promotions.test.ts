@@ -108,12 +108,12 @@ describe('listLeaguePromotions', () => {
   const tables = () => ({
     leagues: [{ id: LEAGUE_ID, announcements_display: 'slideshow', sponsor_ads_display: 'hidden' }],
     league_announcements: [
-      { id: ITEM_ID, league_id: LEAGUE_ID, title: 'T', body: 'B', image_path: null, link_url: null, ends_at: null, time_zone: 'UTC', sort_order: 0 },
+      { id: ITEM_ID, league_id: LEAGUE_ID, title: 'T', body: 'B', image_path: null, link_url: null, ends_at: null, time_zone: 'UTC', sort_order: 0, updated_at: 'v1' },
     ],
     league_sponsor_ads: [
       {
         id: 'ad-1', league_id: LEAGUE_ID, sponsor_name: 'Joe', image_path: `${LEAGUE_ID}/ads/a.png`, link_url: null,
-        starts_at: null, ends_at: '2020-01-01T00:00:00.000Z', time_zone: 'UTC', sort_order: 0,
+        starts_at: null, ends_at: '2020-01-01T00:00:00.000Z', time_zone: 'UTC', sort_order: 0, updated_at: 'v2',
       },
     ],
   });
@@ -128,13 +128,13 @@ describe('listLeaguePromotions', () => {
         announcementsDisplay: 'slideshow',
         sponsorAdsDisplay: 'hidden',
         announcements: [
-          { id: ITEM_ID, title: 'T', body: 'B', imagePath: null, imageUrl: null, linkUrl: null, endsAt: null, timeZone: 'UTC', sortOrder: 0 },
+          { id: ITEM_ID, title: 'T', body: 'B', imagePath: null, imageUrl: null, linkUrl: null, endsAt: null, timeZone: 'UTC', sortOrder: 0, updatedAt: 'v1' },
         ],
         sponsorAds: [
           {
             id: 'ad-1', sponsorName: 'Joe', imagePath: `${LEAGUE_ID}/ads/a.png`,
             imageUrl: `https://cdn.test/league-media/${LEAGUE_ID}/ads/a.png`, linkUrl: null,
-            startsAt: null, endsAt: '2020-01-01T00:00:00.000Z', timeZone: 'UTC', sortOrder: 0,
+            startsAt: null, endsAt: '2020-01-01T00:00:00.000Z', timeZone: 'UTC', sortOrder: 0, updatedAt: 'v2',
           },
         ],
       },

@@ -7,8 +7,7 @@ import {
   ownsMediaPath,
   promotionFailed,
   readOrderedItems,
-  readOwnItem,
-  removeLeagueMedia,
+  updatePromotionItem,
 } from './league-promotions';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
@@ -44,14 +43,14 @@ export async function saveLeagueAnnouncement(
   };
 
   if (input.id) {
-    const existing = await readOwnItem(db, TABLE, leagueId, input.id);
-    if ('error' in existing) return promotionFailed('saveLeagueAnnouncement', leagueId, actorUserId, existing.error);
-    if (!existing.row) return serviceError('not_found', NOT_FOUND);
-    const { error } = await db.from(TABLE).update(fields).eq('id', input.id).eq('league_id', leagueId);
-    if (error) return promotionFailed('saveLeagueAnnouncement', leagueId, actorUserId, error);
-    const oldPhoto = existing.row.image_path;
-    if (oldPhoto && oldPhoto !== input.imagePath) await removeLeagueMedia(db, [oldPhoto], { leagueId, actorUserId });
-    return serviceOk({ id: input.id });
+    return updatePromotionItem(
+      db,
+      actorUserId,
+      TABLE,
+      { leagueId, id: input.id, expectedUpdatedAt: input.expectedUpdatedAt ?? '', imagePath: input.imagePath },
+      fields,
+      NOT_FOUND,
+    );
   }
 
   const read = await readOrderedItems(db, TABLE, leagueId);
@@ -74,5 +73,5 @@ export function deleteLeagueAnnouncement(db: SupabaseClient, actorUserId: string
 }
 
 export function moveLeagueAnnouncement(db: SupabaseClient, actorUserId: string, rawInput: unknown): Promise<ServiceResult<{ id: string }>> {
-  return movePromotionItem(db, actorUserId, rawInput, TABLE, NOT_FOUND);
+  return movePromotionItem(db, actorUserId, rawInput, 'announcements', NOT_FOUND);
 }

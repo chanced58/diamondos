@@ -13,6 +13,7 @@ const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_LEAGUE = '22222222-2222-4222-8222-222222222222';
 const PHOTO = `${LEAGUE_ID}/announcements/0b6c7c8e-1d2f-4a3b-9c4d-5e6f7a8b9c0d.png`;
 const NEW_PHOTO = `${LEAGUE_ID}/announcements/1b6c7c8e-1d2f-4a3b-9c4d-5e6f7a8b9c0d.webp`;
+const VERSION = '2027-01-01T00:00:00.123456+00:00';
 const id = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`;
 
 const input = (overrides: Record<string, unknown> = {}) => ({
@@ -28,7 +29,7 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 const row = (n: number, overrides: Row = {}): Row => ({
   id: id(n), league_id: LEAGUE_ID, title: `A${n}`, body: '', image_path: null, link_url: null,
-  ends_at: null, time_zone: 'UTC', sort_order: n, ...overrides,
+  ends_at: null, time_zone: 'UTC', sort_order: n, updated_at: VERSION, ...overrides,
 });
 
 beforeEach(() => {
@@ -82,7 +83,7 @@ describe('saveLeagueAnnouncement', () => {
 
   it('should remove the old photo after replacing it', async () => {
     const fake = promotionFakeDb({ league_announcements: [row(1, { image_path: PHOTO })] });
-    const result = await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), imagePath: NEW_PHOTO }));
+    const result = await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), expectedUpdatedAt: VERSION, imagePath: NEW_PHOTO }));
     expect(result).toEqual({ ok: true, data: { id: id(1) } });
     expect(fake.tables.league_announcements[0]).toMatchObject({ image_path: NEW_PHOTO, title: 'Registration opens', sort_order: 1 });
     expect(fake.removed).toEqual([[PHOTO]]);
@@ -90,13 +91,49 @@ describe('saveLeagueAnnouncement', () => {
 
   it('should keep the photo when an edit leaves it', async () => {
     const fake = promotionFakeDb({ league_announcements: [row(1, { image_path: PHOTO })] });
-    await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), imagePath: PHOTO }));
+    await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), expectedUpdatedAt: VERSION, imagePath: PHOTO }));
+    expect(fake.removed).toEqual([]);
+  });
+
+  it('should refuse an edit of a version changed since it was opened, keeping both photos', async () => {
+    const fake = promotionFakeDb({ league_announcements: [row(1, { image_path: NEW_PHOTO, updated_at: '2027-01-02T00:00:00+00:00' })] });
+    const result = await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), expectedUpdatedAt: VERSION, imagePath: PHOTO }));
+    expect(result).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'Someone else changed this since you opened it. Reload the page and try again.',
+    });
+    expect(fake.tables.league_announcements[0].image_path).toBe(NEW_PHOTO);
+    expect(fake.removed).toEqual([]);
+  });
+
+  it('should refuse when the row changes between the read and the write', async () => {
+    const fake = promotionFakeDb({ league_announcements: [row(1, { image_path: PHOTO })] });
+    const realFrom = fake.db.from.bind(fake.db);
+    let reads = 0;
+    (fake.db as unknown as { from: (t: string) => unknown }).from = (table: string) => {
+      const builder = realFrom(table) as unknown as Record<string, unknown>;
+      const maybeSingle = builder.maybeSingle as () => Promise<unknown>;
+      builder.maybeSingle = () => {
+        reads += 1;
+        // Another admin saves right after this read.
+        return maybeSingle().then((value) => {
+          fake.tables.league_announcements[0].updated_at = '2027-01-03T00:00:00+00:00';
+          return value;
+        });
+      };
+      return builder;
+    };
+    const result = await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), expectedUpdatedAt: VERSION, imagePath: NEW_PHOTO }));
+    expect(reads).toBe(1);
+    expect(result).toMatchObject({ ok: false, code: 'conflict' });
+    expect(fake.tables.league_announcements[0].image_path).toBe(PHOTO);
     expect(fake.removed).toEqual([]);
   });
 
   it("should answer not found for another league's announcement", async () => {
     const fake = promotionFakeDb({ league_announcements: [row(1, { league_id: OTHER_LEAGUE })] });
-    const result = await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1) }));
+    const result = await saveLeagueAnnouncement(fake.db, 'actor', input({ id: id(1), expectedUpdatedAt: VERSION }));
     expect(result).toMatchObject({ ok: false, code: 'not_found' });
     expect(fake.tables.league_announcements[0].title).toBe('A1');
   });
@@ -132,24 +169,24 @@ describe('deleteLeagueAnnouncement', () => {
 });
 
 describe('moveLeagueAnnouncement', () => {
-  it('should move an announcement up by renumbering the list', async () => {
+  it('should move an announcement through the locking database function', async () => {
     const fake = promotionFakeDb({ league_announcements: [row(0), row(3), row(7)] });
     const result = await moveLeagueAnnouncement(fake.db, 'actor', { leagueId: LEAGUE_ID, id: id(7), direction: 'up' });
     expect(result).toEqual({ ok: true, data: { id: id(7) } });
-    const order = [...fake.tables.league_announcements].sort((a, b) => Number(a.sort_order) - Number(b.sort_order)).map((r) => r.id);
-    expect(order).toEqual([id(0), id(7), id(3)]);
+    expect(fake.rpcCalls).toEqual([
+      ['move_league_promotion', { p_kind: 'announcements', p_league_id: LEAGUE_ID, p_id: id(7), p_direction: 'up' }],
+    ]);
   });
 
-  it('should leave the first one where it is when moved up', async () => {
-    const fake = promotionFakeDb({ league_announcements: [row(0), row(1)] });
-    const result = await moveLeagueAnnouncement(fake.db, 'actor', { leagueId: LEAGUE_ID, id: id(0), direction: 'up' });
-    expect(result).toEqual({ ok: true, data: { id: id(0) } });
-    expect(fake.tables.league_announcements.map((r) => r.sort_order)).toEqual([0, 1]);
-  });
-
-  it('should answer not found for an unknown announcement', async () => {
-    const fake = promotionFakeDb({ league_announcements: [row(0)] });
+  it('should answer not found when the league has no such announcement', async () => {
+    const fake = promotionFakeDb({ league_announcements: [row(0)] }, { rpcResult: { data: false, error: null } });
     const result = await moveLeagueAnnouncement(fake.db, 'actor', { leagueId: LEAGUE_ID, id: id(9), direction: 'down' });
     expect(result).toMatchObject({ ok: false, code: 'not_found' });
+  });
+
+  it('should answer failed when the move fails', async () => {
+    const fake = promotionFakeDb({ league_announcements: [row(0)] }, { rpcResult: { data: null, error: { message: 'boom' } } });
+    const result = await moveLeagueAnnouncement(fake.db, 'actor', { leagueId: LEAGUE_ID, id: id(0), direction: 'down' });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
   });
 });

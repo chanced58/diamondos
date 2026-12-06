@@ -73,3 +73,34 @@ export function withPromotionBlocks(sectionIds: readonly string[]): string[] {
   ids.splice(sponsorsAfter + 1, 0, 'sponsors');
   return ids;
 }
+
+/** A page left open checks again at least this often, however far off the next change is. */
+const MAX_REFRESH_DELAY_MS = 24 * 60 * 60 * 1000;
+/** Refresh a moment after the change, so the server sees it as passed. */
+const REFRESH_SLACK_MS = 1000;
+
+/** The earliest start or end still ahead of `now` among the items, or null when nothing changes later. */
+export function nextPromotionChange(items: readonly PromotionInstants[], now: Date): string | null {
+  const ms = now.getTime();
+  let next: number | null = null;
+  for (const item of items) {
+    for (const instant of [item.startsAt, item.endsAt]) {
+      if (!instant) continue;
+      const at = new Date(instant).getTime();
+      if (at > ms && (next === null || at < next)) next = at;
+    }
+  }
+  return next === null ? null : new Date(next).toISOString();
+}
+
+/**
+ * How long an open league home waits before reloading its announcements and
+ * sponsor ads: until just after the next change (an ad starting or ending),
+ * at most a day. Null when nothing changes or the time is unreadable.
+ */
+export function promotionRefreshDelay(changeAt: string | null | undefined, now: Date): number | null {
+  if (!changeAt) return null;
+  const at = Date.parse(changeAt);
+  if (Number.isNaN(at)) return null;
+  return Math.min(Math.max(at - now.getTime(), 0) + REFRESH_SLACK_MS, MAX_REFRESH_DELAY_MS);
+}

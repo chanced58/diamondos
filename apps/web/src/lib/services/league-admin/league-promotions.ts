@@ -22,6 +22,7 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
 const ADMIN_ONLY = 'Only league admins can manage announcements and sponsor ads.';
 export const PLAN_REQUIRED = 'Announcements and sponsor ads need a plan with league management.';
 const FAILED = 'Something went wrong. Please try again.';
+export const STALE_EDIT = 'Someone else changed this since you opened it. Reload the page and try again.';
 
 export type PromotionTable = 'league_announcements' | 'league_sponsor_ads';
 
@@ -35,6 +36,8 @@ export interface AdminAnnouncement {
   endsAt: string | null;
   timeZone: string;
   sortOrder: number;
+  /** The row's version: an edit sends it back and is refused when the row changed since. */
+  updatedAt: string;
 }
 
 export interface AdminSponsorAd {
@@ -47,6 +50,7 @@ export interface AdminSponsorAd {
   endsAt: string | null;
   timeZone: string;
   sortOrder: number;
+  updatedAt: string;
 }
 
 export interface LeaguePromotionsAdminView {
@@ -142,10 +146,52 @@ export async function readOwnItem(
   table: PromotionTable,
   leagueId: string,
   id: string,
-): Promise<{ row: { id: string; image_path: string | null } | null } | { error: unknown }> {
-  const { data, error } = await db.from(table).select('id, image_path').eq('id', id).eq('league_id', leagueId).maybeSingle();
+): Promise<{ row: OwnItem | null } | { error: unknown }> {
+  const { data, error } = await db.from(table).select('id, image_path, updated_at').eq('id', id).eq('league_id', leagueId).maybeSingle();
   if (error) return { error };
-  return { row: (data as { id: string; image_path: string | null } | null) ?? null };
+  return { row: (data as OwnItem | null) ?? null };
+}
+
+interface OwnItem {
+  id: string;
+  image_path: string | null;
+  updated_at: string;
+}
+
+/**
+ * Saves an edit of one of the league's items, only if the row is still the
+ * version the editor opened (`expectedUpdatedAt`), then removes the photo it
+ * replaced. A stale edit is refused before anything changes, so it can neither
+ * point the item back at a photo already removed nor remove the newer one.
+ */
+export async function updatePromotionItem(
+  db: SupabaseClient,
+  actorUserId: string,
+  table: PromotionTable,
+  target: { leagueId: string; id: string; expectedUpdatedAt: string; imagePath: string | null },
+  fields: Record<string, unknown>,
+  notFoundMessage: string,
+): Promise<ServiceResult<{ id: string }>> {
+  const { leagueId, id, expectedUpdatedAt, imagePath } = target;
+  const existing = await readOwnItem(db, table, leagueId, id);
+  if ('error' in existing) return promotionFailed(`update ${table}`, leagueId, actorUserId, existing.error);
+  if (!existing.row) return serviceError('not_found', notFoundMessage);
+  if (existing.row.updated_at !== expectedUpdatedAt) return serviceError('conflict', STALE_EDIT);
+
+  const { data, error } = await db
+    .from(table)
+    .update(fields)
+    .eq('id', id)
+    .eq('league_id', leagueId)
+    .eq('updated_at', expectedUpdatedAt)
+    .select('id');
+  if (error) return promotionFailed(`update ${table}`, leagueId, actorUserId, error);
+  // Changed between the read and the write: nothing was written.
+  if (!data || (data as unknown[]).length === 0) return serviceError('conflict', STALE_EDIT);
+
+  const oldPhoto = existing.row.image_path;
+  if (oldPhoto && oldPhoto !== imagePath) await removeLeagueMedia(db, [oldPhoto], { leagueId, actorUserId });
+  return serviceOk({ id });
 }
 
 /** Deletes one of the league's items and then its photo. */
@@ -174,12 +220,16 @@ export async function deletePromotionItem(
   return serviceOk({ id });
 }
 
-/** Moves one of the league's items up or down, renumbering the list 0..n-1. At either end it stays put. */
+/**
+ * Moves one of the league's items up or down. The database function renumbers
+ * the list in one transaction under a per-league, per-kind lock, so concurrent
+ * moves never leave two items in one position; at either end it stays put.
+ */
 export async function movePromotionItem(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-  table: PromotionTable,
+  kind: PromotionKind,
   notFoundMessage: string,
 ): Promise<ServiceResult<{ id: string }>> {
   const parsed = moveLeaguePromotionInputSchema.safeParse(rawInput);
@@ -189,20 +239,14 @@ export async function movePromotionItem(
   const access = await authorizePromotionWrite(db, actorUserId, leagueId);
   if (!access.ok) return access;
 
-  const read = await readOrderedItems(db, table, leagueId);
-  if ('error' in read) return promotionFailed(`move ${table}`, leagueId, actorUserId, read.error);
-  const ids = read.rows.map((row) => row.id);
-  const from = ids.indexOf(id);
-  if (from < 0) return serviceError('not_found', notFoundMessage);
-  const to = direction === 'up' ? from - 1 : from + 1;
-  if (to >= 0 && to < ids.length) [ids[from], ids[to]] = [ids[to], ids[from]];
-
-  const current = new Map(read.rows.map((row) => [row.id, row.sort_order]));
-  for (const [index, rowId] of ids.entries()) {
-    if (current.get(rowId) === index) continue;
-    const { error } = await db.from(table).update({ sort_order: index }).eq('id', rowId).eq('league_id', leagueId);
-    if (error) return promotionFailed(`move ${table}`, leagueId, actorUserId, error);
-  }
+  const { data, error } = await db.rpc('move_league_promotion', {
+    p_kind: kind,
+    p_league_id: leagueId,
+    p_id: id,
+    p_direction: direction,
+  });
+  if (error) return promotionFailed(`move ${kind}`, leagueId, actorUserId, error);
+  if (data !== true) return serviceError('not_found', notFoundMessage);
   return serviceOk({ id });
 }
 
@@ -228,13 +272,13 @@ export async function listLeaguePromotions(
     db.from('leagues').select('announcements_display, sponsor_ads_display').eq('id', leagueId).maybeSingle(),
     db
       .from('league_announcements')
-      .select('id, title, body, image_path, link_url, ends_at, time_zone, sort_order')
+      .select('id, title, body, image_path, link_url, ends_at, time_zone, sort_order, updated_at')
       .eq('league_id', leagueId)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
     db
       .from('league_sponsor_ads')
-      .select('id, sponsor_name, image_path, link_url, starts_at, ends_at, time_zone, sort_order')
+      .select('id, sponsor_name, image_path, link_url, starts_at, ends_at, time_zone, sort_order, updated_at')
       .eq('league_id', leagueId)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
@@ -253,6 +297,7 @@ export async function listLeaguePromotions(
     endsAt: (row.ends_at as string | null) ?? null,
     timeZone: row.time_zone as string,
     sortOrder: row.sort_order as number,
+    updatedAt: row.updated_at as string,
   }));
   const sponsorAds = ((adRead.data ?? []) as Array<Record<string, unknown>>).map((row) => ({
     id: row.id as string,
@@ -264,6 +309,7 @@ export async function listLeaguePromotions(
     endsAt: (row.ends_at as string | null) ?? null,
     timeZone: row.time_zone as string,
     sortOrder: row.sort_order as number,
+    updatedAt: row.updated_at as string,
   }));
 
   return serviceOk({

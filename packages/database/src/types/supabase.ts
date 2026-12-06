@@ -6506,6 +6506,10 @@ export type Database = {
         Args: { p_external_id: string; p_service: string }
         Returns: string
       }
+      move_league_promotion: {
+        Args: { p_direction: string; p_id: string; p_kind: string; p_league_id: string }
+        Returns: boolean
+      }
       move_league_to_organization: {
         Args: { p_league_id: string; p_organization_id?: string }
         Returns: string

@@ -40,7 +40,7 @@ export function AnnouncementForm({
     try {
       const message = await saveLeagueAnnouncementAction({
         leagueId,
-        ...(item ? { id: item.id } : {}),
+        ...(item ? { id: item.id, expectedUpdatedAt: item.updatedAt } : {}),
         title,
         body,
         imagePath: photo?.path ?? null,

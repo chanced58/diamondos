@@ -39,14 +39,14 @@ function view(overrides: Partial<LeaguePromotionsAdminView> = {}): LeaguePromoti
     announcements: [
       {
         id: ANN_ID, title: 'Registration opens', body: 'Sign up', imagePath: null, imageUrl: null,
-        linkUrl: null, endsAt: '2020-01-01T00:00:00.000Z', timeZone: 'UTC', sortOrder: 0,
+        linkUrl: null, endsAt: '2020-01-01T00:00:00.000Z', timeZone: 'UTC', sortOrder: 0, updatedAt: 'ann-v1',
       },
     ],
     sponsorAds: [
       {
         id: AD_ID, sponsorName: "Joe's Pizza", imagePath: `${L}/ads/a.png`, imageUrl: 'https://cdn.test/a.png',
         linkUrl: 'https://joes.test', startsAt: '2026-04-01T07:00:00.000Z', endsAt: '2099-07-01T07:00:00.000Z',
-        timeZone: 'America/Los_Angeles', sortOrder: 0,
+        timeZone: 'America/Los_Angeles', sortOrder: 0, updatedAt: 'ad-v1',
       },
     ],
     ...overrides,
@@ -92,6 +92,7 @@ describe('LeaguePromotionsManager', () => {
         startsOn: '2026-04-01',
         endsOn: '2099-06-30',
         timeZone: 'America/Los_Angeles',
+        expectedUpdatedAt: 'ad-v1',
       }),
     );
   });

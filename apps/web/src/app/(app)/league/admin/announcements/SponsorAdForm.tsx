@@ -42,7 +42,7 @@ export function SponsorAdForm({
     try {
       const message = await saveLeagueSponsorAdAction({
         leagueId,
-        ...(item ? { id: item.id } : {}),
+        ...(item ? { id: item.id, expectedUpdatedAt: item.updatedAt } : {}),
         sponsorName,
         imagePath: photo.path,
         linkUrl: linkUrl.trim() === '' ? null : linkUrl,

@@ -164,6 +164,8 @@ export const leagueHomeResponseSchema = z.object({
    */
   announcements: promotionBlockSchema(leagueHomeAnnouncementSchema).optional(),
   sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
+  /** When an announcement or ad next starts or ends: reload the league home then. Absent when nothing changes. */
+  promotionsChangeAt: z.string().optional(),
 });
 export type LeagueHomeResponse = z.infer<typeof leagueHomeResponseSchema>;
 
