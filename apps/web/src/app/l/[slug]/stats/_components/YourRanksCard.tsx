@@ -12,7 +12,6 @@ export function YourRanksCard({
   players,
   tab,
   ranks,
-  mins,
   selectedId,
   onSelect,
   onShowInTable,
@@ -23,7 +22,6 @@ export function YourRanksCard({
   players: StatsPlayer[];
   tab: StatsTab;
   ranks: { batting: RankTable; pitching: RankTable } | null;
-  mins: { paMin: number; ipOutsMin: number };
   selectedId: string | null;
   onSelect: (playerId: string) => void;
   /** Reveal and scroll to a table row (the parent clears filters that hide it). */
@@ -90,7 +88,7 @@ export function YourRanksCard({
         </p>
       ) : (
         <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {cardItems(player, tab, ranks ? ranks[tab] : null, mins).map((item) => (
+          {cardItems(player, tab, ranks ? ranks[tab] : null).map((item) => (
             <StatTile key={item.label} item={item} teamName={player.teamName} />
           ))}
         </ul>

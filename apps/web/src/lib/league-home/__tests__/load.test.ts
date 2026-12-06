@@ -41,8 +41,8 @@ describe('league-home load helpers', () => {
 
   it('masks names for public viewers and excludes opted-out players', () => {
     const snap = [
-      { player_id: 'p1', first_name: 'Alex', last_name: 'Ramirez', public_opt_out: false, team_id: 'reds', team_name: 'Reds', stats: { avg: 0.35 }, plate_appearances: 30, innings_pitched_outs: 0 },
-      { player_id: 'p2', first_name: 'Sam', last_name: 'Lee', public_opt_out: true, team_id: 'jays', team_name: 'Jays', stats: { avg: 0.4 }, plate_appearances: 30, innings_pitched_outs: 0 },
+      { player_id: 'p1', first_name: 'Alex', last_name: 'Ramirez', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { avg: 0.35 }, plate_appearances: 30, innings_pitched_outs: 0 },
+      { player_id: 'p2', first_name: 'Sam', last_name: 'Lee', public_opt_out: true, team_id: 'jays', opponent_team_id: null, team_name: 'Jays', stats: { avg: 0.4 }, plate_appearances: 30, innings_pitched_outs: 0 },
     ];
     const rows = toLeaderRows(snap, 'avg', false, noMins);
     expect(rows).toHaveLength(1);
@@ -51,7 +51,7 @@ describe('league-home load helpers', () => {
 
   it('shows full names to authed members and keeps opted-out players', () => {
     const snap = [
-      { player_id: 'p2', first_name: 'Sam', last_name: 'Lee', public_opt_out: true, team_id: 'jays', team_name: 'Jays', stats: { avg: 0.4 }, plate_appearances: 30, innings_pitched_outs: 0 },
+      { player_id: 'p2', first_name: 'Sam', last_name: 'Lee', public_opt_out: true, team_id: 'jays', opponent_team_id: null, team_name: 'Jays', stats: { avg: 0.4 }, plate_appearances: 30, innings_pitched_outs: 0 },
     ];
     const rows = toLeaderRows(snap, 'avg', true, noMins);
     expect(rows[0].name).toBe('Sam Lee');
@@ -59,7 +59,7 @@ describe('league-home load helpers', () => {
 
   it('reads the ip qualifier from innings_pitched_outs for pitching stats', () => {
     const snap = [
-      { player_id: 'p3', first_name: 'Pat', last_name: 'Kim', public_opt_out: false, team_id: 'reds', team_name: 'Reds', stats: { era: 2.5 }, plate_appearances: 0, innings_pitched_outs: 21 },
+      { player_id: 'p3', first_name: 'Pat', last_name: 'Kim', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { era: 2.5 }, plate_appearances: 0, innings_pitched_outs: 21 },
     ];
     const rows = toLeaderRows(snap, 'era', true, noMins);
     expect(rows[0].qualifierValue).toBe(21);
@@ -68,7 +68,7 @@ describe('league-home load helpers', () => {
 
   it('toLeaderRows sets activity from innings_pitched_outs for pitching stats and plate_appearances otherwise', () => {
     const snap = [
-      { player_id: 'p4', first_name: 'Lee', last_name: 'Cho', public_opt_out: false, team_id: 'reds', team_name: 'Reds', stats: { era: 2.5, strikeoutsP: 4, homeRuns: 2 }, plate_appearances: 40, innings_pitched_outs: 21 },
+      { player_id: 'p4', first_name: 'Lee', last_name: 'Cho', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { era: 2.5, strikeoutsP: 4, homeRuns: 2 }, plate_appearances: 40, innings_pitched_outs: 21 },
     ];
     expect(toLeaderRows(snap, 'era', true, noMins)[0].activity).toBe(21);
     expect(toLeaderRows(snap, 'strikeoutsP', true, noMins)[0].activity).toBe(21);

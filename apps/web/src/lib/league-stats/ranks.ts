@@ -12,6 +12,9 @@ export interface StatsPlayer {
   teamName: string;
   pa: number;
   ipOuts: number;
+  /** This player's own qualifying minimums for rate stats (see `qualifierBasisFor`). */
+  paMin: number;
+  ipOutsMin: number;
   stats: unknown;
   mine: boolean;
   ourTeam: boolean;
@@ -41,14 +44,14 @@ function columnValue(p: StatsPlayer, col: SortColumnSpec): number {
 /**
  * Rank every player in every column, league-wide and within their own team.
  * Every player gets a cell for every column; ineligible ones have null ranks.
+ * Rate stats rank only players at or over their own `paMin` / `ipOutsMin`.
  */
 export function computeRankTable(
   players: StatsPlayer[],
   columns: SortColumnSpec[],
   group: 'batting' | 'pitching',
-  mins: { paMin: number; ipOutsMin: number },
 ): RankTable {
-  const min = group === 'batting' ? mins.paMin : mins.ipOutsMin;
+  const minOf = (p: StatsPlayer) => (group === 'batting' ? p.paMin : p.ipOutsMin);
   const activityOf = (p: StatsPlayer) => (group === 'batting' ? p.pa : p.ipOuts);
 
   const byTeam = new Map<string, StatsPlayer[]>();
@@ -67,10 +70,11 @@ export function computeRankTable(
       teamId: p.teamId,
       value: columnValue(p, col),
       qualifierValue: activityOf(p),
+      qualifierMin: minOf(p),
       activity: activityOf(p),
     });
     const rankMap = (ps: StatsPlayer[]) => {
-      const ranked = rankLeaderRows(ps.map(toRow), stat, min);
+      const ranked = rankLeaderRows(ps.map(toRow), stat, 0);
       return { ranks: new Map(ranked.map((r) => [r.id, r.rank])), count: ranked.length };
     };
 

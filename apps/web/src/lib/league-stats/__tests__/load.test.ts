@@ -76,6 +76,41 @@ describe('assembleLeagueStats', () => {
     }
   });
 
+  it("gives each player a bar from their own team's games", () => {
+    const standings = [
+      { ...standing('reds', 'Reds', 0.6), wins: 10, losses: 4 }, // 14 games
+      { ...standing('jays', 'Jays', 0.4), wins: 5, losses: 5 }, // 10 games
+    ];
+    const playerSnap = [
+      player({ player_id: 'r1', team_id: 'reds', plate_appearances: 11, innings_pitched_outs: 12 }),
+      player({ player_id: 'j1', team_id: 'jays', team_name: 'Jays', plate_appearances: 11 }),
+      ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id, i) =>
+        player({ player_id: id, plate_appearances: 2 + (i % 3) }),
+      ),
+    ];
+    const result = assembleLeagueStats(base({ standings, playerSnap }));
+    const r1 = result.players.find((p) => p.playerId === 'r1')!;
+    const j1 = result.players.find((p) => p.playerId === 'j1')!;
+    expect(r1.paMin).toBe(14);
+    expect(r1.ipOutsMin).toBe(14);
+    expect(j1.paMin).toBe(10);
+    expect(result.ranks!.batting.avg.j1.league).not.toBeNull();
+    expect(result.ranks!.batting.avg.r1.league).toBeNull();
+  });
+
+  it('gives public viewers the same bars as members when a high-PA player opted out', () => {
+    const playerSnap = [
+      player({ player_id: 'hi', public_opt_out: true, plate_appearances: 60 }),
+      player({ player_id: 'mid', plate_appearances: 30 }),
+      player({ player_id: 'lo', plate_appearances: 5 }),
+    ];
+    const pub = assembleLeagueStats(base({ playerSnap }));
+    const member = assembleLeagueStats(base({ playerSnap, isAuthed: true }));
+    const bar = (r: typeof pub, id: string) => r.players.find((p) => p.playerId === id)!.paMin;
+    expect(bar(pub, 'mid')).toBe(bar(member, 'mid'));
+    expect(bar(pub, 'mid')).toBe(30); // 2nd of all three, the opted-out player included
+  });
+
   it('members see opted-out players', () => {
     const playerSnap = [player({ player_id: 'p2', last_name: 'Lee', public_opt_out: true })];
     const result = assembleLeagueStats(base({ playerSnap, isAuthed: true }));

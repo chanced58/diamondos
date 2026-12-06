@@ -12,7 +12,7 @@ import {
   type ActiveTeamRef,
 } from '../league-home/load';
 import { computeTeamRank, compareStandings } from '../league-home/team-load';
-import { enabledSections, qualifierMinsFor } from '../league-home/league-context';
+import { enabledSections, qualifierBasisFor } from '../league-home/league-context';
 import { loadSeasonView, type SeasonOption, type SeasonView } from '../league-home/season-view';
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from './columns';
 import { computeRankTable, type StatsPlayer, type RankTable } from './ranks';
@@ -52,7 +52,6 @@ export type LeagueStatsData =
       notStarted: SeasonView['notStarted'];
       rankingEnabled: boolean;
       standingsRankEnabled: boolean;
-      mins: { paMin: number; ipOutsMin: number };
       players: StatsPlayer[];
       ranks: { batting: RankTable; pitching: RankTable } | null;
       teams: StatsTeam[];
@@ -109,8 +108,14 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
 
   const platformStandings = standings.filter((r): r is StandingRow & { team_id: string } => Boolean(r.team_id));
   // An imported season's historical teams hold their own records, so they count toward games played.
-  const { paMin, ipOutsMin } = qualifierMinsFor(input.imported ? standings : platformStandings, league.leader_config, league.level);
-  const mins = { paMin, ipOutsMin };
+  // Built from every player row, opted-out ones included, so public viewers get the same bars.
+  const { minsFor } = qualifierBasisFor({
+    gameStandings: input.imported ? standings : platformStandings,
+    allStandings: standings,
+    players: playerSnap,
+    leaderConfigRaw: league.leader_config,
+    level: league.level,
+  });
 
   const visible = playerSnap.filter((r) => isAuthed || !r.public_opt_out);
   const markOurTeam = isAuthed && myPlayerIds.size === 0 && !!activeTeam;
@@ -129,6 +134,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
       teamName: r.team_name,
       pa: r.plate_appearances,
       ipOuts: r.innings_pitched_outs,
+      ...minsFor(r),
       stats: r.stats,
       mine,
       ourTeam: !mine && markOurTeam && r.team_id === activeTeam!.id,
@@ -137,8 +143,8 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
 
   const ranks = rankingEnabled
     ? {
-        batting: computeRankTable(players, BATTING_COLUMNS, 'batting', mins),
-        pitching: computeRankTable(players, PITCHING_COLUMNS, 'pitching', mins),
+        batting: computeRankTable(players, BATTING_COLUMNS, 'batting'),
+        pitching: computeRankTable(players, PITCHING_COLUMNS, 'pitching'),
       }
     : null;
 
@@ -174,7 +180,6 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     notStarted: input.notStarted ?? null,
     rankingEnabled,
     standingsRankEnabled,
-    mins,
     players,
     ranks,
     teams,

@@ -39,7 +39,6 @@ export function LeagueStatsView({
   teams,
   myPlayers,
   ourTeamId,
-  mins,
   rankingEnabled,
   standingsRankEnabled,
   notStarted = null,
@@ -55,7 +54,6 @@ export function LeagueStatsView({
   teams: StatsTeam[];
   myPlayers: MyPlayer[];
   ourTeamId: string | null;
-  mins: { paMin: number; ipOutsMin: number };
   rankingEnabled: boolean;
   standingsRankEnabled: boolean;
   /** Set when the current season is shown before anything is in it. */
@@ -151,7 +149,6 @@ export function LeagueStatsView({
         players={players}
         tab={tab}
         ranks={ranks}
-        mins={mins}
         selectedId={selectedId}
         onSelect={setSelectedId}
         onShowInTable={showInTable}
