@@ -16,6 +16,7 @@ function mockBuilder(table: string) {
   let head = false;
   let sortDir: 'asc' | 'desc' | null = null;
   let max = Infinity;
+  let offset = 0;
   const result = () => {
     let rows = (mockTables[table] ?? [])
       .filter((r) => Object.entries(eq).every(([k, v]) => mockColumn(r, k) === v))
@@ -26,7 +27,7 @@ function mockBuilder(table: string) {
       rows = [...rows].sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)) * dir);
     }
     const count = rows.length;
-    rows = rows.slice(0, max);
+    rows = rows.slice(offset, offset + max);
     if (head) return { data: null, count, error: null };
     return single ? { data: rows[0] ?? null, error: null } : { data: rows, count, error: null };
   };
@@ -36,8 +37,10 @@ function mockBuilder(table: string) {
     gte: (col: string, val: string) => ((gte[col] = val), b),
     in: (col: string, val: unknown[]) => ((inList[col] = val), b),
     is: () => b,
-    order: (_col: string, o: { ascending: boolean }) => ((sortDir = o.ascending ? 'asc' : 'desc'), b),
+    // Only the games reads pass a direction; the player snapshot pager orders by id.
+    order: (_col: string, o?: { ascending: boolean }) => (o && (sortDir = o.ascending ? 'asc' : 'desc'), b),
     limit: (n: number) => ((max = n), b),
+    range: (from: number, to: number) => ((offset = from), (max = to - from + 1), b),
     maybeSingle: () => ((single = true), b),
     then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(result()).then(resolve, reject),

@@ -1,4 +1,10 @@
-import { buildImportedSeasonSnapshot, importedCounts, type ImportedPlayerLine, type ImportedTeamLine } from '../build-imported';
+import {
+  buildImportedSeasonSnapshot,
+  importedCounts,
+  type ImportedGame,
+  type ImportedPlayerLine,
+  type ImportedTeamLine,
+} from '../build-imported';
 
 const OLDER = { batchId: 'A', committedAt: '2026-01-01T00:00:00Z' };
 const NEWER = { batchId: 'B', committedAt: '2026-02-01T00:00:00Z' };
@@ -24,13 +30,14 @@ function teamLine(over: Partial<ImportedTeamLine>): ImportedTeamLine {
   return { ...OLDER, subject: { teamId: 't1' }, gameKey: null, isSeasonSummary: true, wins: 0, losses: 0, ties: 0, runsFor: 0, runsAgainst: 0, ...over };
 }
 
-function build(players: ImportedPlayerLine[], teams: ImportedTeamLine[] = [], statInnings = 7) {
+function build(players: ImportedPlayerLine[], teams: ImportedTeamLine[] = [], statInnings = 7, games: ImportedGame[] = []) {
   return buildImportedSeasonSnapshot({
     leagueId: 'L',
     season: 'Summer 2009',
     statInnings,
     players,
     teams,
+    games,
     teamInfo: new Map([
       ['t1', { name: 'Reds', divisionId: null }],
       ['t2', { name: 'Blues', divisionId: 'd1' }],
@@ -213,5 +220,82 @@ describe('buildImportedSeasonSnapshot — counts', () => {
     expect(teamRows.find((r) => r.team_id === 't1')?.stats.stolenBases).toBe(2);
     expect(teamRows.find((r) => r.team_id === 't2')?.stats.stolenBases).toBe(1);
     expect(seasonRow(snapshot)?.stats.stolenBases).toBe(3);
+  });
+});
+
+function importedGame(over: Partial<ImportedGame>): ImportedGame {
+  return {
+    ...OLDER,
+    externalGameId: null,
+    gameDate: '2009-06-01',
+    gameTime: '19:00',
+    isPlayoff: false,
+    outcome: 'home',
+    home: { teamId: 't1' },
+    away: { opponentTeamId: 'ot1' },
+    homeRuns: 5,
+    awayRuns: 3,
+    ...over,
+  };
+}
+
+const standingOf = (snapshot: ReturnType<typeof build>, id: string) =>
+  snapshot.standings.find((r) => r.team_id === id || r.opponent_team_id === id);
+
+describe('buildImportedSeasonSnapshot game scores', () => {
+  it("should count a season's imported regular-season games in the standings of both teams", () => {
+    const snapshot = build([], [], 7, [
+      importedGame({}),
+      importedGame({ gameDate: '2009-06-08', outcome: 'away', homeRuns: 1, awayRuns: 4 }),
+      importedGame({ gameDate: '2009-06-15', outcome: 'tie', homeRuns: 2, awayRuns: 2 }),
+    ]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ team_id: 't1', wins: 1, losses: 1, ties: 1, runs_for: 8, runs_against: 9 });
+    expect(standingOf(snapshot, 'ot1')).toMatchObject({ team_id: null, opponent_team_id: 'ot1', wins: 1, losses: 1, ties: 1, runs_for: 9 });
+  });
+
+  it('should leave playoff games out of the standings', () => {
+    const snapshot = build([], [], 7, [importedGame({}), importedGame({ gameDate: '2009-08-01', isPlayoff: true })]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 0 });
+  });
+
+  it('should count a forfeit or a result-only game in the record but not the runs', () => {
+    const snapshot = build([], [], 7, [importedGame({ homeRuns: null, awayRuns: null }), importedGame({ gameDate: '2009-06-08', homeRuns: 4, awayRuns: null })]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 2, runs_for: 0, runs_against: 0 });
+  });
+
+  it('should count a game held by two imports once, from the newer import', () => {
+    const snapshot = build([], [], 7, [
+      importedGame({ ...OLDER, outcome: 'away' }),
+      // The same day, start and teams, home and away the other way round.
+      importedGame({ ...NEWER, home: { opponentTeamId: 'ot1' }, away: { teamId: 't1' }, outcome: 'away', homeRuns: 3, awayRuns: 5 }),
+    ]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 0, runs_for: 5 });
+  });
+
+  it('should drop a regular-season game a newer import marks as a playoff game', () => {
+    const snapshot = build([], [], 7, [
+      importedGame({ ...OLDER }),
+      importedGame({ ...NEWER, isPlayoff: true }),
+      importedGame({ ...OLDER, gameDate: '2009-06-08' }),
+    ]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 0 });
+  });
+
+  it('should count both games of a doubleheader in one import', () => {
+    const snapshot = build([], [], 7, [importedGame({ gameTime: null }), importedGame({ gameTime: null, outcome: 'away' })]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 1 });
+  });
+
+  it("should keep a team's imported team record over its game scores", () => {
+    const snapshot = build([], [teamLine({ subject: { teamId: 't1' }, wins: 10, losses: 2, runsFor: 80, runsAgainst: 40 })], 7, [importedGame({})]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 10, losses: 2, runs_for: 80 });
+    // The other team has no team record, so its games count.
+    expect(standingOf(snapshot, 'ot1')).toMatchObject({ wins: 0, losses: 1 });
+  });
+
+  it("should give a team's stats the runs from its game scores", () => {
+    const snapshot = build([line({ batting: { pa: 4, ab: 4, h: 1 } })], [], 7, [importedGame({})]);
+    const teamStats = snapshot.teamStats.find((r) => r.team_id === 't1');
+    expect(teamStats?.stats).toMatchObject({ runsScored: 5, runDiff: 2 });
   });
 });

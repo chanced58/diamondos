@@ -31,8 +31,10 @@ describe('combinePlayerStats — counting stats', () => {
 
   it('should omit batting count keys for a pitcher with no batting line', () => {
     const row = combineOne({ pitching: new Map([['p1', { gamesAppeared: 1, inningsPitchedOuts: 3 }]]) });
-    expect('atBats' in row.stats).toBe(false);
+    // atBats is always written (the league stats AB column); the other batting counts are left out.
+    expect(row.stats.atBats).toBe(0);
     expect('battingGames' in row.stats).toBe(false);
+    expect('strikeoutsB' in row.stats).toBe(false);
     expect(row.stats.avg).toBe(0);
   });
 
@@ -57,7 +59,7 @@ describe('combinePlayerStats', () => {
       [
         'p1',
         {
-          playerId: 'p1', playerName: 'A B', avg: 0.333, homeRuns: 2, plateAppearances: 30,
+          playerId: 'p1', playerName: 'A B', avg: 0.333, homeRuns: 2, plateAppearances: 30, atBats: 26,
           hits: 10, doubles: 2, triples: 0, runs: 5, rbi: 7, walks: 4, obp: 0.4, slg: 0.5,
           ops: 0.9, qabPct: 0.5, hardHitPct: 0.3,
         },
@@ -78,7 +80,7 @@ describe('combinePlayerStats', () => {
       team_name: 'Reds', first_name: 'A', last_name: 'B', public_opt_out: false,
       plate_appearances: 30, innings_pitched_outs: 21,
     });
-    expect(rows[0].stats).toMatchObject({ avg: 0.333, homeRuns: 2, era: 2.5, whip: 1.1, strikeoutsP: 12 });
+    expect(rows[0].stats).toMatchObject({ avg: 0.333, atBats: 26, homeRuns: 2, era: 2.5, whip: 1.1, strikeoutsP: 12 });
   });
 
   it('skips players with no team attribution', () => {

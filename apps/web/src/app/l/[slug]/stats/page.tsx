@@ -85,7 +85,6 @@ export default async function LeagueStatsPage({
         teams={data.teams}
         myPlayers={data.myPlayers}
         ourTeamId={data.ourTeamId}
-        mins={data.mins}
         rankingEnabled={data.rankingEnabled}
         standingsRankEnabled={data.standingsRankEnabled}
       />

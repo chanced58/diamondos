@@ -80,11 +80,30 @@ export function visiblePlayers(
   return [...ranked, ...unranked];
 }
 
+export interface TeamFilterOption {
+  teamId: string;
+  name: string;
+}
+
+/**
+ * The Team filter's choices: every team a player on the page is on, by name. Built from
+ * the players, not the standings, because a team can have players and no standings row
+ * (an imported season's historical teams, keyed by opponent team id or name).
+ */
+export function teamFilterOptions(players: StatsPlayer[]): TeamFilterOption[] {
+  const byId = new Map<string, string>();
+  for (const p of players) {
+    if (!byId.has(p.teamId)) byId.set(p.teamId, p.teamName);
+  }
+  return [...byId]
+    .map(([teamId, name]) => ({ teamId, name }))
+    .sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.teamId, b.teamId));
+}
+
 export function cardItems(
   player: StatsPlayer,
   tab: Tab,
   ranks: RankTable | null,
-  mins: { paMin: number; ipOutsMin: number },
 ): CardItem[] {
   const cols = columnsFor(tab);
   const items: CardItem[] = [];
@@ -95,11 +114,12 @@ export function cardItems(
 
     let needs: string | null = null;
     if (ranks && isQualifiedRate(col) && rank?.league == null) {
-      if (tab === 'batting') {
-        const n = Math.ceil(mins.paMin - player.pa);
+      // The minimums are sent only for the viewer's own players.
+      if (tab === 'batting' && player.paMin !== undefined) {
+        const n = Math.ceil(player.paMin - player.pa);
         if (player.pa > 0 && n > 0) needs = `Needs ${n} more PA`;
-      } else {
-        const outs = Math.ceil(mins.ipOutsMin - player.ipOuts);
+      } else if (tab === 'pitching' && player.ipOutsMin !== undefined) {
+        const outs = Math.ceil(player.ipOutsMin - player.ipOuts);
         if (player.ipOuts > 0 && outs > 0) needs = `Needs ${formatStat(outs, 'ip')} more IP`;
       }
     }
