@@ -177,6 +177,11 @@ describe('manualLinesToBattingStats', () => {
     expect(stats.hits).toBe(2);
     expect(stats.gamesAppeared).toBe(2);
   });
+
+  it('should carry stolen bases from hand-entered lines', () => {
+    const stats = manualLinesToBattingStats([line({ ab: 3, sb: 2 }), line({ ab: 1, sb: 1 })]).get('p1')!;
+    expect(stats.stolenBases).toBe(3);
+  });
 });
 
 function reducerLine(): BattingStats {
@@ -208,6 +213,18 @@ describe('mergeBattingStats', () => {
     const again = mergeBattingStats(merged, reducerLine());
     expect(again.qab).toBe(6);
     expect(again.qabPct).toBeCloseTo(6 / 10);
+  });
+
+  it('should leave stolen bases unset when merging with a line that has none', () => {
+    const a = { ...manualLinesToBattingStats([line({ ab: 4, sb: 2 })]).get('p1')!, stolenBases: 2 };
+    const b = { ...manualLinesToBattingStats([line({ ab: 4 })]).get('p1')!, stolenBases: undefined };
+    expect(mergeBattingStats(a, b).stolenBases).toBeUndefined();
+  });
+
+  it('should sum stolen bases when both lines have them', () => {
+    const a = manualLinesToBattingStats([line({ ab: 4, sb: 2 })]).get('p1')!;
+    const b = manualLinesToBattingStats([line({ ab: 4, sb: 1 })]).get('p1')!;
+    expect(mergeBattingStats(a, b).stolenBases).toBe(3);
   });
 
   it('should recompute rates from the summed counts', () => {

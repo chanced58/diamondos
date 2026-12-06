@@ -29,6 +29,11 @@ export interface SeasonView {
   notStarted: { latestPlayed: string | null } | null;
 }
 
+/** Which rows the league pages read for a season: imported ones only when it was imported and never played in DiamondOS. */
+export function seasonSource(row: SeasonRow | undefined): SnapshotSource {
+  return row && !row.hasLivePlay && row.hasImport ? 'import' : 'live';
+}
+
 /**
  * The season the league pages show and which rows they read for it: `?season=`
  * when the league has that season, else the league's current season, else the newest. A season played in
@@ -51,7 +56,7 @@ export function chooseSeasonView(rows: SeasonRow[], currentSeason: string | null
   const requested = seasonParam !== undefined && names.has(seasonParam) ? seasonParam : undefined;
   const season = requested ?? currentSeason ?? sorted[0] ?? '';
   const row = bySeason.get(season);
-  const source: SnapshotSource = row && !row.hasLivePlay && row.hasImport ? 'import' : 'live';
+  const source = seasonSource(row);
 
   const hasContent = (r: SeasonRow | undefined) => !!r && (r.hasLivePlay || r.hasImport);
   const notStarted =

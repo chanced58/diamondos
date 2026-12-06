@@ -577,3 +577,29 @@ describe('deriveBattingStats — SCORE from an unrecognized runner', () => {
     expect(stats.get('p1')?.runs).toBe(1);
   });
 });
+
+describe('deriveBattingStats — stolen bases', () => {
+  beforeEach(resetSeq);
+
+  it('should credit a stolen base to the runner', () => {
+    const events = [
+      e(EventType.HIT, { batterId: 'p1', hitType: HitType.SINGLE }),
+      e(EventType.STOLEN_BASE, { runnerId: 'p1', fromBase: 1, toBase: 2 }),
+      e(EventType.STRIKEOUT, { batterId: 'p2' }),
+    ];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveBattingStats(events as any, players);
+    expect(stats.get('p1')!.stolenBases).toBe(1);
+    expect(stats.get('p2')!.stolenBases).toBe(0);
+  });
+
+  it('should not credit an opponent runner with a stolen base', () => {
+    const events = [
+      e(EventType.HIT, { batterId: 'p1', hitType: HitType.SINGLE }),
+      e(EventType.STOLEN_BASE, { runnerId: 'p1', fromBase: 1, toBase: 2, isOpponentRunner: true }),
+    ];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveBattingStats(events as any, players);
+    expect(stats.get('p1')!.stolenBases).toBe(0);
+  });
+});

@@ -1,0 +1,198 @@
+import { mockColumn, mockSnapshotSeasons } from './mock-snapshot-seasons';
+
+jest.mock('server-only', () => ({}));
+
+type Row = Record<string, unknown>;
+let tables: Record<string, Row[]> = {};
+let belongsTo: Set<string> = new Set();
+
+/** In-memory client: eq / in filters, range paging, maybeSingle, and the seasons RPC. */
+function fakeClient() {
+  return {
+    from(table: string) {
+      const filters: Array<(row: Row) => boolean> = [];
+      let range: [number, number] | null = null;
+      const rows = () => {
+        const all = (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
+        return range ? all.slice(range[0], range[1] + 1) : all;
+      };
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        order: () => builder,
+        limit: () => builder,
+        eq: (column: string, value: unknown) => {
+          filters.push((row) => mockColumn(row, column) === value);
+          return builder;
+        },
+        in: (column: string, values: unknown[]) => {
+          filters.push((row) => values.includes(mockColumn(row, column)));
+          return builder;
+        },
+        range: (from: number, to: number) => {
+          range = [from, to];
+          return builder;
+        },
+        maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
+      };
+      return builder;
+    },
+    rpc: (_name: string, args: { p_league_id: string }) => Promise.resolve(mockSnapshotSeasons(tables, args.p_league_id)),
+  };
+}
+
+jest.mock('@supabase/supabase-js', () => ({ createClient: () => fakeClient() }));
+jest.mock('../player-access', () => ({
+  leaguesUserBelongsTo: (_db: unknown, _user: string, ids: string[]) =>
+    Promise.resolve(new Set(ids.filter((id) => belongsTo.has(id)))),
+}));
+
+import { getPlayerMeta, getPlayerPageData } from '../player-load';
+
+function leagueRow(id: string, over: Row = {}): Row {
+  return {
+    id,
+    slug: id.toLowerCase(),
+    name: `League ${id}`,
+    visibility: 'public',
+    players_may_be_minors: false,
+    home_theme: null,
+    scoring_settings: {},
+    ...over,
+  };
+}
+
+function snap(over: Row): Row[] {
+  const base: Row = {
+    league_id: 'L1',
+    season: 'Spring 2025',
+    source: 'live',
+    player_id: 'p1',
+    team_id: 't1',
+    opponent_team_id: null,
+    team_name: 'Hawks',
+    first_name: 'Jordan',
+    last_name: 'Smith',
+    public_opt_out: false,
+    stats: { hits: 3, atBats: 9, avg: 0.333 },
+    plate_appearances: 10,
+    innings_pitched_outs: 0,
+    ...over,
+  };
+  return [{ ...base, scope: 'team' }, { ...base, scope: 'season' }];
+}
+
+beforeEach(() => {
+  belongsTo = new Set();
+  tables = {
+    leagues: [leagueRow('L1'), leagueRow('L2')],
+    players: [{ id: 'p1', user_id: null }],
+    league_player_stat_snapshot: snap({}),
+  };
+});
+
+const seasonsOf = (data: Awaited<ReturnType<typeof getPlayerPageData>>) =>
+  'ok' in data ? data.batting?.rows.filter((r) => r.kind === 'season').map((r) => `${r.league?.name}:${r.season}`) : null;
+
+describe('getPlayerPageData', () => {
+  it('should show a public player their seasons with a masked name', async () => {
+    const data = await getPlayerPageData('l1', 'p1', null);
+    expect(data).toMatchObject({ ok: true, player: { name: 'Jordan S.', currentTeam: { name: 'Hawks' } } });
+    expect(seasonsOf(data)).toEqual(['League L1:Spring 2025']);
+  });
+
+  it('should 404 a player with no line in this league', async () => {
+    tables.league_player_stat_snapshot = snap({ league_id: 'L2' });
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
+  });
+
+  it('should 404 an unknown league', async () => {
+    await expect(getPlayerPageData('nope', 'p1', null)).resolves.toEqual({ notFound: true });
+  });
+
+  it('should ask a signed-out viewer to sign in for a minors league', async () => {
+    tables.leagues = [leagueRow('L1', { players_may_be_minors: true })];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toMatchObject({ blocked: 'sign_in', slug: 'l1' });
+  });
+
+  it('should ask a signed-out viewer to sign in for a signed-in-only league', async () => {
+    tables.leagues = [leagueRow('L1', { visibility: 'signed_in' })];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toMatchObject({ blocked: 'sign_in' });
+  });
+
+  it('should tell a non-member the page is for league members', async () => {
+    tables.leagues = [leagueRow('L1', { players_may_be_minors: true })];
+    await expect(getPlayerPageData('l1', 'p1', 'u1')).resolves.toMatchObject({ blocked: 'members_only' });
+  });
+
+  it('should show a member a minors league player with the full name', async () => {
+    tables.leagues = [leagueRow('L1', { players_may_be_minors: true })];
+    belongsTo = new Set(['L1']);
+    await expect(getPlayerPageData('l1', 'p1', 'u1')).resolves.toMatchObject({ ok: true, player: { name: 'Jordan Smith' } });
+  });
+
+  it('should pull in a record linked to the same account from another league', async () => {
+    tables.players = [{ id: 'p1', user_id: 'acct' }, { id: 'p9', user_id: 'acct' }];
+    tables.league_player_stat_snapshot = [...snap({}), ...snap({ league_id: 'L2', player_id: 'p9', season: 'Fall 2025' })];
+    const data = await getPlayerPageData('l1', 'p1', null);
+    expect(seasonsOf(data)).toEqual(['League L1:Spring 2025', 'League L2:Fall 2025']);
+  });
+
+  it("should leave out another league's seasons when it is minors and the viewer is not in it", async () => {
+    tables.leagues = [leagueRow('L1'), leagueRow('L2', { players_may_be_minors: true })];
+    tables.players = [{ id: 'p1', user_id: 'acct' }, { id: 'p9', user_id: 'acct' }];
+    tables.league_player_stat_snapshot = [...snap({}), ...snap({ league_id: 'L2', player_id: 'p9', season: 'Fall 2025' })];
+    const data = await getPlayerPageData('l1', 'p1', 'u1');
+    expect(seasonsOf(data)).toEqual(['League L1:Spring 2025']);
+  });
+
+  it('should drop the account join for the public when any record opted out', async () => {
+    tables.players = [{ id: 'p1', user_id: 'acct' }, { id: 'p9', user_id: 'acct' }];
+    tables.league_player_stat_snapshot = [
+      ...snap({}),
+      ...snap({ league_id: 'L2', player_id: 'p9', season: 'Fall 2025', public_opt_out: true }),
+      ...snap({ league_id: 'L2', player_id: 'p9', season: 'Fall 2026' }),
+    ];
+    const data = await getPlayerPageData('l1', 'p1', null);
+    expect(seasonsOf(data)).toEqual(['League L1:Spring 2025']);
+  });
+
+  it('should 404 for the public when every line in this league opted out', async () => {
+    tables.league_player_stat_snapshot = snap({ public_opt_out: true });
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
+  });
+
+  it('should show an opted-out player to a signed-in viewer', async () => {
+    tables.league_player_stat_snapshot = snap({ public_opt_out: true });
+    await expect(getPlayerPageData('l1', 'p1', 'u1')).resolves.toMatchObject({ ok: true });
+  });
+
+  it('should read every page of a player with more than one page of lines', async () => {
+    const many: Row[] = [];
+    for (let year = 1000; year < 1700; year += 1) many.push(...snap({ season: `Spring ${year}` }));
+    tables.league_player_stat_snapshot = many;
+    const data = await getPlayerPageData('l1', 'p1', null);
+    expect(seasonsOf(data)).toHaveLength(700);
+  });
+});
+
+describe('getPlayerMeta', () => {
+  it('should name a listed player of a public league', async () => {
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toEqual({ leagueName: 'League L1', publicName: 'Jordan S.', private: false });
+  });
+
+  it('should not name a player of a minors league', async () => {
+    tables.leagues = [leagueRow('L1', { players_may_be_minors: true })];
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null, private: true });
+  });
+
+  it('should not name a player of a signed-in-only league', async () => {
+    tables.leagues = [leagueRow('L1', { visibility: 'signed_in' })];
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null, private: true });
+  });
+
+  it('should not name an opted-out player', async () => {
+    tables.league_player_stat_snapshot = snap({ public_opt_out: true });
+    await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null });
+  });
+});

@@ -1,4 +1,4 @@
-import { chooseSeasonView, type SeasonRow } from '../season-view';
+import { chooseSeasonView, seasonSource, type SeasonRow } from '../season-view';
 
 const played = (season: string): SeasonRow => ({ season, hasLivePlay: true, hasImport: false });
 const imported = (season: string): SeasonRow => ({ season, hasLivePlay: false, hasImport: true });
@@ -53,5 +53,14 @@ describe('chooseSeasonView', () => {
   it('should sort options newest first by date', () => {
     const view = chooseSeasonView([played('Summer 2025'), played('Spring 2026'), imported('Fall 2009')], null);
     expect(view.options.map((o) => o.season)).toEqual(['Spring 2026', 'Summer 2025', 'Fall 2009']);
+  });
+});
+
+describe('seasonSource', () => {
+  it('should read import only for an unplayed imported season', () => {
+    expect(seasonSource(imported('Summer 2009'))).toBe('import');
+    expect(seasonSource({ season: 'X', hasLivePlay: true, hasImport: true })).toBe('live');
+    expect(seasonSource(empty('Y'))).toBe('live');
+    expect(seasonSource(undefined)).toBe('live');
   });
 });

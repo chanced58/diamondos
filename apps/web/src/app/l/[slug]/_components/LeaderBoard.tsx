@@ -5,6 +5,7 @@ import type { StatDef } from '@baseball/shared';
 import type { LeaderHomeRow } from '@/lib/league-home/load';
 import { formatStat, type StatFormat } from '@/lib/league-home/format-stat';
 import { teamHref } from '@/lib/league-home/team-href';
+import { playerHref } from '@/lib/league-home/player-href';
 
 const TOP_N = 5;
 
@@ -77,13 +78,7 @@ export function LeaderBoard({
               {r.rank}
             </span>
             <span className="relative z-10 min-w-0 flex-1 truncate">
-              {r.teamId && !r.teamName ? (
-                <a href={teamHref(slug, r.teamId, season)} className="font-medium text-app-fg hover:underline">
-                  {r.name}
-                </a>
-              ) : (
-                <span className="font-medium text-app-fg">{r.name}</span>
-              )}
+              <LeaderName row={r} slug={slug} season={season} />
               {r.ours ? (
                 <span
                   aria-label="Your team"
@@ -172,4 +167,16 @@ function barPct(value: number, leaderValue: number, ascending: boolean): number 
   }
   const clamped = Math.max(0.12, Math.min(1, ratio));
   return Math.round(clamped * 100);
+}
+
+/** A leader's name: a team row links to its team page, a player row to the player page. */
+function LeaderName({ row, slug, season }: { row: LeaderHomeRow; slug: string; season: string }): JSX.Element {
+  const isTeamRow = !!row.teamId && !row.teamName;
+  const href = isTeamRow ? teamHref(slug, row.teamId!, season) : row.teamName !== undefined ? playerHref(slug, row.id) : null;
+  if (!href) return <span className="font-medium text-app-fg">{row.name}</span>;
+  return (
+    <a href={href} className="font-medium text-app-fg hover:underline">
+      {row.name}
+    </a>
+  );
 }
