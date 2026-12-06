@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Badge, EmptyState, ErrorState, SectionHeader, SegmentedControl } from '@baseball/ui';
-import { LEADER_TABS, type LeaderTab, type LeagueHomeResponse, type LeagueHomeStandingRow, type LeagueLeaderBoard } from '@baseball/shared';
+import { LEADER_TABS, withPromotionBlocks, type LeaderTab, type LeagueHomeResponse, type LeagueHomeStandingRow, type LeagueLeaderBoard } from '@baseball/shared';
 import { useRole } from '../../../../src/providers/RoleProvider';
 import { StatTable } from '../../../../src/features/stats/StatTable';
 import { useLeagueHome } from '../../../../src/features/league/league-home-api';
 import { HOME_STANDINGS_COLUMNS, seasonChipLabel, updatedLabel } from '../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../src/theme/ThemeScope';
+import { AnnouncementsBlock, SponsorsBlock } from '../../../../src/features/league/promotions/PromoBlocks';
 
 const TAB_OPTIONS: ReadonlyArray<{ value: LeaderTab; label: string }> = [
   { value: 'batting', label: 'Batting' },
@@ -21,7 +22,8 @@ const TAB_OPTIONS: ReadonlyArray<{ value: LeaderTab; label: string }> = [
  * The league home (the web /l/:slug page) as a signed-in viewer sees it: the
  * sections the league shows, in its order — the hero with the season switch,
  * standings (league and per division), spotlights, League Leaders by tab, and
- * recent and upcoming games. A team name opens its stat page.
+ * recent and upcoming games, with the league's announcements and sponsor ads
+ * placed by `withPromotionBlocks`. A team name opens its stat page.
  */
 export default function LeagueHomeScreen() {
   const { slug = '', season: seasonParam } = useLocalSearchParams<{ slug: string; season?: string }>();
@@ -72,8 +74,12 @@ export default function LeagueHomeScreen() {
           </Text>
         </View>
       )}
-      {home.sections.map((section) => {
+      {withPromotionBlocks(home.sections).map((section) => {
         switch (section) {
+          case 'announcements':
+            return <AnnouncementsBlock key="announcements" block={home.announcements} />;
+          case 'sponsors':
+            return <SponsorsBlock key="sponsors" block={home.sponsorAds} />;
           case 'hero':
             return <Hero key="hero" home={home} selectedSeason={season ?? home.season} onSeason={setSeason} />;
           case 'standings':
@@ -152,7 +158,7 @@ function StandingsTable({ rows, onTeam }: { rows: LeagueHomeStandingRow[]; onTea
 /** The league table, then each division's, as on the web page. */
 function Standings({ home, onTeam }: { home: LeagueHomeResponse; onTeam: (teamId: string | null) => void }) {
   return (
-    <View className="mt-2">
+    <View testID="league-standings" className="mt-2">
       <View className="px-4">
         <SectionHeader title={home.divisions.length > 0 ? 'Standings · League' : 'Standings'} />
       </View>
