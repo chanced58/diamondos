@@ -156,3 +156,39 @@ export function groupPlayoffRounds(games: HistoryGame[]): { round: string; games
   }
   return Array.from(rounds, ([round, list]) => ({ round, games: list }));
 }
+
+/** A stored game with the import it came from. */
+export interface ImportedHistoryGame extends HistoryGame {
+  batchId: string;
+  importedAt: string;
+  externalGameId: string | null;
+}
+
+/** Which game a stored row is: its day, start and two teams, else its game id. */
+function sameGameKey(game: ImportedHistoryGame): string {
+  if (game.gameDate) {
+    const teams = [game.home.key, game.away.key].sort().join('|');
+    return `day:${game.gameDate}|${game.gameTime ?? ''}|${teams}`;
+  }
+  return game.externalGameId ? `id:${game.externalGameId}` : `row:${game.id}`;
+}
+
+/**
+ * One copy of each game when imports of a season overlap: where two imports
+ * hold the same game (same day, start and teams; an undated game by its game
+ * id), only the newest import's copy is kept. Games of one import are never
+ * merged, so a doubleheader in one file stays two games.
+ */
+export function oneCopyPerGame<G extends ImportedHistoryGame>(games: G[]): G[] {
+  const newestBatch = new Map<string, { batchId: string; importedAt: string }>();
+  for (const game of games) {
+    const key = sameGameKey(game);
+    const current = newestBatch.get(key);
+    const isNewer =
+      !current ||
+      game.importedAt > current.importedAt ||
+      (game.importedAt === current.importedAt && game.batchId > current.batchId);
+    if (isNewer) newestBatch.set(key, { batchId: game.batchId, importedAt: game.importedAt });
+  }
+  return games.filter((game) => newestBatch.get(sameGameKey(game))?.batchId === game.batchId);
+}

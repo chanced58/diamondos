@@ -97,4 +97,25 @@ describe('getLeagueHistoryData', () => {
     const gamesRead = calls.find((c) => c.table === 'historical_games' && c.filters.season_year !== undefined);
     expect(gamesRead?.filters).toMatchObject({ league_id: 'league-1', season_year: 2009, season_label: 'Summer 2009' });
   });
+  it('shows a game two imports of the season hold once, from the newer import', async () => {
+    setup({
+      'historical_games.select': (call: FakeCall): FakeResult =>
+        call.filters.season_year === undefined
+          ? { data: [{ season_year: 2009, season_label: 'Summer 2009' }] }
+          : {
+              data: [
+                gameRow('old', { batch_id: 'b1', imported_at: '2026-01-01T00:00:00Z', external_game_id: 'a.csv#1', home_runs: 3 }),
+                gameRow('new', { batch_id: 'b2', imported_at: '2026-02-01T00:00:00Z', external_game_id: 'b.csv#1' }),
+              ],
+            },
+      'teams.select': { data: [{ id: 'team-iso', name: 'Albuquerque Isotopes' }] },
+      'opponent_teams.select': { data: [{ id: 'opp-ath', name: 'Athletics' }] },
+    });
+
+    const data = await getLeagueHistoryData('valley', false);
+
+    expect(data).toMatchObject({ playoffs: [{ games: [{ id: 'new', home: { runs: 10 } }] }] });
+    if (!('playoffs' in data)) throw new Error('expected history');
+    expect(data.playoffs[0].games).toHaveLength(1);
+  });
 });

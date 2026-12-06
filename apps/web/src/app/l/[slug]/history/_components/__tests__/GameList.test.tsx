@@ -76,4 +76,22 @@ describe('GameList', () => {
     expect(screen.queryByText(/PM|AM/)).toBeNull();
     expect(screen.queryByText(/Storey Park/)).toBeNull();
   });
+  it('labels hits and errors beside Forfeit when a forfeit has them', () => {
+    render(
+      <GameList
+        games={[
+          game({
+            isForfeit: true,
+            outcome: 'away',
+            home: { key: 'iso', name: 'Isotopes', runs: null, hits: 0, errors: 2 },
+            away: { key: 'ath', name: 'Athletics', runs: null, hits: 3, errors: 0 },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText('Forfeit')).toBeTruthy();
+    expect(screen.getByText('H')).toBeTruthy();
+    expect(screen.getByText('E')).toBeTruthy();
+    expect(screen.queryByText('R')).toBeNull();
+  });
 });

@@ -2,6 +2,7 @@ import {
   buildHistoryStandings,
   groupPlayoffRounds,
   historySeasons,
+  oneCopyPerGame,
   pickHistorySeason,
   sortGames,
   type HistoryGame,
@@ -163,6 +164,43 @@ describe('sortGames', () => {
       noTime.id,
       nextDay.id,
       noDate.id,
+    ]);
+  });
+});
+
+describe('oneCopyPerGame', () => {
+  function copy(batchId: string, importedAt: string, extra: Partial<HistoryGame> = {}, externalGameId: string | null = 'scores.csv#1') {
+    return { ...game(['iso', 5], ['ath', 2], extra), batchId, importedAt, externalGameId };
+  }
+
+  it("keeps only the newest import's copy of a game imported twice", () => {
+    const older = copy('b1', '2026-01-01T00:00:00Z');
+    const newer = copy('b2', '2026-02-01T00:00:00Z', { home: { key: 'iso', name: 'ISO', runs: 6, hits: null, errors: null } });
+    // Home and away swapped in the newer file: still the same game.
+    const swapped = copy('b3', '2026-03-01T00:00:00Z', {
+      home: { key: 'ath', name: 'ATH', runs: 2, hits: null, errors: null },
+      away: { key: 'iso', name: 'ISO', runs: 5, hits: null, errors: null },
+    }, 'other.csv#9');
+    expect(oneCopyPerGame([older, newer]).map((g) => g.id)).toEqual([newer.id]);
+    expect(oneCopyPerGame([swapped, older, newer]).map((g) => g.id)).toEqual([swapped.id]);
+    expect(buildHistoryStandings(oneCopyPerGame([older, newer]))[0]).toMatchObject({ gamesPlayed: 1, wins: 1 });
+  });
+
+  it('keeps two games of one import on the same day, as a doubleheader', () => {
+    const first = copy('b1', '2026-01-01T00:00:00Z', { gameTime: null }, 'scores.csv#1');
+    const second = copy('b1', '2026-01-01T00:00:00Z', { gameTime: null }, 'scores.csv#2');
+    expect(oneCopyPerGame([first, second])).toHaveLength(2);
+  });
+
+  it('tells undated games apart by game id, and keeps different games', () => {
+    const undatedOld = copy('b1', '2026-01-01T00:00:00Z', { gameDate: null }, 'scores.csv#7');
+    const undatedNew = copy('b2', '2026-02-01T00:00:00Z', { gameDate: null }, 'scores.csv#7');
+    const otherDay = copy('b1', '2026-01-01T00:00:00Z', { gameDate: '2009-06-02' }, 'scores.csv#8');
+    const otherTime = copy('b2', '2026-02-01T00:00:00Z', { gameTime: '13:00' }, 'scores.csv#9');
+    expect(oneCopyPerGame([undatedOld, undatedNew, otherDay, otherTime]).map((g) => g.id)).toEqual([
+      undatedNew.id,
+      otherDay.id,
+      otherTime.id,
     ]);
   });
 });

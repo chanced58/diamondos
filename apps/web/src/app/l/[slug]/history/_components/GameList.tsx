@@ -66,17 +66,17 @@ export function GameList({ games }: { games: HistoryGame[] }): JSX.Element {
           <li key={game.id} className="rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm">
             <div className="mb-2 flex items-center justify-between gap-2 text-xs text-app-fg-subtle">
               <span>{meta.join(' · ')}</span>
-              {game.isForfeit ? (
-                <span className="font-semibold uppercase tracking-wider">Forfeit</span>
-              ) : (
-                showLine && (
+              <span className="flex items-center gap-3">
+                {game.isForfeit && <span className="font-semibold uppercase tracking-wider">Forfeit</span>}
+                {/* A forfeit has no runs column; its hits and errors keep their labels. */}
+                {showLine && (
                   <span className="mono flex gap-3 font-semibold">
-                    <span className="w-6 text-right">R</span>
+                    {!game.isForfeit && <span className="w-6 text-right">R</span>}
                     <span className="w-6 text-right">H</span>
                     <span className="w-6 text-right">E</span>
                   </span>
-                )
-              )}
+                )}
+              </span>
             </div>
             <div className="space-y-1">
               <SideRow side={game.away} won={game.outcome === 'away'} game={game} showLine={showLine} />

@@ -7,10 +7,12 @@ import {
   buildHistoryStandings,
   groupPlayoffRounds,
   historySeasons,
+  oneCopyPerGame,
   pickHistorySeason,
   sortGames,
   type HistoryGame,
   type HistorySeason,
+  type ImportedHistoryGame,
   type HistorySide,
   type HistoryStandingRow,
 } from './history';
@@ -33,7 +35,7 @@ export type LeagueHistoryData =
 type GameRow = Database['public']['Tables']['historical_games']['Row'];
 
 const GAME_COLUMNS =
-  'id, game_date, game_time, location, round, is_playoff, is_forfeit, outcome, ' +
+  'id, batch_id, imported_at, external_game_id, game_date, game_time, location, round, is_playoff, is_forfeit, outcome, ' +
   'home_team_id, home_opponent_team_id, home_source_label, home_runs, home_hits, home_errors, ' +
   'away_team_id, away_opponent_team_id, away_source_label, away_runs, away_hits, away_errors';
 
@@ -71,9 +73,12 @@ function sideOf(
   return { key, name: names.get(key) ?? sourceLabel, runs, hits, errors };
 }
 
-function toHistoryGame(row: GameRow, names: Map<string, string>): HistoryGame {
+function toHistoryGame(row: GameRow, names: Map<string, string>): ImportedHistoryGame {
   return {
     id: row.id,
+    batchId: row.batch_id,
+    importedAt: row.imported_at,
+    externalGameId: row.external_game_id,
     gameDate: row.game_date,
     // Postgres `time` reads as HH:MM:SS.
     gameTime: row.game_time ? row.game_time.slice(0, 5) : null,
@@ -190,7 +195,8 @@ export async function getLeagueHistoryData(
     [...(teamsRes.data ?? []), ...(opponentsRes.data ?? [])].map((t) => [t.id, t.name]),
   );
 
-  const games = sortGames(rows.map((row) => toHistoryGame(row, names)));
+  // Imports of a season can overlap: each game counts once, from the newest.
+  const games = sortGames(oneCopyPerGame(rows.map((row) => toHistoryGame(row, names))));
   return {
     ...base,
     standings: buildHistoryStandings(games),

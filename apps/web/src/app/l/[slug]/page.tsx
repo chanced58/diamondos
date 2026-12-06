@@ -12,6 +12,7 @@ import { RecentUpcoming } from './_components/RecentUpcoming';
 import { Spotlights } from './_components/Spotlights';
 import { SeasonSelect } from './_components/SeasonSelect';
 import { NotStartedNote, notStartedNoteAfter } from './_components/NotStartedNote';
+import { LeagueFooter } from './_components/LeagueFooter';
 import type { SeasonOption } from '@/lib/league-home/season-view';
 
 export const dynamic = 'force-dynamic';
@@ -196,11 +197,7 @@ export default async function LeagueHomePage({
         const nodes = sections.flatMap((s) => (note && s.id === after ? [sectionNode(s.id), note] : [sectionNode(s.id)]));
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
-      <footer className="text-center">
-        <a href={statsHref} className="text-sm font-semibold text-app-fg-muted hover:text-app-fg">
-          League stats
-        </a>
-      </footer>
+      <LeagueFooter slug={params.slug} statsHref={statsHref} hasHistory={data.hasHistory} />
     </main>
   );
 }
