@@ -945,22 +945,27 @@ export async function previewHistoricalImport(
   if (!buildResult.ok) return buildResult;
   const { build, statInnings } = buildResult.data;
 
-  // Lines earlier imports wrote for this league and season: player, team or game.
+  // Lines earlier imports wrote for this league and season, of the kinds this
+  // import writes: only those would be a second copy.
+  type EarlierCount = { count: number | null; error: { message: string } | null };
   const countEarlier = (
     table: 'historical_player_game_stats' | 'historical_team_game_stats' | 'historical_games',
-  ) =>
-    db
-      .from(table)
-      .select('id', { count: 'exact', head: true })
-      .eq('league_id', input.leagueId)
-      .eq('season_year', input.seasonContext.seasonYear)
-      .eq('season_label', input.seasonContext.seasonLabel)
-      .neq('batch_id', batch.id);
+    hasLines: boolean,
+  ): PromiseLike<EarlierCount> =>
+    hasLines
+      ? db
+          .from(table)
+          .select('id', { count: 'exact', head: true })
+          .eq('league_id', input.leagueId)
+          .eq('season_year', input.seasonContext.seasonYear)
+          .eq('season_label', input.seasonContext.seasonLabel)
+          .neq('batch_id', batch.id)
+      : Promise.resolve({ count: 0, error: null });
   const [teamsResult, earlierPlayers, earlierTeams, earlierGames, remembered] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
-    countEarlier('historical_player_game_stats'),
-    countEarlier('historical_team_game_stats'),
-    countEarlier('historical_games'),
+    countEarlier('historical_player_game_stats', build.playerLines.length > 0),
+    countEarlier('historical_team_game_stats', build.teamLines.length > 0),
+    countEarlier('historical_games', build.gameLines.length > 0),
     loadRememberedTeams(db, input.leagueId, batch.id),
   ]);
   if (!teamsResult.ok) return teamsResult;

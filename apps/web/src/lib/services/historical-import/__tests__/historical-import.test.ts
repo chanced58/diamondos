@@ -303,7 +303,7 @@ describe('previewHistoricalImport', () => {
     expect(result.data.issues.filter((i) => i.severity === 'warning')).toEqual([]);
   });
 
-  it('counts the player and team stat lines earlier imports put in this league for the same season', async () => {
+  it('counts the player stat lines earlier imports put in this league for the same season, not other kinds', async () => {
     const { db, calls } = importDb({
       ...leagueResults(),
       'historical_player_game_stats.select': { count: 77 },
@@ -318,15 +318,19 @@ describe('previewHistoricalImport', () => {
       seasonContext: SEASON,
     });
 
-    expect(result.ok && result.data.alreadyImportedLines).toBe(83);
-    for (const table of ['historical_player_game_stats', 'historical_team_game_stats']) {
-      expect(calls.find((c) => c.table === table)?.filters).toEqual({
-        league_id: LEAGUE_ID,
-        season_year: 2009,
-        season_label: 'Summer 2009',
-        'batch_id!=': BATCH_ID,
-      });
-    }
+    // A player stats import adds a second copy only of player lines: standings or games
+    // imported for the season before are a different kind and aren't counted.
+    expect(result.ok && result.data.alreadyImportedLines).toBe(77);
+    expect(
+      calls.find((c) => c.table === 'historical_player_game_stats' && c.filters['batch_id!='] !== undefined)?.filters,
+    ).toEqual({
+      league_id: LEAGUE_ID,
+      season_year: 2009,
+      season_label: 'Summer 2009',
+      'batch_id!=': BATCH_ID,
+    });
+    expect(calls.some((c) => c.table === 'historical_team_game_stats')).toBe(false);
+    expect(calls.some((c) => c.table === 'historical_games')).toBe(false);
   });
 });
 
@@ -1048,7 +1052,8 @@ describe('game scores imports', () => {
       ...scoresOnly,
       seasonContext: SEASON,
     });
-    expect(result.ok && result.data.alreadyImportedLines).toBe(45);
+    // Only earlier games count: player lines of the season are a different kind.
+    expect(result.ok && result.data.alreadyImportedLines).toBe(40);
     expect(calls.find((c) => c.table === 'historical_games')?.filters).toEqual({
       league_id: LEAGUE_ID,
       season_year: 2009,
