@@ -49,7 +49,12 @@ const analysis: AnalyzeResult = {
     },
   ],
   skippedFiles: [],
-  fieldOptions: { rosters: [], player_stats: ['fullName', 'teamName', 'bat_ab', 'bat_h'], team_stats: [] },
+  fieldOptions: {
+    rosters: [],
+    player_stats: ['fullName', 'teamName', 'bat_ab', 'bat_h'],
+    team_stats: [],
+    game_scores: [],
+  },
   seasonGuess: { seasonYear: 2009, seasonLabel: 'Summer 2009' },
 };
 
@@ -63,6 +68,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
         name: 'Comets',
         players: 1,
         teamRows: 0,
+        games: 0,
         marked: false,
         suggestion: { kind: 'team', teamId: TEAM_ID },
         suggestionReason: 'same_name',
@@ -72,6 +78,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
         name: 'Rockets',
         players: 1,
         teamRows: 0,
+        games: 0,
         marked: true,
         suggestion: { kind: 'new_historical', name: 'Rockets', abbreviation: null },
         suggestionReason: 'none',
@@ -87,6 +94,7 @@ function preview(alreadyImportedLines = 0): PreviewResult {
     },
     balanceWarnings: [],
     teamLineCount: 0,
+    gameCounts: { regularSeason: 0, playoffs: 0, forfeits: 0, notPlayed: 0, leftOut: 0 },
   };
 }
 
@@ -259,7 +267,7 @@ describe('ImportWizardClient players', () => {
   it('sends matches and new players on import, and says how many were created', async () => {
     jest.mocked(commitImportAction).mockResolvedValue({
       ok: true,
-      data: { playerLines: 2, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 1 },
+      data: { playerLines: 2, matchedPlayers: 1, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 1, games: 0 },
     });
     const ada = await reachPlayers();
     fireEvent.change(ada, { target: { value: GRACE_ID } });
@@ -391,7 +399,7 @@ describe('ImportWizardClient team confirmation', () => {
   it('commits the confirmed teams with the league and season, and shows them on the review', async () => {
     jest.mocked(commitImportAction).mockResolvedValue({
       ok: true,
-      data: { playerLines: 1, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 0 },
+      data: { playerLines: 1, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 1, playersCreated: 0, games: 0 },
     });
     await reachTeams(preview(12));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
@@ -418,5 +426,118 @@ describe('ImportWizardClient team confirmation', () => {
         },
       ],
     });
+  });
+});
+
+describe('ImportWizardClient game scores', () => {
+  const scoresAnalysis: AnalyzeResult = {
+    ...analysis,
+    files: [
+      {
+        fileName: 'msbl_summer_2009_scores.csv',
+        category: 'game_scores',
+        statKind: null,
+        rowCount: 14,
+        columns: ['game_id', 'team', 'opponent', 'home_away', 'runs'],
+        proposedMapping: {
+          game_id: 'externalGameId',
+          team: 'teamName',
+          opponent: 'opponentLabel',
+          home_away: 'homeAway',
+          runs: 'runs',
+        },
+        sampleRows: [{ game_id: '1', team: 'Athletics', opponent: 'Isotopes', home_away: 'away', runs: '9' }],
+      },
+    ],
+    fieldOptions: { ...analysis.fieldOptions, game_scores: ['externalGameId', 'teamName', 'opponentLabel', 'homeAway', 'runs'] },
+  };
+
+  function scoresPreview(): PreviewResult {
+    const base = preview();
+    return {
+      ...base,
+      sourceTeams: base.sourceTeams.map((t) => ({ ...t, players: 0, games: 3 })),
+      totals: { ...base.totals, players: 0, batters: 0 },
+      gameCounts: { regularSeason: 38, playoffs: 7, forfeits: 2, notPlayed: 3, leftOut: 1 },
+    };
+  }
+
+  async function reachScoresTeams() {
+    jest.mocked(analyzeImportAction).mockResolvedValue({ ok: true, data: scoresAnalysis });
+    jest.mocked(previewImportAction).mockResolvedValue({ ok: true, data: scoresPreview() });
+    renderWizard();
+    chooseFiles('msbl_summer_2009_scores.csv');
+    fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
+    expect(await screen.findByText(/Game scores/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByText('Confirm the teams (2)');
+  }
+
+  it('labels a scores file Game scores', async () => {
+    jest.mocked(analyzeImportAction).mockResolvedValue({ ok: true, data: scoresAnalysis });
+    renderWizard();
+    chooseFiles('msbl_summer_2009_scores.csv');
+    fireEvent.click(screen.getByRole('button', { name: 'Read files' }));
+    expect(await screen.findByText(/Game scores/)).toBeTruthy();
+    expect(screen.getAllByRole('option', { name: 'Home/away' }).length).toBeGreaterThan(0);
+  });
+
+  it("shows a source team's games on the Teams step", async () => {
+    await reachScoresTeams();
+    expect(screen.getAllByText(/^3 games/)).toHaveLength(2);
+  });
+
+  it('goes from Teams straight to Review when the import has no players', async () => {
+    await reachScoresTeams();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('button', { name: 'Import' })).toBeTruthy();
+    expect(previewImportPlayersAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText('Confirm the teams (2)')).toBeTruthy();
+  });
+
+  it('shows game counts in review', async () => {
+    await reachScoresTeams();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('button', { name: 'Import' });
+    const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(fact('Games')).toBe('45 (38 regular season, 7 playoffs)');
+    expect(fact('Forfeits')).toBe('2');
+    expect(fact('Not played')).toBe('3');
+    expect(fact('Left out')).toBe('1');
+    expect(screen.queryByText('Players', { selector: 'dt' })).toBeNull();
+  });
+
+  it('reports imported games when done', async () => {
+    jest.mocked(commitImportAction).mockResolvedValue({
+      ok: true,
+      data: { playerLines: 0, matchedPlayers: 0, teamLines: 0, historicalTeamsCreated: 0, playersCreated: 0, games: 7 },
+    });
+    await reachScoresTeams();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('7 games imported')).toBeTruthy();
+    expect(jest.mocked(commitImportAction).mock.calls[0][0].reconciliation).toEqual([]);
+  });
+
+  it('shows the game count of an earlier import', () => {
+    renderWizard({
+      batches: [
+        {
+          id: 'b1',
+          sourcePlatform: 'home_team',
+          fileName: 'scores.csv',
+          status: 'completed',
+          counts: { player_lines: 0, games: 45 },
+          createdAt: '2026-12-01T00:00:00Z',
+          committedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    expect(screen.getByRole('columnheader', { name: 'Games' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '45' })).toBeTruthy();
   });
 });
