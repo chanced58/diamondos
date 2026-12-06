@@ -31,7 +31,13 @@ function homeData(theme: unknown = {}) {
     league: { id: 'l1', name: 'Idaho 2A', logoUrl: null, visibility: 'public' },
     theme: mergeWithThemeDefaults(theme),
     season: '2026',
-    seasons: ['2026', '2025'],
+    seasons: ['2026', '2025', 'Summer 2009'],
+    seasonOptions: [
+      { season: '2026', imported: false, current: true },
+      { season: '2025', imported: false, current: false },
+      { season: 'Summer 2009', imported: true, current: false },
+    ],
+    notStarted: null,
     standings: [standing(TEAM, 'Huskies'), standing(null, 'Eagles', { wins: 0, win_pct: 0 })],
     divisions: [{ id: 'd1', name: 'North', rows: [standing(TEAM, 'Huskies')] }],
     defaultBoards: {
@@ -78,6 +84,20 @@ describe('loadLeagueHome', () => {
       expect.objectContaining({ kind: 'player', subjectTeamId: null, teamId: TEAM }),
       expect.objectContaining({ kind: 'team', subjectTeamId: RIVAL, teamId: null }),
     ]);
+  });
+
+  it('should return importedSeasons for imported options', async () => {
+    mockHome.mockResolvedValue(homeData());
+    const { db } = fakeDb({
+      'user_profiles.select': { data: { is_platform_admin: false } },
+      'team_members.select': { data: { role: 'parent' } },
+      'teams.select': { data: { name: 'Huskies' } },
+    });
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a', season: '2026', teamId: TEAM });
+    if (!result.ok) throw new Error(result.error);
+    const data = leagueHomeResponseSchema.parse(result.data);
+    expect(data.seasons).toEqual(['2026', '2025', 'Summer 2009']);
+    expect(data.importedSeasons).toEqual(['Summer 2009']);
   });
 
   it("should leave out custom boards the league hides, and not mark a team the viewer isn't on", async () => {

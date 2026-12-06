@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Never edit `game_events`; nothing here touches it.
-- Migrations: `20261209000000_import_category_game_scores.sql` (enum value only, its own file) and `20261209000001_historical_games.sql`. They must be applied to production **before** the web code merges (merge auto-deploys). Ask the user prod vs dev before applying (memory: confirm DB target).
+- Migrations: `20261210000000_import_category_game_scores.sql` (enum value only, its own file) and `20261210000001_historical_games.sql`. They must be applied to production **before** the web code merges (merge auto-deploys). Ask the user prod vs dev before applying (memory: confirm DB target).
 - Hand-edit `packages/database/src/types/supabase.ts` for the new table, enum value and function signature (no local Docker).
 - `/l/[slug]/*` is a public route: always Light, no `THEMED_PATH_PREFIXES` change; follow the classes the existing `/l/[slug]/_components` use.
 - Commit messages: Conventional Commits, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -158,8 +158,8 @@
 ### Task 3: Database — enum value, `historical_games`, commit and undo
 
 **Files:**
-- Create: `supabase/migrations/20261209000000_import_category_game_scores.sql` (`alter type public.import_category add value if not exists 'game_scores';` only)
-- Create: `supabase/migrations/20261209000001_historical_games.sql`
+- Create: `supabase/migrations/20261210000000_import_category_game_scores.sql` (`alter type public.import_category add value if not exists 'game_scores';` only)
+- Create: `supabase/migrations/20261210000001_historical_games.sql`
 - Create: `supabase/tests/database/historical-games.test.sql`
 - Modify: `packages/database/src/types/supabase.ts` (new table Row/Insert/Update, enum at ~6338 and ~6629, `fn_commit_historical_import` Args gains optional `p_game_rows`, new `fn_commit_historical_games`)
 - Modify: `CLAUDE.md` (Database section: one bullet for these two migrations, "apply before deploying the web code that sends game rows")
@@ -327,6 +327,6 @@
 ### Task 9: Apply the migrations (needs the user's go-ahead)
 
 - [ ] **Step 1:** Ask the user to confirm the target (production) before applying.
-- [ ] **Step 2:** Apply `20261209000000` then `20261209000001` with the Supabase MCP `apply_migration`, then reconcile `supabase_migrations.schema_migrations.version` to the file timestamps (memory: migration bookkeeping).
+- [ ] **Step 2:** Apply `20261210000000` then `20261210000001` with the Supabase MCP `apply_migration`, then reconcile `supabase_migrations.schema_migrations.version` to the file timestamps (memory: migration bookkeeping).
 - [ ] **Step 3:** Verify: `select count(*) from historical_games;` runs, `'game_scores' = any(enum_range(null::import_category)::text[])` is true, and `fn_commit_historical_import` has six arguments.
 - [ ] **Step 4:** Only then open/merge the PR.

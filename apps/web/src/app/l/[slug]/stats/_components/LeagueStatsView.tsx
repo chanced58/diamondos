@@ -8,7 +8,10 @@ import type { RankTable, StatsPlayer } from '@/lib/league-stats/ranks';
 import { visiblePlayers, type ViewState } from '@/lib/league-stats/view';
 import { FilterBar } from './FilterBar';
 import { PlayerStatsTable } from './PlayerStatsTable';
-import { SeasonSwitcher } from './SeasonSwitcher';
+import { SeasonSelect } from '../../_components/SeasonSelect';
+import { NotStartedNote } from '../../_components/NotStartedNote';
+import type { SeasonView } from '@/lib/league-home/season-view';
+import type { SeasonOption } from '@/lib/league-home/season-view';
 import { TeamStatsTable } from './TeamStatsTable';
 import { YourRanksCard } from './YourRanksCard';
 
@@ -39,11 +42,12 @@ export function LeagueStatsView({
   mins,
   rankingEnabled,
   standingsRankEnabled,
+  notStarted = null,
 }: {
   slug: string;
   season: string;
-  /** All seasons with data, newest first, for the season switcher. */
-  seasons: string[];
+  /** Every season, newest first, for the season picker. */
+  seasons: SeasonOption[];
   leagueName: string;
   initialTab: StatsTab;
   players: StatsPlayer[];
@@ -54,6 +58,8 @@ export function LeagueStatsView({
   mins: { paMin: number; ipOutsMin: number };
   rankingEnabled: boolean;
   standingsRankEnabled: boolean;
+  /** Set when the current season is shown before anything is in it. */
+  notStarted?: SeasonView['notStarted'];
 }): JSX.Element {
   const [tab, setTab] = useState<StatsTab>(initialTab);
   const [view, setView] = useState<ViewState>(() => ({
@@ -133,8 +139,11 @@ export function LeagueStatsView({
         </a>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="display text-2xl font-bold md:text-3xl">League Stats</h1>
-          <SeasonSwitcher slug={slug} season={season} seasons={seasons} tab={tab} />
+          <SeasonSelect action={`/l/${slug}/stats`} options={seasons} active={season} hidden={{ tab }} tone="surface" />
         </div>
+        {notStarted ? (
+          <NotStartedNote slug={slug} season={season} latestPlayed={notStarted.latestPlayed} basePath={`/l/${slug}/stats`} />
+        ) : null}
       </header>
 
       <YourRanksCard

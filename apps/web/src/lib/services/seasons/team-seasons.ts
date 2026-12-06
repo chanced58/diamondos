@@ -70,7 +70,7 @@ export async function loadTeamSeasons(db: SupabaseClient, actorUserId: string, r
 }
 
 /**
- * Creates a Spring, Summer or Fall season (inactive) unless the team has one
+ * Creates a Spring, Summer, Fall or Winter season (inactive) unless the team has one
  * by that name, and puts the team's games in its dates that have no season
  * into it.
  */
@@ -99,9 +99,25 @@ export async function createTeamSeason(db: SupabaseClient, actorUserId: string, 
     .single();
   if (error || !season) return failed('createTeamSeason', teamId, actorUserId, error);
   const seasonId = season.id as string;
+  // The season stands either way; games left out can still be given one.
+  const attached = await attachDatedGames(db, teamId, seasonId, startDate, endDate);
+  if (attached.error) console.error(`[seasons] attaching games failed team=${teamId} season=${seasonId}:`, attached.error);
+  return serviceOk({ seasonId, gamesAttached: attached.count });
+}
 
-  // The season is made either way; games left out can still be given one.
-  const { data: attached, error: attachError } = await db
+/**
+ * Gives a season the team's games in its dates that have no season: how many
+ * it took, or the error. Each caller decides whether a failure matters. No
+ * authorization: the caller has checked it.
+ */
+export async function attachDatedGames(
+  db: SupabaseClient,
+  teamId: string,
+  seasonId: string,
+  startDate: string,
+  endDate: string,
+): Promise<{ count: number; error: unknown | null }> {
+  const { data: attached, error } = await db
     .from('games')
     .update({ season_id: seasonId })
     .eq('team_id', teamId)
@@ -109,9 +125,7 @@ export async function createTeamSeason(db: SupabaseClient, actorUserId: string, 
     .gte('scheduled_at', `${startDate}T00:00:00`)
     .lte('scheduled_at', `${endDate}T23:59:59`)
     .select('id');
-  if (attachError) console.error(`[seasons] attaching games failed team=${teamId} season=${seasonId}:`, attachError);
-
-  return serviceOk({ seasonId, gamesAttached: (attached ?? []).length });
+  return { count: (attached ?? []).length, error: error ?? null };
 }
 
 /**
@@ -125,34 +139,35 @@ export async function setActiveTeamSeason(db: SupabaseClient, actorUserId: strin
 
   const authorized = await authorizeSeasonManager(db, actorUserId, teamId);
   if (!authorized.ok) return authorized;
+  const switched = await switchTeamSeason(db, teamId, seasonId, actorUserId);
+  return switched.ok ? serviceOk({ ok: true }) : switched;
+}
 
-  const { data: season, error: seasonError } = await db
-    .from('seasons')
-    .select('id, is_active')
-    .eq('id', seasonId)
-    .eq('team_id', teamId)
-    .maybeSingle();
-  if (seasonError) return failed('setActiveTeamSeason', teamId, actorUserId, seasonError);
-  if (!season) return serviceError('not_found', 'Season not found.');
-  if (season.is_active) return serviceOk({ ok: true });
-
-  const { data: previous, error: previousError } = await db
-    .from('seasons')
-    .update({ is_active: false })
-    .eq('team_id', teamId)
-    .eq('is_active', true)
-    .select('id');
-  if (previousError) return failed('setActiveTeamSeason', teamId, actorUserId, previousError);
-
-  const { error } = await db.from('seasons').update({ is_active: true }).eq('id', seasonId).eq('team_id', teamId);
-  if (!error) return serviceOk({ ok: true });
-
-  const previousId = (previous ?? [])[0]?.id as string | undefined;
-  if (previousId) {
-    const { error: restoreError } = await db.from('seasons').update({ is_active: true }).eq('id', previousId).eq('team_id', teamId);
-    if (restoreError) console.error(`[seasons] restoring active season failed team=${teamId} season=${previousId}:`, restoreError);
+/**
+ * The switch behind `setActiveTeamSeason` and Start new season, with no
+ * authorization (the caller has checked it): makes the season the team's
+ * active one in one transaction (`switch_team_active_season`), under a lock
+ * on the team's seasons that every switch takes. With `holdForLeagueId`, a
+ * team whose active season is another league's current season is left on it
+ * and `heldBy` names that league.
+ */
+export async function switchTeamSeason(
+  db: SupabaseClient,
+  teamId: string,
+  seasonId: string,
+  actorUserId: string,
+  holdForLeagueId: string | null = null,
+): Promise<ServiceResult<{ heldBy: string | null }>> {
+  const { data, error } = await db.rpc('switch_team_active_season', {
+    p_team_id: teamId,
+    p_season_id: seasonId,
+    p_hold_for_league_id: holdForLeagueId,
+  });
+  if (error) {
+    if ((error as { hint?: string }).hint === 'season_not_found') return serviceError('not_found', 'Season not found.');
+    return failed('switchTeamSeason', teamId, actorUserId, error);
   }
-  return failed('setActiveTeamSeason', teamId, actorUserId, error);
+  return serviceOk({ heldBy: (data as string | null) ?? null });
 }
 
 /** Leaves the team without an active season. */

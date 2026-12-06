@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  importedSeasonName,
+  seasonContextSchema,
   analyzeImportInputSchema,
   autoDetectMapping,
   buildHistoricalImport,
@@ -32,6 +34,13 @@ import {
   type SubjectTeam,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
+import {
+  completedSeasonBatchIds,
+  rebuildImportedSeasonSnapshot,
+  seasonFromRows,
+} from '@/lib/league-snapshot/imported/rebuild-imported';
+import { readAllPages } from '@/lib/league-snapshot/scheduled/load-inputs';
+import { ambiguousGameCount, idlessGameDates } from './ambiguous-games';
 import { loadLeagueStatInnings } from '@/lib/stats/stat-innings';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeImportActor, LEAGUE_NOT_SET_UP_MESSAGE, refuseUnreadyLeague } from './authorize';
@@ -105,6 +114,12 @@ export interface ImportPlayerPreview {
 export interface PreviewResult {
   /** Player and team stat lines earlier imports already put in this league for the same season. */
   alreadyImportedLines: number;
+  /**
+   * Games in these files with no game id that an earlier import of the season
+   * has on the same date against the same opponent: they replace that
+   * import's lines for those games, so two different games would count once.
+   */
+  ambiguousGames: number;
   /** The league stat innings ERA was read by where a file couldn't show its own; sent back with the commit. */
   statInnings: number;
   sourceTeams: SourceTeamPreview[];
@@ -166,6 +181,22 @@ interface BatchRow {
   source_platform: string;
   storage_path: string | null;
   status: string;
+  /** What the commit used: `{ files, teams, season }`. Null before a commit. */
+  mapping?: unknown;
+}
+
+/**
+ * Rebuild the league home's rows for an imported season after a commit or an
+ * undo. A failure is reported, never returned: the import itself succeeded,
+ * and the scheduled rebuild heals the snapshot.
+ */
+async function rebuildImportedSeason(db: SupabaseClient, leagueId: string, season: string, batchId: string): Promise<void> {
+  try {
+    await rebuildImportedSeasonSnapshot(db, leagueId, season);
+  } catch (err) {
+    console.error(`[historical-import] imported season rebuild failed league=${leagueId} season=${season} batch=${batchId}:`, err);
+    reportError('league.snapshot', err, { details: { leagueId, season, batchId } });
+  }
 }
 
 const GENERIC_FAILURE = 'Something went wrong. Please try again.';
@@ -199,7 +230,7 @@ function adapterOrError(platform: string): ServiceResult<HistoricalImportAdapter
 async function loadBatch(db: SupabaseClient, batchId: string, leagueId: string): Promise<ServiceResult<BatchRow>> {
   const { data, error } = await db
     .from('import_batches')
-    .select('id, league_id, source_platform, storage_path, status')
+    .select('id, league_id, source_platform, storage_path, status, mapping')
     .eq('id', batchId)
     .maybeSingle();
   if (error) {
@@ -945,39 +976,76 @@ export async function previewHistoricalImport(
   if (!buildResult.ok) return buildResult;
   const { build, statInnings } = buildResult.data;
 
-  // Lines earlier imports wrote for this league and season, of the kinds this
-  // import writes: only those would be a second copy.
-  type EarlierCount = { count: number | null; error: { message: string } | null };
-  const countEarlier = (
+  // Earlier imports of the same season, by the season name the league pages
+  // use, so "Summer" (2009) and "Summer 2009" are one season.
+  let earlierBatchIds: string[];
+  try {
+    const seasonName = importedSeasonName(input.seasonContext.seasonLabel, input.seasonContext.seasonYear);
+    earlierBatchIds = (await completedSeasonBatchIds(db, input.leagueId, seasonName)).filter((id) => id !== batch.id);
+  } catch (err) {
+    console.error(`[historical-import] earlier imports read failed batch=${batch.id}:`, err);
+    return serviceError('failed', GENERIC_FAILURE);
+  }
+  // Lines those imports wrote: player, team or game.
+  const countEarlier = async (
     table: 'historical_player_game_stats' | 'historical_team_game_stats' | 'historical_games',
-    hasLines: boolean,
-  ): PromiseLike<EarlierCount> =>
-    hasLines
-      ? db
-          .from(table)
-          .select('id', { count: 'exact', head: true })
-          .eq('league_id', input.leagueId)
-          .eq('season_year', input.seasonContext.seasonYear)
-          .eq('season_label', input.seasonContext.seasonLabel)
-          .neq('batch_id', batch.id)
-      : Promise.resolve({ count: 0, error: null });
-  const [teamsResult, earlierPlayers, earlierTeams, earlierGames, remembered] = await Promise.all([
+  ) =>
+    earlierBatchIds.length === 0
+      ? { count: 0, error: null }
+      : db.from(table).select('id', { count: 'exact', head: true }).eq('league_id', input.leagueId).in('batch_id', earlierBatchIds);
+  const [teamsResult, earlierPlayers, earlierTeams, earlierScores, remembered] = await Promise.all([
     loadLeagueTeams(db, input.leagueId),
-    countEarlier('historical_player_game_stats', build.playerLines.length > 0),
-    countEarlier('historical_team_game_stats', build.teamLines.length > 0),
-    countEarlier('historical_games', build.gameLines.length > 0),
+    countEarlier('historical_player_game_stats'),
+    countEarlier('historical_team_game_stats'),
+    countEarlier('historical_games'),
     loadRememberedTeams(db, input.leagueId, batch.id),
   ]);
   if (!teamsResult.ok) return teamsResult;
-  const earlierError = earlierPlayers.error ?? earlierTeams.error ?? earlierGames.error;
+  const earlierError = earlierPlayers.error ?? earlierTeams.error ?? earlierScores.error;
   if (earlierError) {
     console.error(`[historical-import] earlier season read failed batch=${batch.id}:`, earlierError);
     return serviceError('failed', GENERIC_FAILURE);
   }
 
+  // Games with no game id that an earlier import of the season already has.
+  let ambiguousGames = 0;
+  const gameLines = [...build.playerLines, ...build.teamLines];
+  const dates = idlessGameDates(gameLines);
+  if (dates.length > 0 && (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0) > 0) {
+    const earlierGames = (table: 'historical_player_game_stats' | 'historical_team_game_stats') =>
+      readAllPages<{ game_date: string | null; opponent_label: string | null }>(
+        (from, to) =>
+          db
+            .from(table)
+            .select('id, game_date, opponent_label')
+            .eq('league_id', input.leagueId)
+            .in('batch_id', earlierBatchIds)
+            .is('external_game_id', null)
+            .eq('is_season_summary', false)
+            .in('game_date', dates)
+            .order('id')
+            .range(from, to),
+        table,
+        input.leagueId,
+        input.seasonContext.seasonLabel,
+      );
+    try {
+      const [players, teams] = await Promise.all([earlierGames('historical_player_game_stats'), earlierGames('historical_team_game_stats')]);
+      ambiguousGames = ambiguousGameCount(gameLines, [...players, ...teams]);
+    } catch (err) {
+      console.error(`[historical-import] earlier games read failed batch=${batch.id}:`, err);
+      return serviceError('failed', GENERIC_FAILURE);
+    }
+  }
+
   const totals = summarizeImportTotals(build.playerLines, build.coverage);
   return serviceOk({
-    alreadyImportedLines: (earlierPlayers.count ?? 0) + (earlierTeams.count ?? 0) + (earlierGames.count ?? 0),
+    // Only earlier lines of the kinds this import writes would be a second copy.
+    alreadyImportedLines:
+      (build.playerLines.length > 0 ? (earlierPlayers.count ?? 0) : 0) +
+      (build.teamLines.length > 0 ? (earlierTeams.count ?? 0) : 0) +
+      (build.gameLines.length > 0 ? (earlierScores.count ?? 0) : 0),
+    ambiguousGames,
     statInnings,
     sourceTeams: build.sourceTeams.map((team) => {
       const { suggestion, reason } = suggestTeam(team, teamsResult.data, remembered);
@@ -1363,6 +1431,13 @@ export async function commitHistoricalImport(
     if (removeError) console.error(`[historical-import] file cleanup failed batch=${batch.id}:`, removeError);
   }
 
+  await rebuildImportedSeason(
+    db,
+    input.leagueId,
+    importedSeasonName(input.seasonContext.seasonLabel, input.seasonContext.seasonYear),
+    batch.id,
+  );
+
   return serviceOk({
     playerLines: written.playerLines,
     matchedPlayers,
@@ -1370,7 +1445,7 @@ export async function commitHistoricalImport(
     historicalTeamsCreated: teamsResult.data.created,
     // Absent from a database without 20261208000001.
     playersCreated: written.playersCreated ?? 0,
-    // Absent from a database without 20261209000001.
+    // Absent from a database without 20261210000001.
     games: written.games ?? 0,
   });
 }
@@ -1393,6 +1468,21 @@ export async function rollbackHistoricalImport(
     return serviceError('conflict', 'Only a completed import can be undone.');
   }
 
+  // The season to rebuild after the undo: the one the commit saved, else read
+  // off the batch's rows now, before the undo deletes them.
+  const savedSeason = seasonContextSchema.safeParse((batchResult.data.mapping as { season?: unknown } | null)?.season);
+  let season: string | null = savedSeason.success
+    ? importedSeasonName(savedSeason.data.seasonLabel, savedSeason.data.seasonYear)
+    : null;
+  if (!season) {
+    try {
+      season = await seasonFromRows(db, batchId, leagueId);
+    } catch (err) {
+      // The undo goes ahead; the scheduled rebuild clears the season's rows.
+      console.error(`[historical-import] season read before undo failed batch=${batchId}:`, err);
+    }
+  }
+
   const { error } = await db.rpc('fn_rollback_import_batch', { p_batch_id: batchId, p_actor: actorUserId });
   if (error) {
     reportError('service.failed', error, {
@@ -1401,5 +1491,7 @@ export async function rollbackHistoricalImport(
     });
     return pgErrorResult(error.message);
   }
+
+  if (season) await rebuildImportedSeason(db, leagueId, season, batchId);
   return serviceOk(null);
 }

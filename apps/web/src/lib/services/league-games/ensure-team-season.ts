@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { seasonFor, SEASON_TERMS, type SeasonTerm } from '@baseball/shared';
 
-const SEASON_NAME = /^(Spring|Summer|Fall) (\d{4})$/;
+const SEASON_NAME = new RegExp(`^(${SEASON_TERMS.join('|')}) (\\d{4})$`);
 
 function isSeasonTerm(value: string): value is SeasonTerm {
   return (SEASON_TERMS as readonly string[]).includes(value);

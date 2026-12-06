@@ -58,9 +58,10 @@ const analysis: AnalyzeResult = {
   seasonGuess: { seasonYear: 2009, seasonLabel: 'Summer 2009' },
 };
 
-function preview(alreadyImportedLines = 0): PreviewResult {
+function preview(alreadyImportedLines = 0, ambiguousGames = 0): PreviewResult {
   return {
     alreadyImportedLines,
+    ambiguousGames,
     statInnings: 9,
     sourceTeams: [
       {
@@ -394,6 +395,17 @@ describe('ImportWizardClient team confirmation', () => {
     expect(screen.getAllByText('Already in this league')).toHaveLength(2);
     expect(document.querySelector('optgroup[label="Historical teams (no longer in the league)"]')).toBeTruthy();
     expect(screen.getAllByRole('option', { name: 'New historical team (no longer in the league)…' })).toHaveLength(2);
+  });
+
+  it('warns on the review about games with no game id that an earlier import already has', async () => {
+    await reachTeams(preview(12, 2));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+
+    expect(
+      await screen.findByText(/2 games in these files have no game id and match the date and opponent of a game an earlier import of Summer 2009 \(2009\) already has/),
+    ).toBeTruthy();
   });
 
   it('commits the confirmed teams with the league and season, and shows them on the review', async () => {

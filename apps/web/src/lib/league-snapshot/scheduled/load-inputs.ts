@@ -136,7 +136,7 @@ function rowsOf<T>(result: QueryResult, what: string, leagueId: string, season: 
  * unique column so no row is skipped or repeated). Throws on an error, and
  * when the rows run past MAX_READ_PAGES pages.
  */
-async function readAllPages<T>(
+export async function readAllPages<T>(
   page: (from: number, to: number) => PromiseLike<QueryResult>,
   what: string,
   leagueId: string,

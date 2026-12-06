@@ -1,3 +1,5 @@
+import type { SeasonOption } from '@/lib/league-home/season-view';
+import { SeasonSelect } from './SeasonSelect';
 import NextImage from 'next/image';
 
 export function Hero({
@@ -13,8 +15,9 @@ export function Hero({
   name: string;
   logoUrl: string | null;
   theme: { bannerUrl: string | null; heroTitle: string; heroTagline: string };
-  counters: { teams: number; games: number; season: string };
-  seasons: string[];
+  /** `games` is null when unknown (an imported season without team records). */
+  counters: { teams: number; games: number | null; season: string };
+  seasons: SeasonOption[];
   activeSeason: string;
   slug: string;
   updatedAt: string | null;
@@ -55,26 +58,11 @@ export function Hero({
             <strong className="font-semibold">{counters.teams}</strong> {counters.teams === 1 ? 'team' : 'teams'}
           </span>
           <span>
-            <strong className="font-semibold">{counters.games}</strong> {counters.games === 1 ? 'game' : 'games'}
+            <strong className="font-semibold">{counters.games ?? '—'}</strong> {counters.games === 1 ? 'game' : 'games'}
           </span>
           <span>{counters.season || '—'} season</span>
         </div>
-        {seasons.length > 1 ? (
-          <div className="inline-flex rounded-lg bg-black/20 p-0.5 text-xs backdrop-blur">
-            {seasons.map((s) => (
-              <a
-                key={s}
-                href={`/l/${slug}?season=${encodeURIComponent(s)}`}
-                aria-current={s === activeSeason ? 'true' : undefined}
-                className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                  s === activeSeason ? 'bg-white text-app-fg shadow' : 'text-white/80 hover:text-white'
-                }`}
-              >
-                {s}
-              </a>
-            ))}
-          </div>
-        ) : null}
+        <SeasonSelect action={`/l/${slug}`} options={seasons} active={activeSeason} tone="hero" />
       </div>
     </header>
   );

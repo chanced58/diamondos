@@ -81,8 +81,10 @@ export const leagueHomeResponseSchema = z.object({
   /** The sections the league shows, in its order (the web page's theme). */
   sections: z.array(z.enum(LEAGUE_HOME_SECTIONS)),
   season: z.string(),
-  /** Every season with standings, newest first. */
+  /** Every season, newest first: played, imported and the league's current one. */
   seasons: z.array(z.string()),
+  /** The seasons in `seasons` shown from imported history. Absent from older web deploys. */
+  importedSeasons: z.array(z.string()).optional(),
   counters: z.object({ teams: z.number(), games: z.number() }),
   /** When the standings and stats were last rebuilt. */
   updatedAt: z.string().nullable(),

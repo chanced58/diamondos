@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { listLeagueSeasons } from '@/lib/league-snapshot/season';
+import { listImportedSeasons, rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
 import { reportError } from '@/lib/errors/report-error';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Scheduled safety-net rebuild of all league snapshots. The database (pg_cron) calls this
+ * Scheduled safety-net rebuild of all league snapshots, live and imported. The database (pg_cron) calls this
  * with `Authorization: Bearer <CRON_SECRET>`. Self-heals any snapshot missed by
  * the on-finalize trigger.
  */
@@ -42,6 +43,20 @@ export async function GET(request: NextRequest) {
       for (const season of seasons) {
         await recomputeLeagueSnapshot(db, lg.id, season);
         rebuilt++;
+      }
+      // Imported seasons too: heals a rebuild that failed after an import, and
+      // backfills imports committed before the snapshot showed them.
+      for (const season of await listImportedSeasons(db, lg.id)) {
+        // One season failing doesn't hold back the league's other seasons.
+        try {
+          await rebuildImportedSeasonSnapshot(db, lg.id, season);
+          rebuilt++;
+        } catch (err) {
+          console.error(
+            `[cron] imported season rebuild failed league=${lg.id} season=${season}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          reportError('cron.rebuild', err, { details: { leagueId: lg.id, season, source: 'import' } });
+        }
       }
     } catch (err) {
       console.error(
