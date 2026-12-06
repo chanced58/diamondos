@@ -80,6 +80,26 @@ export function visiblePlayers(
   return [...ranked, ...unranked];
 }
 
+export interface TeamFilterOption {
+  teamId: string;
+  name: string;
+}
+
+/**
+ * The Team filter's choices: every team a player on the page is on, by name. Built from
+ * the players, not the standings, because a team can have players and no standings row
+ * (an imported season's historical teams, keyed by opponent team id or name).
+ */
+export function teamFilterOptions(players: StatsPlayer[]): TeamFilterOption[] {
+  const byId = new Map<string, string>();
+  for (const p of players) {
+    if (!byId.has(p.teamId)) byId.set(p.teamId, p.teamName);
+  }
+  return [...byId]
+    .map(([teamId, name]) => ({ teamId, name }))
+    .sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.teamId, b.teamId));
+}
+
 export function cardItems(
   player: StatsPlayer,
   tab: Tab,

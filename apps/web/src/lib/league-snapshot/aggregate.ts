@@ -69,6 +69,7 @@ export function combinePlayerStats(input: CombineInput): PlayerSnapshotRow[] {
     const f = input.fielding.get(id);
     const stats: Record<string, number> = {
       // batting
+      atBats: b?.atBats ?? 0,
       avg: b?.avg ?? 0,
       obp: b?.obp ?? 0,
       slg: b?.slg ?? 0,

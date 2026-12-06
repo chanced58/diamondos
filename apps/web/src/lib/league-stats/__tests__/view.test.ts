@@ -1,6 +1,6 @@
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from '../columns';
 import { computeRankTable, type StatsPlayer } from '../ranks';
-import { visiblePlayers, cardItems, type ViewState } from '../view';
+import { visiblePlayers, cardItems, teamFilterOptions, type ViewState } from '../view';
 
 const mins = { paMin: 10, ipOutsMin: 9 };
 
@@ -96,5 +96,32 @@ describe('cardItems', () => {
     const items = cardItems(pit, 'pitching', pr, mins);
     expect(items.find((i) => i.label === 'IP')!.display).toBe('1.1');
     expect(items.find((i) => i.label === 'ERA')!.needs).toBe('Needs 1.2 more IP');
+  });
+});
+
+describe('teamFilterOptions', () => {
+  it('lists every team a player on the page is on, once, by name', () => {
+    expect(teamFilterOptions(players)).toEqual([
+      { teamId: 'hawks', name: 'Hawks' },
+      { teamId: 'owls', name: 'Owls' },
+    ]);
+  });
+
+  it('lists historical teams, which have no standings row, by the id the player rows filter on', () => {
+    const imported = [
+      bat('a', 0.3, { teamId: 'opp-1', teamName: 'Mudcats', hasTeamPage: false }),
+      bat('b', 0.3, { teamId: 'Bisons', teamName: 'Bisons', hasTeamPage: false }),
+    ];
+    const options = teamFilterOptions(imported);
+    expect(options).toEqual([
+      { teamId: 'Bisons', name: 'Bisons' },
+      { teamId: 'opp-1', name: 'Mudcats' },
+    ]);
+    const filtered = visiblePlayers(imported, 'batting', state({ teamId: options[1].teamId }), null, null);
+    expect(ids(filtered)).toEqual(['a']);
+  });
+
+  it('is empty when no players are on the page', () => {
+    expect(teamFilterOptions([])).toEqual([]);
   });
 });

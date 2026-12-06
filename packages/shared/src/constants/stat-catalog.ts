@@ -25,6 +25,7 @@ export const STAT_CATALOG: readonly StatDef[] = [
   { key: 'obp',        label: 'OBP',        subject: 'player', sortDir: 'desc', isRate: true,  qualifier: 'pa',   field: 'obp',         format: 'avg3',   group: 'batting'  },
   { key: 'slg',        label: 'SLG',        subject: 'player', sortDir: 'desc', isRate: true,  qualifier: 'pa',   field: 'slg',         format: 'avg3',   group: 'batting'  },
   { key: 'ops',        label: 'OPS',        subject: 'player', sortDir: 'desc', isRate: true,  qualifier: 'pa',   field: 'ops',         format: 'avg3',   group: 'batting'  },
+  { key: 'atBats',     label: 'AB',         subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'atBats',      format: 'int',    group: 'batting'  },
   { key: 'homeRuns',   label: 'HR',         subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'homeRuns',    format: 'int',    group: 'batting'  },
   { key: 'rbi',        label: 'RBI',        subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'rbi',         format: 'int',    group: 'batting'  },
   { key: 'hits',       label: 'H',          subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'hits',        format: 'int',    group: 'batting'  },
