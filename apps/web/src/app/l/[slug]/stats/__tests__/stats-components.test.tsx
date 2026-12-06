@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from '@/lib/league-stats/columns';
-import { computeRankTable, type StatsPlayer } from '@/lib/league-stats/ranks';
+import { computeRankTable, type RankablePlayer } from '@/lib/league-stats/ranks';
 import type { MyPlayer, StatsTeam } from '@/lib/league-stats/load';
 import { PlayerStatsTable } from '../_components/PlayerStatsTable';
 import { YourRanksCard } from '../_components/YourRanksCard';
@@ -14,15 +14,15 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace, push: mockReplace }),
 }));
 
-const mins = { paMin: 10, ipOutsMin: 9 };
-
-function player(over: Partial<StatsPlayer> & Pick<StatsPlayer, 'playerId' | 'name'>): StatsPlayer {
+function player(over: Partial<RankablePlayer> & Pick<RankablePlayer, 'playerId' | 'name'>): RankablePlayer {
   return {
     teamId: 't1',
     hasTeamPage: true,
     teamName: 'Hawks',
     pa: 0,
     ipOuts: 0,
+    paMin: 10,
+    ipOutsMin: 9,
     stats: {},
     mine: false,
     ourTeam: false,
@@ -34,8 +34,8 @@ const alice = player({ playerId: 'a', name: 'Alice Avery', pa: 30, stats: { avg:
 const bob = player({ playerId: 'b', name: 'Bob Baker', pa: 2, stats: { avg: 0.5, obp: 0.5, homeRuns: 0, rbi: 1 } });
 const cara = player({ playerId: 'c', name: 'Cara Cole', teamId: 't2', teamName: 'Owls', pa: 25, stats: { avg: 0.3, obp: 0.35, homeRuns: 5, rbi: 12 } });
 const players = [alice, bob, cara];
-const battingRanks = computeRankTable(players, BATTING_COLUMNS, 'batting', mins);
-const pitchingRanks = computeRankTable(players, PITCHING_COLUMNS, 'pitching', mins);
+const battingRanks = computeRankTable(players, BATTING_COLUMNS, 'batting');
+const pitchingRanks = computeRankTable(players, PITCHING_COLUMNS, 'pitching');
 
 const teams: StatsTeam[] = [
   { teamId: 't1', name: 'Hawks', wins: 5, losses: 2, ties: 1, winPct: 0.688, rank: 1, stats: { teamAvg: 0.31 } },
@@ -146,7 +146,6 @@ const kid: MyPlayer = { playerId: 'c', name: 'Cara Cole', teamName: 'Owls' };
 const cardProps = {
   players,
   tab: 'batting' as const,
-  mins,
   selectedId: 'a',
   onSelect: () => {},
   onShowInTable: () => {},
@@ -270,7 +269,6 @@ describe('LeagueStatsView', () => {
     teams,
     myPlayers: [me],
     ourTeamId: null,
-    mins,
     rankingEnabled: true,
     standingsRankEnabled: true,
   };

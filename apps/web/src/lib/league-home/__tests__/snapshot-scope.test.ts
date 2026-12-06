@@ -9,14 +9,15 @@ type Row = Record<string, unknown>;
 
 const mockTables: Record<string, Row[]> = {};
 let mockRpcFails = false;
-const mockCalls: Array<{ table: string; eq: Record<string, unknown> }> = [];
+const mockCalls: Array<{ table: string; eq: Record<string, unknown>; range?: [number, number] }> = [];
 
 function mockBuilder(table: string) {
   const call: (typeof mockCalls)[number] = { table, eq: {} };
   mockCalls.push(call);
   let single = false;
   const result = () => {
-    const rows = (mockTables[table] ?? []).filter((r) => Object.entries(call.eq).every(([k, v]) => mockColumn(r, k) === v));
+    const matched = (mockTables[table] ?? []).filter((r) => Object.entries(call.eq).every(([k, v]) => mockColumn(r, k) === v));
+    const rows = call.range ? matched.slice(call.range[0], call.range[1] + 1) : matched;
     return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
   };
   const b = {
@@ -26,6 +27,7 @@ function mockBuilder(table: string) {
     is: () => b,
     order: () => b,
     limit: () => b,
+    range: (from: number, to: number) => ((call.range = [from, to]), b),
     maybeSingle: () => ((single = true), b),
     then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(result()).then(resolve, reject),
@@ -45,6 +47,7 @@ jest.mock('@supabase/supabase-js', () => ({
 
 import { getLeagueHomeData } from '../load';
 import { getTeamStatPageData } from '../team-load';
+import { PLAYER_SNAPSHOT_PAGE } from '../player-snapshots';
 
 const LEAGUE = {
   id: 'L1', slug: 'lg', name: 'League', visibility: 'public', current_season: '2027',
@@ -82,6 +85,28 @@ describe('player snapshot scope', () => {
     if (!('ok' in result)) throw new Error('expected data');
     const playerRead = mockCalls.find((c) => c.table === 'league_player_stat_snapshot');
     expect(playerRead?.eq).toEqual({ league_id: 'L1', season: '2027', source: 'live', scope: 'season' });
+  });
+
+  it('should read every page of whole-season lines, as the League Stats page does', async () => {
+    mockTables.league_player_stat_snapshot = Array.from({ length: PLAYER_SNAPSHOT_PAGE + 5 }, (_, i) => ({
+      ...snap('season', 'hawks', 'Hawks', 30),
+      player_id: `p${String(i).padStart(5, '0')}`,
+    }));
+    const result = await getLeagueHomeData('lg', true, '2027');
+    if (!('ok' in result)) throw new Error('expected data');
+    const pages = mockCalls.filter((c) => c.table === 'league_player_stat_snapshot').map((c) => c.range);
+    expect(pages).toEqual([
+      [0, PLAYER_SNAPSHOT_PAGE - 1],
+      [PLAYER_SNAPSHOT_PAGE, 2 * PLAYER_SNAPSHOT_PAGE - 1],
+    ]);
+  });
+
+  it('should send no qualifying minimums with the leader rows', async () => {
+    const result = await getLeagueHomeData('lg', false, '2027');
+    if (!('ok' in result)) throw new Error('expected data');
+    const avg = result.defaultBoards.batting.find((b) => b.def.key === 'avg')!;
+    expect(avg.rows.map((r) => r.id)).toEqual(['t1']);
+    expect(JSON.stringify(result.defaultBoards)).not.toContain('qualifierMin');
   });
 
   it("should show a team page the player's line for that team only", async () => {

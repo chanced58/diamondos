@@ -104,7 +104,6 @@ export function cardItems(
   player: StatsPlayer,
   tab: Tab,
   ranks: RankTable | null,
-  mins: { paMin: number; ipOutsMin: number },
 ): CardItem[] {
   const cols = columnsFor(tab);
   const items: CardItem[] = [];
@@ -115,11 +114,12 @@ export function cardItems(
 
     let needs: string | null = null;
     if (ranks && isQualifiedRate(col) && rank?.league == null) {
-      if (tab === 'batting') {
-        const n = Math.ceil(mins.paMin - player.pa);
+      // The minimums are sent only for the viewer's own players.
+      if (tab === 'batting' && player.paMin !== undefined) {
+        const n = Math.ceil(player.paMin - player.pa);
         if (player.pa > 0 && n > 0) needs = `Needs ${n} more PA`;
-      } else {
-        const outs = Math.ceil(mins.ipOutsMin - player.ipOuts);
+      } else if (tab === 'pitching' && player.ipOutsMin !== undefined) {
+        const outs = Math.ceil(player.ipOutsMin - player.ipOuts);
         if (player.ipOuts > 0 && outs > 0) needs = `Needs ${formatStat(outs, 'ip')} more IP`;
       }
     }

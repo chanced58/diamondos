@@ -1,16 +1,14 @@
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from '../columns';
-import { computeRankTable, type StatsPlayer } from '../ranks';
+import { computeRankTable, type RankablePlayer, type StatsPlayer } from '../ranks';
 import { visiblePlayers, cardItems, teamFilterOptions, type ViewState } from '../view';
 
-const mins = { paMin: 10, ipOutsMin: 9 };
-
-function p(over: Partial<StatsPlayer> & { playerId: string }): StatsPlayer {
+function p(over: Partial<RankablePlayer> & { playerId: string }): RankablePlayer {
   return {
-    name: over.playerId, teamId: 'hawks', hasTeamPage: true, teamName: 'Hawks', pa: 20, ipOuts: 0,
+    name: over.playerId, teamId: 'hawks', hasTeamPage: true, teamName: 'Hawks', pa: 20, ipOuts: 0, paMin: 10, ipOutsMin: 9,
     stats: {}, mine: false, ourTeam: false, ...over,
   };
 }
-const bat = (playerId: string, avg: number, extra: Partial<StatsPlayer> = {}) =>
+const bat = (playerId: string, avg: number, extra: Partial<RankablePlayer> = {}) =>
   p({ playerId, stats: { avg, homeRuns: 1 }, ...extra });
 
 const state = (over: Partial<ViewState> = {}): ViewState => ({
@@ -24,7 +22,7 @@ const players = [
   bat('dee', 0.2, { teamId: 'owls', teamName: 'Owls' }),
   p({ playerId: 'pit', ipOuts: 12, pa: 0, stats: { era: 2 } }),
 ];
-const ranks = computeRankTable(players, BATTING_COLUMNS, 'batting', mins);
+const ranks = computeRankTable(players, BATTING_COLUMNS, 'batting');
 const ids = (ps: StatsPlayer[]) => ps.map((x) => x.playerId);
 
 describe('visiblePlayers', () => {
@@ -75,7 +73,7 @@ describe('visiblePlayers', () => {
 
 describe('cardItems', () => {
   it('shows "Needs 4 more PA" for an unqualified batter', () => {
-    const items = cardItems(players[1], 'batting', ranks, mins);
+    const items = cardItems(players[1], 'batting', ranks);
     const avg = items.find((i) => i.label === 'AVG')!;
     expect(avg.needs).toBe('Needs 4 more PA');
     expect(avg.rank?.league).toBeNull();
@@ -83,8 +81,23 @@ describe('cardItems', () => {
     expect(items.find((i) => i.label === 'HR')!.needs).toBeNull();
   });
 
+  it("measures \"Needs\" against the player's own bar when the percentile sets it", () => {
+    const batter = bat('eve', 0.25, { pa: 12, paMin: 20 });
+    const br = computeRankTable([batter], BATTING_COLUMNS, 'batting');
+    expect(cardItems(batter, 'batting', br).find((i) => i.label === 'AVG')!.needs).toBe('Needs 8 more PA');
+    const pit = p({ playerId: 'y', pa: 0, ipOuts: 5, ipOutsMin: 9, stats: { era: 3 } });
+    const pr = computeRankTable([pit], PITCHING_COLUMNS, 'pitching');
+    expect(cardItems(pit, 'pitching', pr).find((i) => i.label === 'ERA')!.needs).toBe('Needs 1.1 more IP');
+  });
+
+  it("shows no \"Needs\" hint for a player whose minimum wasn't sent", () => {
+    const withoutMins: StatsPlayer = { ...players[1], paMin: undefined, ipOutsMin: undefined };
+    const items = cardItems(withoutMins, 'batting', ranks);
+    expect(items.find((i) => i.label === 'AVG')!.needs).toBeNull();
+  });
+
   it('returns no ranks or needs when ranking is off', () => {
-    for (const i of cardItems(players[1], 'batting', null, mins)) {
+    for (const i of cardItems(players[1], 'batting', null)) {
       expect(i.rank).toBeNull();
       expect(i.needs).toBeNull();
     }
@@ -92,8 +105,8 @@ describe('cardItems', () => {
 
   it('maps pitching ip card to the IP lead column and formats IP needs', () => {
     const pit = p({ playerId: 'x', pa: 0, ipOuts: 4, stats: { era: 3 } });
-    const pr = computeRankTable([pit], PITCHING_COLUMNS, 'pitching', mins);
-    const items = cardItems(pit, 'pitching', pr, mins);
+    const pr = computeRankTable([pit], PITCHING_COLUMNS, 'pitching');
+    const items = cardItems(pit, 'pitching', pr);
     expect(items.find((i) => i.label === 'IP')!.display).toBe('1.1');
     expect(items.find((i) => i.label === 'ERA')!.needs).toBe('Needs 1.2 more IP');
   });

@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Database } from '@baseball/database';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 import {
   publicDisplayName,
   memberDisplayName,
@@ -12,10 +12,13 @@ import {
   type ActiveTeamRef,
 } from '../league-home/load';
 import { computeTeamRank, compareStandings } from '../league-home/team-load';
-import { enabledSections, qualifierMinsFor } from '../league-home/league-context';
+import { enabledSections, qualifierBasisFor } from '../league-home/league-context';
 import { loadSeasonView, type SeasonOption, type SeasonView } from '../league-home/season-view';
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from './columns';
-import { computeRankTable, type StatsPlayer, type RankTable } from './ranks';
+import { computeRankTable, type RankablePlayer, type StatsPlayer, type RankTable } from './ranks';
+import { fetchAllPlayerSnapshots } from '../league-home/player-snapshots';
+
+export { PLAYER_SNAPSHOT_PAGE } from '../league-home/player-snapshots';
 
 export type PlayerSnapshotRow = Database['public']['Tables']['league_player_stat_snapshot']['Row'];
 export type TeamSnapshotRow = Database['public']['Tables']['league_team_stat_snapshot']['Row'];
@@ -52,7 +55,6 @@ export type LeagueStatsData =
       notStarted: SeasonView['notStarted'];
       rankingEnabled: boolean;
       standingsRankEnabled: boolean;
-      mins: { paMin: number; ipOutsMin: number };
       players: StatsPlayer[];
       ranks: { batting: RankTable; pitching: RankTable } | null;
       teams: StatsTeam[];
@@ -109,8 +111,14 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
 
   const platformStandings = standings.filter((r): r is StandingRow & { team_id: string } => Boolean(r.team_id));
   // An imported season's historical teams hold their own records, so they count toward games played.
-  const { paMin, ipOutsMin } = qualifierMinsFor(input.imported ? standings : platformStandings, league.leader_config, league.level);
-  const mins = { paMin, ipOutsMin };
+  // Built from every player row, opted-out ones included, so public viewers get the same bars.
+  const { minsFor } = qualifierBasisFor({
+    gameStandings: input.imported ? standings : platformStandings,
+    allStandings: standings,
+    players: playerSnap,
+    leaderConfigRaw: league.leader_config,
+    level: league.level,
+  });
 
   const visible = playerSnap.filter((r) => isAuthed || !r.public_opt_out);
   const markOurTeam = isAuthed && myPlayerIds.size === 0 && !!activeTeam;
@@ -119,7 +127,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
       ? memberDisplayName({ firstName: r.first_name, lastName: r.last_name })
       : publicDisplayName({ firstName: r.first_name, lastName: r.last_name });
 
-  const players: StatsPlayer[] = visible.map((r) => {
+  const rankable: RankablePlayer[] = visible.map((r) => {
     const mine = myPlayerIds.has(r.player_id);
     return {
       playerId: r.player_id,
@@ -129,6 +137,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
       teamName: r.team_name,
       pa: r.plate_appearances,
       ipOuts: r.innings_pitched_outs,
+      ...minsFor(r),
       stats: r.stats,
       mine,
       ourTeam: !mine && markOurTeam && r.team_id === activeTeam!.id,
@@ -137,10 +146,16 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
 
   const ranks = rankingEnabled
     ? {
-        batting: computeRankTable(players, BATTING_COLUMNS, 'batting', mins),
-        pitching: computeRankTable(players, PITCHING_COLUMNS, 'pitching', mins),
+        batting: computeRankTable(rankable, BATTING_COLUMNS, 'batting'),
+        pitching: computeRankTable(rankable, PITCHING_COLUMNS, 'pitching'),
       }
     : null;
+  // Ranks are settled; only the viewer's own players keep their exact minimums
+  // (the "Needs N more" hint), since a cutoff an opted-out player sets would
+  // otherwise give away that player's PA or outs.
+  const players: StatsPlayer[] = rankable.map(({ paMin, ipOutsMin, ...p }) =>
+    p.mine ? { ...p, paMin, ipOutsMin } : p,
+  );
 
   const teamStatsById = new Map(teamSnap.map((t) => [t.team_id, t.stats]));
   const teams: StatsTeam[] = [...platformStandings]
@@ -174,39 +189,12 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     notStarted: input.notStarted ?? null,
     rankingEnabled,
     standingsRankEnabled,
-    mins,
     players,
     ranks,
     teams,
     myPlayers,
     ourTeamId: markOurTeam ? activeTeam!.id : null,
   };
-}
-
-/** PostgREST caps each response (max_rows = 1000), so page until a short page. */
-export const PLAYER_SNAPSHOT_PAGE = 1000;
-
-async function fetchAllPlayerSnapshots(
-  db: SupabaseClient<Database>,
-  leagueId: string,
-  season: string,
-  source: 'live' | 'import',
-): Promise<{ data: PlayerSnapshotRow[]; error: { message: string } | null }> {
-  const rows: PlayerSnapshotRow[] = [];
-  for (let from = 0; ; from += PLAYER_SNAPSHOT_PAGE) {
-    const { data, error } = await db
-      .from('league_player_stat_snapshot')
-      .select('*')
-      .eq('league_id', leagueId)
-      .eq('season', season)
-      .eq('source', source)
-      .eq('scope', 'season') // one whole-season line per player
-      .order('player_id') // stable across pages: no row skipped or repeated
-      .range(from, from + PLAYER_SNAPSHOT_PAGE - 1);
-    if (error) return { data: rows, error };
-    rows.push(...(data ?? []));
-    if (!data || data.length < PLAYER_SNAPSHOT_PAGE) return { data: rows, error: null };
-  }
 }
 
 export async function getLeagueStatsData(
