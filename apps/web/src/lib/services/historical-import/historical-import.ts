@@ -611,23 +611,35 @@ function oneRef<T>(ref: T | T[] | null | undefined): T | null {
   return (Array.isArray(ref) ? ref[0] : ref) ?? null;
 }
 
-/** Every distinct non-null `player_id` a paged read returns. */
-async function readPlayerIds(
+/**
+ * Every row of a list read, paging with `.range` (the read must order by a
+ * unique column so no row is skipped or repeated).
+ */
+async function readPages<T>(
   read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
   what: string,
-): Promise<ServiceResult<Set<string>>> {
-  const ids = new Set<string>();
+): Promise<ServiceResult<T[]>> {
+  const rows: T[] = [];
   for (let from = 0; ; from += LINK_PAGE_SIZE) {
     const { data, error } = await read(from, from + LINK_PAGE_SIZE - 1);
     if (error) {
       console.error(`[historical-import] ${what} read failed:`, error);
       return serviceError('failed', GENERIC_FAILURE);
     }
-    const page = (Array.isArray(data) ? data : []) as { player_id: string | null }[];
-    for (const row of page) if (row.player_id) ids.add(row.player_id);
-    if (page.length < LINK_PAGE_SIZE) break;
+    const page = (Array.isArray(data) ? data : []) as T[];
+    rows.push(...page);
+    if (page.length < LINK_PAGE_SIZE) return serviceOk(rows);
   }
-  return serviceOk(ids);
+}
+
+/** Every distinct non-null `player_id` a paged read returns. */
+async function readPlayerIds(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+  what: string,
+): Promise<ServiceResult<Set<string>>> {
+  const rows = await readPages<{ player_id: string | null }>(read, what);
+  if (!rows.ok) return rows;
+  return serviceOk(new Set(rows.data.flatMap((row) => (row.player_id ? [row.player_id] : []))));
 }
 
 /**
@@ -658,19 +670,22 @@ async function loadLeaguePlayers(
   };
   const refColumns = 'players(id, first_name, last_name, jersey_number, is_guest_only)';
 
+  type RefRow = { team_id?: string | null; players: GuestFlaggedRef | GuestFlaggedRef[] | null };
   const activeTeamIds = Array.from(teamsResult.data.activeAppTeamIds);
   if (activeTeamIds.length > 0) {
-    const { data, error } = await db
-      .from('player_team_memberships')
-      .select(`team_id, player_id, ${refColumns}`)
-      .in('team_id', activeTeamIds)
-      .eq('is_active', true);
-    if (error) {
-      console.error(`[historical-import] league rosters read failed league=${leagueId}:`, error);
-      return serviceError('failed', GENERIC_FAILURE);
-    }
-    type Row = { team_id?: string | null; players: GuestFlaggedRef | GuestFlaggedRef[] | null };
-    const rows = ((data ?? []) as Row[]).sort((a, b) =>
+    const rosters = await readPages<RefRow>(
+      (from, to) =>
+        db
+          .from('player_team_memberships')
+          .select(`team_id, player_id, ${refColumns}`)
+          .in('team_id', activeTeamIds)
+          .eq('is_active', true)
+          .order('id')
+          .range(from, to),
+      `league rosters league=${leagueId}`,
+    );
+    if (!rosters.ok) return rosters;
+    const rows = rosters.data.sort((a, b) =>
       (teamNames.get(a.team_id ?? '') ?? '').localeCompare(teamNames.get(b.team_id ?? '') ?? ''),
     );
     for (const row of rows) {
@@ -679,15 +694,18 @@ async function loadLeaguePlayers(
     }
   }
 
-  const registered = await db
-    .from('league_players')
-    .select(`player_id, ${refColumns}`)
-    .eq('league_id', leagueId);
-  if (registered.error) {
-    console.error(`[historical-import] league players read failed league=${leagueId}:`, registered.error);
-    return serviceError('failed', GENERIC_FAILURE);
-  }
-  for (const row of (registered.data ?? []) as { players: GuestFlaggedRef | GuestFlaggedRef[] | null }[]) {
+  const registered = await readPages<RefRow>(
+    (from, to) =>
+      db
+        .from('league_players')
+        .select(`player_id, ${refColumns}`)
+        .eq('league_id', leagueId)
+        .order('player_id')
+        .range(from, to),
+    `league players league=${leagueId}`,
+  );
+  if (!registered.ok) return registered;
+  for (const row of registered.data) {
     const ref = oneRef(row.players);
     if (ref) add(ref, null, false);
   }

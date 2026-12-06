@@ -764,6 +764,25 @@ describe('previewImportPlayers', () => {
       expect(ada).toMatchObject({ options: [], suggestion: { playerId: PLAYER_ID, reason: 'same_name_league' } });
     });
 
+    it('reads every page of the league registry and the rosters', async () => {
+      const many = (prefix: string) =>
+        Array.from({ length: 1001 }, (_, i) => {
+          const id = `${prefix}-${String(i).padStart(4, '0')}`;
+          return { team_id: TEAM_ID, player_id: id, players: ref(id, 'P', `${prefix}${i}`) };
+        });
+      // Like the server, a read that asks for no range gets the first 1,000 rows only.
+      const capped = (rows: unknown[]) => (call: FakeCall): FakeResult => ({ data: call.range ? rows : rows.slice(0, 1000) });
+      const data = await leaguePlayers(
+        leagueWide({
+          'player_team_memberships.select': capped(many('roster')),
+          'league_players.select': capped(many('registry')),
+        }),
+      );
+      const ids = new Set(data.leaguePlayers.map((p) => p.playerId));
+      expect(ids.has('roster-1000')).toBe(true);
+      expect(ids.has('registry-1000')).toBe(true);
+    });
+
     it("prefers the team's own same-name player to one elsewhere in the league", async () => {
       const [ada] = (await leaguePlayers(leagueWide())).players;
       expect(ada.suggestion).toEqual({ playerId: PLAYER_ID, reason: 'same_name' });
