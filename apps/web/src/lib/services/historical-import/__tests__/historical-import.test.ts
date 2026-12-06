@@ -816,6 +816,40 @@ describe('previewImportPlayers', () => {
       expect(result.data.players.map((p) => p.suggestion)).toEqual([null, null]);
     });
 
+    it("doesn't preselect a league player another row of the import is already matched to", async () => {
+      // Ada on the Comets (same name on its roster) and a different Ada on the former Rockets.
+      const twoAdas = ['Name,Team,AB,H', '"Lovelace, Ada",Comets,10,3', '"Lovelace, Ada",Rockets,8,2'].join('\n');
+      const result = await previewImportPlayers(importDb(leagueWide(), {}, twoAdas).db, ACTOR, {
+        batchId: BATCH_ID,
+        leagueId: LEAGUE_ID,
+        includedFiles: ['batting.csv'],
+        mappings: { 'batting.csv': { Name: 'fullName', Team: 'teamName', AB: 'bat_ab', H: 'bat_h' } },
+        seasonContext: SEASON,
+        teamMap: teamMapFor(),
+      });
+      if (!result.ok) throw new Error(result.error);
+      expect(result.data.players.map((p) => [p.sourceTeam, p.suggestion])).toEqual([
+        ['Comets', { playerId: PLAYER_ID, reason: 'same_name' }],
+        ['Rockets', null],
+      ]);
+    });
+
+    it('suggests nobody from the league when two league players share the name, even if a jersey matches', async () => {
+      const results = leagueWide({
+        'league_players.select': {
+          data: [
+            { player_id: BOB_ID, players: ref(BOB_ID, 'Ada', 'Lovelace', 5) },
+            { player_id: GUEST_ID, players: ref(GUEST_ID, 'Ada', 'Lovelace', 19) },
+          ],
+        },
+        'player_team_memberships.select': { data: [] },
+      });
+      const data = await leaguePlayers(results, bothHistorical);
+      expect(data.players[0].suggestion).toBeNull();
+      // Both stay findable in the league search.
+      expect(data.leaguePlayers.map((p) => p.playerId)).toEqual(expect.arrayContaining([BOB_ID, GUEST_ID]));
+    });
+
     it("prefers the team's own same-name player to one elsewhere in the league", async () => {
       const [ada] = (await leaguePlayers(leagueWide())).players;
       expect(ada.suggestion).toEqual({ playerId: PLAYER_ID, reason: 'same_name' });

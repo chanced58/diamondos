@@ -1284,15 +1284,17 @@ export async function previewImportPlayers(
     const linked =
       teamPlayers.find((p) => p.playerId === linkedId) ?? (linkedId ? leagueResult.data.get(linkedId) : undefined);
     const sameName = linked ? null : findSameNamePlayer(line, teamPlayers);
-    // Elsewhere in the league only when the team has nobody of that name: a
-    // team tie it can't break is the admin's to settle, not a stranger's.
-    const sameNameInLeague =
+    // Elsewhere in the league only when the team has nobody of that name and
+    // the league exactly one: a tie (even one a jersey would break, since a
+    // player's number changes) is the admin's to settle in the search.
+    const leagueSameName =
       linked || sameName || sameNamePlayers(line, teamPlayers).length > 0
-        ? null
-        : findSameNamePlayer(
+        ? []
+        : sameNamePlayers(
             line,
             leaguePlayers.filter((p) => !teamPlayers.some((t) => t.playerId === p.playerId)),
           );
+    const sameNameInLeague = leagueSameName.length === 1 ? leagueSameName[0] : null;
     previews.set(line.externalPlayerId, {
       externalPlayerId: line.externalPlayerId,
       playerName: line.playerName,
@@ -1318,13 +1320,14 @@ export async function previewImportPlayers(
 }
 
 /**
- * A league player suggested by name alone to two source players of this
- * import: two different people would land on one record, so neither gets it.
+ * A league player suggested by name alone to a source player while any other
+ * row of this import is also suggested that player (by any reason): two
+ * different people would land on one record, so the league-wide one is dropped.
  */
 function dropSharedLeagueSuggestions(previews: Map<string, ImportPlayerPreview>): void {
   const counts = new Map<string, number>();
   for (const preview of previews.values()) {
-    if (preview.suggestion?.reason !== 'same_name_league') continue;
+    if (!preview.suggestion) continue;
     counts.set(preview.suggestion.playerId, (counts.get(preview.suggestion.playerId) ?? 0) + 1);
   }
   for (const preview of previews.values()) {
