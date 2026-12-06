@@ -161,9 +161,33 @@ function gameScoreKey(game: ImportedGame): string | null {
  * History page's standings count it: playoff games never count, and a
  * forfeit or a game without both runs counts in the record, not the runs.
  */
+/**
+ * The newest import's copy of each game, every copy it holds (a doubleheader
+ * in one file stays two games), so a newer import that re-marks a game as a
+ * playoff game takes it out of the regular season. Games with no key can't be
+ * matched across imports; `rowsThatCount` keeps the newest import's.
+ */
+function newestGameCopies(games: ImportedGame[]): ImportedGame[] {
+  const newest = new Map<string, ImportedGame>();
+  for (const game of games) {
+    const key = gameScoreKey(game);
+    if (key === null) continue;
+    const current = newest.get(key);
+    const isNewer =
+      !current ||
+      game.committedAt > current.committedAt ||
+      (game.committedAt === current.committedAt && game.batchId > current.batchId);
+    if (isNewer) newest.set(key, game);
+  }
+  return games.filter((game) => {
+    const key = gameScoreKey(game);
+    return key === null || newest.get(key)?.batchId === game.batchId;
+  });
+}
+
 function gameScoreLines(games: ImportedGame[]): ImportedTeamLine[] {
   const lines: ImportedTeamLine[] = [];
-  for (const game of games) {
+  for (const game of newestGameCopies(games)) {
     if (game.isPlayoff) continue;
     const gameKey = gameScoreKey(game);
     const scored = game.homeRuns !== null && game.awayRuns !== null;

@@ -230,6 +230,15 @@ describe('buildImportedSeasonSnapshot game scores', () => {
     expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 0, runs_for: 5 });
   });
 
+  it('should drop a regular-season game a newer import marks as a playoff game', () => {
+    const snapshot = build([], [], 7, [
+      importedGame({ ...OLDER }),
+      importedGame({ ...NEWER, isPlayoff: true }),
+      importedGame({ ...OLDER, gameDate: '2009-06-08' }),
+    ]);
+    expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 0 });
+  });
+
   it('should count both games of a doubleheader in one import', () => {
     const snapshot = build([], [], 7, [importedGame({ gameTime: null }), importedGame({ gameTime: null, outcome: 'away' })]);
     expect(standingOf(snapshot, 't1')).toMatchObject({ wins: 1, losses: 1 });
