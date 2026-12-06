@@ -1,13 +1,13 @@
 import { BATTING_COLUMNS, PITCHING_COLUMNS, CARD_KEYS, parseTab } from '../columns';
-import { computeRankTable, type StatsPlayer } from '../ranks';
+import { computeRankTable, type RankablePlayer } from '../ranks';
 
-function p(over: Partial<StatsPlayer> & { playerId: string }): StatsPlayer {
+function p(over: Partial<RankablePlayer> & { playerId: string }): RankablePlayer {
   return {
     name: over.playerId, teamId: 'hawks', hasTeamPage: true, teamName: 'Hawks', pa: 20, ipOuts: 0, paMin: 10, ipOutsMin: 9,
     stats: {}, mine: false, ourTeam: false, ...over,
   };
 }
-const bat = (playerId: string, avg: number, hr: number, extra: Partial<StatsPlayer> = {}) =>
+const bat = (playerId: string, avg: number, hr: number, extra: Partial<RankablePlayer> = {}) =>
   p({ playerId, stats: { avg, homeRuns: hr }, ...extra });
 
 describe('computeRankTable', () => {

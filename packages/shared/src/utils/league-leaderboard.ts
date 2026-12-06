@@ -109,9 +109,15 @@ export function playerQualifierMinimums(
   };
 }
 
-/** A team's own games played, the league's when unknown, never more than the league's. */
+/**
+ * A team's own games played, never more than the league's. Unknown or zero reads as
+ * the league's: a player can carry a season's PA onto a team that hasn't played yet
+ * (snapshot lines sit under the current team), and a zero would drop both their rate
+ * and their minimum to nothing.
+ */
 function ownGames(leagueGames: number, teamGames: number | undefined): number {
-  return Math.min(teamGames ?? leagueGames, leagueGames);
+  if (teamGames === undefined || teamGames <= 0) return leagueGames;
+  return Math.min(teamGames, leagueGames);
 }
 
 /** Drop binary floating-point noise (⅓ × 3 × 7 = 6.999…), so a whole-number bar stays whole. */

@@ -20,6 +20,7 @@ import {
 } from './standings-divisions';
 import { getStatValue } from './stat-value';
 import { qualifierBasisFor, type QualifierMins } from './league-context';
+import { fetchAllPlayerSnapshots } from './player-snapshots';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
 
@@ -419,14 +420,9 @@ export async function getLeagueHomeData(
     { data: leagueDivisions, error: divisionsErr },
   ] = await Promise.all([
     db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
-    // Leaderboards rank each player's whole-season line (a traded player once).
-    db
-      .from('league_player_stat_snapshot')
-      .select('*')
-      .eq('league_id', league.id)
-      .eq('season', season)
-      .eq('source', source)
-      .eq('scope', 'season'),
+    // Leaderboards rank each player's whole-season line (a traded player once),
+    // every page of them, so the qualifying cutoff matches the League Stats page.
+    fetchAllPlayerSnapshots(db, league.id, season, source),
     db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_spotlight_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_divisions').select('id, name').eq('league_id', league.id),
@@ -476,7 +472,13 @@ export async function getLeagueHomeData(
     const ranked = buildLeaderboard(rows, def, { minQualifier: 0, limit });
     // prevRank is left null for v1 — there is no retained prior-period snapshot to
     // diff against, and the spec forbids fabricating deltas (LEADERBOARD_ALIGNMENT §6).
-    const enriched: LeaderHomeRow[] = ranked.map((r) => ({ ...r, ours: isOursRow(def, r, ourRef), prevRank: null }));
+    // The exact minimum stays on the server: a cutoff set by an opted-out player
+    // would otherwise give away that player's PA or outs.
+    const enriched: LeaderHomeRow[] = ranked.map(({ qualifierMin: _qualifierMin, ...r }) => ({
+      ...r,
+      ours: isOursRow(def, r, ourRef),
+      prevRank: null,
+    }));
     return { def, label: label ?? def.label, rows: enriched };
   };
 

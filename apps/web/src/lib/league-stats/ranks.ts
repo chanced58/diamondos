@@ -12,13 +12,20 @@ export interface StatsPlayer {
   teamName: string;
   pa: number;
   ipOuts: number;
-  /** This player's own qualifying minimums for rate stats (see `qualifierBasisFor`). */
-  paMin: number;
-  ipOutsMin: number;
+  /**
+   * This player's own qualifying minimums for rate stats (see `qualifierBasisFor`).
+   * Sent only for the signed-in viewer's own players, for the "Needs N more" hint:
+   * a cutoff set by an opted-out player would otherwise give away their PA or outs.
+   */
+  paMin?: number;
+  ipOutsMin?: number;
   stats: unknown;
   mine: boolean;
   ourTeam: boolean;
 }
+
+/** A player as ranked on the server, with both qualifying minimums. */
+export type RankablePlayer = StatsPlayer & { paMin: number; ipOutsMin: number };
 
 /** `null` rank = not eligible / not qualified for that column. */
 export interface RankCell {
@@ -35,7 +42,7 @@ type RankStat = Pick<StatDef, 'sortDir' | 'isRate' | 'qualifier'>;
 
 const LEAD_STAT: RankStat = { sortDir: 'desc', isRate: false, qualifier: 'none' };
 
-function columnValue(p: StatsPlayer, col: SortColumnSpec): number {
+function columnValue(p: RankablePlayer, col: SortColumnSpec): number {
   if (col.source === 'pa') return p.pa;
   if (col.source === 'ip') return p.ipOuts;
   return getStatValue(p.stats, col.field);
@@ -47,14 +54,14 @@ function columnValue(p: StatsPlayer, col: SortColumnSpec): number {
  * Rate stats rank only players at or over their own `paMin` / `ipOutsMin`.
  */
 export function computeRankTable(
-  players: StatsPlayer[],
+  players: RankablePlayer[],
   columns: SortColumnSpec[],
   group: 'batting' | 'pitching',
 ): RankTable {
-  const minOf = (p: StatsPlayer) => (group === 'batting' ? p.paMin : p.ipOutsMin);
-  const activityOf = (p: StatsPlayer) => (group === 'batting' ? p.pa : p.ipOuts);
+  const minOf = (p: RankablePlayer) => (group === 'batting' ? p.paMin : p.ipOutsMin);
+  const activityOf = (p: RankablePlayer) => (group === 'batting' ? p.pa : p.ipOuts);
 
-  const byTeam = new Map<string, StatsPlayer[]>();
+  const byTeam = new Map<string, RankablePlayer[]>();
   for (const p of players) {
     const list = byTeam.get(p.teamId);
     if (list) list.push(p);
@@ -64,7 +71,7 @@ export function computeRankTable(
   const table: RankTable = {};
   for (const col of columns) {
     const stat: RankStat = col.source === 'stat' ? getStatDef(col.key as StatKey) : LEAD_STAT;
-    const toRow = (p: StatsPlayer): LeaderRow => ({
+    const toRow = (p: RankablePlayer): LeaderRow => ({
       id: p.playerId,
       name: p.name,
       teamId: p.teamId,
@@ -73,7 +80,7 @@ export function computeRankTable(
       qualifierMin: minOf(p),
       activity: activityOf(p),
     });
-    const rankMap = (ps: StatsPlayer[]) => {
+    const rankMap = (ps: RankablePlayer[]) => {
       const ranked = rankLeaderRows(ps.map(toRow), stat, 0);
       return { ranks: new Map(ranked.map((r) => [r.id, r.rank])), count: ranked.length };
     };

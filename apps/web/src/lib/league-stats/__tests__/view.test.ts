@@ -1,14 +1,14 @@
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from '../columns';
-import { computeRankTable, type StatsPlayer } from '../ranks';
+import { computeRankTable, type RankablePlayer, type StatsPlayer } from '../ranks';
 import { visiblePlayers, cardItems, type ViewState } from '../view';
 
-function p(over: Partial<StatsPlayer> & { playerId: string }): StatsPlayer {
+function p(over: Partial<RankablePlayer> & { playerId: string }): RankablePlayer {
   return {
     name: over.playerId, teamId: 'hawks', hasTeamPage: true, teamName: 'Hawks', pa: 20, ipOuts: 0, paMin: 10, ipOutsMin: 9,
     stats: {}, mine: false, ourTeam: false, ...over,
   };
 }
-const bat = (playerId: string, avg: number, extra: Partial<StatsPlayer> = {}) =>
+const bat = (playerId: string, avg: number, extra: Partial<RankablePlayer> = {}) =>
   p({ playerId, stats: { avg, homeRuns: 1 }, ...extra });
 
 const state = (over: Partial<ViewState> = {}): ViewState => ({
@@ -88,6 +88,12 @@ describe('cardItems', () => {
     const pit = p({ playerId: 'y', pa: 0, ipOuts: 5, ipOutsMin: 9, stats: { era: 3 } });
     const pr = computeRankTable([pit], PITCHING_COLUMNS, 'pitching');
     expect(cardItems(pit, 'pitching', pr).find((i) => i.label === 'ERA')!.needs).toBe('Needs 1.1 more IP');
+  });
+
+  it("shows no \"Needs\" hint for a player whose minimum wasn't sent", () => {
+    const withoutMins: StatsPlayer = { ...players[1], paMin: undefined, ipOutsMin: undefined };
+    const items = cardItems(withoutMins, 'batting', ranks);
+    expect(items.find((i) => i.label === 'AVG')!.needs).toBeNull();
   });
 
   it('returns no ranks or needs when ranking is off', () => {

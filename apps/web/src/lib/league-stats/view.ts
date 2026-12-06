@@ -94,10 +94,11 @@ export function cardItems(
 
     let needs: string | null = null;
     if (ranks && isQualifiedRate(col) && rank?.league == null) {
-      if (tab === 'batting') {
+      // The minimums are sent only for the viewer's own players.
+      if (tab === 'batting' && player.paMin !== undefined) {
         const n = Math.ceil(player.paMin - player.pa);
         if (player.pa > 0 && n > 0) needs = `Needs ${n} more PA`;
-      } else {
+      } else if (tab === 'pitching' && player.ipOutsMin !== undefined) {
         const outs = Math.ceil(player.ipOutsMin - player.ipOuts);
         if (player.ipOuts > 0 && outs > 0) needs = `Needs ${formatStat(outs, 'ip')} more IP`;
       }

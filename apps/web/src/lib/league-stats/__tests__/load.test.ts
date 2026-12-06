@@ -76,7 +76,7 @@ describe('assembleLeagueStats', () => {
     }
   });
 
-  it("gives each player a bar from their own team's games", () => {
+  it("qualifies each player against their own team's games", () => {
     const standings = [
       { ...standing('reds', 'Reds', 0.6), wins: 10, losses: 4 }, // 14 games
       { ...standing('jays', 'Jays', 0.4), wins: 5, losses: 5 }, // 10 games
@@ -88,7 +88,7 @@ describe('assembleLeagueStats', () => {
         player({ player_id: id, plate_appearances: 2 + (i % 3) }),
       ),
     ];
-    const result = assembleLeagueStats(base({ standings, playerSnap }));
+    const result = assembleLeagueStats(base({ standings, playerSnap, isAuthed: true, myPlayerIds: new Set(['r1', 'j1']) }));
     const r1 = result.players.find((p) => p.playerId === 'r1')!;
     const j1 = result.players.find((p) => p.playerId === 'j1')!;
     expect(r1.paMin).toBe(14);
@@ -98,17 +98,41 @@ describe('assembleLeagueStats', () => {
     expect(result.ranks!.batting.avg.r1.league).toBeNull();
   });
 
-  it('gives public viewers the same bars as members when a high-PA player opted out', () => {
+  it('gives public viewers the same qualifiers as members when a high-PA player opted out', () => {
     const playerSnap = [
       player({ player_id: 'hi', public_opt_out: true, plate_appearances: 60 }),
       player({ player_id: 'mid', plate_appearances: 30 }),
-      player({ player_id: 'lo', plate_appearances: 5 }),
+      player({ player_id: 'lo', plate_appearances: 25 }),
     ];
     const pub = assembleLeagueStats(base({ playerSnap }));
     const member = assembleLeagueStats(base({ playerSnap, isAuthed: true }));
-    const bar = (r: typeof pub, id: string) => r.players.find((p) => p.playerId === id)!.paMin;
-    expect(bar(pub, 'mid')).toBe(bar(member, 'mid'));
-    expect(bar(pub, 'mid')).toBe(30); // 2nd of all three, the opted-out player included
+    // 2nd of all three (the opted-out player included) is 30 PA: mid qualifies, lo doesn't.
+    for (const result of [pub, member]) {
+      expect(result.ranks!.batting.avg.mid.league).not.toBeNull();
+      expect(result.ranks!.batting.avg.lo.league).toBeNull();
+    }
+  });
+
+  it('sends no exact qualifying minimums to public viewers', () => {
+    const playerSnap = [
+      player({ player_id: 'hi', public_opt_out: true, plate_appearances: 60 }),
+      player({ player_id: 'mid', plate_appearances: 30 }),
+      player({ player_id: 'lo', plate_appearances: 25 }),
+    ];
+    const json = JSON.stringify(assembleLeagueStats(base({ playerSnap })));
+    expect(json).not.toContain('paMin');
+    expect(json).not.toContain('ipOutsMin');
+  });
+
+  it("sends a signed-in viewer the minimums for their own players only, for the Your ranks card", () => {
+    const playerSnap = [
+      player({ player_id: 'mine', plate_appearances: 12 }),
+      player({ player_id: 'other', plate_appearances: 30 }),
+    ];
+    const result = assembleLeagueStats(base({ playerSnap, isAuthed: true, myPlayerIds: new Set(['mine']) }));
+    expect(result.players.find((p) => p.playerId === 'mine')!.paMin).toBeDefined();
+    expect(result.players.find((p) => p.playerId === 'other')).not.toHaveProperty('paMin');
+    expect(result.players.find((p) => p.playerId === 'other')).not.toHaveProperty('ipOutsMin');
   });
 
   it('members see opted-out players', () => {

@@ -149,6 +149,23 @@ describe('playerQualifierMinimums', () => {
   it('caps own-team games at the league games', () => {
     expect(playerQualifierMinimums(rule, 20).paMin).toBe(14);
   });
+  it('uses the league games for a team with no recorded games once the league has played', () => {
+    // A player who moved to a team that hasn't played yet still carries their season's PA.
+    expect(playerQualifierMinimums(rule, 0).paMin).toBe(14);
+    const pro = leaderQualifierRule({ leagueGames: 14, players: [], level: 'pro' });
+    expect(playerQualifierMinimums(pro, 0).paMin).toBeCloseTo(43.4);
+  });
+  it('rates an active player on a zero-game team over the league games', () => {
+    const r = leaderQualifierRule({
+      leagueGames: 10,
+      players: [
+        { pa: 40, ipOuts: 0, teamGames: 10 },
+        { pa: 30, ipOuts: 0, teamGames: 0 }, // 3.0 per league game, not left out
+        { pa: 10, ipOuts: 0, teamGames: 10 },
+      ],
+    });
+    expect(r.paCutoffPerGame).toBe(3); // ceil(0.4 × 3) = 2nd of 4.0, 3.0, 1.0
+  });
   it('uses the league games when the team is unknown', () => {
     expect(playerQualifierMinimums(rule, undefined).paMin).toBe(14);
   });

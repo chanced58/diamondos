@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from '@/lib/league-stats/columns';
-import { computeRankTable, type StatsPlayer } from '@/lib/league-stats/ranks';
+import { computeRankTable, type RankablePlayer } from '@/lib/league-stats/ranks';
 import type { MyPlayer, StatsTeam } from '@/lib/league-stats/load';
 import { PlayerStatsTable } from '../_components/PlayerStatsTable';
 import { YourRanksCard } from '../_components/YourRanksCard';
@@ -14,7 +14,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace, push: mockReplace }),
 }));
 
-function player(over: Partial<StatsPlayer> & Pick<StatsPlayer, 'playerId' | 'name'>): StatsPlayer {
+function player(over: Partial<RankablePlayer> & Pick<RankablePlayer, 'playerId' | 'name'>): RankablePlayer {
   return {
     teamId: 't1',
     hasTeamPage: true,
