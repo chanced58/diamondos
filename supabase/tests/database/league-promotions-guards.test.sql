@@ -54,6 +54,8 @@ SELECT is(
   (SELECT description FROM public.leagues WHERE id = 'd6000000-0000-4000-8000-000000000001'),
   'Managers still edit the league', 'the manager''s other edit saved');
 
+-- Service-role calls carry no user: clear the signed-in user set above.
+SELECT set_config('request.jwt.claim.sub', '', true);
 SET LOCAL ROLE service_role;
 SELECT lives_ok(
   $$UPDATE public.leagues SET sponsor_ads_display = 'slideshow' WHERE id = 'd6000000-0000-4000-8000-000000000001'$$,
