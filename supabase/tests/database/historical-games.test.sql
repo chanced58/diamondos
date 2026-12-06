@@ -31,9 +31,11 @@ INSERT INTO public.league_members (league_id, team_id) VALUES
 INSERT INTO public.opponent_teams (id, team_id, league_id, name, is_historical)
 VALUES ('e7400000-0000-4000-8000-000000000001', NULL, 'e7200000-0000-4000-8000-000000000001', 'Old Brewers', true);
 
+-- One file name per batch: (league, platform, file name, created_at) is unique,
+-- and created_at is the same for every row of this transaction.
 INSERT INTO public.import_batches (id, league_id, source_platform, file_name, status, created_by)
 SELECT ('e7600000-0000-4000-8000-00000000000' || n)::uuid, 'e7200000-0000-4000-8000-000000000001', 'home_team',
-       'scores.csv', 'previewed', 'e7100000-0000-4000-8000-000000000001'
+       'scores-' || n || '.csv', 'previewed', 'e7100000-0000-4000-8000-000000000001'
 FROM generate_series(1, 8) AS n;
 
 -- One game row: home and away as jsonb objects of the commit keys.
