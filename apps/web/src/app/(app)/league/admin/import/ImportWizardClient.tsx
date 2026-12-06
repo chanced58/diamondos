@@ -24,6 +24,7 @@ import type {
   ImportLeagueOption,
   ImportPlayerPreview,
   ImportTeamOption,
+  LeaguePlayerOption,
   PlayerSuggestionReason,
   PreviewResult,
   SourceTeamPreview,
@@ -63,6 +64,10 @@ type Step = 'upload' | 'columns' | 'teams' | 'players' | 'review' | 'done';
 /** A player's decision: the id of the team player they are matched to, or NEW_PLAYER. */
 type PlayerDecision = string;
 const NEW_PLAYER = 'new';
+/** The select entry that opens the league search; never kept as a decision. */
+const LEAGUE_SEARCH = '__league_search__';
+/** How many league players a search shows. */
+const LEAGUE_SEARCH_LIMIT = 20;
 
 /** Under the server action body limit; matches MAX_IMPORT_BYTES on the server. */
 const MAX_UPLOAD_BYTES = 900_000;
@@ -230,6 +235,8 @@ export function ImportWizardClient(props: Props): JSX.Element {
   const [teamConfirmed, setTeamConfirmed] = useState<Record<string, boolean>>({});
   /** Built from the confirmed teams, each time the admin leaves the Teams step. */
   const [players, setPlayers] = useState<ImportPlayerPreview[]>([]);
+  /** Every player the league knows, for matching a player outside their team's list. */
+  const [leaguePlayers, setLeaguePlayers] = useState<LeaguePlayerOption[]>([]);
   /** The team choices the shown players were built from; unchanged teams keep the admin's player choices. */
   const [playersTeamKey, setPlayersTeamKey] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, PlayerDecision>>({});
@@ -347,6 +354,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setTeamTargets(Object.fromEntries(res.data.sourceTeams.map((t) => [t.key, t.suggestion])));
     setTeamConfirmed({});
     setPlayers([]);
+    setLeaguePlayers([]);
     setPlayersTeamKey(null);
     setDecisions({});
     setStep('teams');
@@ -385,6 +393,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
       return;
     }
     setPlayers(res.data.players);
+    setLeaguePlayers(res.data.leaguePlayers);
     setPlayersTeamKey(teamKey);
     setDecisions(
       Object.fromEntries(res.data.players.map((p) => [p.externalPlayerId, p.suggestion?.playerId ?? NEW_PLAYER])),
@@ -393,9 +402,10 @@ export function ImportWizardClient(props: Props): JSX.Element {
   }
 
   function reconciliation(): ReconcileDecision[] {
+    const inLeague = new Set(leaguePlayers.map((p) => p.playerId));
     return players.map((p): ReconcileDecision => {
       const playerId = decisions[p.externalPlayerId];
-      return playerId && p.options.some((o) => o.playerId === playerId)
+      return playerId && (p.options.some((o) => o.playerId === playerId) || inLeague.has(playerId))
         ? { action: 'match', externalPlayerId: p.externalPlayerId, playerId }
         : { action: 'create', externalPlayerId: p.externalPlayerId };
     });
@@ -463,6 +473,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
     setPreviewRequest(null);
     setTeamConfirmed({});
     setPlayers([]);
+    setLeaguePlayers([]);
     setPlayersTeamKey(null);
     setDecisions({});
     setResult(null);
@@ -584,6 +595,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
       {step === 'players' && preview && (
         <PlayersStep
           players={players}
+          leaguePlayers={leaguePlayers}
           decisions={decisions}
           onDecision={(id, action) => setDecisions((prev) => ({ ...prev, [id]: action }))}
           onBack={() => setStep('teams')}
@@ -1210,6 +1222,7 @@ const PLAYER_SUGGESTION_REASON_LABELS: Record<PlayerSuggestionReason, string> = 
 
 function PlayersStep(props: {
   players: ImportPlayerPreview[];
+  leaguePlayers: LeaguePlayerOption[];
   decisions: Record<string, PlayerDecision>;
   onDecision: (externalPlayerId: string, decision: PlayerDecision) => void;
   onBack: () => void;
@@ -1222,6 +1235,7 @@ function PlayersStep(props: {
       ),
     [props.players],
   );
+  const leagueById = useMemo(() => new Map(props.leaguePlayers.map((p) => [p.playerId, p])), [props.leaguePlayers]);
   const withSuggestion = props.players.filter((p) => p.suggestion).length;
 
   return (
@@ -1231,7 +1245,8 @@ function PlayersStep(props: {
           <h2 className="font-medium text-gray-900">Players ({props.players.length})</h2>
           <p className="text-sm text-gray-500">
             Match each player to a player of the team their team went to (its roster, or players earlier imports put
-            on it), or choose (new) to create a player record that later seasons&apos; imports will offer.{' '}
+            on it), or find them anywhere in the league (a player whose old team is gone may be on another team now),
+            or choose (new) to create a player record that later seasons&apos; imports will offer.{' '}
             {withSuggestion} of {props.players.length} have a suggested match.
           </p>
         </div>
@@ -1246,47 +1261,132 @@ function PlayersStep(props: {
               </tr>
             </thead>
             <tbody>
-              {sorted.map((p) => {
-                const decision = props.decisions[p.externalPlayerId] ?? NEW_PLAYER;
-                const reason =
-                  p.suggestion && decision === p.suggestion.playerId
-                    ? PLAYER_SUGGESTION_REASON_LABELS[p.suggestion.reason]
-                    : null;
-                return (
-                  <tr key={p.externalPlayerId} className="border-b border-gray-100 align-top">
-                    <td className="py-2 pr-3 text-gray-900">
-                      {p.playerName}
-                      {p.jerseyNumber != null && <span className="text-gray-400"> #{p.jerseyNumber}</span>}
-                    </td>
-                    <td className="py-2 pr-3 text-gray-600">{p.sourceTeam ?? '—'}</td>
-                    <td className="py-2 pr-3 text-gray-600">
-                      {[p.hasBatting && 'Batting', p.hasPitching && 'Pitching'].filter(Boolean).join(', ')}
-                    </td>
-                    <td className="py-2">
-                      <select
-                        aria-label={`What to do with ${p.playerName}`}
-                        value={decision}
-                        onChange={(e) => props.onDecision(p.externalPlayerId, e.target.value)}
-                        className="border border-gray-300 rounded px-2 py-1 bg-white"
-                      >
-                        {p.options.map((option) => (
-                          <option key={option.playerId} value={option.playerId}>
-                            Match {option.label}
-                          </option>
-                        ))}
-                        <option value={NEW_PLAYER}>(new)</option>
-                      </select>
-                      {reason && <div className="mt-1 text-xs text-gray-500">{reason}</div>}
-                    </td>
-                  </tr>
-                );
-              })}
+              {sorted.map((p) => (
+                <PlayerRow
+                  key={p.externalPlayerId}
+                  player={p}
+                  leaguePlayers={props.leaguePlayers}
+                  leagueById={leagueById}
+                  decision={props.decisions[p.externalPlayerId] ?? NEW_PLAYER}
+                  onDecision={(decision) => props.onDecision(p.externalPlayerId, decision)}
+                />
+              ))}
             </tbody>
           </table>
         </div>
         <StepActions onBack={props.onBack} onNext={props.onNext} nextLabel="Review" />
       </div>
     </Card>
+  );
+}
+
+function PlayerRow(props: {
+  player: ImportPlayerPreview;
+  leaguePlayers: LeaguePlayerOption[];
+  leagueById: Map<string, LeaguePlayerOption>;
+  decision: PlayerDecision;
+  onDecision: (decision: PlayerDecision) => void;
+}): JSX.Element {
+  const { player: p, decision } = props;
+  const [searching, setSearching] = useState(false);
+  const reason =
+    p.suggestion && decision === p.suggestion.playerId ? PLAYER_SUGGESTION_REASON_LABELS[p.suggestion.reason] : null;
+  // A league player chosen outside the team's list shows as the select's value.
+  const chosenLeaguePlayer = p.options.some((o) => o.playerId === decision) ? null : props.leagueById.get(decision);
+
+  function choose(value: string) {
+    if (value === LEAGUE_SEARCH) {
+      setSearching(true);
+      return;
+    }
+    setSearching(false);
+    props.onDecision(value);
+  }
+
+  return (
+    <tr className="border-b border-gray-100 align-top">
+      <td className="py-2 pr-3 text-gray-900">
+        {p.playerName}
+        {p.jerseyNumber != null && <span className="text-gray-400"> #{p.jerseyNumber}</span>}
+      </td>
+      <td className="py-2 pr-3 text-gray-600">{p.sourceTeam ?? '—'}</td>
+      <td className="py-2 pr-3 text-gray-600">
+        {[p.hasBatting && 'Batting', p.hasPitching && 'Pitching'].filter(Boolean).join(', ')}
+      </td>
+      <td className="py-2">
+        <select
+          aria-label={`What to do with ${p.playerName}`}
+          value={decision}
+          onChange={(e) => choose(e.target.value)}
+          className="border border-gray-300 rounded px-2 py-1 bg-white"
+        >
+          {p.options.map((option) => (
+            <option key={option.playerId} value={option.playerId}>
+              Match {option.label}
+            </option>
+          ))}
+          {chosenLeaguePlayer && <option value={chosenLeaguePlayer.playerId}>Match {chosenLeaguePlayer.label}</option>}
+          <option value={LEAGUE_SEARCH}>Find another player in the league…</option>
+          <option value={NEW_PLAYER}>(new)</option>
+        </select>
+        {reason && <div className="mt-1 text-xs text-gray-500">{reason}</div>}
+        {searching && (
+          <LeaguePlayerSearch
+            playerName={p.playerName}
+            leaguePlayers={props.leaguePlayers}
+            onPick={choose}
+            onClose={() => setSearching(false)}
+          />
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** Search every player the league knows by name or jersey, as their labels show them. */
+function LeaguePlayerSearch(props: {
+  playerName: string;
+  leaguePlayers: LeaguePlayerOption[];
+  onPick: (playerId: string) => void;
+  onClose: () => void;
+}): JSX.Element {
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const hits = needle
+    ? props.leaguePlayers.filter((p) => p.label.toLowerCase().includes(needle)).slice(0, LEAGUE_SEARCH_LIMIT)
+    : [];
+  return (
+    <div className="mt-2 space-y-1">
+      <div className="flex gap-2">
+        <input
+          aria-label={`Search the league for ${props.playerName}`}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Name or number"
+          autoFocus
+          className="flex-1 border border-gray-300 rounded px-2 py-1"
+        />
+        <button type="button" onClick={props.onClose} className="text-xs text-gray-500 underline">
+          Close
+        </button>
+      </div>
+      {needle && hits.length === 0 && <p className="text-xs text-gray-500">No players in the league match.</p>}
+      {hits.length > 0 && (
+        <ul className="border border-gray-200 rounded divide-y divide-gray-100 max-h-48 overflow-y-auto">
+          {hits.map((hit) => (
+            <li key={hit.playerId}>
+              <button
+                type="button"
+                onClick={() => props.onPick(hit.playerId)}
+                className="w-full text-left px-2 py-1 hover:bg-gray-50"
+              >
+                {hit.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

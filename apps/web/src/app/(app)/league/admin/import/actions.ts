@@ -19,6 +19,7 @@ import {
   type AnalyzeResult,
   type CommitResult,
   type ImportPlayerPreview,
+  type LeaguePlayerOption,
   type PreviewResult,
 } from '@/lib/services/historical-import/historical-import';
 
@@ -73,7 +74,7 @@ export async function previewImportAction(input: PreviewImportInput): Promise<Se
 
 export async function previewImportPlayersAction(
   input: PreviewImportPlayersInput,
-): Promise<ServiceResult<{ players: ImportPlayerPreview[] }>> {
+): Promise<ServiceResult<{ players: ImportPlayerPreview[]; leaguePlayers: LeaguePlayerOption[] }>> {
   const userId = await currentUserId();
   if (!userId) return serviceError('forbidden', SIGNED_OUT);
   return previewImportPlayers(serviceDb(), userId, input);
