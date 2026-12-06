@@ -85,11 +85,15 @@ function forfeitSide(text: string): Side {
 function parseResult(value: string | null): ParsedResult {
   const text = value?.trim().toLowerCase() ?? '';
   if (!text) return { kind: 'blank' };
+  // Schedule placeholders for a game with no result yet.
+  if (/^(tbd|tba|n\/a|-+)$/.test(text)) return { kind: 'notPlayed' };
   if (text.includes('forfeit') || /^f[wl]?$/.test(text)) return { kind: 'forfeit', side: forfeitSide(text) };
   if (/^(ppd|postponed|cancel|rain|susp)/.test(text)) return { kind: 'notPlayed' };
-  if (text.startsWith('w')) return { kind: 'win' };
-  if (text.startsWith('l')) return { kind: 'loss' };
-  if (text.startsWith('t')) return { kind: 'tie' };
+  // The first word only: "W", "Won", "W 10-9"; not "Washout" or "TBD".
+  const word = text.split(/[^a-z]+/)[0];
+  if (/^(w|win|won)$/.test(word)) return { kind: 'win' };
+  if (/^(l|loss|lost)$/.test(word)) return { kind: 'loss' };
+  if (/^(t|tie|tied)$/.test(word)) return { kind: 'tie' };
   return { kind: 'unknown' };
 }
 
@@ -230,10 +234,6 @@ export function buildGameScores(
       issue(group[0].line, 'warning', `${label}: ${reason}; the game was left out.`);
     };
 
-    if (isUnplayed(group)) {
-      counts.notPlayed += 1;
-      continue;
-    }
     if (group.length === 1) {
       leaveOut("the other team's row is missing");
       continue;
@@ -249,6 +249,16 @@ export function buildGameScores(
       second.teamKey !== first.opponentKey
     ) {
       leaveOut("the two rows' teams and opponents don't match each other");
+      continue;
+    }
+    if (isUnplayed(group)) {
+      counts.notPlayed += 1;
+      continue;
+    }
+    // A game is in the standings or not: two rows that disagree can't say which.
+    const [firstRound, secondRound] = [first.row.round, second.row.round];
+    if (firstRound && secondRound && isPlayoffRound(firstRound) !== isPlayoffRound(secondRound)) {
+      leaveOut(`one row says the round is "${firstRound}" and the other "${secondRound}"`);
       continue;
     }
 

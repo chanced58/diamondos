@@ -459,4 +459,15 @@ describe('game scores files', () => {
     const parsed = homeTeamAdapter.detectAndParse([{ name: 'x.csv', bytes: 'foo,bar\n1,2' }]);
     expect(parsed.skippedFiles[0].reason).toContain('game scores');
   });
+
+  it('reads an impossible date as no date', () => {
+    const file = parseOne('scores.csv', 'date,team,opponent,runs\n2/30/2009,A,B,1\n13/05/2009,A,B,1\n2009-02-28,A,B,1');
+    const mapping = mappingFor(file);
+    expect(file.rows.map((row) => homeTeamAdapter.normalizeGameScore(row, mapping)?.gameDate)).toEqual([
+      null,
+      null,
+      '2009-02-28',
+    ]);
+  });
 });
+

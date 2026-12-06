@@ -198,4 +198,41 @@ describe('buildGameScores', () => {
     expect(result.issues).toHaveLength(1);
     expect(result.issues[0].severity).toBe('note');
   });
+
+  it('skips a TBD or TBA game quietly instead of recording a tie', () => {
+    for (const word of ['TBD', 'TBA', '-']) {
+      const result = scores(`1,2009-06-01,,,,A,B,away,${word},,,`, `1,2009-06-01,,,,B,A,home,${word},,,`);
+      expect(result.games).toEqual([]);
+      expect(result.counts).toMatchObject({ notPlayed: 1, leftOut: 0 });
+      expect(result.issues).toEqual([]);
+    }
+  });
+
+  it('reads whole-word results, not any text starting with W, L or T', () => {
+    const words = scores('1,2009-06-01,,,,A,B,away,Won,,,', '1,2009-06-01,,,,B,A,home,Lost,,,');
+    expect(words.games[0].outcome).toBe('away');
+    const washout = scores('1,2009-06-01,,,,A,B,away,Washout,,,', '1,2009-06-01,,,,B,A,home,Lost,,,');
+    expect(washout.games).toEqual([]);
+    expect(washout.counts.leftOut).toBe(1);
+  });
+
+  it('warns about a lone row even when it has no score', () => {
+    const result = scores('7,2009-06-01,,,,A,B,away,,,,');
+    expect(result.games).toEqual([]);
+    expect(result.counts).toMatchObject({ leftOut: 1, notPlayed: 0 });
+    expect(result.issues[0].message).toContain('missing');
+  });
+
+  it("leaves out a game whose rows disagree on whether it's a playoff game", () => {
+    const result = scores(
+      '1,2009-06-01,,,Regular Season,A,B,away,L,1,,',
+      '1,2009-06-01,,,Playoffs,B,A,home,W,2,,',
+    );
+    expect(result.games).toEqual([]);
+    expect(result.counts.leftOut).toBe(1);
+    expect(result.issues[0].severity).toBe('warning');
+    const oneRound = scores('1,2009-06-01,,,,A,B,away,L,1,,', '1,2009-06-01,,,Playoffs,B,A,home,W,2,,');
+    expect(oneRound.games[0].isPlayoff).toBe(true);
+  });
 });
+

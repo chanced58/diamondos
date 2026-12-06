@@ -242,15 +242,26 @@ export function ipToOuts(value: string | undefined): number | undefined {
   return whole * 3 + (frac === 1 ? 1 : frac === 2 ? 2 : 0);
 }
 
+/** YYYY-MM-DD when it names a real calendar day (no 2/30, no month 13), else null. */
+function realDate(yyyy: string, mm: string, dd: string): string | null {
+  const year = Number(yyyy);
+  const month = Number(mm);
+  const day = Number(dd);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
+}
+
 function normalizeDate(value: string | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return realDate(iso[1], iso[2], iso[3]);
   // M/D/YYYY or MM/DD/YYYY
   const m = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (m) {
     const [, mm, dd, yyyy] = m;
-    return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
+    return realDate(yyyy, mm, dd);
   }
   return null;
 }
