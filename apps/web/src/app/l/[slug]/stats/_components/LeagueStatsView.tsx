@@ -5,7 +5,7 @@ import { leagueStatsHref } from '@/lib/league-home/stats-href';
 import { BATTING_COLUMNS, DEFAULT_SORT, PITCHING_COLUMNS, type StatsTab } from '@/lib/league-stats/columns';
 import type { MyPlayer, StatsTeam } from '@/lib/league-stats/load';
 import type { RankTable, StatsPlayer } from '@/lib/league-stats/ranks';
-import { visiblePlayers, type ViewState } from '@/lib/league-stats/view';
+import { teamFilterOptions, visiblePlayers, type ViewState } from '@/lib/league-stats/view';
 import { FilterBar } from './FilterBar';
 import { PlayerStatsTable } from './PlayerStatsTable';
 import { SeasonSelect } from '../../_components/SeasonSelect';
@@ -208,7 +208,6 @@ export function LeagueStatsView({
             season={season}
             players={players}
             ranks={ranks ? ranks[tab] : null}
-            teams={teams}
             view={view}
             setView={setView}
             onSort={onSort}
@@ -227,7 +226,6 @@ function PlayerTabPanel({
   season,
   players,
   ranks,
-  teams,
   view,
   setView,
   onSort,
@@ -239,7 +237,6 @@ function PlayerTabPanel({
   season: string;
   players: StatsPlayer[];
   ranks: RankTable | null;
-  teams: StatsTeam[];
   view: ViewState;
   setView: (update: (v: ViewState) => ViewState) => void;
   onSort: (key: string, naturalDir: 'asc' | 'desc') => void;
@@ -256,7 +253,7 @@ function PlayerTabPanel({
   return (
     <div className="space-y-3">
       <FilterBar
-        teams={teams}
+        teams={teamFilterOptions(players)}
         teamId={view.teamId}
         onTeamId={(teamId) => setView((v) => ({ ...v, teamId }))}
         query={view.query}
