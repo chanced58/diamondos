@@ -52,12 +52,30 @@ export interface ImportedTeamLine {
   runsAgainst: number;
 }
 
+/** One imported game score (`historical_games`), its sides mapped to teams. */
+export interface ImportedGame {
+  batchId: string;
+  committedAt: string;
+  externalGameId: string | null;
+  gameDate: string | null;
+  gameTime: string | null;
+  isPlayoff: boolean;
+  outcome: 'home' | 'away' | 'tie';
+  home: ImportedSubject;
+  away: ImportedSubject;
+  /** Null for a forfeit or a result-only game. */
+  homeRuns: number | null;
+  awayRuns: number | null;
+}
+
 export interface BuildImportedInput {
   leagueId: string;
   season: string;
   statInnings: number;
   players: ImportedPlayerLine[];
   teams: ImportedTeamLine[];
+  /** The season's imported game scores; a team with no imported team record gets its record from them. */
+  games?: ImportedGame[];
   /** By team or historical team id. */
   teamInfo: Map<string, { name: string; divisionId: string | null }>;
   /** By player id; a player missing here is named from the imported name. */
@@ -125,6 +143,87 @@ function rowsThatCount<T extends BatchedRow>(rows: T[], keyOf: (row: T) => strin
   return kept;
 }
 
+/**
+ * Which game a score is, as the History page matches games across imports
+ * (`oneCopyPerGame`): its day, start and two teams, else its game id; null
+ * when it has neither, so only the newest import's undated games count.
+ */
+function gameScoreKey(game: ImportedGame): string | null {
+  if (game.gameDate) {
+    const teams = [subjectId(game.home), subjectId(game.away)].sort().join('|');
+    return `score-day:${game.gameDate}|${game.gameTime ?? ''}|${teams}`;
+  }
+  return game.externalGameId ? `score-id:${game.externalGameId}` : null;
+}
+
+/**
+ * A regular-season game score as one team line per side, counted as the
+ * History page's standings count it: playoff games never count, and a
+ * forfeit or a game without both runs counts in the record, not the runs.
+ */
+/**
+ * The newest import's copy of each game, every copy it holds (a doubleheader
+ * in one file stays two games), so a newer import that re-marks a game as a
+ * playoff game takes it out of the regular season. Games with no key can't be
+ * matched across imports; `rowsThatCount` keeps the newest import's.
+ */
+function newestGameCopies(games: ImportedGame[]): ImportedGame[] {
+  const newest = new Map<string, ImportedGame>();
+  for (const game of games) {
+    const key = gameScoreKey(game);
+    if (key === null) continue;
+    const current = newest.get(key);
+    const isNewer =
+      !current ||
+      game.committedAt > current.committedAt ||
+      (game.committedAt === current.committedAt && game.batchId > current.batchId);
+    if (isNewer) newest.set(key, game);
+  }
+  return games.filter((game) => {
+    const key = gameScoreKey(game);
+    return key === null || newest.get(key)?.batchId === game.batchId;
+  });
+}
+
+function gameScoreLines(games: ImportedGame[]): ImportedTeamLine[] {
+  const lines: ImportedTeamLine[] = [];
+  for (const game of newestGameCopies(games)) {
+    if (game.isPlayoff) continue;
+    const gameKey = gameScoreKey(game);
+    const scored = game.homeRuns !== null && game.awayRuns !== null;
+    const side = (subject: ImportedSubject, isHome: boolean): ImportedTeamLine => {
+      const won = game.outcome === (isHome ? 'home' : 'away');
+      const tied = game.outcome === 'tie';
+      return {
+        batchId: game.batchId,
+        committedAt: game.committedAt,
+        subject,
+        gameKey,
+        isSeasonSummary: false,
+        wins: won ? 1 : 0,
+        losses: !won && !tied ? 1 : 0,
+        ties: tied ? 1 : 0,
+        runsFor: scored ? ((isHome ? game.homeRuns : game.awayRuns) as number) : 0,
+        runsAgainst: scored ? ((isHome ? game.awayRuns : game.homeRuns) as number) : 0,
+      };
+    };
+    lines.push(side(game.home, true), side(game.away, false));
+  }
+  return lines;
+}
+
+/**
+ * The team lines a season's records are built from: every imported team
+ * record, plus the game scores of teams that have none, so a season imported
+ * as game scores alone still has standings, team runs and leaderboard
+ * qualifiers. A team's imported record wins over its game scores, which could
+ * hold the same games under other keys.
+ */
+function recordLines(teams: ImportedTeamLine[], games: ImportedGame[]): ImportedTeamLine[] {
+  const withRecord = new Set(teams.map((row) => subjectId(row.subject)));
+  return [...teams, ...gameScoreLines(games).filter((row) => !withRecord.has(subjectId(row.subject)))];
+}
+
 /** "Grace B. Hopper" → first "Grace B.", last "Hopper". */
 function splitName(name: string): { firstName: string; lastName: string } {
   const trimmed = name.trim();
@@ -173,7 +272,8 @@ function latestTeam(groups: PlayerTeamLines[]): PlayerTeamLines {
 /**
  * One imported season of a league as snapshot rows: player lines (one per
  * team and one for the whole season), standings from the imported team
- * records, team stats from the players' lines, and no spotlights. Pure.
+ * records (else the team's regular-season game scores), team stats from the
+ * players' lines, and no spotlights. Pure.
  */
 export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSeasonSnapshot {
   const { leagueId, season, statInnings } = input;
@@ -247,7 +347,7 @@ export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSe
 
   // Team records: the rows that count per team (`rowsThatCount`), summed.
   const records = new Map<string, { subject: ImportedSubject; record: TeamRecord }>();
-  for (const row of rowsThatCount(input.teams, (r) => subjectId(r.subject))) {
+  for (const row of rowsThatCount(recordLines(input.teams, input.games ?? []), (r) => subjectId(r.subject))) {
     const id = subjectId(row.subject);
     const entry = records.get(id) ?? {
       subject: row.subject,
