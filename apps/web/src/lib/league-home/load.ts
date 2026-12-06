@@ -19,7 +19,7 @@ import {
   type StandingsDivisionGroup,
 } from './standings-divisions';
 import { getStatValue } from './stat-value';
-import { qualifierMinsFor } from './league-context';
+import { qualifierBasisFor, type QualifierMins } from './league-context';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
 
@@ -83,10 +83,19 @@ export type TeamPlayerSnapshot = Pick<PlayerSnapshot,
   'plate_appearances' | 'innings_pitched_outs'
 >;
 
-type LeaderPlayerSnapshot = TeamPlayerSnapshot & Pick<PlayerSnapshot, 'team_id' | 'team_name'>;
+type LeaderPlayerSnapshot = TeamPlayerSnapshot & Pick<PlayerSnapshot, 'team_id' | 'opponent_team_id' | 'team_name'>;
 
-/** Map player snapshot rows to leaderboard rows, masking names + honoring opt-out for public viewers. */
-export function toLeaderRows(snap: LeaderPlayerSnapshot[], statKey: StatKey, isAuthed: boolean): LeaderRow[] {
+/**
+ * Map player snapshot rows to leaderboard rows, masking names + honoring opt-out for
+ * public viewers. `minsFor` gives each player's own qualifying minimum (from
+ * `qualifierBasisFor`, built from every row so opt-outs don't move the cutoff).
+ */
+export function toLeaderRows(
+  snap: LeaderPlayerSnapshot[],
+  statKey: StatKey,
+  isAuthed: boolean,
+  minsFor: (row: Pick<PlayerSnapshot, 'team_id' | 'opponent_team_id'>) => QualifierMins,
+): LeaderRow[] {
   const def = getStatDef(statKey);
   return snap
     .filter((r) => isAuthed || !r.public_opt_out)
@@ -100,8 +109,15 @@ export function toLeaderRows(snap: LeaderPlayerSnapshot[], statKey: StatKey, isA
       teamId: r.team_id ?? undefined,
       value: getStatValue(r.stats, def.field),
       qualifierValue: def.qualifier === 'ip' ? r.innings_pitched_outs : r.plate_appearances,
+      qualifierMin: qualifierMinFor(def, minsFor(r)),
       activity: def.group === 'pitching' ? r.innings_pitched_outs : r.plate_appearances,
     }));
+}
+
+function qualifierMinFor(def: StatDef, mins: QualifierMins): number {
+  if (def.qualifier === 'ip') return mins.ipOutsMin;
+  if (def.qualifier === 'pa') return mins.paMin;
+  return 0;
 }
 
 /** Raw `games` row fields needed to summarize a completed game from our side. */
@@ -433,11 +449,13 @@ export async function getLeagueHomeData(
   // Tolerates a malformed leader_config rather than 500ing the public page.
   // An imported season's teams are mostly historical (opponent) rows, each
   // holding its own imported record, so they count toward games played there.
-  const { paMin, ipOutsMin, leaderConfig } = qualifierMinsFor(
-    isImported ? standingsSorted : platformStandings,
-    league.leader_config,
-    league.level,
-  );
+  const { minsFor, leaderConfig } = qualifierBasisFor({
+    gameStandings: isImported ? standingsSorted : platformStandings,
+    allStandings: standingsSorted,
+    players: playerSnap ?? [],
+    leaderConfigRaw: league.leader_config,
+    level: league.level,
+  });
 
   // "Your team" marking only applies to authenticated viewers with an active team.
   const ourRef: ActiveTeamRef | null = isAuthed ? activeTeam ?? null : null;
@@ -453,9 +471,9 @@ export async function getLeagueHomeData(
             value: getStatValue(t.stats, def.field),
             qualifierValue: 1,
           }))
-        : toLeaderRows(playerSnap ?? [], statKey, isAuthed);
-    const minQualifier = def.qualifier === 'ip' ? ipOutsMin : def.qualifier === 'pa' ? paMin : 0;
-    const ranked = buildLeaderboard(rows, def, { minQualifier, limit });
+        : toLeaderRows(playerSnap ?? [], statKey, isAuthed, minsFor);
+    // Each player row carries its own minimum (qualifierMin); team rows need none.
+    const ranked = buildLeaderboard(rows, def, { minQualifier: 0, limit });
     // prevRank is left null for v1 — there is no retained prior-period snapshot to
     // diff against, and the spec forbids fabricating deltas (LEADERBOARD_ALIGNMENT §6).
     const enriched: LeaderHomeRow[] = ranked.map((r) => ({ ...r, ours: isOursRow(def, r, ourRef), prevRank: null }));
