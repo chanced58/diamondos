@@ -234,5 +234,54 @@ describe('buildGameScores', () => {
     const oneRound = scores('1,2009-06-01,,,,A,B,away,L,1,,', '1,2009-06-01,,,Playoffs,B,A,home,W,2,,');
     expect(oneRound.games[0].isPlayoff).toBe(true);
   });
-});
+  it('keeps a home or away that only one row gives', () => {
+    const homeFirst = scores('1,2009-06-01,,,,A,B,home,W,5,,', '1,2009-06-01,,,,B,A,,L,2,,');
+    expect(homeFirst.games[0]).toMatchObject({ outcome: 'home', home: { sourceTeam: 'A' }, away: { sourceTeam: 'B' } });
+    expect(homeFirst.issues).toEqual([]);
 
+    const awaySecond = scores('1,2009-06-01,,,,A,B,,W,5,,', '1,2009-06-01,,,,B,A,away,L,2,,');
+    expect(awaySecond.games[0]).toMatchObject({ home: { sourceTeam: 'A' }, away: { sourceTeam: 'B' } });
+    expect(awaySecond.issues).toEqual([]);
+
+    const neither = scores('1,2009-06-01,,,,A,B,,W,5,,', '1,2009-06-01,,,,B,A,,L,2,,');
+    expect(neither.games[0]).toMatchObject({ home: { sourceTeam: 'B' }, away: { sourceTeam: 'A' } });
+    expect(neither.issues[0].message).toContain('home and away unclear');
+  });
+
+  it('warns when two playoff rows name different rounds, keeping the first', () => {
+    const result = scores(
+      '1,2009-08-12,,,Semifinal,A,B,away,L,1,,',
+      '1,2009-08-12,,,Final,B,A,home,W,2,,',
+    );
+    expect(result.games[0]).toMatchObject({ round: 'Semifinal', isPlayoff: true });
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]).toMatchObject({ severity: 'warning' });
+    expect(result.issues[0].message).toContain('"Semifinal"');
+    expect(result.issues[0].message).toContain('"Final"');
+
+    const sameName = scores('1,2009-08-12,,,Semifinal,A,B,away,L,1,,', '1,2009-08-12,,,semifinal ,B,A,home,W,2,,');
+    expect(sameName.issues).toEqual([]);
+  });
+
+  it('leaves out a game whose runs are not a whole number from 0 up', () => {
+    for (const bad of ['3.5', '-1', '40000', '3x']) {
+      const result = scores(`1,2009-06-01,,,,A,B,away,L,${bad},,`, '1,2009-06-01,,,,B,A,home,W,3,,');
+      expect(result.games).toEqual([]);
+      expect(result.counts.leftOut).toBe(1);
+      expect(result.issues[0].severity).toBe('warning');
+      expect(result.issues[0].message).toContain(`"${bad}"`);
+    }
+  });
+
+  it('drops a bad hits or errors value with a warning and keeps the game', () => {
+    const result = scores('1,2009-06-01,,,,A,B,away,L,0,2.5,1', '1,2009-06-01,,,,B,A,home,W,3,7,-2');
+    expect(result.games).toHaveLength(1);
+    expect(result.games[0]).toMatchObject({
+      away: { runs: 0, hits: null, errors: 1 },
+      home: { runs: 3, hits: 7, errors: null },
+    });
+    expect(result.issues.map((i) => i.severity)).toEqual(['warning', 'warning']);
+    expect(result.issues[0].message).toContain('"2.5"');
+    expect(result.issues[1].message).toContain('"-2"');
+  });
+});

@@ -435,7 +435,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
   }
 
   async function rollback(batchId: string) {
-    if (!window.confirm('Remove every stat line this import added? Teams it created stay.')) return;
+    if (!window.confirm('Remove every stat line and game this import added? Teams it created stay.')) return;
     if (!leagueId) return;
     const res = await run(
       () => rollbackImportAction({ batchId, leagueId }),

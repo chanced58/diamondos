@@ -553,3 +553,26 @@ describe('ImportWizardClient game scores', () => {
     expect(screen.getByRole('cell', { name: '45' })).toBeTruthy();
   });
 });
+
+describe('ImportWizardClient undo', () => {
+  it('asks before removing the stat lines and games an import added', () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    renderWizard({
+      batches: [
+        {
+          id: 'batch-1',
+          sourcePlatform: 'home_team',
+          fileName: 'scores.csv',
+          status: 'completed',
+          counts: { games: 12 },
+          createdAt: '2026-12-01T00:00:00Z',
+          committedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(confirm).toHaveBeenCalledWith('Remove every stat line and game this import added? Teams it created stay.');
+    confirm.mockRestore();
+  });
+});
+

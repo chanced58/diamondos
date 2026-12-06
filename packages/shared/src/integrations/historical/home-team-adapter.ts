@@ -217,6 +217,18 @@ function coerceInt(value: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** Largest value a Postgres smallint (the game score columns) holds. */
+const MAX_GAME_COUNT = 32767;
+
+/** A game's runs, hits or errors: blank is null, anything but a whole number 0–32767 is invalid. */
+function gameCount(value: string | undefined): number | null | 'invalid' {
+  const text = value?.trim() ?? '';
+  if (text === '') return null;
+  if (!/^\d+$/.test(text)) return 'invalid';
+  const n = Number(text);
+  return n <= MAX_GAME_COUNT ? n : 'invalid';
+}
+
 function coerceDecimal(value: string | undefined): number | undefined {
   if (value == null || value.trim() === '') return undefined;
   const n = Number.parseFloat(value);
@@ -552,6 +564,16 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
     const opponentName = m.opponentLabel ? cleanSourceTeam(m.opponentLabel).team : '';
     if (!teamName || !opponentName) return null;
     const text = (value: string | undefined) => value?.trim() || null;
+    const invalidCounts: NonNullable<NormalizedGameScoreRow['invalidCounts']> = [];
+    const count = (field: 'runs' | 'hits' | 'errors') => {
+      const parsed = gameCount(m[field]);
+      if (parsed !== 'invalid') return parsed;
+      invalidCounts.push({ field, value: (m[field] ?? '').trim() });
+      return null;
+    };
+    const runs = count('runs');
+    const hits = count('hits');
+    const errors = count('errors');
     return {
       externalGameId: text(m.externalGameId),
       teamName,
@@ -562,9 +584,10 @@ export const homeTeamAdapter: HistoricalImportAdapter = {
       round: text(m.round),
       homeAway: parseHomeAway(m.homeAway),
       result: text(m.result),
-      runs: coerceInt(m.runs) ?? null,
-      hits: coerceInt(m.hits) ?? null,
-      errors: coerceInt(m.errors) ?? null,
+      runs,
+      hits,
+      errors,
+      ...(invalidCounts.length > 0 ? { invalidCounts } : {}),
     };
   },
 };

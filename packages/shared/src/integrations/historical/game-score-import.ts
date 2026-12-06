@@ -191,6 +191,27 @@ function contradicts(r: IndexedRow, isHome: boolean, outcome: Outcome): boolean 
   return kind !== expected;
 }
 
+/** A round name compared without case or surrounding spaces. */
+function roundKey(round: string): string {
+  return round.trim().toLowerCase();
+}
+
+/**
+ * Whether the first row is the home team, from the two rows' home/away
+ * columns: either row's designation settles it when the other is blank or
+ * agrees. Null when neither says, or they contradict each other.
+ */
+function homeFromDesignations(
+  first: NormalizedGameScoreRow['homeAway'],
+  second: NormalizedGameScoreRow['homeAway'],
+): boolean | null {
+  const fromFirst = first === null ? null : first === 'home';
+  const fromSecond = second === null ? null : second === 'away';
+  if (fromFirst === null) return fromSecond;
+  if (fromSecond === null || fromSecond === fromFirst) return fromFirst;
+  return null;
+}
+
 /**
  * Pair a scores file's rows into games.
  *
@@ -251,9 +272,27 @@ export function buildGameScores(
       leaveOut("the two rows' teams and opponents don't match each other");
       continue;
     }
+    // A bad runs value can't decide a game; a bad hits or errors value is dropped.
+    const badRuns = group.flatMap((r) =>
+      (r.row.invalidCounts ?? []).filter((c) => c.field === 'runs').map((c) => ({ r, value: c.value })),
+    );
+    if (badRuns.length > 0) {
+      const { r, value } = badRuns[0];
+      leaveOut(`${r.row.teamName}'s runs "${value}" isn't a whole number of 0 or more`);
+      continue;
+    }
     if (isUnplayed(group)) {
       counts.notPlayed += 1;
       continue;
+    }
+    for (const r of group) {
+      for (const bad of r.row.invalidCounts ?? []) {
+        issue(
+          r.line,
+          'warning',
+          `${label}: ${r.row.teamName}'s ${bad.field} "${bad.value}" isn't a whole number of 0 or more and was left blank.`,
+        );
+      }
     }
     // A game is in the standings or not: two rows that disagree can't say which.
     const [firstRound, secondRound] = [first.row.round, second.row.round];
@@ -261,13 +300,22 @@ export function buildGameScores(
       leaveOut(`one row says the round is "${firstRound}" and the other "${secondRound}"`);
       continue;
     }
+    if (firstRound && secondRound && roundKey(firstRound) !== roundKey(secondRound)) {
+      issue(
+        first.line,
+        'warning',
+        `${label}: one row says the round is "${firstRound}" and the other "${secondRound}"; "${firstRound}" was used.`,
+      );
+    }
 
+    // One row's home or away settles both; the fallback is only for none or a contradiction.
+    const firstIsHome = homeFromDesignations(first.row.homeAway, second.row.homeAway);
     let away = first;
     let home = second;
-    if (first.row.homeAway === 'home' && second.row.homeAway === 'away') {
+    if (firstIsHome === true) {
       away = second;
       home = first;
-    } else if (!(first.row.homeAway === 'away' && second.row.homeAway === 'home')) {
+    } else if (firstIsHome === null) {
       issue(
         first.line,
         'warning',

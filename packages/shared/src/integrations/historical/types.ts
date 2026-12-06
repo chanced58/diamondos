@@ -172,6 +172,11 @@ export interface NormalizedGameScoreRow {
   runs: number | null;
   hits: number | null;
   errors: number | null;
+  /**
+   * Runs, hits or errors values that aren't a whole number from 0 to 32767
+   * (read as null above); absent when there are none.
+   */
+  invalidCounts?: { field: 'runs' | 'hits' | 'errors'; value: string }[];
 }
 
 export interface HistoricalImportFile {
