@@ -32,6 +32,16 @@ describe('battingStatsFromCounts', () => {
   });
 });
 
+describe('battingStatsFromCounts — stolen bases', () => {
+  it('should sum sb into stolenBases', () => {
+    expect(battingStatsFromCounts('p1', 'A', 2, [{ sb: 1 }, { sb: 2 }]).stolenBases).toBe(3);
+  });
+
+  it('should leave stolenBases undefined when no row has sb', () => {
+    expect(battingStatsFromCounts('p1', 'A', 1, [{ ab: 3 }]).stolenBases).toBeUndefined();
+  });
+});
+
 describe('pitchingStatsFromCounts', () => {
   it('derives ERA/WHIP on a 7-inning basis', () => {
     const stats = pitchingStatsFromCounts('p1', 'Alan Turing', 1, [
