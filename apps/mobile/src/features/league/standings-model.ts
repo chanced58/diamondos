@@ -1,4 +1,4 @@
-import type { StandingsTeamRow } from '@baseball/shared';
+import { compareStandingsTiebreak, type StandingsTeamRow } from '@baseball/shared';
 import type { StatColumn } from '../stats/StatTable';
 import { sortStatRows, type SortState } from '../stats/season-stats-model';
 
@@ -77,8 +77,9 @@ function sortValue(row: StandingsTeamRow, key: string): number | null {
 export function sortStandings(rows: StandingsTeamRow[], sort: SortState): StandingsTeamRow[] {
   const direction = sort.ascending ? 1 : -1;
   if (sort.key === 'wins') {
-    // Most wins first; a tie goes to the better percentage, then to fewer losses.
-    return [...rows].sort((a, b) => direction * (a.wins - b.wins || a.pct - b.pct || b.losses - a.losses));
+    // Most wins first (or fewest, flipped); equal wins always go to the better
+    // percentage, then fewer losses, as on the web.
+    return [...rows].sort((a, b) => direction * (a.wins - b.wins) || compareStandingsTiebreak(a, b));
   }
   if (sort.key !== 'pct') return sortStatRows(rows, sort, (r) => r.name, sortValue);
   // Win percentage first; only an exact tie goes to the team with more wins. Teams yet to play stay last.

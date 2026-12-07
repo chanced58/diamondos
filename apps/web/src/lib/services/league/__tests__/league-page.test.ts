@@ -1,4 +1,4 @@
-import { leaguePageResponseSchema } from '@baseball/shared';
+import { leaguePageResponseSchema, type StandingsTeamRow } from '@baseball/shared';
 import type { LeagueMember } from '@baseball/database';
 import { buildStandings, overallRank, type CompletedGame } from '../league-standings';
 import { loadLeaguePage } from '../load-league-page';
@@ -61,10 +61,22 @@ describe('buildStandings', () => {
     expect(eagles).toMatchObject({ name: 'Eagles', isOpponent: true, teamId: null, wins: 0, losses: 1, rf: 2, ra: 5 });
   });
 
-  it('should rank the team overall by win percentage', () => {
+  it('should rank the team overall in the default standings order', () => {
     const { divisions: result } = buildStandings({ teams, divisions, platformGames: [huskiesLoss, ramsWin], opponentGames: [], activeTeamId: OURS });
-    expect(overallRank(result)).toBe(2);
+    // Rams 1–0, Eagles 0–0, Huskies 0–1: no wins either way, so fewer losses puts the Eagles ahead.
+    expect(overallRank(result)).toBe(3);
     expect(overallRank([])).toBeNull();
+  });
+
+  it('should rank a 4-3-1 team ahead of a 4-4 team for Your Rank', () => {
+    const standingsRow = (overrides: Partial<StandingsTeamRow>): StandingsTeamRow => ({
+      key: 'x', name: 'X', organization: null, teamId: null, isActive: false, isOpponent: false,
+      wins: 0, losses: 0, ties: 0, pct: 0, rf: 0, ra: 0, diff: 0, gamesPlayed: 0, last5: [], streak: null,
+      ...overrides,
+    });
+    const fourFour = standingsRow({ key: 'b', name: 'B', wins: 4, losses: 4, pct: 0.5, gamesPlayed: 8 });
+    const ours = standingsRow({ key: 'a', name: 'A', isActive: true, wins: 4, losses: 3, ties: 1, pct: 0.5, gamesPlayed: 8 });
+    expect(overallRank([{ id: 'd', name: 'D', teams: [fourFour, ours] }])).toBe(1);
   });
 
   it("should name a league's only group Teams when it has no divisions", () => {

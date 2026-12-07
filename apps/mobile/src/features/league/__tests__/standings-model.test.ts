@@ -38,6 +38,15 @@ describe('standings model', () => {
     expect(sortStandings(rows, { key: 'pct', ascending: false }).map((r) => r.name)).toEqual(['Fewer wins, higher pct', 'More wins, lower pct']);
   });
 
+  it('should keep the better record first among equal wins when wins sort low to high', () => {
+    const rows = [
+      row('2-4', { wins: 2, losses: 4, pct: 2 / 6, gamesPlayed: 6 }),
+      row('2-1', { wins: 2, losses: 1, pct: 2 / 3, gamesPlayed: 3 }),
+      row('1-0', { wins: 1, pct: 1, gamesPlayed: 1 }),
+    ];
+    expect(sortStandings(rows, { key: 'wins', ascending: true }).map((r) => r.name)).toEqual(['1-0', '2-1', '2-4']);
+  });
+
   it('should keep teams yet to play last when sorting by PCT', () => {
     const rows = [
       row('Unplayed', {}),

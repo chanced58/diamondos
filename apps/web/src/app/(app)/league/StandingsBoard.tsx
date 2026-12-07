@@ -3,7 +3,7 @@
 import { Fragment, useState } from 'react';
 import Link from 'next/link';
 
-import type { StandingsDivision, StandingsTeamRow, StandingsGameResult as GameResult } from '@baseball/shared';
+import { compareStandingsRecord, type StandingsDivision, type StandingsTeamRow, type StandingsGameResult as GameResult } from '@baseball/shared';
 
 export type { StandingsDivision, StandingsTeamRow, StandingsGameResult as GameResult } from '@baseball/shared';
 
@@ -52,8 +52,8 @@ export function StandingsBoard({ divisions }: { divisions: StandingsDivision[] }
     [...teams].sort((a, b) => {
       const diff = a[sortKey] - b[sortKey];
       const ordered = sortDir === 'asc' ? diff : -diff;
-      // Equal primary keys fall back to the default order: most wins, then win%.
-      return ordered || b.wins - a.wins || b.pct - a.pct;
+      // Equal primary keys fall back to the default order: most wins, then win%, then fewer losses.
+      return ordered || compareStandingsRecord(a, b);
     });
 
   return (
