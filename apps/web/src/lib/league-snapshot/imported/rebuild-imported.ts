@@ -10,6 +10,7 @@ import {
   type ImportedSubject,
   type ImportedTeamLine,
 } from './build-imported';
+import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergeTargets } from '../player-merges';
 
 type Row = Record<string, unknown>;
 
@@ -287,7 +288,10 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
   const subjects = [...players, ...teams].map((line) => line.subject).concat(games.flatMap((game) => [game.home, game.away]));
   const teamIds = [...new Set(subjects.flatMap((s) => ('teamId' in s ? [s.teamId] : [])))];
   const opponentIds = [...new Set(subjects.flatMap((s) => ('opponentTeamId' in s ? [s.opponentTeamId] : [])))];
-  const playerIds = [...new Set(players.flatMap((p) => (p.playerId ? [p.playerId] : [])))];
+  // The season's player combines credit a duplicate's lines to the kept
+  // player, so the kept players' names and opt-outs are read too.
+  const mergeMap = mergeMapForSeason(await loadActiveMerges(db, leagueId), season);
+  const playerIds = [...new Set([...players.flatMap((p) => (p.playerId ? [p.playerId] : [])), ...mergeTargets(mergeMap)])];
 
   const [teamNames, opponentNames, members, playerNames, optOuts] = await Promise.all([
     readByIds(db, 'teams', 'id, name', 'id', teamIds, leagueId, season),
@@ -309,7 +313,7 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
   for (const t of [...teamNames, ...opponentNames]) {
     teamInfo.set(t.id as string, { name: t.name as string, divisionId: divisionOf.get(t.id as string) ?? null });
   }
-  const optOut = new Map(optOuts.map((o) => [o.player_id as string, o.public_opt_out === true]));
+  const optOut = combinedOptOut(new Map(optOuts.map((o) => [o.player_id as string, o.public_opt_out === true])), mergeMap);
   const playerInfo = new Map(
     playerNames.map((p) => [
       p.id as string,
@@ -317,7 +321,7 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     ]),
   );
 
-  const snapshot = buildImportedSeasonSnapshot({ leagueId, season, statInnings, players, teams, games, teamInfo, playerInfo });
+  const snapshot = buildImportedSeasonSnapshot({ leagueId, season, statInnings, players, teams, games, teamInfo, playerInfo, mergeMap });
   const { error } = await db.rpc('replace_league_import_snapshot', {
     p_league_id: leagueId,
     p_season: season,

@@ -299,3 +299,45 @@ describe('buildImportedSeasonSnapshot game scores', () => {
     expect(teamStats?.stats).toMatchObject({ runsScored: 5, runDiff: 2 });
   });
 });
+
+describe('buildImportedSeasonSnapshot with player combines', () => {
+  function buildCombined(players: ImportedPlayerLine[]) {
+    return buildImportedSeasonSnapshot({
+      leagueId: 'L',
+      season: 'Summer 2009',
+      statInnings: 7,
+      players,
+      teams: [],
+      teamInfo: new Map([['t1', { name: 'Reds', divisionId: null }]]),
+      playerInfo: new Map([['K', { firstName: 'Robert', lastName: 'Smith', optOut: false }]]),
+      mergeMap: new Map([['D', 'K']]),
+    });
+  }
+  const teamRow = (snapshot: ReturnType<typeof buildCombined>, playerId: string) =>
+    snapshot.players.find((r) => r.scope === 'team' && r.player_id === playerId);
+
+  it("should add a combined duplicate's season line to the kept player's season line", () => {
+    const snapshot = buildCombined([
+      line({ playerId: 'D', playerName: 'Bob', batting: { pa: 11, ab: 10, h: 3 } }),
+      line({ ...NEWER, playerId: 'K', playerName: 'Robert Smith', batting: { pa: 22, ab: 20, h: 7 } }),
+    ]);
+    expect(snapshot.players.some((r) => r.player_id === 'D')).toBe(false);
+    expect(teamRow(snapshot, 'K')?.stats.atBats).toBe(30);
+    expect(teamRow(snapshot, 'K')?.stats.hits).toBe(10);
+    expect(teamRow(snapshot, 'K')?.stats.avg).toBeCloseTo(0.333, 3);
+  });
+
+  it("should keep each record's season line over its own game rows", () => {
+    const snapshot = buildCombined([
+      line({ playerId: 'D', batting: { pa: 10, ab: 10, h: 1 } }),
+      line({ playerId: 'D', isSeasonSummary: false, gameKey: 'g1', gamesPlayed: 1, batting: { pa: 4, ab: 4, h: 1 } }),
+      line({ playerId: 'K', isSeasonSummary: false, gameKey: 'g2', gamesPlayed: 1, batting: { pa: 5, ab: 5, h: 2 } }),
+    ]);
+    expect(teamRow(snapshot, 'K')?.stats.atBats).toBe(15);
+  });
+
+  it('should name the combined line after the kept player', () => {
+    const snapshot = buildCombined([line({ playerId: 'D', playerName: 'Bob', batting: { pa: 4, ab: 4, h: 1 } })]);
+    expect(teamRow(snapshot, 'K')).toMatchObject({ first_name: 'Robert', last_name: 'Smith' });
+  });
+});

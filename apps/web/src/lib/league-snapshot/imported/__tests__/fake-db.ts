@@ -58,6 +58,10 @@ export function fakeDb(
         else rows = rows.filter((row) => row[column] === value);
         return chain;
       },
+      is: (column: string, value: unknown) => {
+        rows = rows.filter((row) => (row[column] ?? null) === value);
+        return chain;
+      },
       in: (column: string, values: unknown[]) => {
         read.inFilters.push([column, values]);
         rows = rows.filter((row) => values.includes(row[column]));

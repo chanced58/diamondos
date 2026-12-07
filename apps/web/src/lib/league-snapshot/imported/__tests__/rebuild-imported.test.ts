@@ -225,3 +225,41 @@ describe('rebuildImportedSeasonSnapshot game scores', () => {
     expect(reds?.stats).toMatchObject({ runsScored: 7, runDiff: 2 });
   });
 });
+
+describe('rebuildImportedSeasonSnapshot with player combines', () => {
+  it("should read the kept player's name and opt-out for a combine", async () => {
+    const data = {
+      ...tables(),
+      players: [
+        { id: 'p1', first_name: 'Ada', last_name: 'Lovelace' },
+        { id: 'k1', first_name: 'Augusta', last_name: 'King' },
+      ],
+      league_players: [{ league_id: LEAGUE, player_id: 'p1', public_opt_out: true }],
+      league_player_merges: [
+        { id: 'm1', league_id: LEAGUE, source_player_id: 'p1', target_player_id: 'k1', seasons: ['Summer 2009'], undone_at: null },
+      ],
+    };
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    const players = lastReplacement(fake)?.players ?? [];
+    expect(players.some((row) => row.player_id === 'p1')).toBe(false);
+    expect(players.find((row) => row.scope === 'season')).toMatchObject({
+      player_id: 'k1',
+      first_name: 'Augusta',
+      last_name: 'King',
+      public_opt_out: true,
+    });
+  });
+
+  it('should leave a season the combine does not name alone', async () => {
+    const data = {
+      ...tables(),
+      league_player_merges: [
+        { id: 'm1', league_id: LEAGUE, source_player_id: 'p1', target_player_id: 'k1', seasons: ['Summer 2010'], undone_at: null },
+      ],
+    };
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    expect(lastReplacement(fake)?.players.find((row) => row.scope === 'season')?.player_id).toBe('p1');
+  });
+});

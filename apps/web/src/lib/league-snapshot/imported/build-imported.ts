@@ -87,6 +87,11 @@ export interface BuildImportedInput {
   teamInfo: Map<string, { name: string; divisionId: string | null }>;
   /** By player id; a player missing here is named from the imported name. */
   playerInfo: Map<string, { firstName: string; lastName: string; optOut: boolean }>;
+  /**
+   * The season's player combines, duplicate id → kept id (`mergeMapForSeason`);
+   * absent = none. Rows that count are still chosen per original record.
+   */
+  mergeMap?: ReadonlyMap<string, string>;
 }
 
 type Kind = 'batting' | 'pitching' | 'fielding';
@@ -337,15 +342,16 @@ export function buildImportedSeasonSnapshot(input: BuildImportedInput): LeagueSe
     kept.set(kind, rowsThatCount(rows, (row) => `${row.playerId}|${subjectId(row.subject)}`));
   }
 
-  // Group by player and team.
+  // Group by player and team, a combined duplicate's rows under the kept player.
   const groups = new Map<string, PlayerTeamLines>();
   for (const kind of KINDS) {
     for (const row of kept.get(kind) ?? []) {
-      const key = `${row.playerId}|${subjectId(row.subject)}`;
+      const playerId = input.mergeMap?.get(row.playerId as string) ?? (row.playerId as string);
+      const key = `${playerId}|${subjectId(row.subject)}`;
       let group = groups.get(key);
       if (!group) {
         group = {
-          playerId: row.playerId as string,
+          playerId,
           subject: row.subject,
           playerName: row.playerName,
           lastGameDate: null,
