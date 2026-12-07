@@ -45,7 +45,7 @@ export function TeamHero({
             unoptimized
             src={team.logoUrl}
             alt=""
-            className="h-14 w-14 rounded-lg object-contain"
+            className="logo-chip h-14 w-14 rounded-lg object-contain"
           />
         ) : null}
         <div>

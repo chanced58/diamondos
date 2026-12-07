@@ -3,6 +3,8 @@ import { join } from 'path';
 import { LEAGUE_COLOR_SCHEME_KEYS, contrastRatio } from '@baseball/shared';
 
 const css = readFileSync(join(__dirname, '../../../app/globals.css'), 'utf8');
+/** The stylesheet without comments, for walking rules by selector. */
+const cssRules = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Body of the first rule whose selector is exactly `selector`. */
 function ruleBody(selector: string): string {
@@ -196,5 +198,52 @@ describe('league color schemes in Dark and Dugout', () => {
       (key) => contrastRatio('#ffffff', darkSchemeBrand(key)) < 4.5,
     );
     expect(failing).toEqual([...LEAGUE_COLOR_SCHEME_KEYS]);
+  });
+
+  /** `--league-hero-bg` of the Dark/Dugout rule for `key` in `theme`, with `var(--x)` resolved. */
+  function darkSchemeHeroBg(theme: 'dark' | 'dugout', key: string): string {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(
+      (m) => m[1].includes(`[data-theme="${theme}"] .league-scheme-${key}`) && m[2].includes('--league-hero-bg'),
+    );
+    if (rules.length !== 1) throw new Error(`hero rule not found: ${theme} ${key}`);
+    const value = /--league-hero-bg:\s*([^;]+);/.exec(rules[0][2])?.[1].trim() ?? '';
+    const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    if (!ref) return value;
+    const declared = new RegExp(`${ref}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1];
+    if (!declared) throw new Error(`${ref} not declared`);
+    return declared;
+  }
+
+  it.each(['dark', 'dugout'] as const)(
+    'white hero text meets 4.5:1 on the %s hero background for every scheme',
+    (theme) => {
+      for (const key of LEAGUE_COLOR_SCHEME_KEYS) {
+        expect([key, contrastRatio('#ffffff', darkSchemeHeroBg(theme, key)) >= 4.5]).toEqual([key, true]);
+      }
+    },
+  );
+
+  it('sets no --league-hero-bg outside Dark and Dugout, so Light keeps --app-brand', () => {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[2].includes('--league-hero-bg:'));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) {
+        expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+      }
+    }
+  });
+});
+
+describe('logo chip', () => {
+  it('is white in Dark and Dugout and has no Light rule', () => {
+    expect(css).toMatch(
+      /\[data-theme="dark"\] \.logo-chip,\s*\[data-theme="dugout"\] \.logo-chip\s*\{[^}]*background-color:\s*#fff(fff)?;/,
+    );
+    const rules = [...cssRules.matchAll(/([^{}]+)\{[^}]*\}/g)].filter((m) => m[1].includes('.logo-chip'));
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) {
+        expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+      }
+    }
   });
 });

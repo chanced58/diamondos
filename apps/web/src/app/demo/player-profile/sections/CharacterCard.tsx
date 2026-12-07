@@ -8,7 +8,7 @@ interface Props {
 const TAG_STYLES: Record<CharacterHighlight['tag'], string> = {
   Sportsmanship: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   'Team-first': 'bg-amber-50 text-amber-700 border-amber-200',
-  Community: 'bg-brand-50 text-brand-700 border-brand-200',
+  Community: 'bg-brand-50 text-brand-700 border-brand-100',
 };
 
 export function CharacterCard({ player }: Props): JSX.Element {

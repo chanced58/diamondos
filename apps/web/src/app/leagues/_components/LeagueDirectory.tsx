@@ -95,7 +95,7 @@ export function LeagueDirectory({ leagues }: { leagues: PublicLeagueListItem[] }
                     unoptimized
                     src={league.logoUrl}
                     alt=""
-                    className="h-10 w-10 flex-shrink-0 rounded-lg object-contain"
+                    className="logo-chip h-10 w-10 flex-shrink-0 rounded-lg object-contain"
                   />
                 ) : (
                   <BrandMark size={40} />

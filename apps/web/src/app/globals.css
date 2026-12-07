@@ -220,9 +220,9 @@
      surfaces. Each scheme has a light value and a brighter variant shared by
      Dark and Dugout so the accent stays legible on both.
      The brighter variants are for brand text and accents on dark surfaces:
-     white text on them fails 4.5:1, and no one color passes both. Nothing puts
-     white text on --app-brand inside a scheme today; anything that does needs
-     its own darker fill in Dark and Dugout (pinned in globals-css.test.ts).
+     white text on them fails 4.5:1, and no one color passes both. Anything that
+     puts white text on the brand needs its own darker fill in Dark and Dugout,
+     as the league hero does with --league-hero-bg (pinned in globals-css.test.ts).
      Keep keys in sync with LEAGUE_COLOR_SCHEME_KEYS in @baseball/shared. */
   .league-scheme-sandlot       { --app-brand: var(--turf-700);  --app-brand-2: var(--clay-600); }
   .league-scheme-royal-blue    { --app-brand: var(--brand-700); --app-brand-2: var(--brand-500); }
@@ -243,6 +243,27 @@
   [data-theme="dugout"] .league-scheme-sunset-orange { --app-brand: #fb923c; --app-brand-2: #fdba74; }
   [data-theme="dark"] .league-scheme-teal,
   [data-theme="dugout"] .league-scheme-teal { --app-brand: #22d3ee; --app-brand-2: #67e8f9; }
+
+  /* The league hero puts white text on its fill. In Dark and Dugout that fill is
+     the scheme's Light brand (which passes 4.5:1), not the brighter accent above.
+     Light sets nothing, so the hero keeps var(--app-brand) there. */
+  [data-theme="dark"] .league-scheme-sandlot,
+  [data-theme="dugout"] .league-scheme-sandlot { --league-hero-bg: var(--turf-700); }
+  [data-theme="dark"] .league-scheme-royal-blue,
+  [data-theme="dugout"] .league-scheme-royal-blue { --league-hero-bg: var(--brand-700); }
+  [data-theme="dark"] .league-scheme-crimson,
+  [data-theme="dugout"] .league-scheme-crimson { --league-hero-bg: #b91c1c; }
+  [data-theme="dark"] .league-scheme-royal-purple,
+  [data-theme="dugout"] .league-scheme-royal-purple { --league-hero-bg: #6d28d9; }
+  [data-theme="dark"] .league-scheme-sunset-orange,
+  [data-theme="dugout"] .league-scheme-sunset-orange { --league-hero-bg: #c2410c; }
+  [data-theme="dark"] .league-scheme-teal,
+  [data-theme="dugout"] .league-scheme-teal { --league-hero-bg: #0e7490; }
+
+  /* Uploaded league and team logos may be dark on transparent. In Dark and Dugout
+     they sit on white so they stay visible; Light is unchanged. */
+  [data-theme="dark"] .logo-chip,
+  [data-theme="dugout"] .logo-chip { background-color: #fff; }
 
   /* Team branding (Sidebar.tsx sets --team-sidebar-*) applies in Light only;
      Dark and Dugout keep their own sidebar palette. */

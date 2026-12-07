@@ -24,8 +24,12 @@ export function Hero({
 }): JSX.Element {
   return (
     <header
-      className="relative overflow-hidden rounded-2xl p-8 text-white shadow"
-      style={{ background: theme.bannerUrl ? `url(${theme.bannerUrl}) center/cover` : 'var(--app-brand)' }}
+      className="league-hero relative overflow-hidden rounded-2xl p-8 text-white shadow"
+      style={{
+        background: theme.bannerUrl
+          ? `url(${theme.bannerUrl}) center/cover`
+          : 'var(--league-hero-bg, var(--app-brand))',
+      }}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
@@ -36,7 +40,7 @@ export function Hero({
               unoptimized
               src={logoUrl}
               alt=""
-              className="h-16 w-16 rounded-full bg-white/20 object-cover"
+              className="logo-chip h-16 w-16 rounded-full bg-white/20 object-cover"
             />
           ) : null}
           <div>
