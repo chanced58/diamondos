@@ -154,6 +154,7 @@ describe('league home for a league that schedules its games', () => {
     ];
     const data = await load();
     expect(data.recent.map((g) => g.id)).toEqual(['g-this']);
+    expect(data.isImported).toBe(false);
   });
 
   it('should show no games and imported rows for an imported season', async () => {
@@ -167,6 +168,7 @@ describe('league home for a league that schedules its games', () => {
     expect(data.standings.map((r) => r.wins)).toEqual([9, 3]);
     expect(data.leagueGames).toBeNull();
     expect(data.recent).toEqual([]);
+    expect(data.isImported).toBe(true);
   });
 
   it('should flag the current season before anything is in it', async () => {

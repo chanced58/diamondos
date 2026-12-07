@@ -38,6 +38,19 @@ describe('combinePlayerStats — counting stats', () => {
     expect(row.stats.avg).toBe(0);
   });
 
+  it('should write the XBH, pitching strikeout and IP counts for the leaders from game lines', () => {
+    const row = combineOne({
+      batting: new Map([['p1', { gamesAppeared: 2, doubles: 2, triples: 1, homeRuns: 1 }]]),
+      pitching: new Map([['p1', { gamesAppeared: 1, strikeouts: 6, inningsPitchedOuts: 15 }]]),
+    });
+    expect(row.stats).toMatchObject({ extraBaseHits: 4, pitchingStrikeouts: 6, inningsPitchedOuts: 15 });
+  });
+
+  it('should leave XBH out when a part of it is unknown', () => {
+    const row = combineOne({ batting: new Map([['p1', { gamesAppeared: 1, doubles: 2, homeRuns: 1 }]]) });
+    expect('extraBaseHits' in row.stats).toBe(false);
+  });
+
   it('should omit stolenBases when the batting line has none', () => {
     const row = combineOne({ batting: new Map([['p1', { gamesAppeared: 1, atBats: 3 }]]) });
     expect('stolenBases' in row.stats).toBe(false);

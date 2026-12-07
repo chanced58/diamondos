@@ -32,6 +32,8 @@ export const STAT_CATALOG: readonly StatDef[] = [
   { key: 'runs',       label: 'R',          subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'runs',        format: 'int',    group: 'batting'  },
   { key: 'doubles',    label: '2B',         subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'doubles',     format: 'int',    group: 'special'  },
   { key: 'triples',    label: '3B',         subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'triples',     format: 'int',    group: 'batting'  },
+  { key: 'extraBaseHits', label: 'XBH',    subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'extraBaseHits', format: 'int', group: 'batting' },
+  { key: 'stolenBases',label: 'SB',         subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'stolenBases', format: 'int',    group: 'batting'  },
   { key: 'walks',      label: 'BB',         subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'walks',       format: 'int',    group: 'batting'  },
   { key: 'qabPct',     label: 'QAB%',       subject: 'player', sortDir: 'desc', isRate: true,  qualifier: 'pa',   field: 'qabPct',      format: 'pct1',   group: 'special'  },
   { key: 'hardHitPct', label: 'Hard-Hit%',  subject: 'player', sortDir: 'desc', isRate: true,  qualifier: 'pa',   field: 'hardHitPct',  format: 'pct1',   group: 'special'  },
@@ -39,6 +41,9 @@ export const STAT_CATALOG: readonly StatDef[] = [
   { key: 'era',        label: 'ERA',        subject: 'player', sortDir: 'asc',  isRate: true,  qualifier: 'ip',   field: 'era',         format: 'ratio2', group: 'pitching' },
   { key: 'whip',       label: 'WHIP',       subject: 'player', sortDir: 'asc',  isRate: true,  qualifier: 'ip',   field: 'whip',        format: 'ratio2', group: 'pitching' },
   { key: 'strikeoutsP',label: 'K (P)',      subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'strikeoutsP', format: 'int',    group: 'pitching' },
+  { key: 'inningsPitched', label: 'IP',     subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'inningsPitchedOuts', format: 'ip', group: 'pitching' },
+  { key: 'strikeoutWalkRatio', label: 'K/BB', subject: 'player', sortDir: 'desc', isRate: true, qualifier: 'ip', field: 'strikeoutWalkRatio', format: 'ratio2', group: 'pitching' },
+  { key: 'wins',       label: 'W',          subject: 'player', sortDir: 'desc', isRate: false, qualifier: 'none', field: 'wins',        format: 'int',    group: 'pitching' },
   // Team
   { key: 'teamAvg',    label: 'Team AVG',   subject: 'team',   sortDir: 'desc', isRate: true,  qualifier: 'none', field: 'teamAvg',     format: 'avg3',   group: 'team'     },
   { key: 'teamEra',    label: 'Team ERA',   subject: 'team',   sortDir: 'asc',  isRate: true,  qualifier: 'none', field: 'teamEra',     format: 'ratio2', group: 'team'     },

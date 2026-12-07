@@ -203,6 +203,24 @@ describe('importedCounts', () => {
     expect(counts.pitchingGames).toBe(3);
   });
 
+  it('should write XBH only when every batting line has 2B, 3B and HR', () => {
+    const full = importedCounts({
+      batting: [line({ batting: { '2b': 2, '3b': 1, hr: 1 } }), line({ batting: { '2b': 1, '3b': 0, hr: 0 } })],
+      pitching: [],
+    });
+    expect(full.extraBaseHits).toBe(5);
+    const partial = importedCounts({ batting: [line({ batting: { h: 7, hr: 1 } })], pitching: [] });
+    expect('extraBaseHits' in partial).toBe(false);
+  });
+
+  it('should write pitching strikeouts and IP only when every pitching line has them', () => {
+    const full = importedCounts({ batting: [], pitching: [line({ pitching: { so: 5, ipOuts: 12 } }), line({ pitching: { so: 2, ipOuts: 6 } })] });
+    expect(full).toMatchObject({ pitchingStrikeouts: 7, inningsPitchedOuts: 18 });
+    const partial = importedCounts({ batting: [], pitching: [line({ pitching: { so: 5, ipOuts: 12 } }), line({ pitching: { bb: 3 } })] });
+    expect('pitchingStrikeouts' in partial).toBe(false);
+    expect('inningsPitchedOuts' in partial).toBe(false);
+  });
+
   it('should write batting games from games played and counts from the lines', () => {
     const counts = importedCounts({ batting: [line({ gamesPlayed: 5, batting: { ab: 20, so: 4, sb: 2 } })], pitching: [] });
     expect(counts).toMatchObject({ battingGames: 5, atBats: 20, strikeoutsB: 4, stolenBases: 2 });

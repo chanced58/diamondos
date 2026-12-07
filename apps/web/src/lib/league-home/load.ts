@@ -18,7 +18,7 @@ import {
   groupStandingsByDivision,
   type StandingsDivisionGroup,
 } from './standings-divisions';
-import { getStatValue } from './stat-value';
+import { getStatValue, isOptionalStat, lineRecordsStat, readStatValue } from './stat-value';
 import { qualifierBasisFor, type QualifierMins } from './league-context';
 import { fetchAllPlayerSnapshots } from './player-snapshots';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
@@ -101,7 +101,12 @@ export function toLeaderRows(
   const def = getStatDef(statKey);
   return snap
     .filter((r) => isAuthed || !r.public_opt_out)
-    .map((r) => ({
+    .flatMap((r) => {
+      // A line that doesn't record the stat (or has none, K/BB without walks) isn't on the board.
+      const value = readStatValue(r.stats, def.field);
+      return value === null ? [] : [{ row: r, value }];
+    })
+    .map(({ row: r, value }) => ({
       id: r.player_id,
       name: isAuthed
         ? memberDisplayName({ firstName: r.first_name, lastName: r.last_name })
@@ -109,11 +114,35 @@ export function toLeaderRows(
       teamName: r.team_name,
       // A historical (imported) team has no team page, so no link.
       teamId: r.team_id ?? undefined,
-      value: getStatValue(r.stats, def.field),
+      value,
       qualifierValue: def.qualifier === 'ip' ? r.innings_pitched_outs : r.plate_appearances,
       qualifierMin: qualifierMinFor(def, minsFor(r)),
-      activity: def.group === 'pitching' ? r.innings_pitched_outs : r.plate_appearances,
+      activity: activityFor(def, r, value),
     }));
+}
+
+/**
+ * The playing time that puts a line on a board: IP outs for pitching stats, PA
+ * otherwise. On a counting board a recorded value counts too, so a pinch runner's
+ * steal (no PA) or an imported pitcher's wins without innings still rank.
+ */
+function activityFor(
+  def: Pick<StatDef, 'group' | 'isRate'>,
+  r: Pick<PlayerSnapshot, 'plate_appearances' | 'innings_pitched_outs'>,
+  value: number,
+): number {
+  const playingTime = def.group === 'pitching' ? r.innings_pitched_outs : r.plate_appearances;
+  return def.isRate ? playingTime : Math.max(playingTime, value);
+}
+
+/**
+ * Whether a player board has anything to rank this season: a stat resting on a
+ * count only some sources record (W, SB, XBH, IP, K/BB) is hidden when no line
+ * has it, rather than shown empty all season.
+ */
+export function boardIsRecorded(def: Pick<StatDef, 'subject' | 'field'>, snap: Array<Pick<PlayerSnapshot, 'stats'>>): boolean {
+  if (def.subject === 'team' || !isOptionalStat(def.field)) return true;
+  return snap.some((r) => lineRecordsStat(r.stats, def.field));
 }
 
 function qualifierMinFor(def: StatDef, mins: QualifierMins): number {
@@ -175,9 +204,9 @@ export function groupBoardsByCategory(boards: LeaderBoardResult[]): Record<StatG
 // render under `special`.
 const DEFAULT_BOARD_KEYS: StatKey[] = [
   // batting
-  'avg', 'obp', 'ops', 'homeRuns', 'rbi', 'hits', 'runs',
+  'avg', 'obp', 'ops', 'homeRuns', 'extraBaseHits', 'rbi', 'hits', 'runs', 'stolenBases',
   // pitching
-  'era', 'whip', 'strikeoutsP',
+  'era', 'whip', 'strikeoutsP', 'inningsPitched', 'strikeoutWalkRatio', 'wins',
   // team
   'teamAvg', 'teamEra', 'runsScored', 'runDiff',
   // special
@@ -229,6 +258,8 @@ export type LeagueHomeData =
       spotlights: Database['public']['Tables']['league_spotlight_snapshot']['Row'][];
       recent: RecentGame[];
       upcoming: Array<{ id: string; label: string }>;
+      /** The season shown comes from imported history: it has no games here, so no Around the League. */
+      isImported: boolean;
       /** Set for leagues that schedule their own games; `recent`/`upcoming` are then empty. */
       leagueGames: LeagueGamesAround | null;
       /** `games` is null for an imported season without team records: unknown, not zero. */
@@ -487,6 +518,8 @@ export async function getLeagueHomeData(
     return { def, label: label ?? def.label, rows: enriched };
   };
 
+  const recorded = (statKey: StatKey): boolean => boardIsRecorded(getStatDef(statKey), playerSnap ?? []);
+
   // Recent results + upcoming — only platform teams record their own games;
   // opponent teams (team_id null) appear in standings but never as games.team_id.
   const teamIds = platformStandings.map((r) => r.team_id);
@@ -579,9 +612,10 @@ export async function getLeagueHomeData(
     standings: standingsSorted,
     divisions,
     // Route each curated board into its tab by the catalog's `group` field.
-    defaultBoards: groupBoardsByCategory(DEFAULT_BOARD_KEYS.map((key) => board(key))),
-    customBoards: leaderConfig.custom.map((c) => board(c.statKey, c.label, c.limit)),
+    defaultBoards: groupBoardsByCategory(DEFAULT_BOARD_KEYS.filter(recorded).map((key) => board(key))),
+    customBoards: leaderConfig.custom.filter((c) => recorded(c.statKey)).map((c) => board(c.statKey, c.label, c.limit)),
     spotlights: spots ?? [],
+    isImported,
     recent,
     upcoming,
     leagueGames,

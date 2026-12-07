@@ -46,7 +46,10 @@ export async function loadLeagueHome(
     return serviceOk({
       slug,
       league: { id: data.league.id, name: data.league.name, logoUrl: data.league.logoUrl },
-      sections: enabled.filter((id): id is HomeSection => HOME_SECTIONS.has(id)),
+      // An imported season has no games, so Around the League (`recent`) is left out, as on the web.
+      sections: enabled.filter(
+        (id): id is HomeSection => HOME_SECTIONS.has(id) && !(data.isImported && id === 'recent'),
+      ),
       season: data.season,
       seasons: data.seasons,
       importedSeasons: data.seasonOptions.filter((option) => option.imported).map((option) => option.season),
