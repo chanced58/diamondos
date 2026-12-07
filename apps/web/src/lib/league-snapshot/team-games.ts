@@ -16,6 +16,7 @@ import {
   type PlayerSnapshotRow,
   type PlayerTeamInfo,
 } from './aggregate';
+import { remapLines } from './player-merges';
 import { computeOpponentStandings, computeStandings, computeStreaks, type GameRow } from './standings';
 import type { LeagueSeasonSnapshot } from './write';
 
@@ -41,7 +42,10 @@ export interface TeamGameLeagueInputs {
    * Guest-only identities (`players.is_guest_only`) get no line, as before.
    */
   players: { id: string; firstName: string; lastName: string; isGuestOnly?: boolean }[];
+  /** Opt-outs, already combined (`combinedOptOut`) for the season's player combines. */
   optOut: Map<string, boolean>;
+  /** The season's player combines, duplicate id → kept id (`mergeMapForSeason`); absent = none. */
+  mergeMap?: ReadonlyMap<string, string>;
 }
 
 function gameIdOf(event: GameEvent): string | undefined {
@@ -98,6 +102,7 @@ export function buildTeamGameSnapshot(
   });
   const onlyReal = <T>(lines: Map<string, T>) => new Map([...lines].filter(([id]) => realPlayers.has(id)));
   const mergePitching = (a: PitchingStats, b: PitchingStats) => mergePitchingStats(a, b, statInnings);
+  const mergeMap = inputs.mergeMap ?? new Map<string, string>();
 
   const battingByTeam = new Map<string, Map<string, BattingStats>>();
   const pitchingByTeam = new Map<string, Map<string, PitchingStats>>();
@@ -105,8 +110,8 @@ export function buildTeamGameSnapshot(
   for (const game of games) {
     const events = eventsByGame.get(game.id);
     if (!events) continue;
-    const batting = onlyReal(deriveBattingStats(events, inputs.players, inputs.lineupsByGameId));
-    const pitching = onlyReal(derivePitchingStats(events, inputs.players, statInnings));
+    const batting = remapLines(onlyReal(deriveBattingStats(events, inputs.players, inputs.lineupsByGameId)), mergeMap, mergeBattingStats);
+    const pitching = remapLines(onlyReal(derivePitchingStats(events, inputs.players, statInnings)), mergeMap, mergePitching);
     if (!battingByTeam.has(game.team_id)) battingByTeam.set(game.team_id, new Map());
     if (!pitchingByTeam.has(game.team_id)) pitchingByTeam.set(game.team_id, new Map());
     mergeInto(battingByTeam.get(game.team_id)!, batting, mergeBattingStats);

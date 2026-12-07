@@ -15,6 +15,7 @@ import { buildTeamGameSnapshot, type TeamGameRow } from './team-games';
 import { clearLeagueSeasonSnapshots, replaceLeagueSeasonSnapshot } from './write';
 import { recomputeScheduledLeagueSnapshot } from './scheduled/recompute-scheduled';
 import { statInningsFromSettings } from '@/lib/stats/stat-innings';
+import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergeTargets } from './player-merges';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 
@@ -127,10 +128,14 @@ async function recomputeTeamGameSnapshot(
   // 6) every player credited in the events, whatever team they are on now:
   //    the reducers credit ids without a name list; only `players` rows count
   //    (opponent players and stubs have none).
+  //    The season's player combines credit a duplicate's lines to the kept
+  //    player, so the kept players' names are read too.
+  const mergeMap = mergeMapForSeason(await loadActiveMerges(db, leagueId), season);
   const creditedIds = [
     ...new Set([
       ...deriveBattingStats(events, [], lineupsByGameId).keys(),
       ...derivePitchingStats(events, [], statInnings).keys(),
+      ...mergeTargets(mergeMap),
     ]),
   ];
   const playerRows = await inChunks(creditedIds, IN_CHUNK_SIZE, async (chunk) => {
@@ -155,7 +160,8 @@ async function recomputeTeamGameSnapshot(
         lastName: p.last_name,
         isGuestOnly: p.is_guest_only,
       })),
-      optOut: new Map((optOuts ?? []).map((o) => [o.player_id, o.public_opt_out])),
+      optOut: combinedOptOut(new Map((optOuts ?? []).map((o) => [o.player_id, o.public_opt_out])), mergeMap),
+      mergeMap,
     },
     leagueId,
     season,

@@ -1,5 +1,6 @@
 import type { GameEvent } from '@baseball/shared';
 import { buildTeamGameSnapshot, type TeamGameLeagueInputs, type TeamGameRow } from '../team-games';
+import { combinedOptOut } from '../player-merges';
 
 let seq = 0;
 function hit(gameId: string, batterId: string): GameEvent {
@@ -149,5 +150,47 @@ describe('buildTeamGameSnapshot', () => {
     const snapshot = build({ games: [game('g1', 'A', '2026-04-01T18:00:00Z')], events: [] });
     expect(snapshot.standings.map((s) => s.team_id).sort()).toEqual(['A', 'B']);
     expect(snapshot.standings.find((s) => s.team_id === 'A')?.wins).toBe(1);
+  });
+  describe('player combines', () => {
+    const players = [
+      { id: 'D', firstName: 'Bob', lastName: '' },
+      { id: 'K', firstName: 'Robert', lastName: 'Smith' },
+    ];
+    const games = [game('g1', 'A', '2026-04-01T18:00:00Z'), game('g2', 'A', '2026-04-08T18:00:00Z')];
+
+    it("should credit a combined duplicate's games to the kept player", () => {
+      const snapshot = build({ games, players, events: [hit('g1', 'D'), hit('g2', 'K')], mergeMap: new Map([['D', 'K']]) });
+      expect(snapshot.players.some((r) => r.player_id === 'D')).toBe(false);
+      const team = snapshot.players.find((r) => r.scope === 'team' && r.player_id === 'K');
+      const season = snapshot.players.find((r) => r.scope === 'season' && r.player_id === 'K');
+      expect(team?.stats.hits).toBe(2);
+      expect(team?.plate_appearances).toBe(2);
+      expect(team?.stats.avg).toBe(1);
+      expect(season?.stats.hits).toBe(2);
+      expect(season?.first_name).toBe('Robert');
+    });
+
+    it('should leave team stats and standings unchanged by a combine', () => {
+      const events = [hit('g1', 'D'), hit('g2', 'K')];
+      const without = build({ games, players, events });
+      seq = 0;
+      const withMerge = build({ games, players, events, mergeMap: new Map([['D', 'K']]) });
+      expect(withMerge.standings).toEqual(without.standings);
+      expect(withMerge.teamStats).toEqual(without.teamStats);
+    });
+
+    it('should hide a combined line when the duplicate opted out', () => {
+      const mergeMap = new Map([['D', 'K']]);
+      const snapshot = build({
+        games,
+        players,
+        events: [hit('g1', 'D'), hit('g2', 'K')],
+        mergeMap,
+        optOut: combinedOptOut(new Map([['D', true]]), mergeMap),
+      });
+      const rows = snapshot.players.filter((r) => r.player_id === 'K');
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r) => r.public_opt_out)).toBe(true);
+    });
   });
 });
