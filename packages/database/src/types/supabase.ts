@@ -2168,6 +2168,64 @@ export type Database = {
           },
         ]
       }
+      league_player_merges: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          league_id: string
+          seasons: string[] | null
+          source_player_id: string
+          target_player_id: string
+          undone_at: string | null
+          undone_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id: string
+          seasons?: string[] | null
+          source_player_id: string
+          target_player_id: string
+          undone_at?: string | null
+          undone_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id?: string
+          seasons?: string[] | null
+          source_player_id?: string
+          target_player_id?: string
+          undone_at?: string | null
+          undone_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_player_merges_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_player_merges_source_player_id_fkey"
+            columns: ["source_player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_player_merges_target_player_id_fkey"
+            columns: ["target_player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       league_player_stat_snapshot: {
         Row: {
           first_name: string
@@ -6125,6 +6183,16 @@ export type Database = {
         }
         Returns: Json
       }
+      create_league_player_merge: {
+        Args: {
+          p_actor: string
+          p_league_id: string
+          p_seasons: string[] | null
+          p_source: string
+          p_target: string
+        }
+        Returns: string
+      }
       create_tournament: {
         Args: { p_input: Json }
         Returns: {
@@ -6593,6 +6661,10 @@ export type Database = {
       }
       sync_organization_league_staff: {
         Args: { p_league_id: string }
+        Returns: undefined
+      }
+      undo_league_player_merge: {
+        Args: { p_actor: string; p_league_id: string; p_merge_id: string }
         Returns: undefined
       }
       update_league_game: {

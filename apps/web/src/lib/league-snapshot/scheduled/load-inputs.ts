@@ -8,6 +8,7 @@ import {
   type ReconciliationOverride,
   type ScoreConflict,
 } from '@baseball/shared';
+import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergeTargets } from '../player-merges';
 import { IN_CHUNK_SIZE, inChunks } from '@/lib/services/chunked-in';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import { lineupContextsFromRows, type LineupRow } from '@/lib/stats/lineups';
@@ -78,9 +79,12 @@ export interface ScheduledLeagueInputs {
   teamNames: Map<string, string>;
   /** Every player who can be credited in these games, for names. */
   players: { id: string; firstName: string; lastName: string }[];
+  /** Opt-outs, already combined (`combinedOptOut`) for the season's player combines. */
   optOut: Map<string, boolean>;
   /** The season's league games that aren't cancelled, oldest first. */
   games: ScheduledLeagueGame[];
+  /** The season's player combines, duplicate id → kept id (`mergeMapForSeason`); absent = none. */
+  mergeMap?: ReadonlyMap<string, string>;
 }
 
 interface LeagueGameRow {
@@ -207,7 +211,7 @@ export async function loadScheduledLeagueInputs(
   const readAll = <T>(what: string, page: (from: number, to: number) => PromiseLike<QueryResult>) =>
     readAllPages<T>(page, what, leagueId, season);
 
-  const [membersResult, leagueGameRows, optOutRows] = await Promise.all([
+  const [membersResult, leagueGameRows, optOutRows, merges] = await Promise.all([
     db.from('league_members').select('team_id, division_id').eq('league_id', leagueId).eq('is_active', true),
     readAll<LeagueGameRow>('league_games', (from, to) =>
       db
@@ -227,13 +231,15 @@ export async function loadScheduledLeagueInputs(
         .order('player_id')
         .range(from, to),
     ),
+    loadActiveMerges(db, leagueId),
   ]);
   const members = check<{ team_id: string | null; division_id: string | null }>(membersResult, 'league_members')
     .filter((member): member is { team_id: string; division_id: string | null } => member.team_id !== null);
   const leagueGames = leagueGameRows.sort(
     (a, b) => a.scheduled_at.localeCompare(b.scheduled_at) || a.id.localeCompare(b.id),
   );
-  const optOut = new Map(optOutRows.map((row) => [row.player_id, row.public_opt_out]));
+  const mergeMap = mergeMapForSeason(merges, season);
+  const optOut = combinedOptOut(new Map(optOutRows.map((row) => [row.player_id, row.public_opt_out])), mergeMap);
 
   const memberTeamIds = members.map((member) => member.team_id);
   const divisionOf = new Map(members.map((member) => [member.team_id, member.division_id]));
@@ -248,7 +254,7 @@ export async function loadScheduledLeagueInputs(
   );
 
   if (leagueGames.length === 0) {
-    return { memberTeamIds, divisionOf, teamNames, players: [], optOut, games: [] };
+    return { memberTeamIds, divisionOf, teamNames, players: [], optOut, games: [], mergeMap };
   }
 
   const leagueGameIds = leagueGames.map((game) => game.id);
@@ -425,6 +431,7 @@ export async function loadScheduledLeagueInputs(
       ...lineupRows.map((row) => row.player_id),
       ...recordRows.map((row) => row.linked_player_id).filter((id): id is string => !!id),
       ...manualLineRows.map((row) => row.player_id),
+      ...mergeTargets(mergeMap),
     ],
     (ids) =>
       readAll<PlayerRow>('players by id', (from, to) =>
@@ -432,7 +439,7 @@ export async function loadScheduledLeagueInputs(
       ),
   );
 
-  return { memberTeamIds, divisionOf, teamNames, players, optOut, games };
+  return { memberTeamIds, divisionOf, teamNames, players, optOut, games, mergeMap };
 }
 
 /** Names for the teams' current players plus anyone else who can be credited (past members, guests, linked players). */

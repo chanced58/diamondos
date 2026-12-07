@@ -17,6 +17,7 @@ import {
   type PlayerSnapshotRow,
   type PlayerTeamInfo,
 } from '../aggregate';
+import { remapLines } from '../player-merges';
 import { replaceLeagueSeasonSnapshot, type LeagueSeasonSnapshot } from '../write';
 import { deriveSideStats, type SideStats } from './side-stats';
 import {
@@ -189,6 +190,14 @@ function addLines(byTeam: Map<string, SideStats>, teamId: string, lines: SideSta
   byTeam.set(teamId, teamLines);
 }
 
+/** Player lines re-keyed by the season's combines; a new value, never the input (it may be the team totals too). */
+function remapSide(lines: SideStats, map: ReadonlyMap<string, string>, statInnings: number): SideStats {
+  return {
+    batting: remapLines(lines.batting, map, mergeBattingStats),
+    pitching: remapLines(lines.pitching, map, (a, b) => mergePitchingStats(a, b, statInnings)),
+  };
+}
+
 function realPlayersOnly<T>(lines: Map<string, T>): Map<string, T> {
   return new Map([...lines].filter(([id]) => !isPlaceholder(id)));
 }
@@ -214,6 +223,7 @@ export function buildScheduledSnapshot(
   const linesByTeam = new Map<string, SideStats>();
   const totalsByTeam = new Map<string, SideStats>();
   const latestTeamOf = new Map<string, string>();
+  const mergeMap = inputs.mergeMap ?? new Map<string, string>();
 
   // Games are oldest first, so a player's last write here is their latest team.
   for (const game of inputs.games) {
@@ -223,7 +233,7 @@ export function buildScheduledSnapshot(
     for (const side of ['home', 'away'] as const) {
       const teamId = side === 'home' ? game.homeTeamId : game.awayTeamId;
       addLines(totalsByTeam, teamId, contribution.teamLines[side], statInnings);
-      const lines = contribution.playerLines[side];
+      const lines = remapSide(contribution.playerLines[side], mergeMap, statInnings);
       addLines(linesByTeam, teamId, lines, statInnings);
       for (const id of [...lines.batting.keys(), ...lines.pitching.keys()]) {
         if (!isPlaceholder(id)) latestTeamOf.set(id, teamId);
