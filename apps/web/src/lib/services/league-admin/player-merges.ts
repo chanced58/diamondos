@@ -132,13 +132,22 @@ async function readLeagueLines(db: SupabaseClient, leagueId: string, playerIds: 
 }
 
 async function readActiveMerges(db: SupabaseClient, leagueId: string): Promise<MergeRecord[]> {
-  const { data, error } = await db
-    .from('league_player_merges')
-    .select('id, source_player_id, target_player_id, seasons, created_at, created_by')
-    .eq('league_id', leagueId)
-    .is('undone_at', null);
-  if (error) throw new Error(`player merges read failed (league=${leagueId}): ${error.message}`);
-  return (data ?? []) as MergeRecord[];
+  const merges: MergeRecord[] = [];
+  for (let from = 0; ; ) {
+    const { data, error } = await db
+      .from('league_player_merges')
+      .select('id, source_player_id, target_player_id, seasons, created_at, created_by')
+      .eq('league_id', leagueId)
+      .is('undone_at', null)
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`player merges read failed (league=${leagueId}): ${error.message}`);
+    const page = (data ?? []) as MergeRecord[];
+    if (page.length === 0) return merges;
+    merges.push(...page);
+    from += page.length;
+  }
 }
 
 /** The player plus every player their lines flow on to through active combines (any season). */
@@ -191,12 +200,17 @@ async function rebuildSeasons(db: SupabaseClient, leagueId: string, seasons: str
   }
   for (const season of seasons) {
     const row = rows.find((r) => r.season === season);
-    try {
-      if (row?.hasLivePlay) await recomputeLeagueSnapshot(db as SupabaseClient<Database>, leagueId, season);
-      if (row?.hasImport) await rebuildImportedSeasonSnapshot(db, leagueId, season);
-    } catch (error) {
-      ok = false;
-      reportError('league.player-merge', error, { userId: actorUserId, details: { leagueId, season } });
+    // Each source on its own, so a failed live rebuild still lets the imports rebuild.
+    const rebuilds: Array<[string, () => Promise<void>]> = [];
+    if (row?.hasLivePlay) rebuilds.push(['live', () => recomputeLeagueSnapshot(db as SupabaseClient<Database>, leagueId, season)]);
+    if (row?.hasImport) rebuilds.push(['import', () => rebuildImportedSeasonSnapshot(db, leagueId, season)]);
+    for (const [source, rebuild] of rebuilds) {
+      try {
+        await rebuild();
+      } catch (error) {
+        ok = false;
+        reportError('league.player-merge', error, { userId: actorUserId, details: { leagueId, season, source } });
+      }
     }
   }
   return ok;
@@ -292,6 +306,7 @@ export async function loadPlayerMergeSummaries(
     ((players.data ?? []) as Array<{ id: string; first_name: string; last_name: string }>).map((p) => [p.id, fullName(p.first_name, p.last_name)]),
   );
   // A missing actor name only drops "by …"; it never hides a combine.
+  if (actors.error) console.error(`[player-merges] actor names read failed league=${leagueId}: ${actors.error.message}`);
   const actorOf = new Map(
     ((actors.data ?? []) as Array<{ id: string; first_name: string; last_name: string }>).map((a) => [a.id, fullName(a.first_name, a.last_name)]),
   );

@@ -1,5 +1,7 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   combinedOptOut,
+  loadActiveMerges,
   finalTarget,
   mergeMapForSeason,
   mergeTargets,
@@ -70,5 +72,31 @@ describe('combinedOptOut', () => {
 describe('mergeTargets', () => {
   it('should list each kept player once', () => {
     expect(mergeTargets(new Map([['A', 'C'], ['B', 'C']]))).toEqual(['C']);
+  });
+});
+
+describe('loadActiveMerges', () => {
+  it('should read every page of a league with more combines than one page holds', async () => {
+    const rows = Array.from({ length: 1500 }, (_, i) => ({
+      id: `m${i}`,
+      source_player_id: `s${i}`,
+      target_player_id: `t${i}`,
+      seasons: null,
+    }));
+    const ranges: Array<[number, number]> = [];
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      is: () => builder,
+      order: () => builder,
+      range: (from: number, to: number) => {
+        ranges.push([from, to]);
+        return Promise.resolve({ data: rows.slice(from, Math.min(to + 1, from + 1000)), error: null });
+      },
+    };
+    const db = { from: () => builder } as unknown as SupabaseClient;
+    const merges = await loadActiveMerges(db, 'L');
+    expect(merges).toHaveLength(1500);
+    expect(merges[1499]).toEqual({ id: 'm1499', sourcePlayerId: 's1499', targetPlayerId: 't1499', seasons: null });
   });
 });

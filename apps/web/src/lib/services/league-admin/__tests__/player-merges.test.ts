@@ -178,6 +178,14 @@ describe('createPlayerMerge', () => {
     expect(rebuildImported.mock.calls.map((c) => c[2]).sort()).toEqual(['Spring 2025', 'Spring 2026']);
   });
 
+  it("should still rebuild a season's imports when its live rebuild fails", async () => {
+    recompute.mockRejectedValue(new Error('boom'));
+    const { db } = setup({ lines: dupLines, rpc: { create_league_player_merge: { data: MERGE } } });
+    const result = await createPlayerMerge(db, 'admin-1', input(['Spring 2026']));
+    expect(rebuildImported.mock.calls.map((c) => c[2])).toEqual(['Spring 2026']);
+    expect(result).toMatchObject({ ok: true, data: { note: 'Combined. The stats will finish updating within six hours.' } });
+  });
+
   it('should save and return a note when a rebuild fails', async () => {
     recompute.mockRejectedValue(new Error('boom'));
     const { db } = setup({ lines: dupLines, rpc: { create_league_player_merge: { data: MERGE } } });

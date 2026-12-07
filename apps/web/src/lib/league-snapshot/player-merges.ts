@@ -92,20 +92,25 @@ export function mergeTargets(map: ReadonlyMap<string, string>): string[] {
   return [...new Set(map.values())];
 }
 
-/** The league's active (not undone) combines. Throws with the league on a read error. */
+const PAGE_SIZE = 1000;
+
+/** The league's active (not undone) combines, page by page past the row cap. Throws with the league on a read error. */
 export async function loadActiveMerges(db: SupabaseClient, leagueId: string): Promise<PlayerMergeRow[]> {
-  const { data, error } = await db
-    .from('league_player_merges')
-    .select('id, source_player_id, target_player_id, seasons')
-    .eq('league_id', leagueId)
-    .is('undone_at', null);
-  if (error) throw new Error(`load player merges failed (league=${leagueId}): ${error.message}`);
-  return ((data ?? []) as Array<{ id: string; source_player_id: string; target_player_id: string; seasons: string[] | null }>).map(
-    (row) => ({
-      id: row.id,
-      sourcePlayerId: row.source_player_id,
-      targetPlayerId: row.target_player_id,
-      seasons: row.seasons,
-    }),
-  );
+  const merges: PlayerMergeRow[] = [];
+  for (let from = 0; ; ) {
+    const { data, error } = await db
+      .from('league_player_merges')
+      .select('id, source_player_id, target_player_id, seasons')
+      .eq('league_id', leagueId)
+      .is('undone_at', null)
+      .order('id')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`load player merges failed (league=${leagueId}): ${error.message}`);
+    const page = (data ?? []) as Array<{ id: string; source_player_id: string; target_player_id: string; seasons: string[] | null }>;
+    if (page.length === 0) return merges;
+    for (const row of page) {
+      merges.push({ id: row.id, sourcePlayerId: row.source_player_id, targetPlayerId: row.target_player_id, seasons: row.seasons });
+    }
+    from += page.length;
+  }
 }

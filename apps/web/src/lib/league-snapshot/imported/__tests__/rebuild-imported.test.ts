@@ -263,3 +263,27 @@ describe('rebuildImportedSeasonSnapshot with player combines', () => {
     expect(lastReplacement(fake)?.players.find((row) => row.scope === 'season')?.player_id).toBe('p1');
   });
 });
+
+describe('rebuildImportedSeasonSnapshot combine chains', () => {
+  it('should hide the kept player when an intermediate record in the chain opted out', async () => {
+    const data = {
+      ...tables(),
+      players: [
+        { id: 'p1', first_name: 'Ada', last_name: 'Lovelace' },
+        { id: 'b1', first_name: 'Ada', last_name: 'B' },
+        { id: 'k1', first_name: 'Augusta', last_name: 'King' },
+      ],
+      league_players: [{ league_id: LEAGUE, player_id: 'b1', public_opt_out: true }],
+      league_player_merges: [
+        { id: 'm1', league_id: LEAGUE, source_player_id: 'p1', target_player_id: 'b1', seasons: null, undone_at: null },
+        { id: 'm2', league_id: LEAGUE, source_player_id: 'b1', target_player_id: 'k1', seasons: null, undone_at: null },
+      ],
+    };
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    expect(lastReplacement(fake)?.players.find((row) => row.scope === 'season')).toMatchObject({
+      player_id: 'k1',
+      public_opt_out: true,
+    });
+  });
+});

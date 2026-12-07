@@ -291,7 +291,10 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
   // The season's player combines credit a duplicate's lines to the kept
   // player, so the kept players' names and opt-outs are read too.
   const mergeMap = mergeMapForSeason(await loadActiveMerges(db, leagueId), season);
-  const playerIds = [...new Set([...players.flatMap((p) => (p.playerId ? [p.playerId] : [])), ...mergeTargets(mergeMap)])];
+  // Every record in a chain (A → B → C), so an opted-out middle record still hides C.
+  const playerIds = [
+    ...new Set([...players.flatMap((p) => (p.playerId ? [p.playerId] : [])), ...mergeMap.keys(), ...mergeTargets(mergeMap)]),
+  ];
 
   const [teamNames, opponentNames, members, playerNames, optOuts] = await Promise.all([
     readByIds(db, 'teams', 'id, name', 'id', teamIds, leagueId, season),
