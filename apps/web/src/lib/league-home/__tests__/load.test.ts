@@ -4,6 +4,7 @@ import {
   isOursRow,
   mapRecentGame,
   groupBoardsByCategory,
+  boardIsRecorded,
   type LeaderBoardResult,
 } from '../load';
 import { qualifierBasisFor } from '../league-context';
@@ -73,6 +74,35 @@ describe('league-home load helpers', () => {
     expect(toLeaderRows(snap, 'era', true, noMins)[0].activity).toBe(21);
     expect(toLeaderRows(snap, 'strikeoutsP', true, noMins)[0].activity).toBe(21);
     expect(toLeaderRows(snap, 'homeRuns', true, noMins)[0].activity).toBe(40);
+  });
+
+  it('should rank extra-base hits, innings pitched and K/BB from the line', () => {
+    const snap = [
+      { player_id: 'p6', first_name: 'Ana', last_name: 'Diaz', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { doubles: 4, triples: 1, homeRuns: 2, strikeoutsP: 30, walksAllowed: 10 }, plate_appearances: 40, innings_pitched_outs: 61 },
+    ];
+    expect(toLeaderRows(snap, 'extraBaseHits', true, noMins)[0].value).toBe(7);
+    expect(toLeaderRows(snap, 'inningsPitched', true, noMins)[0].value).toBe(61);
+    expect(toLeaderRows(snap, 'strikeoutWalkRatio', true, noMins)[0]).toMatchObject({ value: 3, qualifierValue: 61, activity: 61 });
+  });
+
+  it('should leave off the board a line that does not record the stat', () => {
+    const snap = [
+      { player_id: 'w1', first_name: 'Wes', last_name: 'Ng', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { wins: 4, strikeoutsP: 9, walksAllowed: 0 }, plate_appearances: 0, innings_pitched_outs: 30 },
+      { player_id: 'w2', first_name: 'Abe', last_name: 'Fox', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { strikeoutsP: 3 }, plate_appearances: 0, innings_pitched_outs: 9 },
+    ];
+    expect(toLeaderRows(snap, 'wins', true, noMins).map((r) => r.id)).toEqual(['w1']);
+    // No walks: no K/BB to rank.
+    expect(toLeaderRows(snap, 'strikeoutWalkRatio', true, noMins)).toEqual([]);
+  });
+
+  it('should hide a board whose optional stat no line records, and keep every other board', () => {
+    const live = [{ stats: { avg: 0.3, stolenBases: 0, strikeoutsP: 4, walksAllowed: 2 }, innings_pitched_outs: 9 }];
+    expect(boardIsRecorded(getStatDef('wins'), live)).toBe(false);
+    expect(boardIsRecorded(getStatDef('stolenBases'), live)).toBe(true);
+    expect(boardIsRecorded(getStatDef('strikeoutWalkRatio'), live)).toBe(true);
+    expect(boardIsRecorded(getStatDef('inningsPitched'), live)).toBe(true);
+    expect(boardIsRecorded(getStatDef('avg'), [])).toBe(true);
+    expect(boardIsRecorded(getStatDef('teamEra'), [])).toBe(true);
   });
 
   it('resolveVisibility blocks anon on signed_in leagues', () => {

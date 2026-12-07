@@ -38,6 +38,7 @@ function homeData(theme: unknown = {}) {
       { season: 'Summer 2009', imported: true, current: false },
     ],
     notStarted: null,
+    isImported: false,
     standings: [standing(TEAM, 'Huskies'), standing(null, 'Eagles', { wins: 0, win_pct: 0 })],
     divisions: [{ id: 'd1', name: 'North', rows: [standing(TEAM, 'Huskies')] }],
     defaultBoards: {
@@ -130,6 +131,14 @@ describe('loadLeagueHome', () => {
     if (!result.ok) throw new Error(result.error);
     expect(result.data.sections.every((id) => (LEAGUE_HOME_SECTIONS as readonly string[]).includes(id))).toBe(true);
     expect(result.data.sections).not.toContain('announcements');
+  });
+
+  it('should leave Around the League out of the sections for an imported season', async () => {
+    mockHome.mockResolvedValue({ ...homeData(), season: 'Summer 2009', isImported: true });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a', season: 'Summer 2009' });
+    if (!result.ok) throw new Error(result.error);
+    expect(leagueHomeResponseSchema.parse(result.data).sections).toEqual(['hero', 'standings', 'leaders', 'spotlights']);
   });
 
   it('should return importedSeasons for imported options', async () => {
