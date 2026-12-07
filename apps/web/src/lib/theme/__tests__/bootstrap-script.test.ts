@@ -81,12 +81,16 @@ function run(env: Env): Result {
 }
 
 describe('buildAppearanceBootstrapScript', () => {
-  it('applies a stored dark preference on a themed path', () => {
+  it('applies a stored dark preference on an app path', () => {
     expect(run({ stored: { dos_theme: 'dark' }, pathname: '/dashboard' })['data-theme']).toBe('dark');
   });
 
-  it('forces light on a public path regardless of preference', () => {
-    expect(run({ stored: { dos_theme: 'dark' }, pathname: '/l/x' })['data-theme']).toBe('light');
+  it('applies a stored dark preference on a public path', () => {
+    expect(run({ stored: { dos_theme: 'dark' }, pathname: '/l/x' })['data-theme']).toBe('dark');
+  });
+
+  it('resolves System from the OS on a public path', () => {
+    expect(run({ pathname: '/p/abc', systemDark: true })['data-theme']).toBe('dark');
   });
 
   it('resolves System (nothing stored) from the OS: dark', () => {
@@ -140,9 +144,9 @@ describe('buildAppearanceBootstrapScript', () => {
       expect(lastMetas.map((m) => m.content)).toEqual([color]);
     });
 
-    it('follows the applied theme, not the OS: dark OS on a public path stays navy', () => {
-      run({ stored: { dos_theme: 'dark' }, pathname: '/l/x', systemDark: true });
-      expect(lastMetas[0].content).toBe('#1e3a8a');
+    it('follows the applied theme on a public path: stored dark is dark', () => {
+      run({ stored: { dos_theme: 'dark' }, pathname: '/l/x', systemDark: false });
+      expect(lastMetas[0].content).toBe('#0f1115');
     });
 
     it('resolves System from the OS', () => {

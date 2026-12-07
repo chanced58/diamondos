@@ -1,6 +1,5 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
 import {
   createContext,
   useCallback,
@@ -21,7 +20,6 @@ import {
 } from '@baseball/shared';
 import { buildAppearanceBootstrapScript } from '@/lib/theme/bootstrap-script';
 import { applyThemeColor } from '@/lib/theme/theme-color';
-import { isAppPath } from '@/lib/app-paths';
 
 export type Density = 'compact' | 'comfortable' | 'spacious';
 export type Motion = 'on' | 'off';
@@ -59,7 +57,7 @@ const STORAGE_KEYS = {
 } as const;
 
 type AppearanceContextValue = Prefs & {
-  /** The theme currently on `<html data-theme>`: the preference resolved for the current route. */
+  /** The theme currently on `<html data-theme>`: the preference resolved against the OS scheme. */
   appliedTheme: ResolvedTheme;
   setThemePreference: (p: ThemePreference) => void;
   setDensity: (d: Density) => void;
@@ -132,7 +130,6 @@ export function ThemeProvider({
   children: ReactNode;
   initial?: Partial<Prefs>;
 }): JSX.Element {
-  const pathname = usePathname() ?? '';
   const [prefs, setPrefs] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...initial }));
   const [systemDark, setSystemDark] = useState(false);
   // Until the first client read, the bootstrap script's attributes on <html> stand;
@@ -145,9 +142,7 @@ export function ThemeProvider({
     setHydrated(true);
   }, [initial]);
 
-  const appliedTheme: ResolvedTheme = isAppPath(pathname)
-    ? resolveTheme(prefs.themePreference, systemDark)
-    : 'light';
+  const appliedTheme: ResolvedTheme = resolveTheme(prefs.themePreference, systemDark);
 
   // Paper is white: while the browser prints, <html> is forced to Light. The
   // refs let the effects below see the live print state and applied theme.
@@ -231,7 +226,7 @@ export function useAppearance(): AppearanceContextValue {
 }
 
 // Pre-paint inline script. See buildAppearanceBootstrapScript; it mirrors
-// readInitialPrefs and the route scoping so the server-rendered <html data-*>
+// readInitialPrefs and resolveTheme so the server-rendered <html data-*>
 // never desyncs from the hydrated state.
 export function AppearanceBootstrap(): JSX.Element {
   return <script dangerouslySetInnerHTML={{ __html: buildAppearanceBootstrapScript() }} />;

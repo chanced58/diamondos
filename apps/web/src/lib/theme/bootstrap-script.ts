@@ -1,11 +1,10 @@
 import { THEME_PREFERENCES } from '@baseball/shared';
-import { APP_PATH_PREFIXES } from '../app-paths';
 import { THEME_COLORS } from './theme-color';
 
 /**
  * Pre-paint inline script (an IIFE string). Sets `data-theme` on `<html>` to the
- * resolved theme on signed-in app paths and `light` everywhere else, and applies
- * density/motion/tone from localStorage. Every storage / matchMedia access is
+ * resolved theme on every page (Light islands such as the scorer re-scope their
+ * own subtree), and applies density/motion/tone from localStorage. Every storage / matchMedia access is
  * guarded, so a failure falls back to System (theme) or the defaults.
  *
  * Also creates `<meta name="theme-color">` for the applied theme. React must not
@@ -13,13 +12,12 @@ import { THEME_COLORS } from './theme-color';
  * `content` still matches, so after this script re-colored it React would append a
  * second, Light one at hydration.
  *
- * Mirrors ThemeProvider, `isAppPath`, `parseThemePreference` and
+ * Mirrors ThemeProvider, `parseThemePreference` and
  * `applyThemeColor`; keep in sync.
  */
 export function buildAppearanceBootstrapScript(): string {
   return `(function(){
   var d=document.documentElement;
-  var prefixes=${JSON.stringify(APP_PATH_PREFIXES)};
   var prefs=${JSON.stringify(THEME_PREFERENCES)};
   var colors=${JSON.stringify(THEME_COLORS)};
   var densities=['compact','comfortable','spacious'];
@@ -29,16 +27,8 @@ export function buildAppearanceBootstrapScript(): string {
   function mq(q){try{return !!(window.matchMedia&&window.matchMedia(q).matches);}catch(e){return false;}}
   var theme='light';
   try{
-    var path='';
-    try{path=location.pathname||'';}catch(e){}
-    var themed=false;
-    for(var i=0;i<prefixes.length;i++){
-      if(path===prefixes[i]||path.indexOf(prefixes[i]+'/')===0){themed=true;break;}
-    }
-    if(themed){
-      var pref=pick('dos_theme',prefs,'system');
-      theme=pref==='system'?(mq('(prefers-color-scheme: dark)')?'dark':'light'):pref;
-    }
+    var pref=pick('dos_theme',prefs,'system');
+    theme=pref==='system'?(mq('(prefers-color-scheme: dark)')?'dark':'light'):pref;
   }catch(e){theme='light';}
   var den='comfortable',m='on',to='editorial';
   try{

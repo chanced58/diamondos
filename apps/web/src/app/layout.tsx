@@ -38,6 +38,8 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }): JSX.Element {
+  // data-theme="light" is the no-JS default; AppearanceBootstrap replaces it with
+  // the visitor's theme before first paint.
   return (
     <html
       lang="en"
