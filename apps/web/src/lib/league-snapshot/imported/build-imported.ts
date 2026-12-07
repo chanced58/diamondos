@@ -16,6 +16,7 @@ import {
   teamStatRow,
   type PlayerSnapshotRow,
   type PlayerTeamInfo,
+  sumWhenKnown,
   type SnapshotCounts,
 } from '../aggregate';
 import type { LeagueSeasonSnapshot } from '../write';
@@ -289,7 +290,8 @@ const BATTING_COUNT_SOURCES = [
 
 const PITCHING_COUNT_SOURCES = [
   ['gamesStarted', 'gs'], ['wins', 'w'], ['losses', 'l'], ['saves', 'sv'], ['hitsAllowed', 'h'], ['runsAllowed', 'r'],
-  ['earnedRunsAllowed', 'er'], ['walksAllowed', 'bb'], ['homeRunsAllowed', 'hr'],
+  ['earnedRunsAllowed', 'er'], ['walksAllowed', 'bb'], ['homeRunsAllowed', 'hr'], ['pitchingStrikeouts', 'so'],
+  ['inningsPitchedOuts', 'ipOuts'],
 ] as const satisfies readonly (readonly [keyof SnapshotCounts, keyof PitchingCounts])[];
 
 /**
@@ -303,6 +305,10 @@ export function importedCounts(lines: { batting: ImportedPlayerLine[]; pitching:
   if (batting.length) {
     counts.battingGames = batting.reduce((sum, row) => sum + row.gamesPlayed, 0);
     for (const [key, source] of BATTING_COUNT_SOURCES) counts[key] = sumWhenAll(batting, (row) => row.batting?.[source]);
+    // Extra-base hits only when every line has 2B, 3B and HR: a missing column reads 0 in the line itself.
+    counts.extraBaseHits = sumWhenAll(batting, (row) =>
+      sumWhenKnown([row.batting?.['2b'], row.batting?.['3b'], row.batting?.hr]),
+    );
   }
   if (pitching.length) {
     counts.pitchingGames =

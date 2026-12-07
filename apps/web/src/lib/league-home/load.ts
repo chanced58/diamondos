@@ -103,7 +103,7 @@ export function toLeaderRows(
     .filter((r) => isAuthed || !r.public_opt_out)
     .flatMap((r) => {
       // A line that doesn't record the stat (or has none, K/BB without walks) isn't on the board.
-      const value = readStatValue(lineStats(r), def.field);
+      const value = readStatValue(r.stats, def.field);
       return value === null ? [] : [{ row: r, value }];
     })
     .map(({ row: r, value }) => ({
@@ -117,27 +117,32 @@ export function toLeaderRows(
       value,
       qualifierValue: def.qualifier === 'ip' ? r.innings_pitched_outs : r.plate_appearances,
       qualifierMin: qualifierMinFor(def, minsFor(r)),
-      activity: def.group === 'pitching' ? r.innings_pitched_outs : r.plate_appearances,
+      activity: activityFor(def, r, value),
     }));
 }
 
-/** A player line's stats plus its innings pitched (outs), which the row keeps in its own column. */
-function lineStats(r: Pick<PlayerSnapshot, 'stats' | 'innings_pitched_outs'>): Record<string, unknown> {
-  const stats = r.stats != null && typeof r.stats === 'object' ? (r.stats as Record<string, unknown>) : {};
-  return { ...stats, inningsPitchedOuts: r.innings_pitched_outs };
+/**
+ * The playing time that puts a line on a board: IP outs for pitching stats, PA
+ * otherwise. On a counting board a recorded value counts too, so a pinch runner's
+ * steal (no PA) or an imported pitcher's wins without innings still rank.
+ */
+function activityFor(
+  def: Pick<StatDef, 'group' | 'isRate'>,
+  r: Pick<PlayerSnapshot, 'plate_appearances' | 'innings_pitched_outs'>,
+  value: number,
+): number {
+  const playingTime = def.group === 'pitching' ? r.innings_pitched_outs : r.plate_appearances;
+  return def.isRate ? playingTime : Math.max(playingTime, value);
 }
 
 /**
  * Whether a player board has anything to rank this season: a stat resting on a
- * count only some sources record (W, SB, K/BB) is hidden when no line has it,
- * rather than shown empty all season.
+ * count only some sources record (W, SB, XBH, IP, K/BB) is hidden when no line
+ * has it, rather than shown empty all season.
  */
-export function boardIsRecorded(
-  def: Pick<StatDef, 'subject' | 'field'>,
-  snap: Array<Pick<PlayerSnapshot, 'stats' | 'innings_pitched_outs'>>,
-): boolean {
+export function boardIsRecorded(def: Pick<StatDef, 'subject' | 'field'>, snap: Array<Pick<PlayerSnapshot, 'stats'>>): boolean {
   if (def.subject === 'team' || !isOptionalStat(def.field)) return true;
-  return snap.some((r) => lineRecordsStat(lineStats(r), def.field));
+  return snap.some((r) => lineRecordsStat(r.stats, def.field));
 }
 
 function qualifierMinFor(def: StatDef, mins: QualifierMins): number {

@@ -3,20 +3,14 @@ import { SNAPSHOT_COUNT_KEYS } from '../league-snapshot/aggregate';
 /**
  * Stats computed from a line's other keys rather than stored under their own:
  * `inputs` are the keys they read, `compute` gives null when the stat has no
- * value on the line (K/BB with no walks).
+ * value on the line (K/BB with no walks). K/BB reads `pitchingStrikeouts`, not
+ * the always-written `strikeoutsP`, so an import without a K column has none.
  */
 const DERIVED_STATS: Record<string, { inputs: string[]; compute: (read: (key: string) => number | null) => number | null }> = {
-  extraBaseHits: {
-    inputs: ['doubles', 'triples', 'homeRuns'],
-    compute: (read) => {
-      const parts = [read('doubles'), read('triples'), read('homeRuns')];
-      return parts.every((part) => part === null) ? null : parts.reduce<number>((sum, part) => sum + (part ?? 0), 0);
-    },
-  },
   strikeoutWalkRatio: {
-    inputs: ['strikeoutsP', 'walksAllowed'],
+    inputs: ['pitchingStrikeouts', 'walksAllowed'],
     compute: (read) => {
-      const strikeouts = read('strikeoutsP');
+      const strikeouts = read('pitchingStrikeouts');
       const walks = read('walksAllowed');
       return strikeouts === null || walks === null || walks === 0 ? null : strikeouts / walks;
     },
@@ -37,10 +31,7 @@ function rawValue(stats: unknown, field: string): number | null {
   return raw == null ? null : Number(raw);
 }
 
-/**
- * A stat's value on a snapshot line, computing derived stats (XBH, K/BB); null
- * when the line doesn't record it.
- */
+/** A stat's value on a snapshot line, computing derived stats (K/BB); null when the line doesn't record it. */
 export function readStatValue(stats: unknown, field: string): number | null {
   const derived = DERIVED_STATS[field];
   if (!derived) return rawValue(stats, field);
@@ -53,8 +44,8 @@ export function getStatValue(stats: unknown, field: string): number {
 }
 
 /**
- * Whether a stat rests on a count only some sources record (stolen bases, wins,
- * walks allowed), so a season can lack it altogether.
+ * Whether a stat rests on a count only some sources record (`SNAPSHOT_COUNT_KEYS`:
+ * stolen bases, wins, XBH, IP, K/BB's strikeouts and walks), so a season can lack it altogether.
  */
 export function isOptionalStat(field: string): boolean {
   return (DERIVED_STATS[field]?.inputs ?? [field]).some((key) => OPTIONAL_KEYS.has(key));

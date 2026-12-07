@@ -8,7 +8,7 @@ import {
   type LeaderBoardResult,
 } from '../load';
 import { qualifierBasisFor } from '../league-context';
-import { getStatDef, type StatKey } from '@baseball/shared';
+import { buildLeaderboard, getStatDef, type StatKey } from '@baseball/shared';
 
 const noMins = () => ({ paMin: 0, ipOutsMin: 0 });
 
@@ -76,9 +76,9 @@ describe('league-home load helpers', () => {
     expect(toLeaderRows(snap, 'homeRuns', true, noMins)[0].activity).toBe(40);
   });
 
-  it('should rank extra-base hits, innings pitched and K/BB from the line', () => {
+  it('should rank extra-base hits, innings pitched and K/BB from the recorded counts', () => {
     const snap = [
-      { player_id: 'p6', first_name: 'Ana', last_name: 'Diaz', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { doubles: 4, triples: 1, homeRuns: 2, strikeoutsP: 30, walksAllowed: 10 }, plate_appearances: 40, innings_pitched_outs: 61 },
+      { player_id: 'p6', first_name: 'Ana', last_name: 'Diaz', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { extraBaseHits: 7, pitchingStrikeouts: 30, walksAllowed: 10, inningsPitchedOuts: 61 }, plate_appearances: 40, innings_pitched_outs: 61 },
     ];
     expect(toLeaderRows(snap, 'extraBaseHits', true, noMins)[0].value).toBe(7);
     expect(toLeaderRows(snap, 'inningsPitched', true, noMins)[0].value).toBe(61);
@@ -87,20 +87,50 @@ describe('league-home load helpers', () => {
 
   it('should leave off the board a line that does not record the stat', () => {
     const snap = [
-      { player_id: 'w1', first_name: 'Wes', last_name: 'Ng', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { wins: 4, strikeoutsP: 9, walksAllowed: 0 }, plate_appearances: 0, innings_pitched_outs: 30 },
-      { player_id: 'w2', first_name: 'Abe', last_name: 'Fox', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { strikeoutsP: 3 }, plate_appearances: 0, innings_pitched_outs: 9 },
+      { player_id: 'w1', first_name: 'Wes', last_name: 'Ng', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { wins: 4, pitchingStrikeouts: 9, walksAllowed: 0, inningsPitchedOuts: 30 }, plate_appearances: 0, innings_pitched_outs: 30 },
+      { player_id: 'w2', first_name: 'Abe', last_name: 'Fox', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { strikeoutsP: 3, inningsPitchedOuts: 9 }, plate_appearances: 0, innings_pitched_outs: 9 },
     ];
     expect(toLeaderRows(snap, 'wins', true, noMins).map((r) => r.id)).toEqual(['w1']);
     // No walks: no K/BB to rank.
     expect(toLeaderRows(snap, 'strikeoutWalkRatio', true, noMins)).toEqual([]);
   });
 
+  it('should leave a partial innings total off the IP board', () => {
+    const snap = [
+      { player_id: 'i1', first_name: 'Ida', last_name: 'Moe', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { strikeoutsP: 3 }, plate_appearances: 0, innings_pitched_outs: 12 },
+    ];
+    expect(toLeaderRows(snap, 'inningsPitched', true, noMins)).toEqual([]);
+  });
+
+  it('should rank a recorded SB or W without plate appearances or innings', () => {
+    const snap = [
+      { player_id: 'r1', first_name: 'Run', last_name: 'Ner', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { stolenBases: 2, wins: 4 }, plate_appearances: 0, innings_pitched_outs: 0 },
+    ];
+    for (const key of ['stolenBases', 'wins'] as const) {
+      const def = getStatDef(key);
+      expect(buildLeaderboard(toLeaderRows(snap, key, true, noMins), def, { minQualifier: 0, limit: 10 }).map((r) => r.value)).toEqual([key === 'wins' ? 4 : 2]);
+    }
+  });
+
+  it('should keep a counting board free of lines with no playing time and nothing recorded', () => {
+    const snap = [
+      { player_id: 'z1', first_name: 'Zed', last_name: 'Oh', public_opt_out: false, team_id: 'reds', opponent_team_id: null, team_name: 'Reds', stats: { stolenBases: 0 }, plate_appearances: 0, innings_pitched_outs: 0 },
+    ];
+    expect(buildLeaderboard(toLeaderRows(snap, 'stolenBases', true, noMins), getStatDef('stolenBases'), { minQualifier: 0, limit: 10 })).toEqual([]);
+  });
+
   it('should hide a board whose optional stat no line records, and keep every other board', () => {
-    const live = [{ stats: { avg: 0.3, stolenBases: 0, strikeoutsP: 4, walksAllowed: 2 }, innings_pitched_outs: 9 }];
+    const live = [{ stats: { avg: 0.3, stolenBases: 0, pitchingStrikeouts: 4, walksAllowed: 2, inningsPitchedOuts: 9, extraBaseHits: 1 } }];
     expect(boardIsRecorded(getStatDef('wins'), live)).toBe(false);
     expect(boardIsRecorded(getStatDef('stolenBases'), live)).toBe(true);
     expect(boardIsRecorded(getStatDef('strikeoutWalkRatio'), live)).toBe(true);
     expect(boardIsRecorded(getStatDef('inningsPitched'), live)).toBe(true);
+    expect(boardIsRecorded(getStatDef('extraBaseHits'), live)).toBe(true);
+    // Lines from before the counts were written: XBH, IP and K/BB wait for the rebuild.
+    const old = [{ stats: { avg: 0.3, doubles: 2, strikeoutsP: 4, walksAllowed: 2 } }];
+    expect(boardIsRecorded(getStatDef('extraBaseHits'), old)).toBe(false);
+    expect(boardIsRecorded(getStatDef('inningsPitched'), old)).toBe(false);
+    expect(boardIsRecorded(getStatDef('strikeoutWalkRatio'), old)).toBe(false);
     expect(boardIsRecorded(getStatDef('avg'), [])).toBe(true);
     expect(boardIsRecorded(getStatDef('teamEra'), [])).toBe(true);
   });

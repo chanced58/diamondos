@@ -23,12 +23,16 @@ export interface PlayerTeamInfo {
 
 /**
  * Counting stats on a player's line beyond the leaderboard fields, for the
- * player page. A key a source doesn't record is left out, never written as 0.
+ * player page and the league home leaders. A key a source doesn't record is
+ * left out, never written as 0. `extraBaseHits`, `pitchingStrikeouts` and
+ * `inningsPitchedOuts` repeat fields the line always carries (zero-filled), so
+ * the XBH, K/BB and IP leaders can tell a known total from a partial one.
  */
 export const SNAPSHOT_COUNT_KEYS = [
   'battingGames', 'atBats', 'strikeoutsB', 'hitByPitch', 'sacrificeFlies', 'sacrificeHits', 'stolenBases',
+  'extraBaseHits',
   'pitchingGames', 'gamesStarted', 'wins', 'losses', 'saves', 'hitsAllowed', 'runsAllowed', 'earnedRunsAllowed',
-  'walksAllowed', 'homeRunsAllowed',
+  'walksAllowed', 'homeRunsAllowed', 'pitchingStrikeouts', 'inningsPitchedOuts',
 ] as const;
 export type SnapshotCountKey = (typeof SNAPSHOT_COUNT_KEYS)[number];
 export type SnapshotCounts = Partial<Record<SnapshotCountKey, number>>;
@@ -44,6 +48,7 @@ function countsFromLines(b?: Partial<BattingStats>, p?: Partial<PitchingStats>):
     counts.sacrificeFlies = b.sacrificeFlies;
     counts.sacrificeHits = b.sacrificeHits;
     counts.stolenBases = b.stolenBases;
+    counts.extraBaseHits = sumWhenKnown([b.doubles, b.triples, b.homeRuns]);
   }
   if (p) {
     counts.pitchingGames = p.gamesAppeared;
@@ -51,8 +56,20 @@ function countsFromLines(b?: Partial<BattingStats>, p?: Partial<PitchingStats>):
     counts.runsAllowed = p.runsAllowed;
     counts.earnedRunsAllowed = p.earnedRunsAllowed;
     counts.walksAllowed = p.walksAllowed;
+    counts.pitchingStrikeouts = p.strikeouts;
+    counts.inningsPitchedOuts = p.inningsPitchedOuts;
   }
   return counts;
+}
+
+/** The sum, or undefined when any part is unknown. */
+export function sumWhenKnown(parts: Array<number | undefined | null>): number | undefined {
+  let total = 0;
+  for (const part of parts) {
+    if (part === undefined || part === null) return undefined;
+    total += part;
+  }
+  return total;
 }
 
 function definedCounts(counts: SnapshotCounts): Record<string, number> {
