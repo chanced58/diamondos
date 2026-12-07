@@ -1167,6 +1167,21 @@ describe('commitHistoricalImport', () => {
     expect(removed).toEqual([]);
   });
 
+  it('asks for a new upload when the files expired after they were read, and keeps the expiry note', async () => {
+    const { db, calls, removed } = importDb(leagueResults(), {
+      fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
+      fn_commit_historical_import: { error: { message: 'BATCH_UPLOAD_EXPIRED' } },
+    });
+
+    await expect(commitHistoricalImport(db, ACTOR, commitInput)).resolves.toEqual({
+      ok: false,
+      code: 'conflict',
+      error: "This import's files are gone. Upload them again.",
+    });
+    expect(calls.find((c) => c.table === 'import_batches' && c.op === 'update')).toBeUndefined();
+    expect(removed).toEqual([]);
+  });
+
   const LOST_REPLY = {
     fn_create_historical_opponent_team: { data: { id: HISTORICAL_ID } },
     fn_commit_historical_import: { error: { message: 'Failed to fetch' } },

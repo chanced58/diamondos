@@ -6142,6 +6142,12 @@ export type Database = {
         }
         Returns: Json
       }
+      expire_import_uploads: {
+        Args: { p_limit?: number; p_older_than_days: number }
+        Returns: {
+          path: string
+        }[]
+      }
       find_auth_user_id_by_email: { Args: { p_email: string }; Returns: string }
       fn_commit_historical_games: {
         Args: { p_actor: string; p_batch_id: string; p_rows: Json }
