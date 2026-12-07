@@ -108,8 +108,9 @@ function addSide(tallies: Map<string, Tally>, side: HistorySide, other: HistoryS
 
 /**
  * Regular-season standings: playoff games never count. PCT is wins over games
- * played (ties included), as the league standings compute it; games back from
- * the first row is ((its wins − wins) + (losses − its losses)) / 2.
+ * played (ties included), as the league standings compute it. Rows are ordered
+ * by wins, then PCT, run differential and name. Games back from the team
+ * furthest over .500 is ((its wins − wins) + (losses − its losses)) / 2.
  */
 export function buildHistoryStandings(games: HistoryGame[]): HistoryStandingRow[] {
   const tallies = new Map<string, Tally>();
@@ -137,11 +138,16 @@ export function buildHistoryStandings(games: HistoryGame[]): HistoryStandingRow[
       diff: t.rf - t.ra,
     };
   });
-  rows.sort((a, b) => b.pct - a.pct || b.wins - a.wins || b.diff - a.diff || collator.compare(a.name, b.name));
+  rows.sort((a, b) => b.wins - a.wins || b.pct - a.pct || b.diff - a.diff || collator.compare(a.name, b.name));
 
-  const leader = rows[0];
-  return rows.map((row, index) =>
-    index === 0 ? row : { ...row, gamesBack: (leader.wins - row.wins + (row.losses - leader.losses)) / 2 },
+  // Games back are measured from the team furthest over .500, which need not be
+  // the first row now that rows are ordered by wins, so no team is ever "ahead".
+  const leader = rows.reduce<(typeof rows)[number] | undefined>(
+    (best, row) => (!best || row.wins - row.losses > best.wins - best.losses ? row : best),
+    undefined,
+  );
+  return rows.map((row) =>
+    !leader || row === leader ? row : { ...row, gamesBack: (leader.wins - row.wins + (row.losses - leader.losses)) / 2 },
   );
 }
 

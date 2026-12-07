@@ -133,9 +133,9 @@ export function buildStandings(input: {
   };
 }
 
-/** The team's place across the whole league by win percentage (then wins), or null when it isn't in the standings. */
+/** The team's place across the whole league by wins (then win percentage), or null when it isn't in the standings. */
 export function overallRank(divisions: StandingsDivision[]): number | null {
-  const ranked = divisions.flatMap((d) => d.teams).sort((a, b) => b.pct - a.pct || b.wins - a.wins);
+  const ranked = divisions.flatMap((d) => d.teams).sort((a, b) => b.wins - a.wins || b.pct - a.pct);
   const index = ranked.findIndex((r) => r.isActive);
   return index >= 0 ? index + 1 : null;
 }

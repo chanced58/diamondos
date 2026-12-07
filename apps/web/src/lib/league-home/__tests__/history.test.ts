@@ -122,7 +122,7 @@ describe('buildHistoryStandings', () => {
     expect(rows.find((r) => r.key === 'a')).toMatchObject({ name: 'A', wins: 1, losses: 1 });
   });
 
-  it('orders by pct, then wins, then differential, then name', () => {
+  it('orders by wins, then pct, then differential, then name', () => {
     const rows = buildHistoryStandings([
       game(['a', 1], ['x', 0]),
       game(['a', 1], ['y', 0]),
@@ -131,6 +131,22 @@ describe('buildHistoryStandings', () => {
       game(['c', 3], ['w', 0]),
     ]);
     expect(rows.map((r) => r.key).slice(0, 4)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('puts more wins ahead of a better pct, measuring games back from the best record', () => {
+    const rows = buildHistoryStandings([
+      game(['a', 1], ['x', 0]),
+      game(['a', 1], ['x', 0]),
+      game(['a', 1], ['x', 0]),
+      game(['y', 1], ['a', 0]),
+      game(['y', 1], ['a', 0]),
+      game(['b', 1], ['z', 0]),
+      game(['b', 1], ['z', 0]),
+    ]);
+    expect(rows.slice(0, 2).map((r) => [r.key, r.wins, r.losses, r.gamesBack])).toEqual([
+      ['a', 3, 2, 0.5],
+      ['b', 2, 0, null],
+    ]);
   });
 
   it('returns no standings rows for a playoffs-only season', () => {

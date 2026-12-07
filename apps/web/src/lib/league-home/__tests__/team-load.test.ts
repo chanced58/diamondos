@@ -20,12 +20,12 @@ describe('teamHref', () => {
 
 describe('computeTeamRank', () => {
   const standings = [
-    { team_id: 't1', win_pct: 0.6 },
-    { team_id: 't2', win_pct: 0.8 },
-    { team_id: 't3', win_pct: 0.4 },
-    { team_id: null, win_pct: 0.9 }, // external opponent row — excluded
+    { team_id: 't1', wins: 6, losses: 4, win_pct: 0.6 },
+    { team_id: 't2', wins: 8, losses: 2, win_pct: 0.8 },
+    { team_id: 't3', wins: 4, losses: 6, win_pct: 0.4 },
+    { team_id: null, wins: 9, losses: 1, win_pct: 0.9 }, // external opponent row — excluded
   ];
-  it('ranks a team among platform teams by win_pct (1-based)', () => {
+  it('ranks a team among platform teams by wins (1-based)', () => {
     expect(computeTeamRank(standings, 't2')).toEqual({ rank: 1, total: 3 });
     expect(computeTeamRank(standings, 't1')).toEqual({ rank: 2, total: 3 });
     expect(computeTeamRank(standings, 't3')).toEqual({ rank: 3, total: 3 });
@@ -33,10 +33,25 @@ describe('computeTeamRank', () => {
   it('returns null rank when the team is absent', () => {
     expect(computeTeamRank(standings, 'tX')).toEqual({ rank: null, total: 3 });
   });
-  it('breaks win_pct ties deterministically by team_id regardless of row order', () => {
+  it('ranks more wins ahead of a better win_pct', () => {
+    const rows = [
+      { team_id: 'few', wins: 3, losses: 0, win_pct: 1 },
+      { team_id: 'many', wins: 5, losses: 4, win_pct: 5 / 9 },
+    ];
+    expect(computeTeamRank(rows, 'many')).toEqual({ rank: 1, total: 2 });
+  });
+  it('breaks a wins tie by win_pct, then fewer losses', () => {
+    const rows = [
+      { team_id: 'tie', wins: 4, losses: 3, ties: 1, win_pct: 0.5 },
+      { team_id: 'loss', wins: 4, losses: 4, win_pct: 0.5 },
+      { team_id: 'pct', wins: 4, losses: 2, win_pct: 4 / 6 },
+    ];
+    expect(['pct', 'tie', 'loss'].map((id) => computeTeamRank(rows, id).rank)).toEqual([1, 2, 3]);
+  });
+  it('breaks full ties deterministically by team_id regardless of row order', () => {
     const tied = [
-      { team_id: 'tb', win_pct: 0.5 },
-      { team_id: 'ta', win_pct: 0.5 },
+      { team_id: 'tb', wins: 5, losses: 5, win_pct: 0.5 },
+      { team_id: 'ta', wins: 5, losses: 5, win_pct: 0.5 },
     ];
     const reversed = [...tied].reverse();
     // 'ta' sorts before 'tb' on the team_id tie-break, so its rank is stable (1)
@@ -48,10 +63,10 @@ describe('computeTeamRank', () => {
 });
 
 describe('computeTeamRank name tie-break', () => {
-  it('orders win_pct ties by team name, not team_id', () => {
+  it('orders full ties by team name, not team_id', () => {
     const tied = [
-      { team_id: 'z', team_name: 'Alpha', win_pct: 0.5 },
-      { team_id: 'a', team_name: 'Beta', win_pct: 0.5 },
+      { team_id: 'z', team_name: 'Alpha', wins: 5, losses: 5, win_pct: 0.5 },
+      { team_id: 'a', team_name: 'Beta', wins: 5, losses: 5, win_pct: 0.5 },
     ];
     expect(computeTeamRank(tied, 'z')).toEqual({ rank: 1, total: 2 });
     expect(computeTeamRank([...tied].reverse(), 'a')).toEqual({ rank: 2, total: 2 });
@@ -99,8 +114,8 @@ describe('toTeamPlayerRows', () => {
 describe('teamIdByName', () => {
   it('maps folded team names to ids, skipping null-id rows', () => {
     const map = teamIdByName([
-      { team_id: 't1', team_name: '  Reds ', win_pct: 0 },
-      { team_id: null, team_name: 'Outsiders', win_pct: 0 },
+      { team_id: 't1', team_name: '  Reds ', wins: 0, losses: 0, win_pct: 0 },
+      { team_id: null, team_name: 'Outsiders', wins: 0, losses: 0, win_pct: 0 },
     ]);
     expect(map.get('reds')).toBe('t1');
     expect(map.has('outsiders')).toBe(false);
