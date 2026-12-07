@@ -12,7 +12,7 @@ export function SignedInOnlyNotice({
     <main className="mx-auto max-w-md p-12 text-center">
       <h1 className="text-2xl font-bold">{leagueName}</h1>
       <p className="mt-2 text-gray-600">This league is visible to signed-in users only.</p>
-      <a href={loginHref} className="mt-4 inline-block rounded bg-gray-900 px-4 py-2 text-white">
+      <a href={loginHref} className="slate-btn mt-4 inline-block rounded px-4 py-2 text-white">
         Sign in
       </a>
     </main>

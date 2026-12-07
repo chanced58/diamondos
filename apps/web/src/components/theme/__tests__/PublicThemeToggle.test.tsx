@@ -122,12 +122,62 @@ describe('PublicThemeToggle', () => {
     expect(document.activeElement).toBe(button());
   });
 
-  it('clicking outside closes the menu', () => {
+  it('a tap or click outside closes the menu (pointerdown, which iOS sends for any tap)', () => {
     render(tree());
     openMenu();
     act(() => {
-      fireEvent.mouseDown(screen.getByText('page content'));
+      fireEvent.pointerDown(screen.getByText('page content'));
     });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes when the page changes, and stays closed on the way back', () => {
+    const view = render(tree());
+    openMenu();
+    mockPathname = '/l/y';
+    view.rerender(tree());
+    expect(screen.queryByRole('menu')).toBeNull();
+    mockPathname = '/dashboard';
+    view.rerender(tree());
+    mockPathname = '/l/x';
+    view.rerender(tree());
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes when focus leaves the picker', () => {
+    render(
+      <ThemeProvider>
+        <a href="/elsewhere">elsewhere</a>
+        <PublicThemeToggle />
+      </ThemeProvider>,
+    );
+    openMenu();
+    const outside = screen.getByText('elsewhere');
+    fireEvent.blur(screen.getAllByRole('menuitemradio')[0], { relatedTarget: outside });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('stays open when focus drops to nothing (Safari clicking a menu item), so the click lands', () => {
+    render(tree());
+    openMenu();
+    fireEvent.blur(screen.getAllByRole('menuitemradio')[0], { relatedTarget: null });
+    expect(screen.queryByRole('menu')).not.toBeNull();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Dark' }));
+    expect(localStorage.getItem('dos_theme')).toBe('dark');
+  });
+
+  it('keeps menu items out of the Tab order (arrow keys move between them)', () => {
+    render(tree());
+    openMenu();
+    for (const item of screen.getAllByRole('menuitemradio')) {
+      expect(item.getAttribute('tabindex')).toBe('-1');
+    }
+  });
+
+  it('Escape on the button closes the menu', () => {
+    render(tree());
+    openMenu();
+    fireEvent.keyDown(button(), { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
   });
 

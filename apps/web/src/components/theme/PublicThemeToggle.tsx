@@ -1,6 +1,6 @@
 'use client';
 
-import type { JSX, KeyboardEvent } from 'react';
+import type { FocusEvent, JSX, KeyboardEvent } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { THEME_PREFERENCES, type ResolvedTheme, type ThemePreference } from '@baseball/shared';
@@ -41,13 +41,19 @@ export function PublicThemeToggle(): JSX.Element | null {
 
   useEffect(() => setMounted(true), []);
 
+  // The toggle lives in the root layout, so it outlives navigation: never carry an
+  // open menu onto the next page.
+  useEffect(() => setOpen(false), [pathname]);
+
   useEffect(() => {
     if (!open) return undefined;
-    const onMouseDown = (event: MouseEvent): void => {
+    // pointerdown, not mousedown: iOS sends no mouse events for a tap on text or
+    // an empty background.
+    const onPointerDown = (event: PointerEvent): void => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
   useEffect(() => {
@@ -66,12 +72,21 @@ export function PublicThemeToggle(): JSX.Element | null {
     close(true);
   }
 
+  function onRootKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Escape' || !open) return;
+    event.preventDefault();
+    close(true);
+  }
+
+  function onRootBlur(event: FocusEvent<HTMLDivElement>): void {
+    const next = event.relatedTarget as Node | null;
+    // No next target means focus fell to the page (Safari does this when a menu
+    // item is clicked); pointerdown handles real outside clicks.
+    if (!next || rootRef.current?.contains(next)) return;
+    setOpen(false);
+  }
+
   function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close(true);
-      return;
-    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     const items = itemRefs.current;
@@ -90,6 +105,8 @@ export function PublicThemeToggle(): JSX.Element | null {
       {mounted && (
         <div
           ref={rootRef}
+          onKeyDown={onRootKeyDown}
+          onBlur={onRootBlur}
           className="fixed z-40 print:hidden"
           style={{
             bottom: 'calc(16px + env(safe-area-inset-bottom))',
@@ -112,6 +129,7 @@ export function PublicThemeToggle(): JSX.Element | null {
                   }}
                   type="button"
                   role="menuitemradio"
+                  tabIndex={-1}
                   aria-checked={preference === themePreference}
                   onClick={() => choose(preference)}
                   className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-app-fg hover:bg-app-bg focus:bg-app-bg focus:outline-none"
