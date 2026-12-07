@@ -6,6 +6,7 @@ import {
   AppearanceBootstrap,
   ThemeProvider,
 } from '@/components/providers/ThemeProvider';
+import { PublicThemeToggle } from '@/components/theme/PublicThemeToggle';
 import {
   SidebarBootstrap,
   SidebarProvider,
@@ -61,6 +62,7 @@ export default function RootLayout({ children }: { children: ReactNode }): JSX.E
       <body className={inter.className}>
         <ThemeProvider>
           <SidebarProvider>{children}</SidebarProvider>
+          <PublicThemeToggle />
         </ThemeProvider>
       </body>
     </html>
