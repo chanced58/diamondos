@@ -21,7 +21,7 @@ import {
 } from '@baseball/shared';
 import { buildAppearanceBootstrapScript } from '@/lib/theme/bootstrap-script';
 import { applyThemeColor } from '@/lib/theme/theme-color';
-import { isThemedPath } from '@/lib/theme/themed-paths';
+import { isAppPath } from '@/lib/app-paths';
 
 export type Density = 'compact' | 'comfortable' | 'spacious';
 export type Motion = 'on' | 'off';
@@ -145,7 +145,7 @@ export function ThemeProvider({
     setHydrated(true);
   }, [initial]);
 
-  const appliedTheme: ResolvedTheme = isThemedPath(pathname)
+  const appliedTheme: ResolvedTheme = isAppPath(pathname)
     ? resolveTheme(prefs.themePreference, systemDark)
     : 'light';
 

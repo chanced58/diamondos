@@ -1,8 +1,8 @@
 import { readdirSync, statSync } from 'fs';
 import { join } from 'path';
-import { isThemedPath, THEMED_PATH_PREFIXES } from '../themed-paths';
+import { isAppPath, APP_PATH_PREFIXES } from '../app-paths';
 
-const APP_DIR = join(__dirname, '../../../app');
+const APP_DIR = join(__dirname, '../../app');
 
 function subfolders(dir: string): string[] {
   return readdirSync(dir).filter(
@@ -13,11 +13,11 @@ function subfolders(dir: string): string[] {
   );
 }
 
-describe('isThemedPath', () => {
+describe('isAppPath', () => {
   it.each(['/dashboard', '/games/123', '/games/123/score', '/live/abc', '/players/me'])(
-    'themes %s',
+    '%s is an app path',
     (path) => {
-      expect(isThemedPath(path)).toBe(true);
+      expect(isAppPath(path)).toBe(true);
     },
   );
 
@@ -32,31 +32,31 @@ describe('isThemedPath', () => {
     '/demo',
     '/offline',
     '/auth/callback',
-  ])('keeps %s light', (path) => {
-    expect(isThemedPath(path)).toBe(false);
+  ])('%s is not an app path', (path) => {
+    expect(isAppPath(path)).toBe(false);
   });
 
   it('matches on a segment boundary', () => {
-    expect(isThemedPath('/league')).toBe(true);
-    expect(isThemedPath('/league/x')).toBe(true);
-    expect(isThemedPath('/leagues')).toBe(false);
-    expect(isThemedPath('/players')).toBe(false);
-    expect(isThemedPath('/players/mean')).toBe(false);
+    expect(isAppPath('/league')).toBe(true);
+    expect(isAppPath('/league/x')).toBe(true);
+    expect(isAppPath('/leagues')).toBe(false);
+    expect(isAppPath('/players')).toBe(false);
+    expect(isAppPath('/players/mean')).toBe(false);
   });
 
   it('never lists bare /players', () => {
-    expect(THEMED_PATH_PREFIXES).not.toContain('/players');
+    expect(APP_PATH_PREFIXES).not.toContain('/players');
   });
 
   describe('disk walk', () => {
-    it('themes every top-level (app) folder', () => {
+    it('lists every top-level (app) folder', () => {
       const missing: string[] = [];
       for (const seg of subfolders(join(APP_DIR, '(app)'))) {
         const paths =
           seg === 'players'
             ? subfolders(join(APP_DIR, '(app)', 'players')).map((s) => `/players/${s}`)
             : [`/${seg}`];
-        for (const p of paths) if (!isThemedPath(p)) missing.push(p);
+        for (const p of paths) if (!isAppPath(p)) missing.push(p);
       }
       expect(missing).toEqual([]);
     });
@@ -65,24 +65,24 @@ describe('isThemedPath', () => {
       expect(subfolders(join(APP_DIR, '(app)'))).toEqual(expect.arrayContaining(['dashboard', 'players']));
     });
 
-    it('keeps every (auth) folder light, including nested ones', () => {
-      const themed: string[] = [];
+    it('makes no (auth) folder an app path, including nested ones', () => {
+      const appPaths: string[] = [];
       const authDir = join(APP_DIR, '(auth)');
       for (const seg of subfolders(authDir)) {
         const paths = [`/${seg}`, ...subfolders(join(authDir, seg)).map((s) => `/${seg}/${s}`)];
-        for (const p of paths) if (isThemedPath(p)) themed.push(p);
+        for (const p of paths) if (isAppPath(p)) appPaths.push(p);
       }
-      expect(themed).toEqual([]);
+      expect(appPaths).toEqual([]);
     });
 
-    it('keeps every top-level non-group folder of src/app light', () => {
-      // Review Focus 2: a new public route must not be themed silently. Route
+    it('makes no top-level non-group folder of src/app an app path', () => {
+      // Review Focus 2: a new public route must not be put behind sign-in silently. Route
       // groups ((app), (auth)), private folders (_x) and `api` are skipped; a
       // top-level folder that belongs to the signed-in app lives in (app).
-      const themed = subfolders(APP_DIR)
+      const appPaths = subfolders(APP_DIR)
         .filter((seg) => seg !== 'api')
-        .filter((seg) => isThemedPath(`/${seg}`) || isThemedPath(`/${seg}/x`));
-      expect(themed).toEqual([]);
+        .filter((seg) => isAppPath(`/${seg}`) || isAppPath(`/${seg}/x`));
+      expect(appPaths).toEqual([]);
     });
 
     it('finds the public folders it is meant to cover', () => {
@@ -92,10 +92,10 @@ describe('isThemedPath', () => {
     });
 
     it.each(['/l', '/p', '/leagues', '/about', '/demo', '/offline', '/auth'])(
-      'keeps public route %s light',
+      'public route %s is not an app path',
       (p) => {
-        expect(isThemedPath(p)).toBe(false);
-        expect(isThemedPath(`${p}/x`)).toBe(false);
+        expect(isAppPath(p)).toBe(false);
+        expect(isAppPath(`${p}/x`)).toBe(false);
       },
     );
   });

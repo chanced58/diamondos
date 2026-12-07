@@ -1,5 +1,5 @@
 import { THEME_PREFERENCES } from '@baseball/shared';
-import { THEMED_PATH_PREFIXES } from './themed-paths';
+import { APP_PATH_PREFIXES } from '../app-paths';
 import { THEME_COLORS } from './theme-color';
 
 /**
@@ -13,13 +13,13 @@ import { THEME_COLORS } from './theme-color';
  * `content` still matches, so after this script re-colored it React would append a
  * second, Light one at hydration.
  *
- * Mirrors ThemeProvider, `isThemedPath`, `parseThemePreference` and
+ * Mirrors ThemeProvider, `isAppPath`, `parseThemePreference` and
  * `applyThemeColor`; keep in sync.
  */
 export function buildAppearanceBootstrapScript(): string {
   return `(function(){
   var d=document.documentElement;
-  var prefixes=${JSON.stringify(THEMED_PATH_PREFIXES)};
+  var prefixes=${JSON.stringify(APP_PATH_PREFIXES)};
   var prefs=${JSON.stringify(THEME_PREFERENCES)};
   var colors=${JSON.stringify(THEME_COLORS)};
   var densities=['compact','comfortable','spacious'];
