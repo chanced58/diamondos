@@ -25,7 +25,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
           position: 'sticky',
           top: 0,
           zIndex: 50,
-          background: 'rgba(255,255,255,.85)',
+          background: 'rgb(var(--dos-app-surface) / .85)',
           backdropFilter: 'saturate(1.2) blur(10px)',
           borderBottom: '1px solid var(--app-border)',
         }}
@@ -56,7 +56,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
 
       <section style={{ padding: '64px 24px 32px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto', textAlign: 'center' }}>
-          <div className="eyebrow" style={{ color: 'var(--turf-700)', marginBottom: 14 }}>
+          <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))', marginBottom: 14 }}>
             About
           </div>
           <h1
@@ -68,7 +68,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
               margin: 0,
             }}
           >
-            Chance <em className="display-it" style={{ color: 'var(--turf-700)' }}>Douglass</em>
+            Chance <em className="display-it" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>Douglass</em>
           </h1>
           <p
             style={{
@@ -94,7 +94,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
               borderRadius: 12,
             }}
           >
-            <div className="eyebrow" style={{ color: 'var(--turf-700)' }}>
+            <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>
               Baseball · 2002–2008
             </div>
             <div className="display" style={{ fontSize: 26, marginTop: 6 }}>
@@ -128,7 +128,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
               borderRadius: 12,
             }}
           >
-            <div className="eyebrow" style={{ color: 'var(--turf-700)' }}>
+            <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>
               Software &amp; IT
             </div>
             <div className="display" style={{ fontSize: 26, marginTop: 6 }}>

@@ -48,6 +48,12 @@ const HEX_IN_STRING_RE = new RegExp(`['"\`][^'"\`]*${HEX_BODY}`);
 const UNTHEMED_HUE_RE =
   /\b(?:bg|text|border|ring|fill|stroke|from|to|via|divide|placeholder)-(?:slate|zinc|neutral|stone|lime|teal|cyan|sky|indigo|violet|fuchsia|pink|rose)-\d/;
 
+// A fixed white page background (e.g. a translucent sticky header) stays white
+// in Dark and Dugout, under theme-colored text. Use rgb(var(--dos-app-surface) / a).
+// Faint white overlays (alpha below .5) on always-dark surfaces are fine.
+const FIXED_WHITE_BACKGROUND_RE =
+  /background(?:Color)?:\s*['"`]rgba?\(\s*255[\s,]+255[\s,]+255\s*(?:[,/]\s*(?:0?\.[5-9]\d*|1(?:\.0*)?)\s*)?\)/;
+
 function toPosix(p: string): string {
   return p.split(path.sep).join('/');
 }
@@ -88,7 +94,7 @@ function findOffenders(): string[] {
 
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
-      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line)) {
+      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line) || FIXED_WHITE_BACKGROUND_RE.test(line)) {
         offenders.push(`src/${rel}:${i + 1}  ${line.trim().slice(0, 100)}`);
       }
     });
@@ -108,6 +114,23 @@ describe('hex detection', () => {
     expect(hasHexInString(`<a href="#section">Jump</a>`)).toBe(false);
     expect(hasHexInString(`<a href="#features">Jump</a>`)).toBe(false);
     expect(hasHexInString(`const a = 1; // #fff`)).toBe(false);
+  });
+});
+
+describe('fixed white background detection', () => {
+  it('flags a fixed white background in a style object', () => {
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,.85)',`)).toBe(true);
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`backgroundColor: "rgb(255 255 255)"`)).toBe(true);
+  });
+
+  it('does not flag white text or a themed surface', () => {
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`color: 'rgba(255,255,255,.7)',`)).toBe(false);
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgb(var(--dos-app-surface) / .85)',`)).toBe(false);
+  });
+
+  it('does not flag a faint white overlay on a dark surface', () => {
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,.08)',`)).toBe(false);
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,0.05)',`)).toBe(false);
   });
 });
 
