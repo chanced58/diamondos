@@ -552,3 +552,59 @@ describe('recomputeLeagueSnapshot', () => {
     expect(eventReads.map((call) => (call.filters.game_id as string[]).length)).toEqual([200, 2]);
   });
 });
+
+describe('player combines in a scheduled league', () => {
+  /** hd is a duplicate record of the Hawks' Hal (h1), with no roster spot of its own. */
+  const DUPLICATE = { id: 'hd', team_id: HAWKS, first_name: 'Hal', last_name: '' };
+  const combine = { 'league_player_merges.select': { data: [{ id: 'm1', source_player_id: 'hd', target_player_id: 'h1', seasons: null }] } };
+  const lg2: LeagueGameSpec = { id: 'lg-2', home: HAWKS, away: OWLS, scheduledAt: '2027-04-08T23:00:00Z', homeStatus: 'completed' };
+  const twoBooks = {
+    games: [LG1, lg2],
+    roster: [...PLAYERS, DUPLICATE],
+    events: {
+      'lg-1-home': HAWKS_BOOK,
+      'lg-2-home': [
+        event('lg-2-home', 1, 'game_start', true),
+        event('lg-2-home', 2, 'hit', false, { batterId: 'hd', hitType: 'double' }),
+      ],
+    },
+  };
+
+  it("should credit a combined duplicate's league-game lines to the kept player", async () => {
+    const { db, calls } = scheduledLeague({ ...twoBooks, overrides: combine });
+
+    await recomputeScheduledLeagueSnapshot(db, LEAGUE, SEASON, 7);
+
+    expect(inserted(calls, 'league_player_stat_snapshot').some((row) => row.player_id === 'hd')).toBe(false);
+    expect(playerRow(calls, 'team', 'h1', HAWKS)).toMatchObject({ first_name: 'Hal', last_name: 'Hawk', plate_appearances: 3 });
+    expect(playerRow(calls, 'team', 'h1', HAWKS)?.stats).toMatchObject({ hits: 2, doubles: 1 });
+    expect(playerRow(calls, 'season', 'h1')?.stats).toMatchObject({ hits: 2 });
+  });
+
+  it('should not change team totals when the player lines and team lines are the same map', async () => {
+    const without = scheduledLeague(twoBooks);
+    await recomputeScheduledLeagueSnapshot(without.db, LEAGUE, SEASON, 7);
+    const withCombine = scheduledLeague({ ...twoBooks, overrides: combine });
+    await recomputeScheduledLeagueSnapshot(withCombine.db, LEAGUE, SEASON, 7);
+
+    expect(inserted(withCombine.calls, 'league_team_stat_snapshot')).toEqual(inserted(without.calls, 'league_team_stat_snapshot'));
+    expect(inserted(withCombine.calls, 'league_standings_snapshot')).toEqual(inserted(without.calls, 'league_standings_snapshot'));
+  });
+
+  it("should credit hand-entered batting lines of the duplicate to the kept player", async () => {
+    const { db, calls } = scheduledLeague({
+      games: [{ ...LG1, homeStatus: undefined }],
+      roster: [...PLAYERS, DUPLICATE],
+      manual: [{ league_game_id: 'lg-1', kind: 'batting', home_runs: 5, away_runs: 2, forfeit_winner_team_id: null }],
+      manualLines: [
+        { league_game_id: 'lg-1', team_id: HAWKS, player_id: 'hd', ab: 4, r: 1, h: 2, doubles: 1, triples: 0, hr: 0, rbi: 2, bb: 0, so: 1, hbp: 0, sf: 0, sb: 0 },
+      ],
+      overrides: combine,
+    });
+
+    await recomputeScheduledLeagueSnapshot(db, LEAGUE, SEASON, 7);
+
+    expect(playerRow(calls, 'team', 'hd', HAWKS)).toBeUndefined();
+    expect(playerRow(calls, 'team', 'h1', HAWKS)?.stats).toMatchObject({ hits: 2 });
+  });
+});
