@@ -1,5 +1,7 @@
 # Dark Mode — Web + Mobile
 
+> **Superseded in part:** the "public pages stay light" non-goal is superseded by `2026-12-07-public-dark-mode-design.md`; public web pages now follow the theme preference.
+
 **Date:** 2026-11-02
 **Status:** Draft, awaiting approval (builder check done)
 **Branch:** `feature/dark-mode`
