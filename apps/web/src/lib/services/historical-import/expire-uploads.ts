@@ -10,7 +10,7 @@ const EXPIRE_LIMIT = 1000;
 const REMOVE_CHUNK = 100;
 
 export interface ExpireImportUploadsResult {
-  /** Files the Storage API removed. */
+  /** Files the Storage API reported deleting. */
   removed: number;
   /** Files whose removal failed; the next run names them again. */
   failed: number;
@@ -37,7 +37,7 @@ export async function expireImportUploads(db: SupabaseClient): Promise<ExpireImp
   let failed = 0;
   for (let start = 0; start < paths.length; start += REMOVE_CHUNK) {
     const chunk = paths.slice(start, start + REMOVE_CHUNK);
-    const { error: removeError } = await db.storage.from(IMPORTS_BUCKET).remove(chunk);
+    const { data: deleted, error: removeError } = await db.storage.from(IMPORTS_BUCKET).remove(chunk);
     if (removeError) {
       console.error(
         `[historical-import] expired upload removal failed paths=${chunk.length} first=${chunk[0]}:`,
@@ -46,7 +46,9 @@ export async function expireImportUploads(db: SupabaseClient): Promise<ExpireImp
       failed += chunk.length;
       continue;
     }
-    removed += chunk.length;
+    // Storage answers with the objects it deleted. A path already gone (a
+    // commit or an overlapping run removed it) is no error and not counted.
+    removed += deleted?.length ?? 0;
   }
   return { removed, failed };
 }

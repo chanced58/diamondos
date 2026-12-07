@@ -265,7 +265,7 @@ async function readStoredFiles(
 ): Promise<ServiceResult<HistoricalImportFile[]>> {
   const stored = parseStoredFiles(batch.storage_path);
   if (stored.length === 0) {
-    return serviceError('conflict', "This import's files are gone. Upload them again.");
+    return serviceError('conflict', FILES_GONE_MESSAGE);
   }
   const files: HistoricalImportFile[] = [];
   for (const file of stored) {
@@ -824,6 +824,7 @@ async function loadEarlierMatches(
   return serviceOk(links);
 }
 
+const FILES_GONE_MESSAGE = "This import's files are gone. Upload them again.";
 const ALREADY_COMMITTED_MESSAGE = 'This import already went through. Check Import history before importing again.';
 const NOT_COMMITTABLE_MESSAGE = 'This import was undone or can no longer be committed. Start a new one.';
 const COMMIT_OUTCOME_UNKNOWN_MESSAGE =
@@ -835,6 +836,8 @@ function pgErrorResult<T>(message: string): ServiceResult<T> {
   // A retry after a lost reply finds the batch completed: the first try went through.
   if (message.startsWith('BATCH_NOT_COMMITTABLE:completed')) return serviceError('conflict', ALREADY_COMMITTED_MESSAGE);
   if (message.startsWith('BATCH_NOT_COMMITTABLE')) return serviceError('conflict', NOT_COMMITTABLE_MESSAGE);
+  // expire_import_uploads closed the batch after its files were read.
+  if (message.startsWith('BATCH_UPLOAD_EXPIRED')) return serviceError('conflict', FILES_GONE_MESSAGE);
   if (message.startsWith('TEAM_NOT_IN_LEAGUE')) return serviceError('invalid', "A chosen team isn't in this league.");
   if (message.startsWith('TEAM_NOT_MAPPED')) return serviceError('invalid', 'Choose a team for every team in the files.');
   if (message.startsWith('PLAYER_NOT_IN_LEAGUE')) return serviceError('invalid', "A matched player isn't in this league.");
@@ -1604,6 +1607,8 @@ export async function commitHistoricalImport(
   });
   if (error) {
     const result = pgErrorResult<CommitResult>(error.message);
+    // The batch is already failed with its expiry note; keep the note.
+    if (error.message.startsWith('BATCH_UPLOAD_EXPIRED')) return result;
     const unexplained = result.ok === false && result.code === 'failed';
     if (unexplained) {
       reportError('service.failed', error, {

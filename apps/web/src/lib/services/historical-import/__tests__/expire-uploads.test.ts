@@ -5,12 +5,15 @@ function fakeDb(options: {
   rows?: { path: string }[];
   rpcError?: { message: string };
   failChunk?: (paths: string[]) => boolean;
+  /** Paths Storage no longer has, so it deletes nothing for them. */
+  missing?: string[];
 }) {
   const rpc = jest.fn().mockResolvedValue({ data: options.rows ?? [], error: options.rpcError ?? null });
-  const remove = jest.fn(async (paths: string[]) => ({
-    data: null,
-    error: options.failChunk?.(paths) ? { message: 'storage down' } : null,
-  }));
+  const remove = jest.fn(async (paths: string[]) =>
+    options.failChunk?.(paths)
+      ? { data: null, error: { message: 'storage down' } }
+      : { data: paths.filter((p) => !options.missing?.includes(p)).map((name) => ({ name })), error: null },
+  );
   const from = jest.fn(() => ({ remove }));
   const db = { rpc, storage: { from } } as unknown as SupabaseClient;
   return { db, rpc, remove, from };
@@ -40,6 +43,15 @@ describe('expireImportUploads', () => {
     expect(from).toHaveBeenCalledWith('imports');
     expect(remove).toHaveBeenCalledWith(['l/b/0-batting.csv', 'l/b/1-pitching.csv']);
     expect(result).toEqual({ removed: 2, failed: 0 });
+  });
+
+  it('should count only the files Storage deleted, and treat ones already gone as done', async () => {
+    const { db } = fakeDb({
+      rows: [{ path: 'l/b/0-batting.csv' }, { path: 'l/b/1-pitching.csv' }],
+      missing: ['l/b/1-pitching.csv'],
+    });
+
+    expect(await expireImportUploads(db)).toEqual({ removed: 1, failed: 0 });
   });
 
   it('should not call storage when nothing has expired', async () => {
