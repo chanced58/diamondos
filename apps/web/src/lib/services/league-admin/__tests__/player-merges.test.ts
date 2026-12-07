@@ -104,7 +104,12 @@ beforeEach(() => {
 
 describe('createPlayerMerge', () => {
   const input = (seasons: 'all' | string[]) => ({ leagueId: LEAGUE, sourcePlayerId: DUP, targetPlayerId: KEPT, seasons });
-  const dupLines = [line(DUP, 'Spring 2024'), line(DUP, 'Spring 2025', { source: 'import' }), line(DUP, 'Spring 2026')];
+  const dupLines = [
+    line(DUP, 'Spring 2024'),
+    line(DUP, 'Spring 2025', { source: 'import' }),
+    line(DUP, 'Spring 2026'),
+    line(KEPT, 'Spring 2023'),
+  ];
 
   it('should refuse a league manager', async () => {
     const { db, rpcCalls } = setup({ role: 'league_manager', lines: dupLines });
@@ -131,6 +136,13 @@ describe('createPlayerMerge', () => {
     const result = await createPlayerMerge(db, 'admin-1', input(['Spring 2024']));
     expect(result).toEqual({ ok: false, code: 'conflict', error: message });
     expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it('should refuse a kept player with no stats in this league', async () => {
+    const { db, rpcCalls } = setup({ lines: [line(DUP, 'Spring 2024')] });
+    const result = await createPlayerMerge(db, 'admin-1', { leagueId: LEAGUE, sourcePlayerId: DUP, targetPlayerId: OTHER, seasons: 'all' });
+    expect(result).toEqual({ ok: false, code: 'invalid', error: 'The player to keep has no stats in this league.' });
+    expect(rpcCalls.some((c) => c.fn === 'create_league_player_merge')).toBe(false);
   });
 
   it('should refuse a season the duplicate has no line in', async () => {

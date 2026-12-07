@@ -80,7 +80,8 @@ interface MergeRecord {
   target_player_id: string;
   seasons: string[] | null;
   created_at: string;
-  created_by: string;
+  /** Null once the admin's account was deleted. */
+  created_by: string | null;
 }
 
 function authorizeAdmin(db: SupabaseClient, actorUserId: string, leagueId: string) {
@@ -281,7 +282,7 @@ export async function loadPlayerMergeSummaries(
   const feeding = feedingMerges(await readActiveMerges(db, leagueId), targetPlayerId);
   if (feeding.length === 0) return [];
   const playerIds = [...new Set(feeding.map((m) => m.source_player_id))];
-  const actorIds = [...new Set(feeding.map((m) => m.created_by))];
+  const actorIds = [...new Set(feeding.flatMap((m) => (m.created_by ? [m.created_by] : [])))];
   const [players, actors] = await Promise.all([
     db.from('players').select('id, first_name, last_name').in('id', playerIds),
     db.from('user_profiles').select('id, first_name, last_name').in('id', actorIds),
@@ -300,7 +301,7 @@ export async function loadPlayerMergeSummaries(
     duplicateName: nameOf.get(m.source_player_id) ?? 'Unnamed player',
     seasons: m.seasons,
     createdAt: m.created_at,
-    createdByName: actorOf.get(m.created_by) ?? null,
+    createdByName: m.created_by ? actorOf.get(m.created_by) ?? null : null,
   }));
 }
 
@@ -335,7 +336,12 @@ export async function createPlayerMerge(
 
   let affected: string[];
   try {
-    const lines = await readLeagueLines(db, leagueId, [sourcePlayerId]);
+    const both = await readLeagueLines(db, leagueId, [sourcePlayerId, targetPlayerId]);
+    // The kept player is the page's player, who has a line here; never a record from outside the league.
+    if (!both.some((l) => l.player_id === targetPlayerId)) {
+      return serviceError('invalid', 'The player to keep has no stats in this league.');
+    }
+    const lines = both.filter((l) => l.player_id === sourcePlayerId);
     const shownSeasons = new Set(shownLines(lines, leagueMap(leagueId, await leagueSeasons(db, leagueId))).map((l) => l.season));
     if (seasons === 'all') {
       affected = seasonsOf(lines);

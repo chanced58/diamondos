@@ -125,3 +125,17 @@ describe('CombinePlayersPanel', () => {
     confirm.mockRestore();
   });
 });
+
+describe('CombinePlayersPanel undo errors', () => {
+  it('should show an undo refusal while the combine form is closed', async () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    undo.mockResolvedValue({ error: 'This combine was already undone.' });
+    renderPanel([MERGE]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    expect(screen.getByRole('alert').textContent).toBe('This combine was already undone.');
+    expect(refresh).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+});

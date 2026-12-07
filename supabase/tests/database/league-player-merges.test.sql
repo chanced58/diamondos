@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(21);
+SELECT plan(22);
 
 -- Users: 1 creator/admin, 2 and 3 own player accounts.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -115,8 +115,16 @@ SELECT is(pg_temp.error_hint(pg_temp.merge_sql('b1', 'b2', $$ARRAY['Spring 2024'
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'f8000000-0000-4000-8000-000000000001', true);
-SELECT is_empty($$SELECT id FROM public.league_player_merges$$, 'signed-in users read no combines');
+SELECT throws_ok($$SELECT id FROM public.league_player_merges$$, '42501', NULL, 'signed-in users cannot read combines');
 RESET ROLE;
+
+-- Deleting the admin's account keeps their combines.
+DELETE FROM auth.users WHERE id = 'f8000000-0000-4000-8000-000000000001';
+SELECT is(
+  (SELECT count(*)::int FROM public.league_player_merges WHERE created_by IS NULL),
+  (SELECT count(*)::int FROM public.league_player_merges),
+  'deleting the admin who made combines keeps them, with no author'
+);
 
 SELECT * FROM finish();
 ROLLBACK;

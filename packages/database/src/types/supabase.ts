@@ -2171,7 +2171,7 @@ export type Database = {
       league_player_merges: {
         Row: {
           created_at: string
-          created_by: string
+          created_by: string | null
           id: string
           league_id: string
           seasons: string[] | null
@@ -2182,7 +2182,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
-          created_by: string
+          created_by?: string | null
           id?: string
           league_id: string
           seasons?: string[] | null
@@ -2193,7 +2193,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           id?: string
           league_id?: string
           seasons?: string[] | null

@@ -16,10 +16,11 @@ create table public.league_player_merges (
   source_player_id uuid not null references public.players(id) on delete cascade,
   target_player_id uuid not null references public.players(id) on delete cascade,
   seasons          text[],
-  created_by       uuid not null references auth.users(id),
+  -- Null once the admin's account is deleted; the combine stays.
+  created_by       uuid references auth.users(id) on delete set null,
   created_at       timestamptz not null default now(),
   undone_at        timestamptz,
-  undone_by        uuid references auth.users(id),
+  undone_by        uuid references auth.users(id) on delete set null,
   constraint league_player_merges_not_self check (source_player_id <> target_player_id),
   constraint league_player_merges_seasons_not_empty check (seasons is null or cardinality(seasons) > 0)
 );

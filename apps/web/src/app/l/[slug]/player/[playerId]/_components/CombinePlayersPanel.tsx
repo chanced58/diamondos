@@ -171,6 +171,11 @@ export function CombinePlayersPanel({
       )}
 
       {note ? <p className="mt-3 text-sm text-app-fg-muted">{note}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-red-700">
+          {error}
+        </p>
+      ) : null}
 
       {open ? (
         <div className="mt-4 space-y-4 rounded-xl border border-app-border p-4">
@@ -248,12 +253,6 @@ export function CombinePlayersPanel({
                 </div>
               ) : null}
             </fieldset>
-          ) : null}
-
-          {error ? (
-            <p role="alert" className="text-sm text-red-700">
-              {error}
-            </p>
           ) : null}
 
           <div className="flex gap-2">
