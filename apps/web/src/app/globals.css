@@ -849,6 +849,11 @@
 @media (prefers-reduced-motion: reduce) {
   .lb-fill { animation: none; }
 }
+/* Leaderboard podium chips (gold / silver / bronze), white rank on top.
+   Medal colors are the same in every theme. */
+.lb-podium-1 { background: linear-gradient(135deg, #fbbf24, #d97706); }
+.lb-podium-2 { background: linear-gradient(135deg, #e2e8f0, #94a3b8); }
+.lb-podium-3 { background: linear-gradient(135deg, var(--clay-400), var(--clay-600)); }
 
 /* Watch Live: pulse a base when a runner arrives. The rect is placed
    inside the rotated base group, so we scale around its own center. */

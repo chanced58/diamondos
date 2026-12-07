@@ -9,11 +9,12 @@ import { playerHref } from '@/lib/league-home/player-href';
 
 const TOP_N = 5;
 
-// Podium gradients for ranks 1–3 (gold / silver / clay). Ranks 4+ use a neutral chip.
-const PODIUM: Record<number, string> = {
-  1: 'linear-gradient(135deg,#fbbf24,#d97706)',
-  2: 'linear-gradient(135deg,#e2e8f0,#94a3b8)',
-  3: 'linear-gradient(135deg,var(--clay-400),var(--clay-600))',
+// Podium chip classes for ranks 1–3 (gold / silver / clay, in globals.css).
+// Ranks 4+ use a neutral chip.
+const PODIUM_CLASS: Record<number, string> = {
+  1: 'lb-podium-1',
+  2: 'lb-podium-2',
+  3: 'lb-podium-3',
 };
 
 export function LeaderBoard({
@@ -63,15 +64,17 @@ export function LeaderBoard({
               className="lb-fill pointer-events-none absolute inset-y-0 left-0 rounded-lg"
               style={{
                 width: `${barPct(r.value, leaderValue, ascending)}%`,
-                background: r.ours ? 'rgba(34,197,94,0.16)' : 'var(--brand-100)',
+                background: r.ours ? 'rgba(34,197,94,0.16)' : 'rgb(var(--dos-bg-brand-100))',
                 opacity: r.ours ? 1 : 0.5,
               }}
             />
             <span
-              className="relative z-10 grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-bold"
+              className={`relative z-10 grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-bold ${
+                PODIUM_CLASS[r.rank] ?? ''
+              }`}
               style={
-                PODIUM[r.rank]
-                  ? { background: PODIUM[r.rank], color: '#fff' }
+                PODIUM_CLASS[r.rank]
+                  ? { color: 'white' }
                   : { background: 'var(--app-surface-2)', color: 'var(--app-fg-muted)' }
               }
             >

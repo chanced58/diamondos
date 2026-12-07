@@ -33,8 +33,6 @@ const EXCLUDED_FILE_NAMES = ['opengraph-image.tsx'];
 export const RAW_COLOR_ALLOWLIST: Record<string, string> = {
   'app/(app)/admin/branding/BrandingEditor.tsx':
     'Default colors for the public home page branding editor; they are editable user data, not UI styling.',
-  'app/l/[slug]/_components/LeaderBoard.tsx':
-    'Podium gold/silver/bronze medal gradients with white text; medal colors are the same in every theme.',
   'app/page.tsx':
     'Sample primary/secondary/accent colors for the demo branding object; user-chosen color data, not UI styling.',
   'app/(app)/teams/[teamId]/admin/TeamBrandingForm.tsx':
@@ -53,6 +51,11 @@ const UNTHEMED_HUE_RE =
 // Faint white overlays (alpha below .5) on always-dark surfaces are fine.
 const FIXED_WHITE_BACKGROUND_RE =
   /background(?:Color)?:\s*['"`]rgba?\(\s*255[\s,]+255[\s,]+255\s*(?:[,/]\s*(?:0?\.[5-9]\d*|1(?:\.0*)?)\s*)?\)/;
+
+// The fixed --brand/--turf/--clay ramps don't follow the theme: a pale one (50–200)
+// as a fill turns into a light slab under light text in Dark and Dugout. Use the
+// themed rgb(var(--dos-bg-<hue>-<shade>)) instead.
+const FIXED_PALE_FILL_RE = /background(?:Color)?:[^;]*?var\(--(?:brand|turf|clay)-(?:50|100|200)\)/;
 
 function toPosix(p: string): string {
   return p.split(path.sep).join('/');
@@ -94,7 +97,7 @@ function findOffenders(): string[] {
 
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
-      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line) || FIXED_WHITE_BACKGROUND_RE.test(line)) {
+      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line) || FIXED_WHITE_BACKGROUND_RE.test(line) || FIXED_PALE_FILL_RE.test(line)) {
         offenders.push(`src/${rel}:${i + 1}  ${line.trim().slice(0, 100)}`);
       }
     });
@@ -131,6 +134,19 @@ describe('fixed white background detection', () => {
   it('does not flag a faint white overlay on a dark surface', () => {
     expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,.08)',`)).toBe(false);
     expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,0.05)',`)).toBe(false);
+  });
+});
+
+describe('fixed pale fill detection', () => {
+  it('flags a pale fixed-ramp fill', () => {
+    expect(FIXED_PALE_FILL_RE.test(`background: r.ours ? 'rgba(34,197,94,0.16)' : 'var(--brand-100)',`)).toBe(true);
+    expect(FIXED_PALE_FILL_RE.test(`backgroundColor: 'var(--turf-50)'`)).toBe(true);
+  });
+
+  it('does not flag a themed fill, a dark shade or a border', () => {
+    expect(FIXED_PALE_FILL_RE.test(`background: 'rgb(var(--dos-bg-brand-100))',`)).toBe(false);
+    expect(FIXED_PALE_FILL_RE.test(`background: 'var(--brand-900)',`)).toBe(false);
+    expect(FIXED_PALE_FILL_RE.test(`borderLeft: '3px solid var(--turf-200)',`)).toBe(false);
   });
 });
 
