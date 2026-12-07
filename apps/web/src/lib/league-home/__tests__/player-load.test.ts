@@ -245,6 +245,24 @@ describe('getPlayerPageData combine tool', () => {
     await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
   });
 
+  it('should redirect a duplicate to the end of its combine chain', async () => {
+    tables.league_player_stat_snapshot = snap({ player_id: 'k2' });
+    tables.league_player_merges = [
+      { id: 'm1', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k1', seasons: ['Spring 2024'], undone_at: null },
+      { id: 'm2', league_id: 'L1', source_player_id: 'k1', target_player_id: 'k2', seasons: ['Spring 2024'], undone_at: null },
+    ];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ redirectTo: 'k2' });
+  });
+
+  it('should 404 a duplicate whose seasons end at different players down the chain', async () => {
+    tables.league_player_stat_snapshot = snap({ player_id: 'k2' });
+    tables.league_player_merges = [
+      { id: 'm1', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k1', seasons: null, undone_at: null },
+      { id: 'm2', league_id: 'L1', source_player_id: 'k1', target_player_id: 'k2', seasons: ['Spring 2024'], undone_at: null },
+    ];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
+  });
+
   it('should not redirect through an undone combine', async () => {
     tables.league_player_stat_snapshot = snap({ player_id: 'k1' });
     tables.league_player_merges = [

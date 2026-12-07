@@ -251,6 +251,31 @@ describe('rebuildImportedSeasonSnapshot with player combines', () => {
     });
   });
 
+  it('should rebuild again when a combine is undone while the rebuild writes', async () => {
+    const data = {
+      ...tables(),
+      players: [
+        { id: 'p1', first_name: 'Ada', last_name: 'Lovelace' },
+        { id: 'k1', first_name: 'Augusta', last_name: 'King' },
+      ],
+      league_player_merges: [
+        { id: 'm1', league_id: LEAGUE, source_player_id: 'p1', target_player_id: 'k1', seasons: null, undone_at: null as string | null },
+      ],
+    };
+    let writes = 0;
+    const fake = fakeDb(data, {
+      // The undo commits after this rebuild read the combines, so its first write still applies m1.
+      replace_league_import_snapshot: () => {
+        writes++;
+        if (writes === 1) data.league_player_merges[0].undone_at = '2026-12-07T00:00:00Z';
+        return { data: null, error: null };
+      },
+    });
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    expect(writes).toBe(2);
+    expect(lastReplacement(fake)?.players.find((row) => row.scope === 'season')?.player_id).toBe('p1');
+  });
+
   it('should leave a season the combine does not name alone', async () => {
     const data = {
       ...tables(),

@@ -114,3 +114,21 @@ export async function loadActiveMerges(db: SupabaseClient, leagueId: string): Pr
     from += page.length;
   }
 }
+
+/**
+ * Whether the league's active combines differ from `merges`, read before a
+ * rebuild. A combine or undo always adds or removes an id (ids never come
+ * back), so the same ids mean nothing changed in between. A rebuild that wrote
+ * from combines changed under it rebuilds again, so its stale write never
+ * outlives a combine or undo that finished meanwhile.
+ */
+export async function mergesChangedSince(
+  db: SupabaseClient,
+  leagueId: string,
+  merges: readonly PlayerMergeRow[],
+): Promise<boolean> {
+  const now = await loadActiveMerges(db, leagueId);
+  if (now.length !== merges.length) return true;
+  const before = new Set(merges.map((merge) => merge.id));
+  return now.some((merge) => !before.has(merge.id));
+}

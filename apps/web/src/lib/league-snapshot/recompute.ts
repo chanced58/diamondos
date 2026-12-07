@@ -15,7 +15,8 @@ import { buildTeamGameSnapshot, type TeamGameRow } from './team-games';
 import { clearLeagueSeasonSnapshots, replaceLeagueSeasonSnapshot } from './write';
 import { recomputeScheduledLeagueSnapshot } from './scheduled/recompute-scheduled';
 import { statInningsFromSettings } from '@/lib/stats/stat-innings';
-import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergeTargets } from './player-merges';
+import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergesChangedSince, mergeTargets } from './player-merges';
+import { readAllPages } from './scheduled/load-inputs';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 
@@ -29,12 +30,53 @@ function assertOk(error: { message: string } | null, what: string, leagueId: str
 }
 
 /**
+ * Every registered player's public opt-out in the league, read page by page
+ * past the 1,000-row cap, so no opted-out player (or record combined into
+ * another) is published for want of their flag. Throws on a read error.
+ */
+export async function loadLeagueOptOuts(db: SupabaseClient, leagueId: string, season: string): Promise<Map<string, boolean>> {
+  const rows = await readAllPages<{ player_id: string; public_opt_out: boolean }>(
+    (from, to) =>
+      db
+        .from('league_players')
+        .select('player_id, public_opt_out')
+        .eq('league_id', leagueId)
+        .order('player_id')
+        .range(from, to),
+    'league_players',
+    leagueId,
+    season,
+  );
+  return new Map(rows.map((row) => [row.player_id, row.public_opt_out]));
+}
+
+/**
  * Recompute and replace all four league snapshot tables for one league-season.
  * A league that schedules its own games (`leagues.schedules_games`) is built
  * from its league games (`recomputeScheduledLeagueSnapshot`); every other
- * league from its teams' games, as below.
+ * league from its teams' games, as below. When a player combine is made or
+ * undone while it runs, it rebuilds again, so its write never undoes that
+ * change's own rebuild; it throws after MAX_COMBINE_PASSES such passes.
  */
 export async function recomputeLeagueSnapshot(
+  db: SupabaseClient<Database>,
+  leagueId: string,
+  season: string,
+): Promise<void> {
+  for (let pass = 0; pass < MAX_COMBINE_PASSES; pass++) {
+    const merges = await loadActiveMerges(db, leagueId);
+    await recomputeLeagueSnapshotOnce(db, leagueId, season);
+    if (!(await mergesChangedSince(db, leagueId, merges))) return;
+  }
+  throw new Error(
+    `recompute player combines kept changing over ${MAX_COMBINE_PASSES} passes (league=${leagueId} season=${season})`,
+  );
+}
+
+/** Passes before a rebuild gives up on player combines changing under it (the scheduled rebuild retries). */
+const MAX_COMBINE_PASSES = 5;
+
+async function recomputeLeagueSnapshotOnce(
   db: SupabaseClient<Database>,
   leagueId: string,
   season: string,
@@ -100,7 +142,7 @@ async function recomputeTeamGameSnapshot(
     { data: games, error: gamesErr },
     { data: teams, error: teamsErr },
     { data: opponentTeams, error: opponentTeamsErr },
-    { data: optOuts, error: optOutsErr },
+    optOuts,
   ] = await Promise.all([
     db
       .from('games')
@@ -108,12 +150,11 @@ async function recomputeTeamGameSnapshot(
       .in('id', gameIdList),
     db.from('teams').select('id, name').in('id', teamIds),
     db.from('opponent_teams').select('id, name').in('id', opponentTeamIds.length ? opponentTeamIds : [NIL]),
-    db.from('league_players').select('player_id, public_opt_out').eq('league_id', leagueId),
+    loadLeagueOptOuts(db, leagueId, season),
   ]);
   assertOk(gamesErr, 'games', leagueId, season);
   assertOk(teamsErr, 'teams', leagueId, season);
   assertOk(opponentTeamsErr, 'opponent_teams', leagueId, season);
-  assertOk(optOutsErr, 'league_players', leagueId, season);
 
   // 4) events: paginated fetch (past Supabase's 1000-row cap) + drop
   //    reverted/voided/reset events — same pipeline the compliance stats use.
@@ -160,7 +201,7 @@ async function recomputeTeamGameSnapshot(
         lastName: p.last_name,
         isGuestOnly: p.is_guest_only,
       })),
-      optOut: combinedOptOut(new Map((optOuts ?? []).map((o) => [o.player_id, o.public_opt_out])), mergeMap),
+      optOut: combinedOptOut(optOuts, mergeMap),
       mergeMap,
     },
     leagueId,

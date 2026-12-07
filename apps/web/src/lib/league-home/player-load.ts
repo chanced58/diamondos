@@ -10,6 +10,7 @@ import type { SeasonRow } from './season-view';
 import { teamHref } from './team-href';
 import { authorizeLeagueStaff } from '@/lib/services/league-admin/authorize';
 import { loadPlayerMergeSummaries, type PlayerMergeSummary } from '@/lib/services/league-admin/player-merges';
+import { loadActiveMerges, mergeMapForSeason } from '@/lib/league-snapshot/player-merges';
 
 export type PlayerPageData =
   | { notFound: true }
@@ -105,19 +106,25 @@ async function visibleLeagues(db: SupabaseClient, rows: LeagueRow[], viewerUserI
   return open.filter((l) => !l.players_may_be_minors || belongs.has(l.id));
 }
 
+/** A season name no combine names: stands for every season only all-season combines cover. */
+const OTHER_SEASONS = '\u0000other seasons';
+
 /**
- * The one player every active combine of `playerId` in this league goes to,
- * else null (none, or seasons split between players).
+ * The one player all of `playerId`'s combined seasons end at in this league,
+ * chains followed per season as the snapshot builders follow them, else null
+ * (not combined, or seasons that end at different players).
  */
 async function combinedInto(db: SupabaseClient, leagueId: string, playerId: string): Promise<string | null> {
-  const { data, error } = await db
-    .from('league_player_merges')
-    .select('target_player_id')
-    .eq('league_id', leagueId)
-    .eq('source_player_id', playerId)
-    .is('undone_at', null);
-  if (error) fail('combine lookup failed', `league=${leagueId} player=${playerId} ${error.message}`);
-  const targets = new Set(((data ?? []) as Array<{ target_player_id: string }>).map((row) => row.target_player_id));
+  const merges = await loadActiveMerges(db, leagueId).catch((error: Error) =>
+    fail('combine lookup failed', `league=${leagueId} player=${playerId} ${error.message}`),
+  );
+  const seasons = new Set<string>([OTHER_SEASONS]);
+  for (const merge of merges) for (const season of merge.seasons ?? []) seasons.add(season);
+  const targets = new Set<string>();
+  for (const season of seasons) {
+    const target = mergeMapForSeason(merges, season).get(playerId);
+    if (target) targets.add(target);
+  }
   return targets.size === 1 ? [...targets][0] : null;
 }
 

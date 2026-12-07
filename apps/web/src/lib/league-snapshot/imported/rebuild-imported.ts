@@ -10,7 +10,7 @@ import {
   type ImportedSubject,
   type ImportedTeamLine,
 } from './build-imported';
-import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergeTargets } from '../player-merges';
+import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergesChangedSince, mergeTargets } from '../player-merges';
 
 type Row = Record<string, unknown>;
 
@@ -183,11 +183,12 @@ async function readByIds(
  */
 export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId: string, season: string): Promise<void> {
   // The write is refused when an import was committed or undone after this
-  // read; read again and retry, and fail loudly rather than leave old rows.
+  // read, and redone when a player combine changed; read again and retry, and
+  // fail loudly rather than leave old rows.
   for (let attempt = 0; attempt < MAX_REBUILD_PASSES; attempt++) {
     if (await rebuildImportedSeasonOnce(db, leagueId, season)) return;
   }
-  fail('rebuild', leagueId, season, `the league's imports kept changing over ${MAX_REBUILD_PASSES} passes`);
+  fail('rebuild', leagueId, season, `the league's imports or player combines kept changing over ${MAX_REBUILD_PASSES} passes`);
 }
 
 /** Passes before a rebuild gives up on imports changing under it (the caller reports it; the scheduled rebuild retries). */
@@ -290,7 +291,8 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
   const opponentIds = [...new Set(subjects.flatMap((s) => ('opponentTeamId' in s ? [s.opponentTeamId] : [])))];
   // The season's player combines credit a duplicate's lines to the kept
   // player, so the kept players' names and opt-outs are read too.
-  const mergeMap = mergeMapForSeason(await loadActiveMerges(db, leagueId), season);
+  const merges = await loadActiveMerges(db, leagueId);
+  const mergeMap = mergeMapForSeason(merges, season);
   // Every record in a chain (A → B → C), so an opted-out middle record still hides C.
   const playerIds = [
     ...new Set([...players.flatMap((p) => (p.playerId ? [p.playerId] : [])), ...mergeMap.keys(), ...mergeTargets(mergeMap)]),
@@ -331,7 +333,8 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     p_expected_batch_ids: allBatches.map((b) => b.id),
     ...replacementRows(snapshot),
   });
-  if (!error) return true;
+  // A combine or undo that landed after the read: this write still used the old ones.
+  if (!error) return !(await mergesChangedSince(db, leagueId, merges));
   if ((error as { hint?: string }).hint === 'import_batches_changed') return false;
   fail('replace', leagueId, season, (error as { message: string }).message);
 }
