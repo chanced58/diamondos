@@ -260,6 +260,12 @@
   [data-theme="dark"] .league-scheme-teal,
   [data-theme="dugout"] .league-scheme-teal { --league-hero-bg: #0e7490; }
 
+  /* The hero's fill when no scheme rule above sets --league-hero-bg. Keyed on
+     .league-hero, a literal class in Hero.tsx, so the build keeps it even when the
+     runtime-built .league-scheme-* rules are dropped. Dark's brand already passes
+     with white text; Dugout's bright green does not. */
+  [data-theme="dugout"] .league-hero { --league-hero-default: var(--turf-700); }
+
   /* Uploaded league and team logos may be dark on transparent. In Dark and Dugout
      they sit on white so they stay visible; Light is unchanged. */
   [data-theme="dark"] .logo-chip,

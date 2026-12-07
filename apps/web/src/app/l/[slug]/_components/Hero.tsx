@@ -28,7 +28,7 @@ export function Hero({
       style={{
         background: theme.bannerUrl
           ? `url(${theme.bannerUrl}) center/cover`
-          : 'var(--league-hero-bg, var(--app-brand))',
+          : 'var(--league-hero-bg, var(--league-hero-default, var(--app-brand)))',
       }}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">

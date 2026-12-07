@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { LEAGUE_COLOR_SCHEME_KEYS, contrastRatio } from '@baseball/shared';
+import { LEAGUE_COLOR_SCHEME_KEYS, SEMANTIC_TOKENS, contrastRatio } from '@baseball/shared';
 
 const css = readFileSync(join(__dirname, '../../../app/globals.css'), 'utf8');
 /** The stylesheet without comments, for walking rules by selector. */
@@ -230,6 +230,35 @@ describe('league color schemes in Dark and Dugout', () => {
       for (const part of selector.split(',')) {
         expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
       }
+    }
+  });
+});
+
+describe('league hero default fill', () => {
+  // `.league-scheme-*` classes are built at runtime, so Tailwind drops those rules
+  // from the build; the hero must be readable on its default fill without them.
+  // `.league-hero` is a literal class in Hero.tsx, so rules keyed on it survive.
+  function heroDefault(theme: 'dark' | 'dugout'): string {
+    const rule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+      (m) => m[1].includes(`[data-theme="${theme}"] .league-hero`) && m[2].includes('--league-hero-default'),
+    );
+    const value = rule && /--league-hero-default:\s*([^;]+);/.exec(rule[2])?.[1].trim();
+    if (!value) return SEMANTIC_TOKENS[theme].brand;
+    const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    if (!ref) return value;
+    const declared = new RegExp(`${ref}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1];
+    if (!declared) throw new Error(`${ref} not declared`);
+    return declared;
+  }
+
+  it.each(['dark', 'dugout'] as const)('white hero text meets 4.5:1 on the default %s fill', (theme) => {
+    expect(contrastRatio('#ffffff', heroDefault(theme))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('sets no default hero fill in Light', () => {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[2].includes('--league-hero-default:'));
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
     }
   });
 });
