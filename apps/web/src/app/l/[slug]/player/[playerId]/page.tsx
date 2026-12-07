@@ -1,10 +1,11 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { getPlayerMeta, getPlayerPageData } from '@/lib/league-home/player-load';
 import { playerHref } from '@/lib/league-home/player-href';
 import { PlayerCardTable } from './_components/PlayerCardTable';
 import { PlayerBlocked } from './_components/PlayerBlocked';
+import { CombinePlayersPanel } from './_components/CombinePlayersPanel';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,7 @@ export default async function PlayerPage({
   const data = await getPlayerPageData(params.slug, params.playerId, user?.id ?? null);
 
   if ('notFound' in data) notFound();
+  if ('redirectTo' in data) redirect(playerHref(params.slug, data.redirectTo) ?? `/l/${params.slug}`);
   if ('blocked' in data) {
     return (
       <PlayerBlocked
@@ -65,6 +67,15 @@ export default async function PlayerPage({
           </p>
         ) : null}
       </section>
+      {data.admin ? (
+        <CombinePlayersPanel
+          slug={data.slug}
+          leagueId={data.admin.leagueId}
+          playerId={params.playerId}
+          playerName={data.player.name}
+          merges={data.admin.merges}
+        />
+      ) : null}
       {data.batting ? (
         <section>
           <h2 className="display mb-3 text-xl font-bold">Batting</h2>

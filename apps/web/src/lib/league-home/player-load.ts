@@ -8,9 +8,13 @@ import { leaguesUserBelongsTo } from './player-access';
 import { buildPlayerCard, shownLines, type PlayerCard, type PlayerLine, type PlayerPageLeague } from './player-page';
 import type { SeasonRow } from './season-view';
 import { teamHref } from './team-href';
+import { authorizeLeagueStaff } from '@/lib/services/league-admin/authorize';
+import { loadPlayerMergeSummaries, type PlayerMergeSummary } from '@/lib/services/league-admin/player-merges';
 
 export type PlayerPageData =
   | { notFound: true }
+  /** A duplicate whose lines here were all combined into one kept player: show theirs. */
+  | { redirectTo: string }
   | { blocked: 'sign_in' | 'members_only'; league: { name: string }; slug: string }
   | ({
       ok: true;
@@ -18,6 +22,8 @@ export type PlayerPageData =
       league: { id: string; name: string };
       theme: ReturnType<typeof mergeWithThemeDefaults>;
       player: { name: string; currentTeam: { name: string; href: string | null } | null };
+      /** The combine tool, for league admins and platform admins of this league only. */
+      admin: { leagueId: string; merges: PlayerMergeSummary[] } | null;
     } & PlayerCard);
 
 interface LeagueRow {
@@ -100,6 +106,35 @@ async function visibleLeagues(db: SupabaseClient, rows: LeagueRow[], viewerUserI
 }
 
 /**
+ * The one player every active combine of `playerId` in this league goes to,
+ * else null (none, or seasons split between players).
+ */
+async function combinedInto(db: SupabaseClient, leagueId: string, playerId: string): Promise<string | null> {
+  const { data, error } = await db
+    .from('league_player_merges')
+    .select('target_player_id')
+    .eq('league_id', leagueId)
+    .eq('source_player_id', playerId)
+    .is('undone_at', null);
+  if (error) fail('combine lookup failed', `league=${leagueId} player=${playerId} ${error.message}`);
+  const targets = new Set(((data ?? []) as Array<{ target_player_id: string }>).map((row) => row.target_player_id));
+  return targets.size === 1 ? [...targets][0] : null;
+}
+
+/** The combine tool for a league admin or platform admin of the league; null for everyone else. */
+async function combineTool(
+  db: SupabaseClient,
+  leagueId: string,
+  playerId: string,
+  viewerUserId: string | null,
+): Promise<{ leagueId: string; merges: PlayerMergeSummary[] } | null> {
+  if (!viewerUserId) return null;
+  const access = await authorizeLeagueStaff(db, viewerUserId, leagueId, { requireAdmin: true, allowPlatformAdmin: true });
+  if (!access.ok) return null;
+  return { leagueId, merges: await loadPlayerMergeSummaries(db, leagueId, playerId) };
+}
+
+/**
  * The player page at /l/[slug]/player/[playerId]: the player's lines from
  * every league (their record and any linked to the same account), each league
  * showing the source its pages show, filtered by each league's visibility and
@@ -140,7 +175,10 @@ export async function getPlayerPageData(
     .eq('player_id', playerId)
     .limit(1);
   if (hereError) fail('snapshot lookup failed', `league=${league.id} player=${playerId} ${hereError.message}`);
-  if (!here || here.length === 0) return { notFound: true };
+  if (!here || here.length === 0) {
+    const keptPlayer = await combinedInto(db, league.id, playerId);
+    return keptPlayer ? { redirectTo: keptPlayer } : { notFound: true };
+  }
 
   let lines = await readPlayerLines(db, await accountPlayerIds(db, playerId));
   // The public sees the joined career only when no joined record opted out.
@@ -182,6 +220,7 @@ export async function getPlayerPageData(
   return {
     ok: true,
     slug,
+    admin: await combineTool(db, league.id, playerId, viewerUserId),
     league: { id: league.id, name: league.name },
     theme: mergeWithThemeDefaults(league.home_theme as Parameters<typeof mergeWithThemeDefaults>[0]),
     player: {

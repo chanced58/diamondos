@@ -28,6 +28,10 @@ function fakeClient() {
           filters.push((row) => values.includes(mockColumn(row, column)));
           return builder;
         },
+        is: (column: string, value: unknown) => {
+          filters.push((row) => (row[column] ?? null) === value);
+          return builder;
+        },
         range: (from: number, to: number) => {
           range = [from, to];
           return builder;
@@ -45,6 +49,20 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => fakeClient() }))
 jest.mock('../player-access', () => ({
   leaguesUserBelongsTo: (_db: unknown, _user: string, ids: string[]) =>
     Promise.resolve(new Set(ids.filter((id) => belongsTo.has(id)))),
+}));
+
+let adminOf: Set<string> = new Set();
+jest.mock('@/lib/services/league-admin/authorize', () => ({
+  authorizeLeagueStaff: (_db: unknown, user: string, leagueId: string) =>
+    Promise.resolve(
+      adminOf.has(`${user}|${leagueId}`)
+        ? { ok: true, data: { league: { id: leagueId, name: 'L' }, role: 'league_admin', isLeagueAdmin: true } }
+        : { ok: false, code: 'forbidden', error: 'no' },
+    ),
+}));
+jest.mock('@/lib/services/league-admin/player-merges', () => ({
+  loadPlayerMergeSummaries: (_db: unknown, leagueId: string, playerId: string) =>
+    Promise.resolve([{ id: 'm1', duplicatePlayerId: 'dup', duplicateName: 'Bob', seasons: null, createdAt: 'x', createdByName: null, leagueId, playerId }]),
 }));
 
 import { getPlayerMeta, getPlayerPageData } from '../player-load';
@@ -84,6 +102,7 @@ function snap(over: Row): Row[] {
 
 beforeEach(() => {
   belongsTo = new Set();
+  adminOf = new Set();
   tables = {
     leagues: [leagueRow('L1'), leagueRow('L2')],
     players: [{ id: 'p1', user_id: null }],
@@ -194,5 +213,43 @@ describe('getPlayerMeta', () => {
   it('should not name an opted-out player', async () => {
     tables.league_player_stat_snapshot = snap({ public_opt_out: true });
     await expect(getPlayerMeta('l1', 'p1')).resolves.toMatchObject({ publicName: null });
+  });
+});
+
+describe('getPlayerPageData combine tool', () => {
+  it('should give league admins the combine tool and its combines', async () => {
+    adminOf = new Set(['admin-1|L1']);
+    const data = await getPlayerPageData('l1', 'p1', 'admin-1');
+    expect(data).toMatchObject({ ok: true, admin: { leagueId: 'L1', merges: [{ id: 'm1', duplicateName: 'Bob' }] } });
+  });
+
+  it('should not give a league manager or the public the combine tool', async () => {
+    expect(await getPlayerPageData('l1', 'p1', 'manager-1')).toMatchObject({ ok: true, admin: null });
+    expect(await getPlayerPageData('l1', 'p1', null)).toMatchObject({ ok: true, admin: null });
+  });
+
+  it('should redirect a fully combined duplicate to its kept player', async () => {
+    tables.league_player_stat_snapshot = snap({ player_id: 'k1' });
+    tables.league_player_merges = [
+      { id: 'm1', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k1', seasons: null, undone_at: null },
+    ];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ redirectTo: 'k1' });
+  });
+
+  it('should still 404 a player combined into two different players', async () => {
+    tables.league_player_stat_snapshot = snap({ player_id: 'k1' });
+    tables.league_player_merges = [
+      { id: 'm1', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k1', seasons: ['Spring 2024'], undone_at: null },
+      { id: 'm2', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k2', seasons: ['Spring 2025'], undone_at: null },
+    ];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
+  });
+
+  it('should not redirect through an undone combine', async () => {
+    tables.league_player_stat_snapshot = snap({ player_id: 'k1' });
+    tables.league_player_merges = [
+      { id: 'm1', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k1', seasons: null, undone_at: '2026-12-01T00:00:00Z' },
+    ];
+    await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
   });
 });
