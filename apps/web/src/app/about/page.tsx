@@ -124,7 +124,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
             className="card"
             style={{
               padding: 28,
-              borderLeft: '3px solid var(--brand-600, #1d4ed8)',
+              borderLeft: '3px solid var(--brand-600)',
               borderRadius: 12,
             }}
           >

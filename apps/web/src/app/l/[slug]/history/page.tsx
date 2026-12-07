@@ -6,6 +6,7 @@ import { getLeagueHistoryData } from '@/lib/league-home/history-load';
 import { GameList } from './_components/GameList';
 import { HistorySeasonPicker } from './_components/HistorySeasonPicker';
 import { HistoryStandingsTable } from './_components/HistoryStandingsTable';
+import { SignedInOnlyNotice } from '../_components/SignedInOnlyNotice';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,18 +44,7 @@ export default async function LeagueHistoryPage({
     const target = searchParams.season
       ? `/l/${params.slug}/history?season=${encodeURIComponent(searchParams.season)}`
       : `/l/${params.slug}/history`;
-    return (
-      <main className="mx-auto max-w-md p-12 text-center">
-        <h1 className="text-2xl font-bold">{data.league.name}</h1>
-        <p className="mt-2 text-slate-600">This league is visible to signed-in users only.</p>
-        <a
-          href={`/login?redirectTo=${encodeURIComponent(target)}`}
-          className="mt-4 inline-block rounded bg-slate-900 px-4 py-2 text-white"
-        >
-          Sign in
-        </a>
-      </main>
-    );
+    return <SignedInOnlyNotice leagueName={data.league.name} loginHref={`/login?redirectTo=${encodeURIComponent(target)}`} />;
   }
 
   const { season } = data;

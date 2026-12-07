@@ -1,5 +1,5 @@
 /**
- * Guard: themed UI must not hardcode colors.
+ * Guard: no page or shared component may hardcode colors.
  *
  * Hex literals and Tailwind hues outside the themed palette (slate, sky, teal,
  * ...) do not follow the Light/Dark/Dugout theme, so they render wrong in Dark.
@@ -13,15 +13,18 @@ const SRC = path.resolve(__dirname, '..');
 
 /**
  * Directories (relative to `src`) that are scanned: the shared components and
- * the whole signed-in app (minus EXCLUDED_DIRS).
+ * every page, public pages included (minus EXCLUDED_DIRS).
  */
-const SCAN_ROOTS = ['components', 'app/(app)'];
+const SCAN_ROOTS = ['components', 'app'];
 
 /** Directory prefixes (relative to `src`) that are never scanned. */
 const EXCLUDED_DIRS = [
   'app/(app)/games/[gameId]/score/', // scorekeeping content stays Light
-  'components/home/', // public landing page, always Light
+  'app/api/', // route handlers, no UI
 ];
+
+/** File names never scanned: generated Open Graph images, not themed pages. */
+const EXCLUDED_FILE_NAMES = ['opengraph-image.tsx'];
 
 /**
  * Files allowed to contain raw colors (path relative to `src`, forward
@@ -29,7 +32,11 @@ const EXCLUDED_DIRS = [
  */
 export const RAW_COLOR_ALLOWLIST: Record<string, string> = {
   'app/(app)/admin/branding/BrandingEditor.tsx':
-    'Default colors for the public home page branding editor; they describe the always-Light public landing page and are editable user data, not UI styling.',
+    'Default colors for the public home page branding editor; they are editable user data, not UI styling.',
+  'app/l/[slug]/_components/LeaderBoard.tsx':
+    'Podium gold/silver/bronze medal gradients with white text; medal colors are the same in every theme.',
+  'app/page.tsx':
+    'Sample primary/secondary/accent colors for the demo branding object; user-chosen color data, not UI styling.',
   'app/(app)/teams/[teamId]/admin/TeamBrandingForm.tsx':
     'Default values for the team color picker (<input type="color"> needs a hex); they are the team\'s own chosen colors, not UI styling.',
 };
@@ -76,6 +83,7 @@ function findOffenders(): string[] {
   for (const file of files) {
     const rel = toPosix(path.relative(SRC, file));
     if (EXCLUDED_DIRS.some((dir) => rel.startsWith(dir))) continue;
+    if (EXCLUDED_FILE_NAMES.includes(path.basename(rel))) continue;
     if (rel in RAW_COLOR_ALLOWLIST) continue;
 
     const lines = fs.readFileSync(file, 'utf8').split('\n');
