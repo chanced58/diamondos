@@ -5,15 +5,20 @@ const collator = new Intl.Collator('en');
 export interface RankStandingRow {
   team_id: string | null;
   team_name?: string;
+  wins: number;
+  losses: number;
   win_pct: number;
 }
 
 /**
- * Standings order: win_pct descending, then team name (missing names last), then
- * team_id so the order is stable regardless of snapshot row order.
+ * Standings order: most wins, then win_pct descending, then fewest losses, then
+ * team name (missing names last), then team_id so the order is stable regardless
+ * of snapshot row order.
  */
 export function compareStandings(a: RankStandingRow, b: RankStandingRow): number {
+  if (b.wins !== a.wins) return b.wins - a.wins;
   if (b.win_pct !== a.win_pct) return b.win_pct - a.win_pct;
+  if (a.losses !== b.losses) return a.losses - b.losses;
   if (a.team_name && b.team_name) {
     const byName = collator.compare(a.team_name, b.team_name);
     if (byName !== 0) return byName;

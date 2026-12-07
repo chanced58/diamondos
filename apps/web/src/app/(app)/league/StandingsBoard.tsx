@@ -3,7 +3,7 @@
 import { Fragment, useState } from 'react';
 import Link from 'next/link';
 
-import type { StandingsDivision, StandingsTeamRow, StandingsGameResult as GameResult } from '@baseball/shared';
+import { compareStandingsRecord, type StandingsDivision, type StandingsTeamRow, type StandingsGameResult as GameResult } from '@baseball/shared';
 
 export type { StandingsDivision, StandingsTeamRow, StandingsGameResult as GameResult } from '@baseball/shared';
 
@@ -36,7 +36,7 @@ const RESULT_CHIP: Record<GameResult, string> = {
 };
 
 export function StandingsBoard({ divisions }: { divisions: StandingsDivision[] }): JSX.Element {
-  const [sortKey, setSortKey] = useState<SortKey>('pct');
+  const [sortKey, setSortKey] = useState<SortKey>('wins');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   const onSort = (key: SortKey): void => {
@@ -52,8 +52,8 @@ export function StandingsBoard({ divisions }: { divisions: StandingsDivision[] }
     [...teams].sort((a, b) => {
       const diff = a[sortKey] - b[sortKey];
       const ordered = sortDir === 'asc' ? diff : -diff;
-      // Stable tiebreak on win% so equal primary keys stay sensible.
-      return ordered !== 0 ? ordered : b.pct - a.pct;
+      // Equal primary keys fall back to the default order: most wins, then win%, then fewer losses.
+      return ordered || compareStandingsRecord(a, b);
     });
 
   return (

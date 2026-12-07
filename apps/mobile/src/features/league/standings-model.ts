@@ -1,4 +1,4 @@
-import type { StandingsTeamRow } from '@baseball/shared';
+import { compareStandingsTiebreak, type StandingsTeamRow } from '@baseball/shared';
 import type { StatColumn } from '../stats/StatTable';
 import { sortStatRows, type SortState } from '../stats/season-stats-model';
 
@@ -43,8 +43,8 @@ export const STANDINGS_COLUMNS: StatColumn<StandingsTeamRow>[] = [
 /** Columns where fewer is better, so their first tap sorts low to high, as on the web. */
 const ASCENDING_FIRST = new Set(['losses', 'ra']);
 
-/** Standings as the web shows them first: best win percentage, then most wins. */
-export const DEFAULT_STANDINGS_SORT: SortState = { key: 'pct', ascending: false };
+/** Standings as the web shows them first: most wins, then best win percentage. */
+export const DEFAULT_STANDINGS_SORT: SortState = { key: 'wins', ascending: false };
 
 /** Tapping a column: the same column flips; a new one starts on its better-first direction. */
 export function nextStandingsSort(current: SortState, key: string): SortState {
@@ -75,9 +75,14 @@ function sortValue(row: StandingsTeamRow, key: string): number | null {
 
 /** A division's teams in the chosen order. */
 export function sortStandings(rows: StandingsTeamRow[], sort: SortState): StandingsTeamRow[] {
+  const direction = sort.ascending ? 1 : -1;
+  if (sort.key === 'wins') {
+    // Most wins first (or fewest, flipped); equal wins always go to the better
+    // percentage, then fewer losses, as on the web.
+    return [...rows].sort((a, b) => direction * (a.wins - b.wins) || compareStandingsTiebreak(a, b));
+  }
   if (sort.key !== 'pct') return sortStatRows(rows, sort, (r) => r.name, sortValue);
   // Win percentage first; only an exact tie goes to the team with more wins. Teams yet to play stay last.
-  const direction = sort.ascending ? 1 : -1;
   return [...rows].sort((a, b) => {
     const played = Number(b.gamesPlayed > 0) - Number(a.gamesPlayed > 0);
     if (played !== 0) return played;

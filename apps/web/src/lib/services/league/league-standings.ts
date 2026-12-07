@@ -1,4 +1,4 @@
-import { weAreHome, type StandingsDivision, type StandingsGameResult, type StandingsTeamRow } from '@baseball/shared';
+import { compareStandingsRecord, weAreHome, type StandingsDivision, type StandingsGameResult, type StandingsTeamRow } from '@baseball/shared';
 import type { LeagueDivision, LeagueMember } from '@baseball/database';
 
 /**
@@ -133,9 +133,9 @@ export function buildStandings(input: {
   };
 }
 
-/** The team's place across the whole league by win percentage (then wins), or null when it isn't in the standings. */
+/** The team's place across the whole league in the default standings order, or null when it isn't in the standings. */
 export function overallRank(divisions: StandingsDivision[]): number | null {
-  const ranked = divisions.flatMap((d) => d.teams).sort((a, b) => b.pct - a.pct || b.wins - a.wins);
+  const ranked = divisions.flatMap((d) => d.teams).sort(compareStandingsRecord);
   const index = ranked.findIndex((r) => r.isActive);
   return index >= 0 ? index + 1 : null;
 }

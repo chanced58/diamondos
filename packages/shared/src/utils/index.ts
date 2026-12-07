@@ -32,6 +32,7 @@ export * from './league-settings';
 export * from './season-order';
 export * from './player-display-name';
 export * from './league-leaderboard';
+export * from './standings-order';
 export * from './league-spotlight';
 export * from './mobile-scoring';
 export * from './lineup-sync';
