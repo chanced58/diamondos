@@ -1,12 +1,12 @@
 BEGIN;
 SELECT plan(22);
 
--- Users: 1 creator/admin, 2 and 3 own player accounts.
+-- Users: 1 league creator, 2 and 3 own player accounts, 4 the admin who combines.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 SELECT ('f8000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000',
        'player-merges-' || n || '@example.test', 'authenticated', 'authenticated',
        '{"provider":"email","providers":["email"]}'::jsonb, now(), now()
-FROM generate_series(1, 3) AS n
+FROM generate_series(1, 4) AS n
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.leagues (id, name, slug, created_by) VALUES
@@ -46,7 +46,7 @@ AS $$
   SELECT format(
     'SELECT public.create_league_player_merge(%L, %L, %L, %s, %L)',
     'f8000000-0000-4000-8000-0000000000a1', 'f8000000-0000-4000-8000-0000000000' || p_source,
-    'f8000000-0000-4000-8000-0000000000' || p_target, p_seasons, 'f8000000-0000-4000-8000-000000000001');
+    'f8000000-0000-4000-8000-0000000000' || p_target, p_seasons, 'f8000000-0000-4000-8000-000000000004');
 $$;
 
 SELECT has_table('public', 'league_player_merges', 'league_player_merges exists');
@@ -119,7 +119,7 @@ SELECT throws_ok($$SELECT id FROM public.league_player_merges$$, '42501', NULL, 
 RESET ROLE;
 
 -- Deleting the admin's account keeps their combines.
-DELETE FROM auth.users WHERE id = 'f8000000-0000-4000-8000-000000000001';
+DELETE FROM auth.users WHERE id = 'f8000000-0000-4000-8000-000000000004';
 SELECT is(
   (SELECT count(*)::int FROM public.league_player_merges WHERE created_by IS NULL),
   (SELECT count(*)::int FROM public.league_player_merges),
