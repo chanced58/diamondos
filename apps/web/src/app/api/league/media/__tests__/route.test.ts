@@ -3,6 +3,7 @@ import { POST } from '../route';
 const mockGetUser = jest.fn();
 const mockAuthorize = jest.fn();
 const mockUpload = jest.fn();
+const mockAuthorizeOrganization = jest.fn();
 
 jest.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ auth: { getUser: () => mockGetUser() } }),
@@ -22,7 +23,12 @@ jest.mock('@/lib/services/league-admin/league-promotions', () => ({
   mediaFolder: (kind: string) => (kind === 'announcements' ? 'announcements' : 'ads'),
 }));
 
+jest.mock('@/lib/services/organizations/organization-promotions', () => ({
+  authorizeOrganizationPromotionWrite: (...args: unknown[]) => mockAuthorizeOrganization(...args),
+}));
+
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
+const ORG_ID = '22222222-2222-4222-8222-222222222222';
 
 function form(file: Blob | null, fields: Record<string, string> = { leagueId: LEAGUE_ID, kind: 'sponsorAds' }) {
   const body = new FormData();
@@ -51,6 +57,7 @@ beforeEach(() => {
   mockGetUser.mockResolvedValue({ data: { user: { id: 'admin-1' } } });
   mockAuthorize.mockResolvedValue({ ok: true, data: {} });
   mockUpload.mockResolvedValue({ data: {}, error: null });
+  mockAuthorizeOrganization.mockResolvedValue({ ok: true, data: {} });
 });
 
 describe('POST /api/league/media', () => {
@@ -139,5 +146,33 @@ describe('POST /api/league/media', () => {
     mockUpload.mockResolvedValue({ data: null, error: { message: 'storage down' } });
     const response = await POST(form(image('image/png')) as never);
     expect(response.status).toBe(500);
+  });
+
+  it("should upload an organization's photo under its organizations folder", async () => {
+    const response = await POST(form(image('image/png'), { organizationId: ORG_ID, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.path).toMatch(new RegExp(`^organizations/${ORG_ID}/ads/[0-9a-f-]{36}\\.png$`));
+    expect(mockAuthorizeOrganization).toHaveBeenCalledWith(expect.anything(), 'admin-1', ORG_ID);
+    expect(mockAuthorize).not.toHaveBeenCalled();
+  });
+
+  it('should refuse an organization the actor cannot write to', async () => {
+    mockAuthorizeOrganization.mockResolvedValue({ ok: false, code: 'conflict', error: 'A home page needs an organization with two or more leagues.' });
+    const response = await POST(form(image('image/png'), { organizationId: ORG_ID, kind: 'announcements' }) as never);
+    expect(response.status).toBe(409);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should refuse both a league and an organization', async () => {
+    const response = await POST(form(image('image/png'), { leagueId: LEAGUE_ID, organizationId: ORG_ID, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(400);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should refuse neither a league nor an organization', async () => {
+    const response = await POST(form(image('image/png'), { kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(400);
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 });
