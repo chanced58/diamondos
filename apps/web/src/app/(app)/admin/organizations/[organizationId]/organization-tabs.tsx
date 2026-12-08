@@ -2,18 +2,21 @@ import type { JSX } from 'react';
 import Link from 'next/link';
 import { organizationHref } from '@/app/(app)/admin/platform-admin-page';
 
-/** Leagues | Players tabs on a platform admin organization page. */
+/** Leagues | Players | Home page tabs on a platform admin organization page (no Home page for an automatic one). */
 export function OrganizationTabs({
   organizationId,
   active,
+  autoCreated,
 }: {
   organizationId: string;
-  active: 'leagues' | 'players';
+  active: 'leagues' | 'players' | 'home';
+  autoCreated: boolean;
 }): JSX.Element {
   const tabs = [
     { key: 'leagues', label: 'Leagues', href: organizationHref(organizationId) },
     { key: 'players', label: 'Players', href: `${organizationHref(organizationId)}/players` },
-  ] as const;
+    ...(autoCreated ? [] : [{ key: 'home', label: 'Home page', href: `${organizationHref(organizationId)}/home` }]),
+  ];
   return (
     <nav aria-label="Organization sections" className="flex gap-6 border-b border-gray-200 mb-6">
       {tabs.map((tab) => {

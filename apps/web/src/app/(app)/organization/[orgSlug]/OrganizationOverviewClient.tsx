@@ -184,7 +184,20 @@ export function OrganizationOverviewClient({
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-bold text-gray-900">{organization.name}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-gray-900">{organization.name}</h1>
+        {/* An automatic (one-league) organization has no home page. */}
+        {!organization.autoCreated && (
+          <div className="flex gap-4 text-sm font-semibold">
+            <Link href={`/organization/${encodeURIComponent(orgSlug)}/home`} className="text-brand-700 hover:underline">
+              Home page
+            </Link>
+            <a href={`/o/${encodeURIComponent(orgSlug)}`} className="text-brand-700 hover:underline">
+              View public page →
+            </a>
+          </div>
+        )}
+      </div>
 
       {error && (
         <div role="alert" className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">

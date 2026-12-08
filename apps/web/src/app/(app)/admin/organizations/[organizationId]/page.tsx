@@ -52,7 +52,7 @@ export default async function PlatformAdminOrganizationPage({
         {organization.stateCode && <p className="text-gray-500 mt-1">{organization.stateCode}</p>}
       </div>
 
-      <OrganizationTabs organizationId={organization.id} active="leagues" />
+      <OrganizationTabs organizationId={organization.id} active="leagues" autoCreated={organization.autoCreated} />
 
       <h2 className={SECTION_HEADING}>Plan</h2>
       <div className="bg-white border border-gray-200 rounded-xl p-5 mb-8">

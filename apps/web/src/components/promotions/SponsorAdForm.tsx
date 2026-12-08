@@ -2,19 +2,23 @@
 
 import { useState, type JSX } from 'react';
 import { promotionDatesForForm } from '@baseball/shared';
-import type { AdminSponsorAd } from '@/lib/services/league-admin/league-promotions';
-import { saveLeagueSponsorAdAction } from './actions';
+import type { AdminSponsorAd } from '@/lib/services/promotions/promotion-core';
+import type { PromotionOwner } from '@/lib/services/promotions/owner';
+import type { SponsorAdFields } from './promotion-form';
 import { PromotionPhotoInput, type PromotionPhoto } from './PromotionPhotoInput';
 import { INPUT_CLASS, LABEL_CLASS, dateOrNull, formTimeZone } from './promotion-form';
 
 /** Add or edit a sponsor ad: sponsor name, photo, optional link, start and end dates. */
 export function SponsorAdForm({
-  leagueId,
+  owner,
   item,
+  onSave,
   onSaved,
   onCancel,
 }: {
-  leagueId: string;
+  owner: PromotionOwner;
+  /** Saves the form's fields for the owner; answers an error message or null. */
+  onSave: (fields: SponsorAdFields) => Promise<string | null>;
   item: AdminSponsorAd | null;
   onSaved: () => void;
   onCancel: () => void;
@@ -25,6 +29,7 @@ export function SponsorAdForm({
   const [startsOn, setStartsOn] = useState(initialDates?.startsOn ?? '');
   const [endsOn, setEndsOn] = useState(initialDates?.endsOn ?? '');
   const [photo, setPhoto] = useState<PromotionPhoto | null>(item ? { path: item.imagePath, url: item.imageUrl } : null);
+  const [showOnLeagueHomes, setShowOnLeagueHomes] = useState(item?.showOnLeagueHomes === true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,8 +45,7 @@ export function SponsorAdForm({
     setError(null);
     const dates = { startsOn: dateOrNull(startsOn), endsOn: dateOrNull(endsOn) };
     try {
-      const message = await saveLeagueSponsorAdAction({
-        leagueId,
+      const message = await onSave({
         ...(item ? { id: item.id, expectedUpdatedAt: item.updatedAt } : {}),
         sponsorName,
         imagePath: photo.path,
@@ -49,6 +53,7 @@ export function SponsorAdForm({
         startsOn: dates.startsOn,
         endsOn: dates.endsOn,
         timeZone: formTimeZone(initialDates, dates, item?.timeZone ?? null),
+        ...(owner.kind === 'organization' ? { showOnLeagueHomes } : {}),
       });
       if (message) {
         setError(message);
@@ -56,7 +61,7 @@ export function SponsorAdForm({
       }
       onSaved();
     } catch (err) {
-      console.error('[league-promotions] save sponsor ad request failed:', err);
+      console.error('[promotions] save sponsor ad request failed:', err);
       setError('Could not save. Try again.');
     } finally {
       setSaving(false);
@@ -69,7 +74,7 @@ export function SponsorAdForm({
         <span className={LABEL_CLASS}>Sponsor name</span>
         <input className={INPUT_CLASS} value={sponsorName} maxLength={80} required onChange={(e) => setSponsorName(e.target.value)} />
       </label>
-      <PromotionPhotoInput leagueId={leagueId} kind="sponsorAds" value={photo} onChange={setPhoto} disabled={saving} onUploadingChange={setUploading} optional={false} />
+      <PromotionPhotoInput owner={owner} kind="sponsorAds" value={photo} onChange={setPhoto} disabled={saving} onUploadingChange={setUploading} optional={false} />
       <label className="block text-sm">
         <span className={LABEL_CLASS}>{"Link to the sponsor's site (optional)"}</span>
         <input
@@ -91,6 +96,12 @@ export function SponsorAdForm({
         </label>
       </div>
       <p className="text-xs text-gray-500">The ad shows from the start of its start date through the end of its end date. Leave either empty for no limit.</p>
+      {owner.kind === 'organization' ? (
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          <input type="checkbox" checked={showOnLeagueHomes} onChange={(e) => setShowOnLeagueHomes(e.target.checked)} />
+          Also show on league home pages
+        </label>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-red-700">
           {error}
