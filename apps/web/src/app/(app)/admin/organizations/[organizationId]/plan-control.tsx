@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { MAX_PLAYER_PRO_GRACE_DAYS, PLAN_STATUSES, PLAN_TIERS, type PlanRecord } from '@baseball/shared';
 import { setPlanAction } from '../actions';
-import { planDraft, planSummary } from './plan-draft';
+import { graceDaysForSave, planDraft, planSummary } from './plan-draft';
 
 const SELECT = 'text-sm border border-gray-300 rounded-lg px-2 py-1';
 
@@ -44,8 +44,7 @@ export function PlanControl({
         tier,
         status,
         includesPlayerPro,
-        // A blank or non-number field is refused by the plan schema with a readable message.
-        playerProGraceDays: graceDays.trim() === '' ? Number.NaN : Number(graceDays),
+        playerProGraceDays: graceDaysForSave(includesPlayerPro, graceDays),
       });
       if (message) {
         setError(message);

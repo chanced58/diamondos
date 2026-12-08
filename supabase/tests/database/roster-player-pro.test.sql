@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(33);
+SELECT plan(35);
 
 -- Roster Player Pro (20261215000000): a team, league or organization plan with
 -- includes_player_pro gives every active rostered player with an account
@@ -142,7 +142,14 @@ SELECT private.stamp_player_pro_coverage();
 UPDATE public.player_team_memberships SET is_active = false WHERE player_id = 'e5000000-0000-4000-8000-000000000020';
 SELECT is(pg_temp.src('e1000000-0000-4000-8000-000000000020'), 'none', 'zero grace days end Pro at once');
 
--- 11. Records and access.
+-- 11. Turning the add-on off, or the plan lapsing, also leaves the earned grace.
+UPDATE public.subscriptions SET includes_player_pro = false WHERE id = 'e6000000-0000-4000-8000-000000000003';
+SELECT is(pg_temp.src('e1000000-0000-4000-8000-000000000017'), 'grace', 'turning the add-on off keeps earned grace');
+UPDATE public.subscriptions SET includes_player_pro = true, status = 'cancelled' WHERE id = 'e6000000-0000-4000-8000-000000000003';
+SELECT is(pg_temp.src('e1000000-0000-4000-8000-000000000017'), 'grace', 'a lapsed plan keeps earned grace');
+UPDATE public.subscriptions SET status = 'active' WHERE id = 'e6000000-0000-4000-8000-000000000003';
+
+-- 12. Records and access.
 SELECT throws_ok(
   $$INSERT INTO public.subscriptions (entity_type, user_id, tier, status, includes_player_pro)
     VALUES ('player', 'e1000000-0000-4000-8000-000000000016', 'pro', 'active', true)$$,

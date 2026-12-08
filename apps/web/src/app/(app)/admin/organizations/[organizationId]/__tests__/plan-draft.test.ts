@@ -1,4 +1,4 @@
-import { planDraft, planSummary } from '../plan-draft';
+import { graceDaysForSave, planDraft, planSummary } from '../plan-draft';
 
 describe('planDraft', () => {
   it('should start an edit from the current plan', () => {
@@ -25,5 +25,29 @@ describe('planSummary', () => {
 
   it('should say Free (no plan) without a record', () => {
     expect(planSummary(null)).toBe('Free (no plan)');
+  });
+});
+
+describe('graceDaysForSave', () => {
+  it('should send the typed grace when the add-on is on', () => {
+    expect(graceDaysForSave(true, '45')).toBe(45);
+  });
+
+  it('should send an invalid grace when the add-on is on, so validation names it', () => {
+    expect(graceDaysForSave(true, '400')).toBe(400);
+  });
+
+  it('should leave the stored grace alone when the field is blank', () => {
+    expect(graceDaysForSave(true, '  ')).toBeUndefined();
+    expect(graceDaysForSave(false, '')).toBeUndefined();
+  });
+
+  it('should not send a hidden invalid grace when the add-on is off', () => {
+    expect(graceDaysForSave(false, '400')).toBeUndefined();
+    expect(graceDaysForSave(false, 'abc')).toBeUndefined();
+  });
+
+  it('should keep a valid grace when the add-on is turned off', () => {
+    expect(graceDaysForSave(false, '45')).toBe(45);
   });
 });

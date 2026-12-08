@@ -4,7 +4,8 @@
 --     includes_player_pro and player_pro_grace_days when p_details names them;
 --     a JSON null resets them to false / 30.
 --   * private.merge_single_league_organization_plan: the merged league plan
---     includes Player Pro if either record did, with the larger grace days.
+--     includes Player Pro if either record did (the organization's only while
+--     active or on trial), with the larger grace days.
 --   * private.keep_inherited_league_plan: a league leaving an organization
 --     whose plan includes Player Pro keeps it, whatever the tiers, unless the
 --     organization it joins includes it too. The add-on is independent of tier,
@@ -62,6 +63,7 @@ declare
   v_org          public.subscriptions%rowtype;
   v_own          public.subscriptions%rowtype;
   v_take_org     boolean;
+  v_org_gives_pro boolean;
 begin
   select count(*) into v_league_count
   from public.leagues l
@@ -100,6 +102,8 @@ begin
 
   v_take_org := v_org.status in ('active', 'trial')
     and (v_own.status not in ('active', 'trial') or v_org.tier > v_own.tier);
+  -- Only a record that counts passes on Player Pro: a past due one covers nobody.
+  v_org_gives_pro := v_org.status in ('active', 'trial') and v_org.includes_player_pro;
 
   update public.subscriptions
   set status = 'cancelled',
@@ -119,10 +123,10 @@ begin
       monthly_price_cents   = coalesce(s.monthly_price_cents, v_org.monthly_price_cents),
       zoho_account_id       = coalesce(s.zoho_account_id, v_org.zoho_account_id),
       zoho_deal_id          = coalesce(s.zoho_deal_id, v_org.zoho_deal_id),
-      includes_player_pro   = s.includes_player_pro or v_org.includes_player_pro,
+      includes_player_pro   = s.includes_player_pro or v_org_gives_pro,
       player_pro_grace_days = case
-                                when v_org.includes_player_pro and not s.includes_player_pro then v_org.player_pro_grace_days
-                                when v_org.includes_player_pro then greatest(s.player_pro_grace_days, v_org.player_pro_grace_days)
+                                when v_org_gives_pro and not s.includes_player_pro then v_org.player_pro_grace_days
+                                when v_org_gives_pro then greatest(s.player_pro_grace_days, v_org.player_pro_grace_days)
                                 else s.player_pro_grace_days
                               end
   where s.id = v_own.id;
@@ -201,10 +205,11 @@ begin
       'league', p_league_id,
       case when v_tier_needed then v_from.tier else 'free'::public.subscription_tier end,
       v_from.status,
-      case when v_tier_needed then v_from.trial_starts_at end,
-      case when v_tier_needed then v_from.trial_ends_at end,
-      case when v_tier_needed then v_from.starts_at end,
-      case when v_tier_needed then v_from.ends_at end,
+      -- The status is copied, so its dates are too: a kept trial keeps its end.
+      v_from.trial_starts_at,
+      v_from.trial_ends_at,
+      v_from.starts_at,
+      v_from.ends_at,
       v_flag_needed,
       case when v_flag_needed then v_from.player_pro_grace_days else 30 end,
       v_note

@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(10);
+SELECT plan(12);
 
 -- Plan writes, merges and league moves carry the Player Pro add-on
 -- (20261215000001_plan_rules_player_pro.sql).
@@ -56,12 +56,13 @@ INSERT INTO public.organizations (id, name, created_by) VALUES
   ('f2000000-0000-4000-8000-000000000004', 'Rules Pro No Add-on Org', 'f1000000-0000-4000-8000-000000000001'),
   ('f2000000-0000-4000-8000-000000000005', 'Rules Own Plan Org', 'f1000000-0000-4000-8000-000000000001'),
   ('f2000000-0000-4000-8000-000000000006', 'Rules Both Org A', 'f1000000-0000-4000-8000-000000000001'),
-  ('f2000000-0000-4000-8000-000000000007', 'Rules Both Org B', 'f1000000-0000-4000-8000-000000000001');
+  ('f2000000-0000-4000-8000-000000000007', 'Rules Both Org B', 'f1000000-0000-4000-8000-000000000001'),
+  ('f2000000-0000-4000-8000-000000000008', 'Rules Lapsed Org', 'f1000000-0000-4000-8000-000000000001');
 INSERT INTO public.leagues (id, name, slug, created_by, organization_id)
 SELECT ('f3000000-0000-4000-8000-0000000000' || l.n)::uuid, 'Rules League ' || l.n, 'rules-league-' || l.n,
        'f1000000-0000-4000-8000-000000000001', ('f2000000-0000-4000-8000-00000000000' || l.o)::uuid
 FROM (VALUES ('11', '1'), ('21', '2'), ('22', '2'), ('31', '3'), ('32', '3'), ('41', '4'), ('42', '4'),
-             ('51', '5'), ('52', '5'), ('61', '6'), ('62', '6'), ('71', '7'), ('72', '7')) AS l(n, o);
+             ('51', '5'), ('52', '5'), ('61', '6'), ('62', '6'), ('71', '7'), ('72', '7'), ('81', '8')) AS l(n, o);
 
 -- 2. A single-league organization's record merged into its league's keeps the add-on.
 INSERT INTO public.subscriptions (entity_type, league_id, tier, status, player_pro_grace_days)
@@ -71,6 +72,15 @@ VALUES ('organization', 'f2000000-0000-4000-8000-000000000001', 'starter', 'acti
 SELECT public.set_subscription_plan('league', 'f3000000-0000-4000-8000-000000000011', 'starter', 'active');
 SELECT is(pg_temp.league_plan('f3000000-0000-4000-8000-000000000011'), 'starter/true/40',
   'the merged plan includes Player Pro with the larger grace');
+
+-- 2b. A past due organization record merged into an active league plan adds no Player Pro.
+INSERT INTO public.subscriptions (entity_type, league_id, tier, status)
+VALUES ('league', 'f3000000-0000-4000-8000-000000000081', 'starter', 'active');
+INSERT INTO public.subscriptions (entity_type, organization_id, tier, status, includes_player_pro, player_pro_grace_days)
+VALUES ('organization', 'f2000000-0000-4000-8000-000000000008', 'starter', 'past_due', true, 40);
+SELECT public.set_subscription_plan('league', 'f3000000-0000-4000-8000-000000000081', 'starter', 'active');
+SELECT is(pg_temp.league_plan('f3000000-0000-4000-8000-000000000081'), 'starter/false/30',
+  'a past due organization record gives no Player Pro');
 
 -- 3. Leaving a Free organization plan with the add-on keeps the add-on.
 SELECT public.set_subscription_plan('organization', 'f2000000-0000-4000-8000-000000000002', 'free', 'active',
@@ -88,12 +98,16 @@ SELECT is((SELECT source FROM public.player_pro_status(ARRAY['f1000000-0000-4000
   'its rostered players stay covered');
 
 -- 4. Joining an organization that gives the tier but not the add-on still keeps the add-on.
-SELECT public.set_subscription_plan('organization', 'f2000000-0000-4000-8000-000000000003', 'pro', 'active',
-  '{"includes_player_pro": true, "player_pro_grace_days": 25}');
+SELECT public.set_subscription_plan('organization', 'f2000000-0000-4000-8000-000000000003', 'pro', 'trial',
+  '{"includes_player_pro": true, "player_pro_grace_days": 25, "trial_ends_at": "2027-03-31T00:00:00Z"}');
 SELECT public.set_subscription_plan('organization', 'f2000000-0000-4000-8000-000000000004', 'pro', 'active');
 SELECT public.move_league_to_organization('f3000000-0000-4000-8000-000000000031', 'f2000000-0000-4000-8000-000000000004');
 SELECT is(pg_temp.league_plan('f3000000-0000-4000-8000-000000000031'), 'free/true/25',
   'the league gets a record for the add-on alone');
+SELECT is(
+  (SELECT status::text || '/' || to_char(trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM public.subscriptions
+   WHERE league_id = 'f3000000-0000-4000-8000-000000000031' AND status NOT IN ('cancelled', 'expired')),
+  'trial/2027-03-31', 'a trial kept for the add-on keeps its end date');
 
 -- 5. A league whose own plan already has the tier gains the add-on.
 SELECT public.set_subscription_plan('organization', 'f2000000-0000-4000-8000-000000000005', 'pro', 'active',

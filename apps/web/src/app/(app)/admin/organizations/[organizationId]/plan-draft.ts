@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYER_PRO_GRACE_DAYS, type PlanRecord } from '@baseball/shared';
+import { DEFAULT_PLAYER_PRO_GRACE_DAYS, MAX_PLAYER_PRO_GRACE_DAYS, type PlanRecord } from '@baseball/shared';
 
 export interface PlanDraft {
   tier: string;
@@ -28,4 +28,18 @@ export function planSummary(current: PlanRecord | null): string {
   if (!current.includesPlayerPro) return base;
   const grace = current.playerProGraceDays ?? DEFAULT_PLAYER_PRO_GRACE_DAYS;
   return `${base} · Player Pro for rosters (${grace}-day grace)`;
+}
+
+/**
+ * The grace days the Change form sends. Blank leaves the stored value. With the
+ * add-on on, anything typed is sent so validation can name a bad value; with it
+ * off the field is hidden, so only a valid value is kept and an invalid one is
+ * dropped instead of refusing the save over a field the admin can't see.
+ */
+export function graceDaysForSave(includesPlayerPro: boolean, text: string): number | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  const value = Number(trimmed);
+  if (includesPlayerPro) return value;
+  return Number.isInteger(value) && value >= 0 && value <= MAX_PLAYER_PRO_GRACE_DAYS ? value : undefined;
 }

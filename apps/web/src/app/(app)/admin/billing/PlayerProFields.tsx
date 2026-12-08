@@ -25,7 +25,7 @@ export function PlayerProFields({
         />
         Includes Player Pro for every rostered player
       </label>
-      {/* Kept in the form while unchecked, so turning the add-on off keeps its grace days. */}
+      {/* Hidden and disabled while unchecked: not validated or sent, so the stored grace days stay. */}
       <div className={includes ? '' : 'hidden'}>
         <label htmlFor="sub-player-pro-grace" className="block text-xs font-medium text-gray-500 mb-1">
           Grace days
@@ -37,6 +37,7 @@ export function PlayerProFields({
           min={0}
           max={MAX_PLAYER_PRO_GRACE_DAYS}
           step={1}
+          disabled={!includes}
           defaultValue={initialGraceDays ?? DEFAULT_PLAYER_PRO_GRACE_DAYS}
           className="w-32 text-sm border border-gray-300 rounded-lg px-3 py-2"
         />
