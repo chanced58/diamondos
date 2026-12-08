@@ -1,12 +1,12 @@
 /**
- * Routes that belong to the signed-in app and follow the user's theme preference.
- * Everything else (public pages, `(auth)`, `/auth/*`) always renders Light.
+ * The signed-in app's routes: the middleware redirects signed-out visitors away
+ * from them, and the floating theme toggle is hidden on them. A disk-walk test
+ * keeps this list in sync with `src/app/(app)`.
  *
  * Top-level `(app)` folders are listed by name. `(app)/players` is listed per
  * subfolder, never as bare `/players`, because `(auth)/players/signup` is public.
- * A disk-walk test keeps this list in sync with `src/app/(app)`.
  */
-export const THEMED_PATH_PREFIXES: readonly string[] = [
+export const APP_PATH_PREFIXES: readonly string[] = [
   '/admin',
   '/analytics',
   '/bullpen',
@@ -27,8 +27,8 @@ export const THEMED_PATH_PREFIXES: readonly string[] = [
 ];
 
 /** True when `pathname` is a signed-in app route. Matches on a segment boundary. */
-export function isThemedPath(pathname: string): boolean {
-  return THEMED_PATH_PREFIXES.some(
+export function isAppPath(pathname: string): boolean {
+  return APP_PATH_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 }

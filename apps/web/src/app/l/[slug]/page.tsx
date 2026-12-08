@@ -18,6 +18,7 @@ import { Sponsors } from './_components/Sponsors';
 import { PromotionRefresh } from './_components/PromotionRefresh';
 import { withPromotionBlocks } from '@baseball/shared';
 import type { SeasonOption } from '@/lib/league-home/season-view';
+import { SignedInOnlyNotice } from './_components/SignedInOnlyNotice';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,18 +66,7 @@ export default async function LeagueHomePage({
 
   if ('notFound' in data) notFound();
   if ('blocked' in data) {
-    return (
-      <main className="mx-auto max-w-md p-12 text-center">
-        <h1 className="text-2xl font-bold">{data.league.name}</h1>
-        <p className="mt-2 text-slate-600">This league is visible to signed-in users only.</p>
-        <a
-          href={`/login?redirectTo=/l/${params.slug}`}
-          className="mt-4 inline-block rounded bg-slate-900 px-4 py-2 text-white"
-        >
-          Sign in
-        </a>
-      </main>
-    );
+    return <SignedInOnlyNotice leagueName={data.league.name} loginHref={`/login?redirectTo=/l/${params.slug}`} />;
   }
 
   const enabled = new Set(data.theme.sections.filter((s) => s.enabled).map((s) => s.id));

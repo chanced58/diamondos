@@ -50,7 +50,7 @@ function renderEmphasized(text: string): ReactNode[] {
   return text.split(/(\*[^*]+\*)/g).map((part, i) => {
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return (
-        <em key={`${i}:${part}`} className="display-it" style={{ color: 'var(--turf-700)' }}>
+        <em key={`${i}:${part}`} className="display-it" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>
           {part.slice(1, -1)}
         </em>
       );
@@ -108,7 +108,7 @@ export default async function HomePage(): Promise<JSX.Element> {
           position: 'sticky',
           top: 0,
           zIndex: 50,
-          background: 'rgba(255,255,255,.85)',
+          background: 'rgb(var(--dos-app-surface) / .85)',
           backdropFilter: 'saturate(1.2) blur(10px)',
           borderBottom: '1px solid var(--app-border)',
         }}
@@ -131,6 +131,7 @@ export default async function HomePage(): Promise<JSX.Element> {
                 unoptimized
                 src={s.logo_url}
                 alt={s.site_name}
+                className="logo-chip"
                 style={{ height: 32, width: 32, objectFit: 'contain' }}
               />
             ) : (
@@ -156,7 +157,7 @@ export default async function HomePage(): Promise<JSX.Element> {
       {/* Hero */}
       <section style={{ padding: '80px 24px 48px', position: 'relative' }}>
         <div style={{ maxWidth: 900, margin: '0 auto', textAlign: 'center' }}>
-          <div className="eyebrow" style={{ color: 'var(--turf-700)', marginBottom: 14 }}>
+          <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))', marginBottom: 14 }}>
             Built for dugouts · Not desks
           </div>
           <h1
@@ -280,7 +281,7 @@ export default async function HomePage(): Promise<JSX.Element> {
                   borderRadius: 12,
                 }}
               >
-                <div className="eyebrow" style={{ color: 'var(--turf-700)' }}>{p.eyebrow}</div>
+                <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>{p.eyebrow}</div>
                 <div className="display" style={{ fontSize: 22, marginTop: 6 }}>{p.title}</div>
                 <p style={{ fontSize: 14, color: 'var(--app-fg-muted)', lineHeight: 1.55, marginTop: 8, marginBottom: 0 }}>
                   {p.body}
@@ -295,13 +296,14 @@ export default async function HomePage(): Promise<JSX.Element> {
       <section style={{ padding: '0 24px 80px' }}>
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
           <div style={{ textAlign: 'center', marginBottom: 18 }}>
-            <div className="eyebrow" style={{ color: 'var(--turf-700)' }}>Try it</div>
+            <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>Try it</div>
             <div className="display" style={{ fontSize: 28, marginTop: 6 }}>Score an at-bat</div>
             <p style={{ fontSize: 14, color: 'var(--app-fg-muted)', marginTop: 4 }}>
               Record pitches and outcomes for 3 batters using the real {s.site_name} game engine.
             </p>
           </div>
-          <div className="card" style={{ padding: 28 }}>
+          {/* The demo scorer stays Light, like the real scorer. */}
+          <div data-theme="light" className="card" style={{ padding: 28 }}>
             <ScoringDemo isLoggedIn={isLoggedIn} />
           </div>
         </div>

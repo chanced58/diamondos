@@ -1,5 +1,5 @@
 /**
- * Guard: themed UI must not hardcode colors.
+ * Guard: no page or shared component may hardcode colors.
  *
  * Hex literals and Tailwind hues outside the themed palette (slate, sky, teal,
  * ...) do not follow the Light/Dark/Dugout theme, so they render wrong in Dark.
@@ -13,15 +13,18 @@ const SRC = path.resolve(__dirname, '..');
 
 /**
  * Directories (relative to `src`) that are scanned: the shared components and
- * the whole signed-in app (minus EXCLUDED_DIRS).
+ * every page, public pages included (minus EXCLUDED_DIRS).
  */
-const SCAN_ROOTS = ['components', 'app/(app)'];
+const SCAN_ROOTS = ['components', 'app'];
 
 /** Directory prefixes (relative to `src`) that are never scanned. */
 const EXCLUDED_DIRS = [
   'app/(app)/games/[gameId]/score/', // scorekeeping content stays Light
-  'components/home/', // public landing page, always Light
+  'app/api/', // route handlers, no UI
 ];
+
+/** File names never scanned: generated Open Graph images, not themed pages. */
+const EXCLUDED_FILE_NAMES = ['opengraph-image.tsx'];
 
 /**
  * Files allowed to contain raw colors (path relative to `src`, forward
@@ -29,7 +32,9 @@ const EXCLUDED_DIRS = [
  */
 export const RAW_COLOR_ALLOWLIST: Record<string, string> = {
   'app/(app)/admin/branding/BrandingEditor.tsx':
-    'Default colors for the public home page branding editor; they describe the always-Light public landing page and are editable user data, not UI styling.',
+    'Default colors for the public home page branding editor; they are editable user data, not UI styling.',
+  'app/page.tsx':
+    'Sample primary/secondary/accent colors for the demo branding object; user-chosen color data, not UI styling.',
   'app/(app)/teams/[teamId]/admin/TeamBrandingForm.tsx':
     'Default values for the team color picker (<input type="color"> needs a hex); they are the team\'s own chosen colors, not UI styling.',
 };
@@ -40,6 +45,17 @@ const HEX_RE = new RegExp(HEX_BODY);
 const HEX_IN_STRING_RE = new RegExp(`['"\`][^'"\`]*${HEX_BODY}`);
 const UNTHEMED_HUE_RE =
   /\b(?:bg|text|border|ring|fill|stroke|from|to|via|divide|placeholder)-(?:slate|zinc|neutral|stone|lime|teal|cyan|sky|indigo|violet|fuchsia|pink|rose)-\d/;
+
+// A fixed white page background (e.g. a translucent sticky header) stays white
+// in Dark and Dugout, under theme-colored text. Use rgb(var(--dos-app-surface) / a).
+// Faint white overlays (alpha below .5) on always-dark surfaces are fine.
+const FIXED_WHITE_BACKGROUND_RE =
+  /background(?:Color)?:\s*['"`]rgba?\(\s*255[\s,]+255[\s,]+255\s*(?:[,/]\s*(?:0?\.[5-9]\d*|1(?:\.0*)?)\s*)?\)/;
+
+// The fixed --brand/--turf/--clay ramps don't follow the theme: a pale one (50–200)
+// as a fill turns into a light slab under light text in Dark and Dugout. Use the
+// themed rgb(var(--dos-bg-<hue>-<shade>)) instead.
+const FIXED_PALE_FILL_RE = /background(?:Color)?:[^;]*?var\(--(?:brand|turf|clay)-(?:50|100|200)\)/;
 
 function toPosix(p: string): string {
   return p.split(path.sep).join('/');
@@ -76,11 +92,12 @@ function findOffenders(): string[] {
   for (const file of files) {
     const rel = toPosix(path.relative(SRC, file));
     if (EXCLUDED_DIRS.some((dir) => rel.startsWith(dir))) continue;
+    if (EXCLUDED_FILE_NAMES.includes(path.basename(rel))) continue;
     if (rel in RAW_COLOR_ALLOWLIST) continue;
 
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
-      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line)) {
+      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line) || FIXED_WHITE_BACKGROUND_RE.test(line) || FIXED_PALE_FILL_RE.test(line)) {
         offenders.push(`src/${rel}:${i + 1}  ${line.trim().slice(0, 100)}`);
       }
     });
@@ -100,6 +117,36 @@ describe('hex detection', () => {
     expect(hasHexInString(`<a href="#section">Jump</a>`)).toBe(false);
     expect(hasHexInString(`<a href="#features">Jump</a>`)).toBe(false);
     expect(hasHexInString(`const a = 1; // #fff`)).toBe(false);
+  });
+});
+
+describe('fixed white background detection', () => {
+  it('flags a fixed white background in a style object', () => {
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,.85)',`)).toBe(true);
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`backgroundColor: "rgb(255 255 255)"`)).toBe(true);
+  });
+
+  it('does not flag white text or a themed surface', () => {
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`color: 'rgba(255,255,255,.7)',`)).toBe(false);
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgb(var(--dos-app-surface) / .85)',`)).toBe(false);
+  });
+
+  it('does not flag a faint white overlay on a dark surface', () => {
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,.08)',`)).toBe(false);
+    expect(FIXED_WHITE_BACKGROUND_RE.test(`background: 'rgba(255,255,255,0.05)',`)).toBe(false);
+  });
+});
+
+describe('fixed pale fill detection', () => {
+  it('flags a pale fixed-ramp fill', () => {
+    expect(FIXED_PALE_FILL_RE.test(`background: r.ours ? 'rgba(34,197,94,0.16)' : 'var(--brand-100)',`)).toBe(true);
+    expect(FIXED_PALE_FILL_RE.test(`backgroundColor: 'var(--turf-50)'`)).toBe(true);
+  });
+
+  it('does not flag a themed fill, a dark shade or a border', () => {
+    expect(FIXED_PALE_FILL_RE.test(`background: 'rgb(var(--dos-bg-brand-100))',`)).toBe(false);
+    expect(FIXED_PALE_FILL_RE.test(`background: 'var(--brand-900)',`)).toBe(false);
+    expect(FIXED_PALE_FILL_RE.test(`borderLeft: '3px solid var(--turf-200)',`)).toBe(false);
   });
 });
 

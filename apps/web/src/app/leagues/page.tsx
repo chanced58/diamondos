@@ -31,7 +31,7 @@ export default async function LeaguesPage(): Promise<JSX.Element> {
           position: 'sticky',
           top: 0,
           zIndex: 50,
-          background: 'rgba(255,255,255,.85)',
+          background: 'rgb(var(--dos-app-surface) / .85)',
           backdropFilter: 'saturate(1.2) blur(10px)',
           borderBottom: '1px solid var(--app-border)',
         }}
@@ -63,7 +63,7 @@ export default async function LeaguesPage(): Promise<JSX.Element> {
 
       <main style={{ flex: 1, width: '100%', maxWidth: 1100, margin: '0 auto', padding: '48px 24px 64px' }}>
         <header className="mb-8">
-          <div className="eyebrow" style={{ color: 'var(--turf-700)', marginBottom: 10 }}>
+          <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))', marginBottom: 10 }}>
             Public leagues
           </div>
           <h1 className="display" style={{ fontSize: 'clamp(32px, 5vw, 52px)', letterSpacing: '-0.02em', lineHeight: 1.05, margin: 0 }}>
