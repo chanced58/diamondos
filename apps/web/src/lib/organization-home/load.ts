@@ -1,0 +1,95 @@
+import 'server-only';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { loadOrganizationPromotions, type LeaguePromotionBlocks } from '@/lib/league-home/promotions';
+import { visibleHomeLeagues, type OrganizationHomeLeague, type OrganizationLeagueRow } from './leagues';
+
+/**
+ * The public organization home page (/o/:slug): the organization, a button per
+ * shown league, and its current announcements and sponsor ads. Read with the
+ * service role. See OrganizationHome in CLAUDE.md.
+ */
+
+export interface OrganizationHomeData {
+  organization: { id: string; name: string; slug: string; logoUrl: string | null; stateCode: string | null };
+  leagues: OrganizationHomeLeague[];
+  announcements: LeaguePromotionBlocks['announcements'];
+  sponsorAds: LeaguePromotionBlocks['sponsorAds'];
+  promotionsChangeAt: LeaguePromotionBlocks['promotionsChangeAt'];
+}
+
+interface OrganizationRow {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  state_code: string | null;
+  auto_created: boolean | null;
+  announcements_display: string | null;
+  sponsor_ads_display: string | null;
+}
+
+/**
+ * The page's data, or null for an unknown slug or an automatic (one-league)
+ * organization, which has no home page. A failed organization lookup throws
+ * (it is not a 404); failed league reads log and show no leagues; promotions
+ * never fail the page.
+ */
+export async function loadOrganizationHomeData(db: SupabaseClient, slug: string, now: Date): Promise<OrganizationHomeData | null> {
+  const { data, error } = await db
+    .from('organizations')
+    .select('id, name, slug, logo_url, state_code, auto_created, announcements_display, sponsor_ads_display')
+    .eq('slug', slug)
+    .maybeSingle();
+  if (error) {
+    console.error(`[organization-home] organization lookup failed slug=${slug}: ${error.message}`);
+    throw new Error('Failed to load organization. Please try again.');
+  }
+  const organization = data as OrganizationRow | null;
+  if (!organization || organization.auto_created === true) return null;
+
+  const [leaguesRead, hiddenRead, promotions] = await Promise.all([
+    db
+      .from('leagues')
+      .select('id, name, slug, setup_completed_at, logo_url, current_season')
+      .eq('organization_id', organization.id)
+      .order('name'),
+    db.from('organization_home_hidden_leagues').select('league_id').eq('organization_id', organization.id),
+    loadOrganizationPromotions(db, organization, now),
+  ]);
+  const leagueReadError = leaguesRead.error ?? hiddenRead.error;
+  if (leagueReadError) {
+    console.error(`[organization-home] league read failed organization=${organization.id}: ${leagueReadError.message}`);
+  }
+  const hiddenIds = new Set(((hiddenRead.data ?? []) as Array<{ league_id: string }>).map((row) => row.league_id));
+  const leagues = leagueReadError ? [] : visibleHomeLeagues((leaguesRead.data ?? []) as OrganizationLeagueRow[], hiddenIds);
+
+  return {
+    organization: {
+      id: organization.id,
+      name: organization.name,
+      slug: organization.slug,
+      logoUrl: organization.logo_url,
+      stateCode: organization.state_code,
+    },
+    leagues,
+    ...promotions,
+  };
+}
+
+export function getOrganizationHomeData(slug: string): Promise<OrganizationHomeData | null> {
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  return loadOrganizationHomeData(db, slug, new Date());
+}
+
+/** The name for the page title, or null when there is no page (unknown or automatic). */
+export async function getOrganizationMeta(slug: string): Promise<{ name: string } | null> {
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const { data, error } = await db.from('organizations').select('name, auto_created').eq('slug', slug).maybeSingle();
+  if (error) {
+    console.error(`[organization-home] meta lookup failed slug=${slug}: ${error.message}`);
+    return null;
+  }
+  const organization = data as { name: string; auto_created: boolean | null } | null;
+  if (!organization || organization.auto_created === true) return null;
+  return { name: organization.name };
+}

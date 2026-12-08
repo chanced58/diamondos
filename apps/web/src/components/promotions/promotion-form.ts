@@ -1,3 +1,10 @@
+import type { SaveLeagueAnnouncementInput, SaveLeagueSponsorAdInput } from '@baseball/shared';
+
+/** An announcement form's fields; the manager adds the owner's id. */
+export type AnnouncementFields = Omit<SaveLeagueAnnouncementInput, 'leagueId'> & { showOnLeagueHomes?: boolean };
+/** A sponsor ad form's fields; the manager adds the owner's id. */
+export type SponsorAdFields = Omit<SaveLeagueSponsorAdInput, 'leagueId'> & { showOnLeagueHomes?: boolean };
+
 /**
  * The zone a promotion form saves its dates in: the zone they were entered in
  * while they are untouched (so editing from elsewhere never shifts a sponsor's

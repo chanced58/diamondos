@@ -31,7 +31,7 @@ describe('loadOrganizationOverview', () => {
           { id: 's1', user_id: ACTOR, joined_at: '2026-01-01' },
         ],
       }),
-      'organizations.select': { data: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball', logo_url: null, state_code: 'CA' } },
+      'organizations.select': { data: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball', logo_url: null, state_code: 'CA', auto_created: false } },
       'leagues.select': {
         data: [
           { id: LEAGUE_ID, name: 'Adult A', slug: 'adult-a', league_type: 'adult', current_season: '2026', setup_completed_at: '2026-01-01', schedules_games: true },
@@ -50,7 +50,7 @@ describe('loadOrganizationOverview', () => {
     expect(await loadOrganizationOverview(db, ACTOR, { organizationId: ORG_ID })).toEqual({
       ok: true,
       data: {
-        organization: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball', logoUrl: null, stateCode: 'CA' },
+        organization: { id: ORG_ID, name: 'Valley Baseball', slug: 'valley-baseball', logoUrl: null, stateCode: 'CA', autoCreated: false },
         leagues: [
           { id: LEAGUE_ID, name: 'Adult A', slug: 'adult-a', leagueType: 'adult', currentSeason: '2026', setupCompleted: true, schedulesGames: true, teamCount: 2 },
           { id: 'l2', name: 'Adult B', slug: 'adult-b', leagueType: null, currentSeason: null, setupCompleted: false, schedulesGames: false, teamCount: 0 },

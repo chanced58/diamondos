@@ -3224,6 +3224,154 @@ export type Database = {
           },
         ]
       }
+      organization_announcements: {
+        Row: {
+          body: string
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          image_path: string | null
+          link_url: string | null
+          organization_id: string
+          show_on_league_homes: boolean
+          sort_order: number
+          time_zone: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string | null
+          link_url?: string | null
+          organization_id: string
+          show_on_league_homes?: boolean
+          sort_order?: number
+          time_zone: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string | null
+          link_url?: string | null
+          organization_id?: string
+          show_on_league_homes?: boolean
+          sort_order?: number
+          time_zone?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_announcements_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organization_home_hidden_leagues: {
+        Row: {
+          created_at: string
+          hidden_by: string | null
+          league_id: string
+          organization_id: string
+        }
+        Insert: {
+          created_at?: string
+          hidden_by?: string | null
+          league_id: string
+          organization_id: string
+        }
+        Update: {
+          created_at?: string
+          hidden_by?: string | null
+          league_id?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_home_hidden_leagues_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: true
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "organization_home_hidden_leagues_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organization_sponsor_ads: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          image_path: string
+          link_url: string | null
+          organization_id: string
+          show_on_league_homes: boolean
+          sort_order: number
+          sponsor_name: string
+          starts_at: string | null
+          time_zone: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path: string
+          link_url?: string | null
+          organization_id: string
+          show_on_league_homes?: boolean
+          sort_order?: number
+          sponsor_name: string
+          starts_at?: string | null
+          time_zone: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string
+          link_url?: string | null
+          organization_id?: string
+          show_on_league_homes?: boolean
+          sort_order?: number
+          sponsor_name?: string
+          starts_at?: string | null
+          time_zone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_sponsor_ads_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_staff: {
         Row: {
           id: string
@@ -3258,6 +3406,7 @@ export type Database = {
       }
       organizations: {
         Row: {
+          announcements_display: string
           auto_created: boolean
           created_at: string
           created_by: string
@@ -3265,10 +3414,12 @@ export type Database = {
           logo_url: string | null
           name: string
           slug: string
+          sponsor_ads_display: string
           state_code: string | null
           updated_at: string
         }
         Insert: {
+          announcements_display?: string
           auto_created?: boolean
           created_at?: string
           created_by: string
@@ -3276,10 +3427,12 @@ export type Database = {
           logo_url?: string | null
           name: string
           slug: string
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
         }
         Update: {
+          announcements_display?: string
           auto_created?: boolean
           created_at?: string
           created_by?: string
@@ -3287,6 +3440,7 @@ export type Database = {
           logo_url?: string | null
           name?: string
           slug?: string
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
         }
@@ -6135,6 +6289,25 @@ export type Database = {
       }
     },
     Functions: {
+      insert_organization_promotion: {
+        Args: {
+          p_actor: string
+          p_fields: Json
+          p_kind: string
+          p_max: number
+          p_organization_id: string
+        }
+        Returns: string
+      }
+      set_organization_home_league_hidden: {
+        Args: {
+          p_actor: string
+          p_hidden: boolean
+          p_league_id: string
+          p_organization_id: string
+        }
+        Returns: boolean
+      }
       tournament_lineup_state_before_event: {
         Args: {
           p_before_sequence: number
@@ -6653,6 +6826,15 @@ export type Database = {
       move_league_to_organization: {
         Args: { p_league_id: string; p_organization_id?: string }
         Returns: string
+      }
+      move_organization_promotion: {
+        Args: {
+          p_direction: string
+          p_id: string
+          p_kind: string
+          p_organization_id: string
+        }
+        Returns: boolean
       }
       player_documents_path_uuid: {
         Args: { p_name: string; p_segment: number }

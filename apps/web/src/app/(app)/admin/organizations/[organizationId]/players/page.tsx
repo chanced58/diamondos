@@ -77,7 +77,7 @@ export default async function PlatformAdminOrganizationPlayersPage({
       />
       <h1 className="text-2xl font-bold text-gray-900 mb-6">{organization.name}</h1>
 
-      <OrganizationTabs organizationId={organization.id} active="players" />
+      <OrganizationTabs organizationId={organization.id} active="players" autoCreated={organization.autoCreated} />
 
       <PlayersFilters
         key={`${filters.league}|${filters.status}|${filters.q}`}

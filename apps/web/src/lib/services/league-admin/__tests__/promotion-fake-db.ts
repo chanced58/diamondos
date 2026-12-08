@@ -17,7 +17,7 @@ export interface FakeDb {
 
 export function promotionFakeDb(
   tables: Record<string, Row[]>,
-  options: { failTable?: string; failRemove?: boolean; rpcResult?: { data: unknown; error: { message: string } | null } } = {},
+  options: { failTable?: string; failRemove?: boolean; rpcResult?: { data: unknown; error: { message: string; hint?: string } | null } } = {},
 ): FakeDb {
   const removed: string[][] = [];
   const rpcCalls: Array<[string, Record<string, unknown>]> = [];

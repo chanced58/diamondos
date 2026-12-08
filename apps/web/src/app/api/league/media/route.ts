@@ -5,18 +5,27 @@ import { LEAGUE_MEDIA_MAX_BYTES, LEAGUE_MEDIA_TYPES, PROMOTION_KINDS } from '@ba
 import { createServerClient } from '@/lib/supabase/server';
 import { serviceResponse } from '@/lib/api/service-response';
 import { LEAGUE_MEDIA_BUCKET, leagueMediaPublicUrl } from '@/lib/league-home/promotions';
-import { authorizePromotionWrite, mediaFolder } from '@/lib/services/league-admin/league-promotions';
+import { authorizePromotionWrite } from '@/lib/services/league-admin/league-promotions';
+import { authorizeOrganizationPromotionWrite } from '@/lib/services/organizations/organization-promotions';
+import { mediaPrefix, promotionErrorArea, type PromotionOwner } from '@/lib/services/promotions/owner';
 import { reportError } from '@/lib/errors/report-error';
 
 /**
- * POST /api/league/media — uploads a photo for a league announcement or
- * sponsor ad to the league-media bucket. Multipart: "file", "leagueId", "kind"
- * (announcements | sponsorAds). League admins and platform admins, on a plan
- * with league management. The photo gets a fresh name, so a replaced photo is
+ * POST /api/league/media — uploads a photo for a league's or an
+ * organization's announcement or sponsor ad to the league-media bucket.
+ * Multipart: "file", exactly one of "leagueId" or "organizationId", and "kind"
+ * (announcements | sponsorAds). League admins (organization admins for an
+ * organization) and platform admins, on a plan with league management. The photo gets a fresh name, so a replaced photo is
  * never served from a cache; the save then sends the returned path.
  */
 
-const fieldsSchema = z.object({ leagueId: z.string().uuid(), kind: z.enum(PROMOTION_KINDS) });
+const fieldsSchema = z
+  .object({
+    leagueId: z.string().uuid().optional(),
+    organizationId: z.string().uuid().optional(),
+    kind: z.enum(PROMOTION_KINDS),
+  })
+  .refine((fields) => Boolean(fields.leagueId) !== Boolean(fields.organizationId));
 
 const EXTENSION_BY_TYPE: Record<MediaType, string> = {
   'image/png': 'png',
@@ -64,7 +73,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json({ error: 'Send the photo as a form upload.' }, { status: 400 });
   }
-  const fields = fieldsSchema.safeParse({ leagueId: formData.get('leagueId'), kind: formData.get('kind') });
+  const fields = fieldsSchema.safeParse({
+    leagueId: formData.get('leagueId') ?? undefined,
+    organizationId: formData.get('organizationId') ?? undefined,
+    kind: formData.get('kind'),
+  });
   if (!fields.success) return NextResponse.json({ error: 'Invalid league or kind.' }, { status: 400 });
   const file = formData.get('file');
   if (!(file instanceof Blob)) return NextResponse.json({ error: 'No photo provided.' }, { status: 400 });
@@ -73,15 +86,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const type = sniffMediaType(bytes);
   if (!type) return NextResponse.json({ error: 'Use a PNG, JPEG or WebP photo.' }, { status: 400 });
 
-  const { leagueId, kind } = fields.data;
+  const { leagueId, organizationId, kind } = fields.data;
+  const owner: PromotionOwner = leagueId ? { kind: 'league', id: leagueId } : { kind: 'organization', id: organizationId! };
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-  const access = await authorizePromotionWrite(db, user.id, leagueId);
+  const access =
+    owner.kind === 'league'
+      ? await authorizePromotionWrite(db, user.id, owner.id)
+      : await authorizeOrganizationPromotionWrite(db, user.id, owner.id);
   if (!access.ok) return serviceResponse(access);
 
-  const path = `${leagueId}/${mediaFolder(kind)}/${crypto.randomUUID()}.${EXTENSION_BY_TYPE[type]}`;
+  const path = `${mediaPrefix(owner, kind)}${crypto.randomUUID()}.${EXTENSION_BY_TYPE[type]}`;
   const { error } = await db.storage.from(LEAGUE_MEDIA_BUCKET).upload(path, bytes, { contentType: type, upsert: false });
   if (error) {
-    reportError('league.promotions', error, { userId: user.id, details: { leagueId, kind, step: 'upload' } });
+    const ownerDetail = owner.kind === 'league' ? { leagueId: owner.id } : { organizationId: owner.id };
+    reportError(promotionErrorArea(owner), error, { userId: user.id, details: { ...ownerDetail, kind, step: 'upload' } });
     return NextResponse.json({ error: 'Upload failed. Please try again.' }, { status: 500 });
   }
 

@@ -3,6 +3,7 @@
 import { useState, type JSX } from 'react';
 import NextImage from 'next/image';
 import type { PromotionKind } from '@baseball/shared';
+import type { PromotionOwner } from '@/lib/services/promotions/owner';
 
 export interface PromotionPhoto {
   path: string;
@@ -14,7 +15,7 @@ export interface PromotionPhoto {
  * the returned path. The preview shows the photo whole, never cropped.
  */
 export function PromotionPhotoInput({
-  leagueId,
+  owner,
   kind,
   value,
   onChange,
@@ -22,7 +23,7 @@ export function PromotionPhotoInput({
   optional,
   onUploadingChange,
 }: {
-  leagueId: string;
+  owner: PromotionOwner;
   kind: PromotionKind;
   value: PromotionPhoto | null;
   onChange: (photo: PromotionPhoto | null) => void;
@@ -42,7 +43,7 @@ export function PromotionPhotoInput({
     try {
       const form = new FormData();
       form.append('file', file);
-      form.append('leagueId', leagueId);
+      form.append(owner.kind === 'league' ? 'leagueId' : 'organizationId', owner.id);
       form.append('kind', kind);
       const response = await fetch('/api/league/media', { method: 'POST', body: form });
       const body = (await response.json().catch(() => ({}))) as { path?: string; publicUrl?: string; error?: string };
@@ -52,7 +53,7 @@ export function PromotionPhotoInput({
       }
       onChange({ path: body.path, url: body.publicUrl });
     } catch (err) {
-      console.error('[league-promotions] photo upload request failed:', err);
+      console.error('[promotions] photo upload request failed:', err);
       setError('Upload failed. Please try again.');
     } finally {
       setUploading(false);

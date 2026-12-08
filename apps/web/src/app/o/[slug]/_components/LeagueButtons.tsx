@@ -1,0 +1,37 @@
+import type { JSX } from 'react';
+import NextImage from 'next/image';
+import type { OrganizationHomeLeague } from '@/lib/organization-home/leagues';
+
+/** A button per league the organization home shows, to the league's own home page. */
+export function LeagueButtons({ leagues }: { leagues: OrganizationHomeLeague[] }): JSX.Element {
+  if (leagues.length === 0) {
+    return <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-app-fg-muted">No leagues to show yet.</p>;
+  }
+  return (
+    <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      {leagues.map((league) => (
+        <li key={league.id}>
+          <a
+            href={`/l/${league.slug}`}
+            className="flex h-full items-center gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-gray-300 hover:shadow"
+          >
+            {league.logoUrl ? (
+              <NextImage
+                width={40}
+                height={40}
+                unoptimized
+                src={league.logoUrl}
+                alt=""
+                className="logo-chip h-10 w-10 shrink-0 rounded-full object-cover"
+              />
+            ) : null}
+            <span className="min-w-0">
+              <span className="block font-semibold text-app-fg">{league.name}</span>
+              {league.currentSeason ? <span className="block text-sm text-app-fg-muted">{league.currentSeason}</span> : null}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}

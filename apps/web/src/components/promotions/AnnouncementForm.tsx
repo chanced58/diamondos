@@ -2,24 +2,31 @@
 
 import { useState, type JSX } from 'react';
 import { promotionDatesForForm } from '@baseball/shared';
-import type { AdminAnnouncement } from '@/lib/services/league-admin/league-promotions';
-import { saveLeagueAnnouncementAction } from './actions';
+import type { AdminAnnouncement } from '@/lib/services/promotions/promotion-core';
+import type { PromotionOwner } from '@/lib/services/promotions/owner';
+import type { AnnouncementFields } from './promotion-form';
 import { PromotionPhotoInput, type PromotionPhoto } from './PromotionPhotoInput';
 import { INPUT_CLASS, LABEL_CLASS, dateOrNull, formTimeZone } from './promotion-form';
 
 /** Add or edit an announcement: title, message, optional photo, link and end date. */
 export function AnnouncementForm({
-  leagueId,
+  owner,
   item,
+  onSave,
   onSaved,
   onCancel,
 }: {
-  leagueId: string;
+  owner: PromotionOwner;
+  /** Saves the form's fields for the owner; answers an error message or null. */
+  onSave: (fields: AnnouncementFields) => Promise<string | null>;
   item: AdminAnnouncement | null;
   onSaved: () => void;
   onCancel: () => void;
 }): JSX.Element {
-  const initialDates = item ? promotionDatesForForm({ startsAt: null, endsAt: item.endsAt, timeZone: item.timeZone }) : null;
+  // The row as the form opened it: a refresh while editing must not move the
+  // stale-edit check to a newer version or change which dates count as untouched.
+  const [opened] = useState(item ? { id: item.id, updatedAt: item.updatedAt, timeZone: item.timeZone } : null);
+  const [initialDates] = useState(() => (item ? promotionDatesForForm({ startsAt: null, endsAt: item.endsAt, timeZone: item.timeZone }) : null));
   const [title, setTitle] = useState(item?.title ?? '');
   const [body, setBody] = useState(item?.body ?? '');
   const [linkUrl, setLinkUrl] = useState(item?.linkUrl ?? '');
@@ -27,6 +34,7 @@ export function AnnouncementForm({
   const [photo, setPhoto] = useState<PromotionPhoto | null>(
     item?.imagePath && item.imageUrl ? { path: item.imagePath, url: item.imageUrl } : null,
   );
+  const [showOnLeagueHomes, setShowOnLeagueHomes] = useState(item?.showOnLeagueHomes === true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,15 +46,15 @@ export function AnnouncementForm({
     setError(null);
     const dates = { startsOn: null, endsOn: dateOrNull(endsOn) };
     try {
-      const message = await saveLeagueAnnouncementAction({
-        leagueId,
-        ...(item ? { id: item.id, expectedUpdatedAt: item.updatedAt } : {}),
+      const message = await onSave({
+        ...(opened ? { id: opened.id, expectedUpdatedAt: opened.updatedAt } : {}),
         title,
         body,
         imagePath: photo?.path ?? null,
         linkUrl: linkUrl.trim() === '' ? null : linkUrl,
         endsOn: dates.endsOn,
-        timeZone: formTimeZone(initialDates, dates, item?.timeZone ?? null),
+        timeZone: formTimeZone(initialDates, dates, opened?.timeZone ?? null),
+        ...(owner.kind === 'organization' ? { showOnLeagueHomes } : {}),
       });
       if (message) {
         setError(message);
@@ -54,7 +62,7 @@ export function AnnouncementForm({
       }
       onSaved();
     } catch (err) {
-      console.error('[league-promotions] save announcement request failed:', err);
+      console.error('[promotions] save announcement request failed:', err);
       setError('Could not save. Try again.');
     } finally {
       setSaving(false);
@@ -71,7 +79,7 @@ export function AnnouncementForm({
         <span className={LABEL_CLASS}>Message</span>
         <textarea className={INPUT_CLASS} rows={4} value={body} maxLength={2000} onChange={(e) => setBody(e.target.value)} />
       </label>
-      <PromotionPhotoInput leagueId={leagueId} kind="announcements" value={photo} onChange={setPhoto} disabled={saving} onUploadingChange={setUploading} optional />
+      <PromotionPhotoInput owner={owner} kind="announcements" value={photo} onChange={setPhoto} disabled={saving} onUploadingChange={setUploading} optional />
       <label className="block text-sm">
         <span className={LABEL_CLASS}>Link (optional)</span>
         <input
@@ -87,6 +95,12 @@ export function AnnouncementForm({
         <input className={INPUT_CLASS} type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
         <span className="mt-1 block text-xs text-gray-500">Shown through the end of this day. Leave empty to keep it up until you delete it.</span>
       </label>
+      {owner.kind === 'organization' ? (
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          <input type="checkbox" checked={showOnLeagueHomes} onChange={(e) => setShowOnLeagueHomes(e.target.checked)} />
+          Also show on league home pages
+        </label>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-red-700">
           {error}

@@ -56,8 +56,8 @@ const EDIT_VERSION_MESSAGE = 'Reload the page and try the edit again.';
 
 export const leaguePromotionsInputSchema = z.object({ leagueId: leagueIdSchema });
 
-export const saveLeagueAnnouncementInputSchema = z.object({
-  leagueId: leagueIdSchema,
+/** Fields of an announcement, whoever owns it (a league or an organization). */
+const announcementFields = {
   id: z.string().uuid().optional(),
   title: z.string().trim().min(1, 'Give the announcement a title.').max(120, 'Titles can be at most 120 characters.'),
   body: z.string().trim().max(2000, 'Messages can be at most 2000 characters.').default(''),
@@ -66,26 +66,35 @@ export const saveLeagueAnnouncementInputSchema = z.object({
   endsOn: dateSchema,
   timeZone: timeZoneSchema,
   expectedUpdatedAt: expectedUpdatedAtSchema,
-}).refine((item) => !item.id || Boolean(item.expectedUpdatedAt), { message: EDIT_VERSION_MESSAGE, path: ['expectedUpdatedAt'] });
+};
+
+/** Fields of a sponsor ad, whoever owns it. */
+const sponsorAdFields = {
+  id: z.string().uuid().optional(),
+  sponsorName: z.string().trim().min(1, "Enter the sponsor's name.").max(80, 'Sponsor names can be at most 80 characters.'),
+  imagePath: z.string().min(1, 'Add a photo for the ad.').max(512),
+  linkUrl: linkUrlSchema,
+  startsOn: dateSchema,
+  endsOn: dateSchema,
+  timeZone: timeZoneSchema,
+  expectedUpdatedAt: expectedUpdatedAtSchema,
+};
+
+const editHasVersion = (item: { id?: string; expectedUpdatedAt?: string }) => !item.id || Boolean(item.expectedUpdatedAt);
+const EDIT_VERSION_REFINEMENT = { message: EDIT_VERSION_MESSAGE, path: ['expectedUpdatedAt'] };
+const adEndsAfterStart = (ad: { startsOn: string | null; endsOn: string | null }) =>
+  !ad.startsOn || !ad.endsOn || ad.endsOn >= ad.startsOn;
+const AD_DATES_REFINEMENT = { message: "The end date can't be before the start date.", path: ['endsOn'] };
+
+export const saveLeagueAnnouncementInputSchema = z
+  .object({ leagueId: leagueIdSchema, ...announcementFields })
+  .refine(editHasVersion, EDIT_VERSION_REFINEMENT);
 export type SaveLeagueAnnouncementInput = z.input<typeof saveLeagueAnnouncementInputSchema>;
 
 export const saveLeagueSponsorAdInputSchema = z
-  .object({
-    leagueId: leagueIdSchema,
-    id: z.string().uuid().optional(),
-    sponsorName: z.string().trim().min(1, "Enter the sponsor's name.").max(80, 'Sponsor names can be at most 80 characters.'),
-    imagePath: z.string().min(1, 'Add a photo for the ad.').max(512),
-    linkUrl: linkUrlSchema,
-    startsOn: dateSchema,
-    endsOn: dateSchema,
-    timeZone: timeZoneSchema,
-    expectedUpdatedAt: expectedUpdatedAtSchema,
-  })
-  .refine((ad) => !ad.startsOn || !ad.endsOn || ad.endsOn >= ad.startsOn, {
-    message: "The end date can't be before the start date.",
-    path: ['endsOn'],
-  })
-  .refine((ad) => !ad.id || Boolean(ad.expectedUpdatedAt), { message: EDIT_VERSION_MESSAGE, path: ['expectedUpdatedAt'] });
+  .object({ leagueId: leagueIdSchema, ...sponsorAdFields })
+  .refine(adEndsAfterStart, AD_DATES_REFINEMENT)
+  .refine(editHasVersion, EDIT_VERSION_REFINEMENT);
 export type SaveLeagueSponsorAdInput = z.input<typeof saveLeagueSponsorAdInputSchema>;
 
 export const leaguePromotionItemInputSchema = z.object({ leagueId: leagueIdSchema, id: z.string().uuid() });
@@ -98,6 +107,44 @@ export const moveLeaguePromotionInputSchema = z.object({
 
 export const setLeaguePromotionDisplayInputSchema = z.object({
   leagueId: leagueIdSchema,
+  kind: z.enum(PROMOTION_KINDS),
+  display: z.enum(PROMOTION_DISPLAYS),
+});
+
+/*
+ * Organization announcements and sponsor ads: the organization home page
+ * (/o/:slug), and, when showOnLeagueHomes, every league home of the
+ * organization too. See OrganizationHome in CLAUDE.md.
+ */
+export const MAX_ORGANIZATION_ANNOUNCEMENTS = 20;
+export const MAX_ORGANIZATION_SPONSOR_ADS = 30;
+
+const organizationIdSchema = z.string().uuid();
+const showOnLeagueHomesSchema = z.boolean().default(false);
+
+export const organizationPromotionsInputSchema = z.object({ organizationId: organizationIdSchema });
+
+export const saveOrganizationAnnouncementInputSchema = z
+  .object({ organizationId: organizationIdSchema, ...announcementFields, showOnLeagueHomes: showOnLeagueHomesSchema })
+  .refine(editHasVersion, EDIT_VERSION_REFINEMENT);
+export type SaveOrganizationAnnouncementInput = z.input<typeof saveOrganizationAnnouncementInputSchema>;
+
+export const saveOrganizationSponsorAdInputSchema = z
+  .object({ organizationId: organizationIdSchema, ...sponsorAdFields, showOnLeagueHomes: showOnLeagueHomesSchema })
+  .refine(adEndsAfterStart, AD_DATES_REFINEMENT)
+  .refine(editHasVersion, EDIT_VERSION_REFINEMENT);
+export type SaveOrganizationSponsorAdInput = z.input<typeof saveOrganizationSponsorAdInputSchema>;
+
+export const organizationPromotionItemInputSchema = z.object({ organizationId: organizationIdSchema, id: z.string().uuid() });
+
+export const moveOrganizationPromotionInputSchema = z.object({
+  organizationId: organizationIdSchema,
+  id: z.string().uuid(),
+  direction: z.enum(['up', 'down']),
+});
+
+export const setOrganizationPromotionDisplayInputSchema = z.object({
+  organizationId: organizationIdSchema,
   kind: z.enum(PROMOTION_KINDS),
   display: z.enum(PROMOTION_DISPLAYS),
 });
