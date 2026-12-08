@@ -251,8 +251,20 @@ describe('listHistoricalLeaguePlayers', () => {
       ],
     });
     expect(calls.find((c) => c.table === 'historical_player_game_stats')?.filters).toMatchObject({ league_id: LEAGUE });
-    expect(calls.find((c) => c.table === 'league_players')?.filters).toMatchObject({ league_id: LEAGUE });
+    // Registered in any league, this one or another, leaves a player out.
+    const registeredRead = calls.find((c) => c.table === 'league_players');
+    expect(registeredRead?.filters).not.toHaveProperty('league_id');
+    expect(registeredRead?.filters.player_id).toEqual(expect.arrayContaining([P, X, OLD]));
     expect(calls.find((c) => c.table === 'player_team_memberships')?.filters).toMatchObject({ is_active: true });
+  });
+
+  it('should leave out a player registered in another league', async () => {
+    const { db } = withRpc({
+      ...results('league_admin'),
+      'league_players.select': { data: [{ player_id: X }, { player_id: OLD }] },
+    });
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data.map((p) => p.playerId)).toEqual([P]);
   });
 
   it('should fall back to the source team label when the team is gone', async () => {
@@ -332,6 +344,7 @@ describe('registerHistoricalLeaguePlayer', () => {
     ['ALREADY_ON_TEAM', 'conflict', 'That player is already on a team.'],
     ['NOT_IN_LEAGUE_HISTORY', 'not_found', 'That player isn’t in this league’s history.'],
     ['MERGED_INTO_PLAYER', 'conflict', 'That player was combined into another player in this league.'],
+    ['REGISTERED_IN_OTHER_LEAGUE', 'conflict', 'That player is registered in another league.'],
   ])('should map %s to %s', async (message, code, error) => {
     const { db } = withRpc({ 'league_staff.select': staff('league_admin') }, { error: { message } });
     expect(await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({ ok: false, code, error });

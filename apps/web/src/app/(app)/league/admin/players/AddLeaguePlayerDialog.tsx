@@ -52,9 +52,13 @@ export function AddLeaguePlayerDialog({
     [historyPlayers, historySearch],
   );
 
+  // The player-specific fields start over with each pick, so one record's
+  // date of birth or position is never sent for another.
   function pick(player: HistoricalLeaguePlayer | null) {
     setPicked(player);
     setJersey(player?.jerseyNumber != null ? String(player.jerseyNumber) : '');
+    setDob('');
+    setPosition('');
     setErr(null);
   }
 

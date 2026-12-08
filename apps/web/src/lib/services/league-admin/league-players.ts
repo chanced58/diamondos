@@ -70,6 +70,8 @@ function rpcFailure<T>(action: string, leagueId: string, actorUserId: string, er
       return serviceError('not_found', 'That player isn’t in this league’s history.');
     case 'MERGED_INTO_PLAYER':
       return serviceError('conflict', 'That player was combined into another player in this league.');
+    case 'REGISTERED_IN_OTHER_LEAGUE':
+      return serviceError('conflict', 'That player is registered in another league.');
   }
   if (error.code === UNIQUE_VIOLATION) {
     return serviceError('conflict', 'That jersey number is already taken on the team. Pick another or leave it blank.');
@@ -405,10 +407,13 @@ export async function listHistoricalLeaguePlayers(
     }
     if (linesByPlayer.size === 0) return serviceOk([]);
 
-    const registered = await readAllPages<{ player_id: string }>((from, to) =>
-      db.from('league_players').select('player_id').eq('league_id', leagueId).order('player_id').range(from, to),
+    // Registered in any league leaves a player out: this league has them already,
+    // and another league manages the shared record (its jersey, team and details).
+    const registered = await readInChunks<{ player_id: string }>(Array.from(linesByPlayer.keys()), (chunk) =>
+      db.from('league_players').select('player_id').in('player_id', chunk),
     );
     for (const row of registered) linesByPlayer.delete(row.player_id);
+    if (linesByPlayer.size === 0) return serviceOk([]);
 
     // A record combined into another player for all seasons is that player now.
     const combined = await readAllPages<{ source_player_id: string; seasons: string[] | null }>((from, to) =>

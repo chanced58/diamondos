@@ -65,7 +65,9 @@ service role only (as `20261021045944` did for the others). Under a lock on the
 player row it checks: actor is league admin (`FORBIDDEN`); player is in this
 league's imported stats (`NOT_IN_LEAGUE_HISTORY`); not guest-only; not already
 combined into another player for all seasons (`MERGED_INTO_PLAYER`, review fix; the
-list leaves those out too); not registered (`ALREADY_IN_LEAGUE`); no active membership (`ALREADY_ON_TEAM`); team,
+list leaves those out too); not registered (`ALREADY_IN_LEAGUE`); not registered in another league
+(`REGISTERED_IN_OTHER_LEAGUE`, PR review fix in `20261216000001`: the `players` row is
+shared, and the list leaves those out too); no active membership (`ALREADY_ON_TEAM`); team,
 when given, is an active member (`TEAM_NOT_IN_LEAGUE`). It then sets
 `is_active = true`, the given jersey (null = none: the form shows the record's, so
 clearing it means no number — review fix), the given DOB/position (nulls keep the

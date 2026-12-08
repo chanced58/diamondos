@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(19);
+SELECT plan(21);
 
 -- Users: 1 league admin, 2 league manager.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -26,14 +26,16 @@ INSERT INTO public.league_members (league_id, team_id) VALUES
   ('e2000000-0000-4000-8000-000000000002', 'e3000000-0000-4000-8000-000000000002');
 
 -- P and S: imported former players (inactive, no team). G: guest-only with a stat row.
--- Q: no stat row. R: imported but on an active roster.
+-- Q: no stat row. R: imported but on an active roster. M: combined into R.
+-- T: imported here and registered as a free agent in another league.
 INSERT INTO public.players (id, team_id, first_name, last_name, jersey_number, primary_position, is_active, is_guest_only) VALUES
   ('e4000000-0000-4000-8000-000000000001', NULL, 'Pat', 'Imported', 4, NULL, false, false),
   ('e4000000-0000-4000-8000-000000000002', NULL, 'Gus', 'Guest', NULL, NULL, true, true),
   ('e4000000-0000-4000-8000-000000000003', NULL, 'Quinn', 'Nobody', NULL, NULL, true, false),
   ('e4000000-0000-4000-8000-000000000004', 'e3000000-0000-4000-8000-000000000001', 'Rosa', 'Roster', 8, NULL, true, false),
   ('e4000000-0000-4000-8000-000000000005', NULL, 'Sam', 'Spare', 21, 'catcher', false, false),
-  ('e4000000-0000-4000-8000-000000000006', NULL, 'Mo', 'Merged', NULL, NULL, false, false);
+  ('e4000000-0000-4000-8000-000000000006', NULL, 'Mo', 'Merged', NULL, NULL, false, false),
+  ('e4000000-0000-4000-8000-000000000007', NULL, 'Tia', 'Traveler', 5, NULL, true, false);
 INSERT INTO public.player_team_memberships (player_id, team_id, jersey_number, is_active) VALUES
   ('e4000000-0000-4000-8000-000000000004', 'e3000000-0000-4000-8000-000000000001', 8, true);
 
@@ -51,7 +53,10 @@ SELECT 'e6000000-0000-4000-8000-000000000001', 'e2000000-0000-4000-8000-00000000
 FROM public.players
 WHERE id IN ('e4000000-0000-4000-8000-000000000001', 'e4000000-0000-4000-8000-000000000002',
              'e4000000-0000-4000-8000-000000000004', 'e4000000-0000-4000-8000-000000000005',
-             'e4000000-0000-4000-8000-000000000006');
+             'e4000000-0000-4000-8000-000000000006', 'e4000000-0000-4000-8000-000000000007');
+
+INSERT INTO public.league_players (league_id, player_id)
+VALUES ('e2000000-0000-4000-8000-000000000002', 'e4000000-0000-4000-8000-000000000007');
 
 -- M was combined into R for every season.
 INSERT INTO public.league_player_merges (league_id, source_player_id, target_player_id, seasons, created_by)
@@ -89,6 +94,17 @@ SELECT throws_ok(
   $$ SELECT public.fn_register_historical_league_player('e2000000-0000-4000-8000-000000000001',
        'e4000000-0000-4000-8000-000000000006', NULL, NULL, NULL, NULL, 'e1000000-0000-4000-8000-000000000001') $$,
   'P0001', 'MERGED_INTO_PLAYER', 'a record combined into another player for all seasons is refused');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_register_historical_league_player('e2000000-0000-4000-8000-000000000001',
+       'e4000000-0000-4000-8000-000000000007', '2009-01-01', 30::smallint, NULL, NULL,
+       'e1000000-0000-4000-8000-000000000001') $$,
+  'P0001', 'REGISTERED_IN_OTHER_LEAGUE', 'a player registered in another league is refused');
+
+SELECT results_eq(
+  $$ SELECT jersey_number::int, date_of_birth FROM public.players WHERE id = 'e4000000-0000-4000-8000-000000000007' $$,
+  $$ VALUES (5, NULL::date) $$,
+  'the other league''s player record is left as it was');
 
 -- ── Registering on a team ───────────────────────────────────────────────────
 SELECT results_eq(
