@@ -6,11 +6,12 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getLeagueAccess } from '@/lib/league-access';
 import {
   updateLeaguePlayerSchema,
-  type CreateLeaguePlayerInput, type TransferPlayerInput,
+  type CreateLeaguePlayerInput, type RegisterHistoricalLeaguePlayerInput, type TransferPlayerInput,
   type ReleasePlayerInput, type UpdateLeaguePlayerInput,
 } from '@baseball/shared';
 import {
   createLeaguePlayer as createLeaguePlayerService,
+  registerHistoricalLeaguePlayer as registerHistoricalLeaguePlayerService,
   releaseLeaguePlayer,
   transferLeaguePlayer,
 } from '@/lib/services/league-admin/league-players';
@@ -61,6 +62,17 @@ export async function createLeaguePlayer(
   const userId = await actorId();
   if (!userId) return NOT_AUTHENTICATED;
   const result = await createLeaguePlayerService(service(), userId, input);
+  if (result.ok) revalidatePath('/league/admin/players');
+  return toResult(result);
+}
+
+/** Adds a player from the league's imported history (League history tab, Add Player). */
+export async function registerHistoricalLeaguePlayer(
+  input: RegisterHistoricalLeaguePlayerInput,
+): Promise<Result<{ playerId: string }>> {
+  const userId = await actorId();
+  if (!userId) return NOT_AUTHENTICATED;
+  const result = await registerHistoricalLeaguePlayerService(service(), userId, input);
   if (result.ok) revalidatePath('/league/admin/players');
   return toResult(result);
 }

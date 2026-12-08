@@ -1,6 +1,8 @@
 import {
   createLeaguePlayer,
+  listHistoricalLeaguePlayers,
   loadLeaguePlayer,
+  registerHistoricalLeaguePlayer,
   loadLeaguePlayers,
   releaseLeaguePlayer,
   transferLeaguePlayer,
@@ -189,5 +191,167 @@ describe('league player writes', () => {
       code: 'failed',
       error: 'Something went wrong. Please try again.',
     });
+  });
+});
+
+describe('listHistoricalLeaguePlayers', () => {
+  const P = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const X = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const G = 'aaaaaaaa-0000-4000-8000-000000000003';
+  const R = 'aaaaaaaa-0000-4000-8000-000000000004';
+  const OLD = 'aaaaaaaa-0000-4000-8000-000000000005';
+  const row = (playerId: string, overrides: Record<string, unknown>) => ({
+    player_id: playerId,
+    season_year: 2025,
+    season_label: null,
+    game_date: null,
+    team_id: null,
+    opponent_team_id: null,
+    source_team_label: null,
+    jersey_number: null,
+    ...overrides,
+  });
+  const history = {
+    data: [
+      row(P, { season_year: 2024, season_label: 'Spring', team_id: TEAM, jersey_number: 3 }),
+      row(P, { season_year: 2025, game_date: '2025-05-01', team_id: OTHER_TEAM, jersey_number: 9 }),
+      row(P, { season_year: 2025, game_date: '2025-04-01', team_id: TEAM }),
+      row(X, { team_id: TEAM }),
+      row(G, { team_id: TEAM }),
+      row(R, { team_id: TEAM }),
+      row(OLD, { season_year: 2023, opponent_team_id: 'gone', source_team_label: 'Comets*' }),
+    ],
+  };
+  const players = {
+    data: [
+      { id: P, first_name: 'Pat', last_name: 'Imported', jersey_number: null, is_guest_only: false },
+      { id: G, first_name: 'Gus', last_name: 'Guest', jersey_number: null, is_guest_only: true },
+      { id: R, first_name: 'Rosa', last_name: 'Roster', jersey_number: 8, is_guest_only: false },
+      { id: OLD, first_name: 'Olga', last_name: 'Alder', jersey_number: 2, is_guest_only: false },
+    ],
+  };
+  const results = (role: string) => ({
+    'league_staff.select': staff(role),
+    'historical_player_game_stats.select': history,
+    'league_players.select': { data: [{ player_id: X }] },
+    'player_team_memberships.select': { data: [{ player_id: R }] },
+    'players.select': players,
+    'teams.select': { data: [{ id: TEAM, name: 'Hawks' }, { id: OTHER_TEAM, name: 'Eagles' }] },
+    'opponent_teams.select': { data: [] },
+  });
+
+  it('should list imported players not yet in the league, with their newest season’s team first', async () => {
+    const { db, calls } = withRpc(results('league_admin'));
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result).toEqual({
+      ok: true,
+      data: [
+        { playerId: OLD, firstName: 'Olga', lastName: 'Alder', jerseyNumber: 2, lastTeamName: 'Comets*', lastSeason: '2023', seasons: ['2023'] },
+        { playerId: P, firstName: 'Pat', lastName: 'Imported', jerseyNumber: 9, lastTeamName: 'Eagles', lastSeason: '2025', seasons: ['2025', 'Spring 2024'] },
+      ],
+    });
+    expect(calls.find((c) => c.table === 'historical_player_game_stats')?.filters).toMatchObject({ league_id: LEAGUE });
+    // Registered in any league, this one or another, leaves a player out.
+    const registeredRead = calls.find((c) => c.table === 'league_players');
+    expect(registeredRead?.filters).not.toHaveProperty('league_id');
+    expect(registeredRead?.filters.player_id).toEqual(expect.arrayContaining([P, X, OLD]));
+    expect(calls.find((c) => c.table === 'player_team_memberships')?.filters).toMatchObject({ is_active: true });
+  });
+
+  it('should leave out a player registered in another league', async () => {
+    const { db } = withRpc({
+      ...results('league_admin'),
+      'league_players.select': { data: [{ player_id: X }, { player_id: OLD }] },
+    });
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data.map((p) => p.playerId)).toEqual([P]);
+  });
+
+  it('should fall back to the source team label when the team is gone', async () => {
+    const { db } = withRpc(results('league_admin'));
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data.find((p) => p.playerId === OLD)?.lastTeamName).toBe('Comets*');
+  });
+
+  it('should take the last team from the latest season when two seasons share a year', async () => {
+    const { db } = withRpc({
+      ...results('league_admin'),
+      'historical_player_game_stats.select': {
+        data: [
+          row(P, { season_label: 'Fall', team_id: OTHER_TEAM }),
+          row(P, { season_label: 'Spring', team_id: TEAM }),
+          row(P, { season_label: 'Spring', game_date: '2025-05-01', team_id: TEAM }),
+        ],
+      },
+    });
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    const pat = result.ok ? result.data.find((p) => p.playerId === P) : undefined;
+    expect(pat).toMatchObject({ lastTeamName: 'Eagles', lastSeason: 'Fall 2025', seasons: ['Fall 2025', 'Spring 2025'] });
+  });
+
+  it('should leave out a player combined into another for all seasons', async () => {
+    const { db, calls } = withRpc({
+      ...results('league_admin'),
+      'league_player_merges.select': { data: [{ source_player_id: P, seasons: null }, { source_player_id: OLD, seasons: ['2023'] }] },
+    });
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data.map((p) => p.playerId)).toEqual([OLD]);
+    expect(calls.find((c) => c.table === 'league_player_merges')?.filters).toMatchObject({ league_id: LEAGUE });
+  });
+
+  it('should let league managers read the history list', async () => {
+    const { db } = withRpc(results('league_manager'));
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data).toHaveLength(2);
+  });
+
+  it('should return an empty list when the league has no imported players', async () => {
+    const { db, calls } = withRpc({ ...results('league_admin'), 'historical_player_game_stats.select': { data: [] } });
+    expect(await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE })).toEqual({ ok: true, data: [] });
+    expect(calls.some((c) => c.table === 'players')).toBe(false);
+  });
+
+  it('should hide the league from anyone who isn’t on its staff', async () => {
+    const { db } = withRpc({ 'league_staff.select': staff(null) });
+    expect(await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE })).toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('registerHistoricalLeaguePlayer', () => {
+  it('should register an imported player through fn_register_historical_league_player', async () => {
+    const { db, rpc } = withRpc({ 'league_staff.select': staff('league_admin') }, { data: { id: PLAYER } });
+    const result = await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, jerseyNumber: 12, teamId: TEAM });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER } });
+    expect(rpc).toHaveBeenCalledWith('fn_register_historical_league_player', {
+      p_league_id: LEAGUE,
+      p_player_id: PLAYER,
+      p_date_of_birth: null,
+      p_jersey_number: 12,
+      p_primary_position: null,
+      p_team_id: TEAM,
+      p_actor: 'u1',
+    });
+  });
+
+  it('should refuse league managers registering', async () => {
+    const { db, rpc } = withRpc({ 'league_staff.select': staff('league_manager') });
+    expect(await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toMatchObject({ code: 'forbidden' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ALREADY_IN_LEAGUE', 'conflict', 'That player is already in the league.'],
+    ['ALREADY_ON_TEAM', 'conflict', 'That player is already on a team.'],
+    ['NOT_IN_LEAGUE_HISTORY', 'not_found', 'That player isn’t in this league’s history.'],
+    ['MERGED_INTO_PLAYER', 'conflict', 'That player was combined into another player in this league.'],
+    ['REGISTERED_IN_OTHER_LEAGUE', 'conflict', 'That player is registered in another league.'],
+  ])('should map %s to %s', async (message, code, error) => {
+    const { db } = withRpc({ 'league_staff.select': staff('league_admin') }, { error: { message } });
+    expect(await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({ ok: false, code, error });
+  });
+
+  it('should report a taken jersey number as a conflict', async () => {
+    const { db } = withRpc({ 'league_staff.select': staff('league_admin') }, { error: { message: 'dup', code: '23505' } });
+    expect(await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, teamId: TEAM, jerseyNumber: 7 })).toMatchObject({ code: 'conflict' });
   });
 });

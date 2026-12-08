@@ -7,11 +7,15 @@ import {
   type LeaguePlayerRow,
 } from '@baseball/database';
 import {
+  compareSeasonNames,
   createLeaguePlayerSchema,
+  importedSeasonName,
   leagueAdminInputSchema,
   leagueAdminPlayerInputSchema,
+  registerHistoricalLeaguePlayerSchema,
   releasePlayerSchema,
   transferPlayerSchema,
+  type HistoricalLeaguePlayer,
   type LeagueAdminPlayer,
   type LeagueAdminTeam,
   type LeaguePlayerCreatedResponse,
@@ -58,6 +62,16 @@ function rpcFailure<T>(action: string, leagueId: string, actorUserId: string, er
       return serviceError('invalid', 'Pick a team.');
     case 'NOT_ON_TEAM':
       return serviceError('conflict', 'That player is already a free agent.');
+    case 'ALREADY_IN_LEAGUE':
+      return serviceError('conflict', 'That player is already in the league.');
+    case 'ALREADY_ON_TEAM':
+      return serviceError('conflict', 'That player is already on a team.');
+    case 'NOT_IN_LEAGUE_HISTORY':
+      return serviceError('not_found', 'That player isn’t in this league’s history.');
+    case 'MERGED_INTO_PLAYER':
+      return serviceError('conflict', 'That player was combined into another player in this league.');
+    case 'REGISTERED_IN_OTHER_LEAGUE':
+      return serviceError('conflict', 'That player is registered in another league.');
   }
   if (error.code === UNIQUE_VIOLATION) {
     return serviceError('conflict', 'That jersey number is already taken on the team. Pick another or leave it blank.');
@@ -289,4 +303,208 @@ export async function releaseLeaguePlayer(
   });
   if (error) return rpcFailure('releaseLeaguePlayer', input.leagueId, actorUserId, error);
   return serviceOk({ transferId: (data as { id: string }).id });
+}
+
+// ── Players from the league's imported history ───────────────────────────────
+
+const PAGE_SIZE = 1000;
+const ID_CHUNK = 200;
+
+type ReadResult = PromiseLike<{ data: unknown; error: unknown }>;
+
+/** Every row of a read ordered by a unique column, paged past the row cap; throws on a read error. */
+async function readAllPages<T>(read: (from: number, to: number) => ReadResult): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await read(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (Array.isArray(data) ? data : []) as T[];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) return rows;
+  }
+}
+
+/** One read per chunk of ids; throws on a read error. */
+async function readInChunks<T>(ids: string[], read: (chunk: string[]) => ReadResult): Promise<T[]> {
+  const rows: T[] = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const { data, error } = await read(ids.slice(i, i + ID_CHUNK));
+    if (error) throw error;
+    rows.push(...((Array.isArray(data) ? data : []) as T[]));
+  }
+  return rows;
+}
+
+type ImportedLine = {
+  player_id: string | null;
+  season_year: number;
+  season_label: string | null;
+  game_date: string | null;
+  team_id: string | null;
+  opponent_team_id: string | null;
+  source_team_label: string | null;
+  jersey_number: number | null;
+};
+
+/**
+ * Newest season first (`compareSeasonNames`, so Fall 2025 before Spring 2025),
+ * then the latest game; a season line (no date) after its season's dated games.
+ */
+function newestFirst(a: ImportedLine, b: ImportedLine): number {
+  const bySeason = compareSeasonNames(
+    importedSeasonName(a.season_label, a.season_year),
+    importedSeasonName(b.season_label, b.season_year),
+  );
+  if (bySeason !== 0) return bySeason;
+  if (a.game_date === b.game_date) return 0;
+  if (a.game_date === null) return 1;
+  if (b.game_date === null) return -1;
+  return b.game_date.localeCompare(a.game_date);
+}
+
+/** The name of the team a line was played for: the team's or historical team's current name, else the file's. */
+function lineTeamName(line: ImportedLine, teamNames: Map<string, string>, opponentNames: Map<string, string>): string | null {
+  const current = line.team_id ? teamNames.get(line.team_id) : line.opponent_team_id ? opponentNames.get(line.opponent_team_id) : undefined;
+  return current ?? line.source_team_label ?? null;
+}
+
+/**
+ * The players of the league's imported history who aren't in the league now:
+ * a player on this league's `historical_player_game_stats`, not guest-only,
+ * with no `league_players` row here, no active roster spot anywhere, and not
+ * combined into another player for all seasons (**LeaguePlayerCombine**). Any
+ * league staff member reads it; league admins add them with
+ * `registerHistoricalLeaguePlayer`.
+ */
+export async function listHistoricalLeaguePlayers(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<HistoricalLeaguePlayer[]>> {
+  const parsed = leagueAdminInputSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { leagueId } = parsed.data;
+
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: false });
+  if (!access.ok) return access;
+
+  try {
+    const lines = await readAllPages<ImportedLine>((from, to) =>
+      db
+        .from('historical_player_game_stats')
+        .select('player_id, season_year, season_label, game_date, team_id, opponent_team_id, source_team_label, jersey_number')
+        .eq('league_id', leagueId)
+        .not('player_id', 'is', null)
+        .order('id')
+        .range(from, to),
+    );
+    const linesByPlayer = new Map<string, ImportedLine[]>();
+    for (const line of lines) {
+      if (!line.player_id) continue;
+      const list = linesByPlayer.get(line.player_id) ?? [];
+      list.push(line);
+      linesByPlayer.set(line.player_id, list);
+    }
+    if (linesByPlayer.size === 0) return serviceOk([]);
+
+    // Registered in any league leaves a player out: this league has them already,
+    // and another league manages the shared record (its jersey, team and details).
+    const registered = await readInChunks<{ player_id: string }>(Array.from(linesByPlayer.keys()), (chunk) =>
+      db.from('league_players').select('player_id').in('player_id', chunk),
+    );
+    for (const row of registered) linesByPlayer.delete(row.player_id);
+    if (linesByPlayer.size === 0) return serviceOk([]);
+
+    // A record combined into another player for all seasons is that player now.
+    const combined = await readAllPages<{ source_player_id: string; seasons: string[] | null }>((from, to) =>
+      db
+        .from('league_player_merges')
+        .select('source_player_id, seasons')
+        .eq('league_id', leagueId)
+        .is('undone_at', null)
+        .order('id')
+        .range(from, to),
+    );
+    for (const merge of combined) if (merge.seasons === null) linesByPlayer.delete(merge.source_player_id);
+
+    const rostered = await readInChunks<{ player_id: string }>(Array.from(linesByPlayer.keys()), (chunk) =>
+      db.from('player_team_memberships').select('player_id').in('player_id', chunk).eq('is_active', true),
+    );
+    for (const row of rostered) linesByPlayer.delete(row.player_id);
+    if (linesByPlayer.size === 0) return serviceOk([]);
+
+    type PlayerRef = { id: string; first_name: string; last_name: string; jersey_number: number | null; is_guest_only: boolean | null };
+    const players = (
+      await readInChunks<PlayerRef>(Array.from(linesByPlayer.keys()), (chunk) =>
+        db.from('players').select('id, first_name, last_name, jersey_number, is_guest_only').in('id', chunk),
+      )
+    ).filter((player) => linesByPlayer.has(player.id) && !player.is_guest_only);
+
+    const newestLines = new Map<string, ImportedLine[]>();
+    for (const player of players) newestLines.set(player.id, (linesByPlayer.get(player.id) ?? []).slice().sort(newestFirst));
+    const teamIds = new Set<string>();
+    const opponentIds = new Set<string>();
+    for (const sorted of newestLines.values()) {
+      const newest = sorted[0];
+      if (newest?.team_id) teamIds.add(newest.team_id);
+      else if (newest?.opponent_team_id) opponentIds.add(newest.opponent_team_id);
+    }
+    const [teams, opponents] = await Promise.all([
+      readInChunks<{ id: string; name: string }>(Array.from(teamIds), (chunk) => db.from('teams').select('id, name').in('id', chunk)),
+      readInChunks<{ id: string; name: string }>(Array.from(opponentIds), (chunk) =>
+        db.from('opponent_teams').select('id, name').in('id', chunk),
+      ),
+    ]);
+    const teamNames = new Map(teams.map((team) => [team.id, team.name]));
+    const opponentNames = new Map(opponents.map((team) => [team.id, team.name]));
+
+    const result: HistoricalLeaguePlayer[] = players.map((player) => {
+      const sorted = newestLines.get(player.id) ?? [];
+      const seasons = Array.from(new Set(sorted.map((line) => importedSeasonName(line.season_label, line.season_year))));
+      return {
+        playerId: player.id,
+        firstName: player.first_name,
+        lastName: player.last_name,
+        jerseyNumber: player.jersey_number ?? sorted.find((line) => line.jersey_number !== null)?.jersey_number ?? null,
+        lastTeamName: sorted[0] ? lineTeamName(sorted[0], teamNames, opponentNames) : null,
+        lastSeason: seasons[0] ?? '',
+        seasons,
+      };
+    });
+    result.sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
+    return serviceOk(result);
+  } catch (error) {
+    return failed('listHistoricalLeaguePlayers', leagueId, actorUserId, error);
+  }
+}
+
+/**
+ * Registers a player from the league's imported history in the league, as a
+ * free agent or on one of its teams, through
+ * `fn_register_historical_league_player`: the same record, so their imported
+ * seasons and new games stay one player.
+ */
+export async function registerHistoricalLeaguePlayer(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<LeaguePlayerCreatedResponse>> {
+  const parsed = registerHistoricalLeaguePlayerSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const input = parsed.data;
+
+  const access = await authorizeLeagueStaff(db, actorUserId, input.leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
+  if (!access.ok) return access;
+
+  const { data, error } = await db.rpc('fn_register_historical_league_player', {
+    p_league_id: input.leagueId,
+    p_player_id: input.playerId,
+    p_date_of_birth: input.dateOfBirth ?? null,
+    p_jersey_number: input.jerseyNumber ?? null,
+    p_primary_position: input.primaryPosition ?? null,
+    p_team_id: input.teamId ?? null,
+    p_actor: actorUserId,
+  });
+  if (error) return rpcFailure('registerHistoricalLeaguePlayer', input.leagueId, actorUserId, error);
+  return serviceOk({ playerId: (data as { id: string }).id });
 }
