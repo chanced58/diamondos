@@ -201,7 +201,7 @@ export default async function LeagueHomePage({
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
       <PromotionRefresh changeAt={data.promotionsChangeAt} />
-      <LeagueFooter slug={params.slug} statsHref={statsHref} hasHistory={data.hasHistory} />
+      <LeagueFooter slug={params.slug} statsHref={statsHref} hasHistory={data.hasHistory} organization={data.organization} />
     </main>
   );
 }

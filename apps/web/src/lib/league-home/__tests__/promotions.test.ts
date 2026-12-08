@@ -2,10 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SubscriptionTier } from '@baseball/shared';
 import { loadLeaguePromotions } from '../promotions';
 
-jest.mock('@/lib/league-tier', () => ({ resolveLeagueTier: jest.fn() }));
+jest.mock('@/lib/league-tier', () => ({ resolveLeagueTier: jest.fn(), resolveOrganizationTier: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
-const { resolveLeagueTier } = jest.requireMock('@/lib/league-tier') as { resolveLeagueTier: jest.Mock };
+const { resolveLeagueTier, resolveOrganizationTier } = jest.requireMock('@/lib/league-tier') as {
+  resolveLeagueTier: jest.Mock;
+  resolveOrganizationTier: jest.Mock;
+};
 const { reportError } = jest.requireMock('@/lib/errors/report-error') as { reportError: jest.Mock };
 
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
@@ -77,6 +80,7 @@ const ad = (id: string, sortOrder: number, startsAt: string | null, endsAt: stri
 
 beforeEach(() => {
   resolveLeagueTier.mockReset().mockResolvedValue(SubscriptionTier.PRO);
+  resolveOrganizationTier.mockReset().mockResolvedValue(SubscriptionTier.PRO);
   reportError.mockReset();
 });
 
@@ -189,3 +193,96 @@ describe('loadLeaguePromotions', () => {
     );
   });
 });
+
+describe("loadLeaguePromotions with the organization's items", () => {
+  const ORG_ID = '22222222-2222-4222-8222-222222222222';
+  const leagueInOrg = (announcements = 'constant', sponsorAds = 'constant') => ({
+    ...league(announcements, sponsorAds),
+    organization_id: ORG_ID,
+  });
+  const orgAnnouncement = (id: string, sortOrder: number, flagged: boolean, endsAt: string | null = null): Row => ({
+    ...announcement(id, sortOrder, endsAt),
+    organization_id: ORG_ID,
+    show_on_league_homes: flagged,
+  });
+  const orgAd = (id: string, sortOrder: number, flagged: boolean, startsAt: string | null = null, endsAt: string | null = null): Row => ({
+    ...ad(id, sortOrder, startsAt, endsAt),
+    image_path: `organizations/${ORG_ID}/ads/${id}.png`,
+    organization_id: ORG_ID,
+    show_on_league_homes: flagged,
+  });
+
+  it("should put the organization's flagged current items before the league's own", async () => {
+    const { db } = fakeDb({
+      league_announcements: [announcement('l1', 0, null)],
+      organization_announcements: [orgAnnouncement('o1', 0, true), orgAnnouncement('o2', 1, false), orgAnnouncement('o3', 2, true, '2027-04-01T00:00:00.000Z')],
+      league_sponsor_ads: [ad('la', 0, null, null)],
+      organization_sponsor_ads: [orgAd('oa', 0, true)],
+    });
+    const result = await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(result.announcements?.items.map((item) => item.id)).toEqual(['o1', 'l1']);
+    expect(result.sponsorAds?.items.map((item) => item.id)).toEqual(['oa', 'la']);
+    expect(result.sponsorAds?.items[0].imageUrl).toBe(`https://cdn.test/league-media/organizations/${ORG_ID}/ads/oa.png`);
+    expect(resolveOrganizationTier).toHaveBeenCalledWith(db, ORG_ID);
+  });
+
+  it("should show the organization's items on a league with none of its own", async () => {
+    const { db } = fakeDb({ organization_announcements: [orgAnnouncement('o1', 0, true)] });
+    const result = await loadLeaguePromotions(db, leagueInOrg('slideshow', 'hidden'), NOW);
+    expect(result.announcements).toEqual({ display: 'slideshow', items: [expect.objectContaining({ id: 'o1' })] });
+  });
+
+  it("should show nothing for a league whose announcements are hidden, the organization's included", async () => {
+    const { db, queried } = fakeDb({ organization_announcements: [orgAnnouncement('o1', 0, true)] });
+    const result = await loadLeaguePromotions(db, leagueInOrg('hidden', 'constant'), NOW);
+    expect(result.announcements).toBeNull();
+    expect(queried).not.toContain('organization_announcements');
+  });
+
+  it("should leave out the organization's items when its plan lacks league management", async () => {
+    resolveOrganizationTier.mockResolvedValue(SubscriptionTier.STARTER);
+    const { db } = fakeDb({
+      league_announcements: [announcement('l1', 0, null)],
+      organization_announcements: [orgAnnouncement('o1', 0, true)],
+    });
+    const result = await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(result.announcements?.items.map((item) => item.id)).toEqual(['l1']);
+  });
+
+  it('should show nothing when the league plan lacks league management', async () => {
+    resolveLeagueTier.mockResolvedValue(SubscriptionTier.STARTER);
+    resolveOrganizationTier.mockResolvedValue(SubscriptionTier.STARTER);
+    const { db } = fakeDb({ organization_announcements: [orgAnnouncement('o1', 0, true)] });
+    expect(await loadLeaguePromotions(db, leagueInOrg(), NOW)).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
+  });
+
+  it('should not check the organization plan when it has nothing flagged', async () => {
+    const { db } = fakeDb({ organization_announcements: [orgAnnouncement('o1', 0, false)] });
+    await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(resolveOrganizationTier).not.toHaveBeenCalled();
+  });
+
+  it('should take the earliest change across both owners', async () => {
+    const { db } = fakeDb({
+      league_announcements: [announcement('l1', 0, '2027-06-01T00:00:00.000Z')],
+      organization_sponsor_ads: [orgAd('oa', 0, true, '2027-05-10T00:00:00.000Z', null)],
+    });
+    const result = await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(result.promotionsChangeAt).toBe('2027-05-10T00:00:00.000Z');
+  });
+
+  it("should keep the league's own items when the organization read fails", async () => {
+    const { db } = fakeDb({ league_announcements: [announcement('l1', 0, null)] }, 'organization_announcements');
+    const result = await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(result.announcements?.items.map((item) => item.id)).toEqual(['l1']);
+    expect(reportError).toHaveBeenCalledWith('league.promotions', expect.anything(), expect.anything());
+  });
+
+  it('should read no organization items for a league without an organization', async () => {
+    const { db, queried } = fakeDb({ organization_announcements: [orgAnnouncement('o1', 0, true)] });
+    const result = await loadLeaguePromotions(db, league(), NOW);
+    expect(result.announcements).toBeNull();
+    expect(queried).not.toContain('organization_announcements');
+  });
+});
+

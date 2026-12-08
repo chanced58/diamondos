@@ -24,6 +24,7 @@ import { fetchAllPlayerSnapshots } from './player-snapshots';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
 import { loadLeaguePromotions, type LeaguePromotionBlocks } from './promotions';
+import { loadLeagueOrganizationLink, type LeagueOrganizationLink } from './organization-link';
 
 export { getStatValue } from './stat-value';
 
@@ -272,6 +273,8 @@ export type LeagueHomeData =
       announcements: LeaguePromotionBlocks['announcements'];
       sponsorAds: LeaguePromotionBlocks['sponsorAds'];
       promotionsChangeAt: LeaguePromotionBlocks['promotionsChangeAt'];
+      /** The league's organization, for the footer's "Part of X" link; null for an automatic one. */
+      organization: LeagueOrganizationLink | null;
     };
 
 /** Minimal league identity/visibility lookup for metadata (no snapshot reads). */
@@ -592,7 +595,10 @@ export async function getLeagueHomeData(
   if (historyErr) console.error(`[league-home] history count failed league=${league.id}: ${historyErr.message}`);
 
   // Announcements and sponsor ads never fail the page (a failed read is reported and shows none).
-  const { announcements, sponsorAds, promotionsChangeAt } = await loadLeaguePromotions(db, league, new Date());
+  const [{ announcements, sponsorAds, promotionsChangeAt }, organization] = await Promise.all([
+    loadLeaguePromotions(db, league, new Date()),
+    loadLeagueOrganizationLink(db, league.organization_id),
+  ]);
 
   // Most-recent snapshot write across the loaded tables, for the "Updated N ago" pill.
   const updatedAt =
@@ -634,5 +640,6 @@ export async function getLeagueHomeData(
     announcements,
     sponsorAds,
     promotionsChangeAt,
+    organization,
   };
 }
