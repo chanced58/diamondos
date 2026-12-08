@@ -20,7 +20,14 @@ function failed<T>(action: string, organizationId: string, actorUserId: string, 
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
-type OrganizationRow = { id: string; name: string; slug: string; logo_url: string | null; state_code: string | null };
+type OrganizationRow = {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  state_code: string | null;
+  auto_created: boolean | null;
+};
 type LeagueRow = {
   id: string;
   name: string;
@@ -60,7 +67,7 @@ export async function loadOrganizationOverview(
   if (!access.ok) return access;
 
   const [organizationRead, leaguesRead, staffRead] = await Promise.all([
-    db.from('organizations').select('id, name, slug, logo_url, state_code').eq('id', organizationId).maybeSingle(),
+    db.from('organizations').select('id, name, slug, logo_url, state_code, auto_created').eq('id', organizationId).maybeSingle(),
     db
       .from('leagues')
       .select('id, name, slug, league_type, current_season, setup_completed_at, schedules_games')
@@ -100,6 +107,7 @@ export async function loadOrganizationOverview(
       slug: organization.slug,
       logoUrl: organization.logo_url,
       stateCode: organization.state_code,
+      autoCreated: organization.auto_created === true,
     },
     leagues: leagues.map((league) => ({
       id: league.id,
