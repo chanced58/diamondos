@@ -90,6 +90,23 @@ export const leaguePlayerCreatedResponseSchema = z.object({ playerId: z.string()
 export type LeaguePlayerCreatedResponse = z.infer<typeof leaguePlayerCreatedResponseSchema>;
 
 /**
+ * A player from the league's imported history who isn't in the league now
+ * (no `league_players` row, no active roster spot): League Players' League
+ * history tab and Add Player → From league history. Last team and season are
+ * from their newest imported line; `seasons` newest first.
+ */
+export const historicalLeaguePlayerSchema = z.object({
+  playerId: z.string(),
+  firstName: z.string(),
+  lastName: z.string(),
+  jerseyNumber: z.number().nullable(),
+  lastTeamName: z.string().nullable(),
+  lastSeason: z.string(),
+  seasons: z.array(z.string()),
+});
+export type HistoricalLeaguePlayer = z.infer<typeof historicalLeaguePlayerSchema>;
+
+/**
  * A move either happened, or stopped because the player's jersey number is
  * taken on the destination team: the admin can then confirm, clearing it.
  */

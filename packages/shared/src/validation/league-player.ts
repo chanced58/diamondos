@@ -38,6 +38,22 @@ export const createLeaguePlayerSchema = z.object({
 
 export type CreateLeaguePlayerInput = z.infer<typeof createLeaguePlayerSchema>;
 
+/**
+ * Registers a player from the league's imported history (an existing
+ * `players` record) in the league, as a free agent or on a team. The name is
+ * the record's own; omitted details keep the record's values.
+ */
+export const registerHistoricalLeaguePlayerSchema = z.object({
+  leagueId: uuid(),
+  playerId: uuid(),
+  dateOfBirth: z.string().date().optional(),
+  jerseyNumber: z.number().int().min(0).max(99).optional(),
+  primaryPosition: PLAYER_POSITION.optional(),
+  teamId: optionalUuid(),
+});
+
+export type RegisterHistoricalLeaguePlayerInput = z.infer<typeof registerHistoricalLeaguePlayerSchema>;
+
 export const transferPlayerSchema = z.object({
   leagueId: uuid(),
   playerId: uuid(),
