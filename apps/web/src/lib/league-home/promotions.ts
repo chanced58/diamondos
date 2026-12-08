@@ -8,7 +8,7 @@ import {
   type LeagueHomePromotionBlock,
   type LeagueHomeSponsorAd,
 } from '@baseball/shared';
-import { resolveLeagueTier } from '@/lib/league-tier';
+import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
 import { reportError } from '@/lib/errors/report-error';
 
 /**
@@ -30,6 +30,11 @@ export interface LeaguePromotionBlocks {
 /** Whether the league's plan (its own or its organization's, the higher) includes the feature. */
 export async function leaguePromotionsAllowed(db: SupabaseClient, leagueId: string): Promise<boolean> {
   return hasFeature(await resolveLeagueTier(db, leagueId), Feature.LEAGUE_MANAGEMENT);
+}
+
+/** Whether the organization's own plan includes league management (see resolveOrganizationTier). */
+export async function organizationPromotionsAllowed(db: SupabaseClient, organizationId: string): Promise<boolean> {
+  return hasFeature(await resolveOrganizationTier(db, organizationId), Feature.LEAGUE_MANAGEMENT);
 }
 
 export function leagueMediaPublicUrl(db: SupabaseClient, path: string): string {
