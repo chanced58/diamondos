@@ -9,6 +9,7 @@ import {
   getLeagueDivisions,
   getLeaguePlayers,
 } from '@baseball/database';
+import { listHistoricalLeaguePlayers } from '@/lib/services/league-admin/league-players';
 import { LeaguePlayersTable } from './LeaguePlayersTable';
 
 export const metadata: Metadata = { title: 'League Players' };
@@ -31,11 +32,14 @@ export default async function LeaguePlayersPage({
   if (!league) redirect('/dashboard');
   const leagueId = league.id;
 
-  const [players, teams, divisions] = await Promise.all([
+  const [players, teams, divisions, history] = await Promise.all([
     getLeaguePlayers(db, leagueId),
     getLeagueTeamsAll(db, leagueId),
     getLeagueDivisions(db, leagueId),
+    listHistoricalLeaguePlayers(db, user.id, { leagueId }),
   ]);
+  // The history list is extra: a failed read (already logged) shows an empty tab, not an error page.
+  const historyPlayers = history.ok ? history.data : [];
 
   const rosterTeams = teams
     .filter((t) => !t.opponent_team_id && t.is_active)
@@ -59,6 +63,7 @@ export default async function LeaguePlayersPage({
         players={players}
         teams={rosterTeams}
         divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}
+        historyPlayers={historyPlayers}
         canEdit={league.isLeagueAdmin}
       />
     </div>
