@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(17);
+SELECT plan(19);
 
 -- Users: 1 league admin, 2 league manager.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -32,7 +32,8 @@ INSERT INTO public.players (id, team_id, first_name, last_name, jersey_number, p
   ('e4000000-0000-4000-8000-000000000002', NULL, 'Gus', 'Guest', NULL, NULL, true, true),
   ('e4000000-0000-4000-8000-000000000003', NULL, 'Quinn', 'Nobody', NULL, NULL, true, false),
   ('e4000000-0000-4000-8000-000000000004', 'e3000000-0000-4000-8000-000000000001', 'Rosa', 'Roster', 8, NULL, true, false),
-  ('e4000000-0000-4000-8000-000000000005', NULL, 'Sam', 'Spare', 21, 'catcher', false, false);
+  ('e4000000-0000-4000-8000-000000000005', NULL, 'Sam', 'Spare', 21, 'catcher', false, false),
+  ('e4000000-0000-4000-8000-000000000006', NULL, 'Mo', 'Merged', NULL, NULL, false, false);
 INSERT INTO public.player_team_memberships (player_id, team_id, jersey_number, is_active) VALUES
   ('e4000000-0000-4000-8000-000000000004', 'e3000000-0000-4000-8000-000000000001', 8, true);
 
@@ -49,7 +50,13 @@ SELECT 'e6000000-0000-4000-8000-000000000001', 'e2000000-0000-4000-8000-00000000
        'e5000000-0000-4000-8000-000000000001', id, first_name || ' ' || last_name, 2025, true, 10
 FROM public.players
 WHERE id IN ('e4000000-0000-4000-8000-000000000001', 'e4000000-0000-4000-8000-000000000002',
-             'e4000000-0000-4000-8000-000000000004', 'e4000000-0000-4000-8000-000000000005');
+             'e4000000-0000-4000-8000-000000000004', 'e4000000-0000-4000-8000-000000000005',
+             'e4000000-0000-4000-8000-000000000006');
+
+-- M was combined into R for every season.
+INSERT INTO public.league_player_merges (league_id, source_player_id, target_player_id, seasons, created_by)
+VALUES ('e2000000-0000-4000-8000-000000000001', 'e4000000-0000-4000-8000-000000000006',
+        'e4000000-0000-4000-8000-000000000004', NULL, 'e1000000-0000-4000-8000-000000000001');
 
 -- ── Refusals ────────────────────────────────────────────────────────────────
 SELECT throws_ok(
@@ -77,6 +84,11 @@ SELECT throws_ok(
   $$ SELECT public.fn_register_historical_league_player('e2000000-0000-4000-8000-000000000001',
        'e4000000-0000-4000-8000-000000000004', NULL, NULL, NULL, NULL, 'e1000000-0000-4000-8000-000000000001') $$,
   'P0001', 'ALREADY_ON_TEAM', 'a player on an active roster is refused');
+
+SELECT throws_ok(
+  $$ SELECT public.fn_register_historical_league_player('e2000000-0000-4000-8000-000000000001',
+       'e4000000-0000-4000-8000-000000000006', NULL, NULL, NULL, NULL, 'e1000000-0000-4000-8000-000000000001') $$,
+  'P0001', 'MERGED_INTO_PLAYER', 'a record combined into another player for all seasons is refused');
 
 -- ── Registering on a team ───────────────────────────────────────────────────
 SELECT results_eq(
@@ -122,8 +134,8 @@ SELECT results_eq(
   $$ SELECT is_active, team_id, jersey_number::int, primary_position::text
        FROM public.fn_register_historical_league_player('e2000000-0000-4000-8000-000000000001',
          'e4000000-0000-4000-8000-000000000005', NULL, NULL, NULL, NULL, 'e1000000-0000-4000-8000-000000000001') $$,
-  $$ VALUES (true, NULL::uuid, 21, 'catcher'::text) $$,
-  'a free agent keeps the record''s own jersey and position when none are given');
+  $$ VALUES (true, NULL::uuid, NULL::int, 'catcher'::text) $$,
+  'a blank jersey means none (the form shows the record''s), and a blank position keeps the record''s');
 
 SELECT is(
   (SELECT count(*)::int FROM public.player_team_memberships WHERE player_id = 'e4000000-0000-4000-8000-000000000005'),
@@ -139,6 +151,13 @@ SELECT ok(
   EXISTS (SELECT 1 FROM public.league_players
            WHERE league_id = 'e2000000-0000-4000-8000-000000000001' AND player_id = 'e4000000-0000-4000-8000-000000000005'),
   'the free agent is registered in the league');
+
+UPDATE public.league_player_merges SET undone_at = now()
+ WHERE source_player_id = 'e4000000-0000-4000-8000-000000000006';
+SELECT lives_ok(
+  $$ SELECT public.fn_register_historical_league_player('e2000000-0000-4000-8000-000000000001',
+       'e4000000-0000-4000-8000-000000000006', NULL, NULL, NULL, NULL, 'e1000000-0000-4000-8000-000000000001') $$,
+  'an undone combine no longer blocks registering');
 
 -- ── Privileges ──────────────────────────────────────────────────────────────
 SELECT ok(

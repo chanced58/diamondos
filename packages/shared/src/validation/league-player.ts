@@ -41,7 +41,8 @@ export type CreateLeaguePlayerInput = z.infer<typeof createLeaguePlayerSchema>;
 /**
  * Registers a player from the league's imported history (an existing
  * `players` record) in the league, as a free agent or on a team. The name is
- * the record's own; omitted details keep the record's values.
+ * the record's own. The jersey is the form's (omitted = no number, since the
+ * form shows the record's); an omitted date of birth or position keeps the record's.
  */
 export const registerHistoricalLeaguePlayerSchema = z.object({
   leagueId: uuid(),

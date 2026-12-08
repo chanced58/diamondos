@@ -9,6 +9,12 @@
 -- fn_create_league_player makes for a new player: league_players, and on a team
 -- the membership and an initial_assignment transfer.
 --
+-- The jersey is the form's: the dialog shows the record's number, so a null
+-- here means "no number" (an admin clearing a number taken on the new team).
+-- A null date of birth or position keeps the record's. A record combined
+-- into another player for all seasons (league_player_merges) is that player
+-- now and is refused.
+--
 -- Service role only, like the other league-admin RPCs (20261021045944): the
 -- web server action resolves the real user and passes it as p_actor.
 
@@ -51,6 +57,14 @@ begin
   end if;
 
   if exists (
+    select 1 from public.league_player_merges
+    where league_id = p_league_id and source_player_id = p_player_id
+      and seasons is null and undone_at is null
+  ) then
+    raise exception 'MERGED_INTO_PLAYER' using errcode = 'P0001';
+  end if;
+
+  if exists (
     select 1 from public.league_players
     where league_id = p_league_id and player_id = p_player_id
   ) then
@@ -68,7 +82,7 @@ begin
     is_active        = true,
     team_id          = p_team_id,
     date_of_birth    = coalesce(p_date_of_birth, date_of_birth),
-    jersey_number    = coalesce(p_jersey_number, jersey_number),
+    jersey_number    = p_jersey_number,
     primary_position = coalesce(p_primary_position, primary_position)
   where id = p_player_id
   returning * into v_player;

@@ -7,6 +7,7 @@ import {
   type LeaguePlayerRow,
 } from '@baseball/database';
 import {
+  compareSeasonNames,
   createLeaguePlayerSchema,
   importedSeasonName,
   leagueAdminInputSchema,
@@ -67,6 +68,8 @@ function rpcFailure<T>(action: string, leagueId: string, actorUserId: string, er
       return serviceError('conflict', 'That player is already on a team.');
     case 'NOT_IN_LEAGUE_HISTORY':
       return serviceError('not_found', 'That player isn’t in this league’s history.');
+    case 'MERGED_INTO_PLAYER':
+      return serviceError('conflict', 'That player was combined into another player in this league.');
   }
   if (error.code === UNIQUE_VIOLATION) {
     return serviceError('conflict', 'That jersey number is already taken on the team. Pick another or leave it blank.');
@@ -341,9 +344,16 @@ type ImportedLine = {
   jersey_number: number | null;
 };
 
-/** Newest season first, then the latest game; a season line (no date) after its dated games. */
+/**
+ * Newest season first (`compareSeasonNames`, so Fall 2025 before Spring 2025),
+ * then the latest game; a season line (no date) after its season's dated games.
+ */
 function newestFirst(a: ImportedLine, b: ImportedLine): number {
-  if (a.season_year !== b.season_year) return b.season_year - a.season_year;
+  const bySeason = compareSeasonNames(
+    importedSeasonName(a.season_label, a.season_year),
+    importedSeasonName(b.season_label, b.season_year),
+  );
+  if (bySeason !== 0) return bySeason;
   if (a.game_date === b.game_date) return 0;
   if (a.game_date === null) return 1;
   if (b.game_date === null) return -1;
@@ -359,7 +369,8 @@ function lineTeamName(line: ImportedLine, teamNames: Map<string, string>, oppone
 /**
  * The players of the league's imported history who aren't in the league now:
  * a player on this league's `historical_player_game_stats`, not guest-only,
- * with no `league_players` row here and no active roster spot anywhere. Any
+ * with no `league_players` row here, no active roster spot anywhere, and not
+ * combined into another player for all seasons (**LeaguePlayerCombine**). Any
  * league staff member reads it; league admins add them with
  * `registerHistoricalLeaguePlayer`.
  */
@@ -398,6 +409,18 @@ export async function listHistoricalLeaguePlayers(
       db.from('league_players').select('player_id').eq('league_id', leagueId).order('player_id').range(from, to),
     );
     for (const row of registered) linesByPlayer.delete(row.player_id);
+
+    // A record combined into another player for all seasons is that player now.
+    const combined = await readAllPages<{ source_player_id: string; seasons: string[] | null }>((from, to) =>
+      db
+        .from('league_player_merges')
+        .select('source_player_id, seasons')
+        .eq('league_id', leagueId)
+        .is('undone_at', null)
+        .order('id')
+        .range(from, to),
+    );
+    for (const merge of combined) if (merge.seasons === null) linesByPlayer.delete(merge.source_player_id);
 
     const rostered = await readInChunks<{ player_id: string }>(Array.from(linesByPlayer.keys()), (chunk) =>
       db.from('player_team_memberships').select('player_id').in('player_id', chunk).eq('is_active', true),

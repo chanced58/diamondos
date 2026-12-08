@@ -64,9 +64,12 @@ p_jersey_number, p_primary_position, p_team_id, p_actor)`, security definer,
 service role only (as `20261021045944` did for the others). Under a lock on the
 player row it checks: actor is league admin (`FORBIDDEN`); player is in this
 league's imported stats (`NOT_IN_LEAGUE_HISTORY`); not guest-only; not already
-registered (`ALREADY_IN_LEAGUE`); no active membership (`ALREADY_ON_TEAM`); team,
+combined into another player for all seasons (`MERGED_INTO_PLAYER`, review fix; the
+list leaves those out too); not registered (`ALREADY_IN_LEAGUE`); no active membership (`ALREADY_ON_TEAM`); team,
 when given, is an active member (`TEAM_NOT_IN_LEAGUE`). It then sets
-`is_active = true`, the given DOB/position/jersey (nulls keep the record's values)
+`is_active = true`, the given jersey (null = none: the form shows the record's, so
+clearing it means no number — review fix), the given DOB/position (nulls keep the
+record's)
 and `team_id`, inserts `league_players`, and when a team is given the membership
 and an `initial_assignment` **PlayerTransfer** — the same writes
 `fn_create_league_player` makes.

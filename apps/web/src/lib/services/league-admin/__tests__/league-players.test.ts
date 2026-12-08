@@ -261,6 +261,32 @@ describe('listHistoricalLeaguePlayers', () => {
     expect(result.ok && result.data.find((p) => p.playerId === OLD)?.lastTeamName).toBe('Comets*');
   });
 
+  it('should take the last team from the latest season when two seasons share a year', async () => {
+    const { db } = withRpc({
+      ...results('league_admin'),
+      'historical_player_game_stats.select': {
+        data: [
+          row(P, { season_label: 'Fall', team_id: OTHER_TEAM }),
+          row(P, { season_label: 'Spring', team_id: TEAM }),
+          row(P, { season_label: 'Spring', game_date: '2025-05-01', team_id: TEAM }),
+        ],
+      },
+    });
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    const pat = result.ok ? result.data.find((p) => p.playerId === P) : undefined;
+    expect(pat).toMatchObject({ lastTeamName: 'Eagles', lastSeason: 'Fall 2025', seasons: ['Fall 2025', 'Spring 2025'] });
+  });
+
+  it('should leave out a player combined into another for all seasons', async () => {
+    const { db, calls } = withRpc({
+      ...results('league_admin'),
+      'league_player_merges.select': { data: [{ source_player_id: P, seasons: null }, { source_player_id: OLD, seasons: ['2023'] }] },
+    });
+    const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
+    expect(result.ok && result.data.map((p) => p.playerId)).toEqual([OLD]);
+    expect(calls.find((c) => c.table === 'league_player_merges')?.filters).toMatchObject({ league_id: LEAGUE });
+  });
+
   it('should let league managers read the history list', async () => {
     const { db } = withRpc(results('league_manager'));
     const result = await listHistoricalLeaguePlayers(db, 'u1', { leagueId: LEAGUE });
@@ -305,6 +331,7 @@ describe('registerHistoricalLeaguePlayer', () => {
     ['ALREADY_IN_LEAGUE', 'conflict', 'That player is already in the league.'],
     ['ALREADY_ON_TEAM', 'conflict', 'That player is already on a team.'],
     ['NOT_IN_LEAGUE_HISTORY', 'not_found', 'That player isn’t in this league’s history.'],
+    ['MERGED_INTO_PLAYER', 'conflict', 'That player was combined into another player in this league.'],
   ])('should map %s to %s', async (message, code, error) => {
     const { db } = withRpc({ 'league_staff.select': staff('league_admin') }, { error: { message } });
     expect(await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({ ok: false, code, error });
