@@ -39,16 +39,16 @@ export async function setOrganizationLeagueHidden(
   if ('error' in automatic) return failed('setOrganizationLeagueHidden', organizationId, actorUserId, automatic.error);
   if (automatic.autoCreated) return serviceError('conflict', AUTOMATIC_ORGANIZATION);
 
-  const leagueRead = await db.from('leagues').select('id').eq('id', leagueId).eq('organization_id', organizationId).maybeSingle();
-  if (leagueRead.error) return failed('setOrganizationLeagueHidden', organizationId, actorUserId, leagueRead.error);
-  if (!leagueRead.data) return serviceError('not_found', 'League not found.');
-
-  const write = hidden
-    ? await db
-        .from('organization_home_hidden_leagues')
-        .upsert({ league_id: leagueId, organization_id: organizationId, hidden_by: actorUserId }, { onConflict: 'league_id' })
-    : await db.from('organization_home_hidden_leagues').delete().eq('league_id', leagueId).eq('organization_id', organizationId);
-  if (write.error) return failed('setOrganizationLeagueHidden', organizationId, actorUserId, write.error);
+  // One database step under the league row's lock: the league can't move to
+  // another organization between the check that it is ours and the write.
+  const { data, error } = await db.rpc('set_organization_home_league_hidden', {
+    p_organization_id: organizationId,
+    p_league_id: leagueId,
+    p_hidden: hidden,
+    p_actor: actorUserId,
+  });
+  if (error) return failed('setOrganizationLeagueHidden', organizationId, actorUserId, error);
+  if (data !== true) return serviceError('not_found', 'League not found.');
   return serviceOk({ leagueId, hidden });
 }
 

@@ -15,41 +15,29 @@ beforeEach(() => {
 });
 
 describe('setOrganizationLeagueHidden', () => {
-  it('should hide a league of the organization, recording who hid it', async () => {
-    const fake = orgDb({
-      'organization_staff.select': orgSeat,
-      'organizations.select': realOrganization,
-      'leagues.select': { data: { id: LEAGUE_ID } },
+  it.each([true, false])('should set hidden=%s through the locked database function, recording who did it', async (hidden) => {
+    const fake = orgDb({ 'organization_staff.select': orgSeat, 'organizations.select': realOrganization }, {}, { data: true });
+    const result = await setOrganizationLeagueHidden(fake.db, ACTOR, { organizationId: ORG_ID, leagueId: LEAGUE_ID, hidden });
+    expect(result).toEqual({ ok: true, data: { leagueId: LEAGUE_ID, hidden } });
+    expect(fake.rpc).toHaveBeenCalledWith('set_organization_home_league_hidden', {
+      p_organization_id: ORG_ID,
+      p_league_id: LEAGUE_ID,
+      p_hidden: hidden,
+      p_actor: ACTOR,
     });
-    const result = await setOrganizationLeagueHidden(fake.db, ACTOR, { organizationId: ORG_ID, leagueId: LEAGUE_ID, hidden: true });
-    expect(result).toEqual({ ok: true, data: { leagueId: LEAGUE_ID, hidden: true } });
-    const leagueRead = fake.calls.find((call) => call.table === 'leagues');
-    expect(leagueRead?.filters).toEqual({ id: LEAGUE_ID, organization_id: ORG_ID });
-    const upsert = fake.calls.find((call) => call.table === 'organization_home_hidden_leagues' && call.op === 'upsert');
-    expect(upsert?.payload).toEqual({ league_id: LEAGUE_ID, organization_id: ORG_ID, hidden_by: ACTOR });
+    expect(fake.calls.some((call) => call.table === 'organization_home_hidden_leagues' || call.table === 'leagues')).toBe(false);
   });
 
-  it('should show a league again by deleting its row in this organization', async () => {
-    const fake = orgDb({
-      'organization_staff.select': orgSeat,
-      'organizations.select': realOrganization,
-      'leagues.select': { data: { id: LEAGUE_ID } },
-    });
-    const result = await setOrganizationLeagueHidden(fake.db, ACTOR, { organizationId: ORG_ID, leagueId: LEAGUE_ID, hidden: false });
-    expect(result).toEqual({ ok: true, data: { leagueId: LEAGUE_ID, hidden: false } });
-    const deleted = fake.calls.find((call) => call.table === 'organization_home_hidden_leagues' && call.op === 'delete');
-    expect(deleted?.filters).toEqual({ league_id: LEAGUE_ID, organization_id: ORG_ID });
-  });
-
-  it('should refuse a league outside the organization', async () => {
-    const fake = orgDb({
-      'organization_staff.select': orgSeat,
-      'organizations.select': realOrganization,
-      'leagues.select': { data: null },
-    });
+  it('should refuse a league the database finds outside the organization', async () => {
+    const fake = orgDb({ 'organization_staff.select': orgSeat, 'organizations.select': realOrganization }, {}, { data: false });
     const result = await setOrganizationLeagueHidden(fake.db, ACTOR, { organizationId: ORG_ID, leagueId: OTHER_LEAGUE, hidden: true });
     expect(result).toEqual({ ok: false, code: 'not_found', error: 'League not found.' });
-    expect(fake.calls.some((call) => call.table === 'organization_home_hidden_leagues')).toBe(false);
+  });
+
+  it('should answer a generic failure when the database function fails', async () => {
+    const fake = orgDb({ 'organization_staff.select': orgSeat, 'organizations.select': realOrganization }, {}, { error: { message: 'boom' } });
+    const result = await setOrganizationLeagueHidden(fake.db, ACTOR, { organizationId: ORG_ID, leagueId: LEAGUE_ID, hidden: true });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
   });
 
   it('should refuse an automatic organization', async () => {
@@ -66,8 +54,7 @@ describe('setOrganizationLeagueHidden', () => {
         call.filters.id && Object.keys(call.filters).length === 1
           ? { data: { id: ORG_ID, name: 'Valley', slug: 'valley', auto_created: false } }
           : realOrganization,
-      'leagues.select': { data: { id: LEAGUE_ID } },
-    });
+    }, {}, { data: true });
     const result = await setOrganizationLeagueHidden(fake.db, 'platform-admin', { organizationId: ORG_ID, leagueId: LEAGUE_ID, hidden: true });
     expect(result).toEqual({ ok: true, data: { leagueId: LEAGUE_ID, hidden: true } });
   });

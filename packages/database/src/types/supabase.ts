@@ -6289,6 +6289,25 @@ export type Database = {
       }
     },
     Functions: {
+      insert_organization_promotion: {
+        Args: {
+          p_actor: string
+          p_fields: Json
+          p_kind: string
+          p_max: number
+          p_organization_id: string
+        }
+        Returns: string
+      }
+      set_organization_home_league_hidden: {
+        Args: {
+          p_actor: string
+          p_hidden: boolean
+          p_league_id: string
+          p_organization_id: string
+        }
+        Returns: boolean
+      }
       tournament_lineup_state_before_event: {
         Args: {
           p_before_sequence: number

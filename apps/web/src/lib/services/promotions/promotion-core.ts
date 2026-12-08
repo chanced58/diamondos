@@ -189,7 +189,11 @@ export async function updatePromotionItem(
   return serviceOk({ id });
 }
 
-/** Creates an item last in the owner's order, refusing past `max`. */
+/**
+ * Creates an item last in the owner's order, refusing past `max`. An
+ * organization's goes through insert_organization_promotion (atomic); a
+ * league's keeps the read-then-insert it has always had.
+ */
 async function insertPromotionItem(
   db: SupabaseClient,
   actorUserId: string,
@@ -199,12 +203,30 @@ async function insertPromotionItem(
   max: number,
 ): Promise<ServiceResult<{ id: string }>> {
   const table = promotionTable(owner, kind);
+  const noun = kind === 'announcements' ? 'announcements' : 'sponsor ads';
+  const limitReached = serviceError('conflict', `${article(owner)} ${ownerNoun(owner)} can have at most ${max} ${noun}. Delete one first.`);
+
+  if (owner.kind === 'organization') {
+    // The limit check, the position and the insert run as one database step
+    // under the organization's per-kind lock, so concurrent adds can't pass the limit.
+    const { data, error } = await db.rpc('insert_organization_promotion', {
+      p_kind: kind,
+      p_organization_id: owner.id,
+      p_fields: fields,
+      p_max: max,
+      p_actor: actorUserId,
+    });
+    if (error) {
+      if ((error as { hint?: string }).hint === 'promotion_limit_reached') return limitReached;
+      return promotionFailed(`insert ${table}`, owner, actorUserId, error);
+    }
+    if (typeof data !== 'string') return promotionFailed(`insert ${table}`, owner, actorUserId, new Error('no id returned'));
+    return serviceOk({ id: data });
+  }
+
   const read = await readOrderedItems(db, owner, kind);
   if ('error' in read) return promotionFailed(`insert ${table}`, owner, actorUserId, read.error);
-  if (read.rows.length >= max) {
-    const noun = kind === 'announcements' ? 'announcements' : 'sponsor ads';
-    return serviceError('conflict', `${article(owner)} ${ownerNoun(owner)} can have at most ${max} ${noun}. Delete one first.`);
-  }
+  if (read.rows.length >= max) return limitReached;
   const sortOrder = read.rows.reduce((highest, row) => Math.max(highest, row.sort_order + 1), 0);
   const { data, error } = await db
     .from(table)

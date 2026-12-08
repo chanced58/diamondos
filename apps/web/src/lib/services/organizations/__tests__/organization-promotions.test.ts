@@ -73,32 +73,50 @@ beforeEach(() => {
 });
 
 describe('saveOrganizationAnnouncement', () => {
-  it('should create last in order, owned by the organization and flagged for league pages when asked', async () => {
-    const fake = fakeWith({ organization_announcements: [announcementRow(0), announcementRow(4)] });
+  it('should add it through the locked database function, flagged for league pages when asked', async () => {
+    const fake = fakeWith({ organization_announcements: [] }, { rpcResult: { data: 'new-id', error: null } });
     const result = await saveOrganizationAnnouncement(fake.db, 'actor', announcementInput({ showOnLeagueHomes: true }));
-    const created = fake.tables.organization_announcements[2];
-    expect(result).toEqual({ ok: true, data: { id: created.id } });
-    expect(created).toMatchObject({
-      organization_id: ORG_ID,
-      title: 'Registration opens',
-      ends_at: '2027-01-06T06:00:00.000Z',
-      time_zone: 'America/Chicago',
-      sort_order: 5,
-      show_on_league_homes: true,
-      created_by: 'actor',
-    });
-    expect(created).not.toHaveProperty('league_id');
+    expect(result).toEqual({ ok: true, data: { id: 'new-id' } });
+    expect(fake.rpcCalls).toEqual([
+      [
+        'insert_organization_promotion',
+        {
+          p_kind: 'announcements',
+          p_organization_id: ORG_ID,
+          p_fields: {
+            title: 'Registration opens',
+            body: 'Sign up by Jan 5',
+            image_path: null,
+            link_url: 'https://example.test/register',
+            ends_at: '2027-01-06T06:00:00.000Z',
+            time_zone: 'America/Chicago',
+            show_on_league_homes: true,
+          },
+          p_max: 20,
+          p_actor: 'actor',
+        },
+      ],
+    ]);
+    expect(fake.tables.organization_announcements).toHaveLength(0);
   });
 
-  it('should refuse a 21st announcement', async () => {
-    const fake = fakeWith({ organization_announcements: Array.from({ length: 20 }, (_, n) => announcementRow(n)) });
+  it('should refuse an announcement past the limit the database reports', async () => {
+    const fake = fakeWith(
+      { organization_announcements: [] },
+      { rpcResult: { data: null, error: { message: 'limit', hint: 'promotion_limit_reached' } } },
+    );
     const result = await saveOrganizationAnnouncement(fake.db, 'actor', announcementInput());
     expect(result).toEqual({
       ok: false,
       code: 'conflict',
       error: 'An organization can have at most 20 announcements. Delete one first.',
     });
-    expect(fake.tables.organization_announcements).toHaveLength(20);
+  });
+
+  it('should answer a generic failure when the add fails otherwise', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fake = fakeWith({ organization_announcements: [] }, { rpcResult: { data: null, error: { message: 'boom' } } });
+    expect(await saveOrganizationAnnouncement(fake.db, 'actor', announcementInput())).toMatchObject({ ok: false, code: 'failed' });
   });
 
   it.each([
@@ -113,10 +131,10 @@ describe('saveOrganizationAnnouncement', () => {
   });
 
   it('should accept a photo in its own folder', async () => {
-    const fake = fakeWith({ organization_announcements: [] });
+    const fake = fakeWith({ organization_announcements: [] }, { rpcResult: { data: 'new-id', error: null } });
     const result = await saveOrganizationAnnouncement(fake.db, 'actor', announcementInput({ imagePath: PHOTO }));
     expect(result).toMatchObject({ ok: true });
-    expect(fake.tables.organization_announcements[0]).toMatchObject({ image_path: PHOTO });
+    expect(fake.rpcCalls[0][1]).toMatchObject({ p_fields: { image_path: PHOTO } });
   });
 
   it('should refuse a stale edit and change nothing', async () => {
@@ -178,8 +196,11 @@ describe('organization promotion access', () => {
 });
 
 describe('saveOrganizationSponsorAd', () => {
-  it('should refuse a 31st ad', async () => {
-    const fake = fakeWith({ organization_sponsor_ads: Array.from({ length: 30 }, (_, n) => adRow(n)) });
+  it('should refuse an ad past the limit the database reports', async () => {
+    const fake = fakeWith(
+      { organization_sponsor_ads: [] },
+      { rpcResult: { data: null, error: { message: 'limit', hint: 'promotion_limit_reached' } } },
+    );
     const result = await saveOrganizationSponsorAd(fake.db, 'actor', adInput());
     expect(result).toEqual({
       ok: false,
@@ -194,15 +215,18 @@ describe('saveOrganizationSponsorAd', () => {
     expect(result).toEqual({ ok: false, code: 'invalid', error: "That photo doesn't belong to this organization." });
   });
 
-  it('should create an ad with its flag', async () => {
-    const fake = fakeWith({ organization_sponsor_ads: [] });
-    expect(await saveOrganizationSponsorAd(fake.db, 'actor', adInput({ showOnLeagueHomes: true }))).toMatchObject({ ok: true });
-    expect(fake.tables.organization_sponsor_ads[0]).toMatchObject({
-      organization_id: ORG_ID,
-      sponsor_name: 'Acme',
-      show_on_league_homes: true,
-      sort_order: 0,
-    });
+  it('should create an ad with its flag through the locked database function', async () => {
+    const fake = fakeWith({ organization_sponsor_ads: [] }, { rpcResult: { data: 'ad-id', error: null } });
+    expect(await saveOrganizationSponsorAd(fake.db, 'actor', adInput({ showOnLeagueHomes: true }))).toEqual({ ok: true, data: { id: 'ad-id' } });
+    expect(fake.rpcCalls[0]).toEqual([
+      'insert_organization_promotion',
+      expect.objectContaining({
+        p_kind: 'sponsorAds',
+        p_organization_id: ORG_ID,
+        p_fields: expect.objectContaining({ sponsor_name: 'Acme', image_path: AD_PHOTO, show_on_league_homes: true }),
+        p_max: 30,
+      }),
+    ]);
   });
 });
 
