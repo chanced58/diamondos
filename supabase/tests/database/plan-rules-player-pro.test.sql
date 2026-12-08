@@ -1,8 +1,8 @@
 BEGIN;
-SELECT plan(12);
+SELECT plan(17);
 
 -- Plan writes, merges and league moves carry the Player Pro add-on
--- (20261215000001_plan_rules_player_pro.sql).
+-- (20261215000001_plan_rules_player_pro.sql, 20261215000002_player_pro_review_fixes.sql).
 
 -- The open record of a league as tier/includes_player_pro/grace days.
 CREATE FUNCTION pg_temp.league_plan(p_league uuid) RETURNS text LANGUAGE sql AS $$
@@ -127,6 +127,63 @@ SELECT is(
   (SELECT count(*)::int FROM public.subscriptions
    WHERE league_id = 'f3000000-0000-4000-8000-000000000061' AND status NOT IN ('cancelled', 'expired')),
   0, 'a league joining an organization that includes the add-on gets no record');
+
+-- Orgs and leagues for the review fixes (20261215000002).
+INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
+VALUES ('f1000000-0000-4000-8000-000000000003', '00000000-0000-0000-0000-000000000000', 'plan-rules-pro-3@example.test',
+        'authenticated', 'authenticated', '{"provider":"email","providers":["email"]}'::jsonb, now(), now())
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.teams (id, name, created_by) VALUES
+  ('f4000000-0000-4000-8000-000000000003', 'Rules Past Due Team', 'f1000000-0000-4000-8000-000000000001');
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('f2000000-0000-4000-8000-000000000009', 'Rules Dormant Merge Org', 'f1000000-0000-4000-8000-000000000001'),
+  ('f2000000-0000-4000-8000-000000000010', 'Rules Past Due Mover Org', 'f1000000-0000-4000-8000-000000000001'),
+  ('f2000000-0000-4000-8000-000000000011', 'Rules Dormant Mover Org', 'f1000000-0000-4000-8000-000000000001');
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id)
+SELECT ('f3000000-0000-4000-8000-0000000000' || l.n)::uuid, 'Rules League ' || l.n, 'rules-league-' || l.n,
+       'f1000000-0000-4000-8000-000000000001', l.o::uuid
+FROM (VALUES ('91', 'f2000000-0000-4000-8000-000000000009'),
+             ('a1', 'f2000000-0000-4000-8000-000000000010'), ('a2', 'f2000000-0000-4000-8000-000000000010'),
+             ('b1', 'f2000000-0000-4000-8000-000000000011'), ('b2', 'f2000000-0000-4000-8000-000000000011')) AS l(n, o);
+
+-- 7. A merge taking the organization's active status doesn't revive a past due league's add-on.
+INSERT INTO public.subscriptions (entity_type, league_id, tier, status, includes_player_pro, player_pro_grace_days)
+VALUES ('league', 'f3000000-0000-4000-8000-000000000091', 'starter', 'past_due', true, 20);
+INSERT INTO public.subscriptions (entity_type, organization_id, tier, status)
+VALUES ('organization', 'f2000000-0000-4000-8000-000000000009', 'starter', 'active');
+SELECT public.set_subscription_plan('league', 'f3000000-0000-4000-8000-000000000091', 'starter', 'active');
+SELECT is(pg_temp.league_plan('f3000000-0000-4000-8000-000000000091'), 'starter/false/20',
+  'a past due league add-on stays off when the merge makes the plan active');
+
+-- 8. A league with its own past due record keeps live Player Pro when it leaves.
+INSERT INTO public.subscriptions (entity_type, organization_id, tier, status, includes_player_pro, player_pro_grace_days)
+VALUES ('organization', 'f2000000-0000-4000-8000-000000000010', 'free', 'active', true, 12);
+INSERT INTO public.subscriptions (entity_type, league_id, tier, status)
+VALUES ('league', 'f3000000-0000-4000-8000-0000000000a1', 'free', 'past_due');
+INSERT INTO public.league_members (league_id, team_id) VALUES
+  ('f3000000-0000-4000-8000-0000000000a1', 'f4000000-0000-4000-8000-000000000003');
+INSERT INTO public.players (id, team_id, user_id, first_name, last_name) VALUES
+  ('f5000000-0000-4000-8000-000000000003', 'f4000000-0000-4000-8000-000000000003', 'f1000000-0000-4000-8000-000000000003', 'Past', 'Due');
+INSERT INTO public.player_team_memberships (player_id, team_id, is_active) VALUES
+  ('f5000000-0000-4000-8000-000000000003', 'f4000000-0000-4000-8000-000000000003', true);
+SELECT public.move_league_to_organization('f3000000-0000-4000-8000-0000000000a1', NULL);
+SELECT is(pg_temp.league_plan('f3000000-0000-4000-8000-0000000000a1'), 'free/true/12',
+  'the past due record takes the add-on it had from the organization');
+SELECT is(
+  (SELECT status::text FROM public.subscriptions
+   WHERE league_id = 'f3000000-0000-4000-8000-0000000000a1' AND status NOT IN ('cancelled', 'expired')),
+  'active', 'and the status that made it count');
+SELECT is((SELECT source FROM public.player_pro_status(ARRAY['f1000000-0000-4000-8000-000000000003'::uuid])), 'roster',
+  'so its rostered players stay covered');
+
+-- 9. A past due league add-on stays off when the move gives the league an active tier.
+INSERT INTO public.subscriptions (entity_type, organization_id, tier, status)
+VALUES ('organization', 'f2000000-0000-4000-8000-000000000011', 'starter', 'active');
+INSERT INTO public.subscriptions (entity_type, league_id, tier, status, includes_player_pro, player_pro_grace_days)
+VALUES ('league', 'f3000000-0000-4000-8000-0000000000b1', 'free', 'past_due', true, 99);
+SELECT public.move_league_to_organization('f3000000-0000-4000-8000-0000000000b1', NULL);
+SELECT is(pg_temp.league_plan('f3000000-0000-4000-8000-0000000000b1'), 'starter/false/99',
+  'a move that keeps the tier does not revive a past due add-on');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -107,7 +107,7 @@ INSERT INTO public.job_runs (job, request_id, requested_at, status_code, complet
 VALUES ('practice-notifications-dispatch', -1, now() - interval '10 minutes', 200, now() - interval '9 minutes'),
        ('practice-notifications-dispatch', -2, now() - interval '1 minute', NULL, NULL);
 SET LOCAL ROLE service_role;
-SELECT is((SELECT count(*) FROM public.admin_job_health()), 4::bigint, 'admin_job_health reports four jobs');
+SELECT is((SELECT count(*) FROM public.admin_job_health()), 5::bigint, 'admin_job_health reports five jobs');
 SELECT is(
   (SELECT enabled FROM public.admin_job_health() WHERE job = 'pitch-count-calculator'),
   false,

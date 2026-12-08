@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(35);
+SELECT plan(39);
 
 -- Roster Player Pro (20261215000000): a team, league or organization plan with
 -- includes_player_pro gives every active rostered player with an account
@@ -161,6 +161,25 @@ SELECT ok(NOT has_function_privilege('authenticated', 'public.player_pro_status(
   'signed-in users cannot read Pro status');
 SELECT is((SELECT schedule FROM cron.job WHERE jobname = 'stamp-player-pro-coverage'), '7 * * * *',
   'the stamp runs hourly');
+
+SELECT is((SELECT command FROM cron.job WHERE jobname = 'stamp-player-pro-coverage'),
+  'select private.run_stamp_player_pro_coverage()', 'the job runs the recorded stamp');
+
+-- 13. The stamp reports to the Jobs panel (20261215000002).
+SELECT private.run_stamp_player_pro_coverage();
+SELECT is((SELECT last_ok FROM public.admin_job_health() WHERE job = 'stamp-player-pro-coverage'), true,
+  'a stamp run shows as ok in job health');
+CREATE OR REPLACE FUNCTION private.stamp_player_pro_coverage() RETURNS integer LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'stamp broke';
+END;
+$$;
+SELECT private.run_stamp_player_pro_coverage();
+SELECT is((SELECT last_ok FROM public.admin_job_health() WHERE job = 'stamp-player-pro-coverage'), false,
+  'a failed stamp shows as failed in job health');
+SELECT is((SELECT count(*)::int FROM public.app_error_log
+           WHERE area = 'job.stamp-player-pro-coverage' AND message LIKE '%stamp broke%'), 1,
+  'a failed stamp is in the error log');
 
 SELECT * FROM finish();
 ROLLBACK;
