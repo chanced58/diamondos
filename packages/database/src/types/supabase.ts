@@ -3792,6 +3792,24 @@ export type Database = {
           },
         ]
       }
+      player_pro_coverage: {
+        Row: {
+          covered_until: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          covered_until: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          covered_until?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       player_profiles: {
         Row: {
           achievements: string[]
@@ -5401,6 +5419,8 @@ export type Database = {
           league_id: string | null
           organization_id: string | null
           monthly_price_cents: number | null
+          includes_player_pro: boolean
+          player_pro_grace_days: number
           notes: string | null
           starts_at: string | null
           status: Database["public"]["Enums"]["subscription_status"]
@@ -5424,6 +5444,8 @@ export type Database = {
           league_id?: string | null
           organization_id?: string | null
           monthly_price_cents?: number | null
+          includes_player_pro?: boolean
+          player_pro_grace_days?: number
           notes?: string | null
           starts_at?: string | null
           status?: Database["public"]["Enums"]["subscription_status"]
@@ -5447,6 +5469,8 @@ export type Database = {
           league_id?: string | null
           organization_id?: string | null
           monthly_price_cents?: number | null
+          includes_player_pro?: boolean
+          player_pro_grace_days?: number
           notes?: string | null
           starts_at?: string | null
           status?: Database["public"]["Enums"]["subscription_status"]
@@ -6591,6 +6615,16 @@ export type Database = {
       player_documents_path_uuid: {
         Args: { p_name: string; p_segment: number }
         Returns: string
+      }
+      player_pro_status: {
+        Args: { p_user_ids: string[] }
+        Returns: {
+          grace_until: string | null
+          is_pro: boolean
+          source: string
+          source_name: string | null
+          user_id: string
+        }[]
       }
       practice_reorder_blocks: {
         Args: { p_order: string[]; p_practice_id: string }
