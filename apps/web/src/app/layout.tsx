@@ -6,6 +6,7 @@ import {
   AppearanceBootstrap,
   ThemeProvider,
 } from '@/components/providers/ThemeProvider';
+import { PublicThemeToggle } from '@/components/theme/PublicThemeToggle';
 import {
   SidebarBootstrap,
   SidebarProvider,
@@ -38,6 +39,8 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }): JSX.Element {
+  // data-theme="light" is the no-JS default; AppearanceBootstrap replaces it with
+  // the visitor's theme before first paint.
   return (
     <html
       lang="en"
@@ -59,6 +62,7 @@ export default function RootLayout({ children }: { children: ReactNode }): JSX.E
       <body className={inter.className}>
         <ThemeProvider>
           <SidebarProvider>{children}</SidebarProvider>
+          <PublicThemeToggle />
         </ThemeProvider>
       </body>
     </html>

@@ -1,8 +1,10 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { LEAGUE_COLOR_SCHEME_KEYS, contrastRatio } from '@baseball/shared';
+import { LEAGUE_COLOR_SCHEME_KEYS, SEMANTIC_TOKENS, contrastRatio } from '@baseball/shared';
 
 const css = readFileSync(join(__dirname, '../../../app/globals.css'), 'utf8');
+/** The stylesheet without comments, for walking rules by selector. */
+const cssRules = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Body of the first rule whose selector is exactly `selector`. */
 function ruleBody(selector: string): string {
@@ -196,5 +198,166 @@ describe('league color schemes in Dark and Dugout', () => {
       (key) => contrastRatio('#ffffff', darkSchemeBrand(key)) < 4.5,
     );
     expect(failing).toEqual([...LEAGUE_COLOR_SCHEME_KEYS]);
+  });
+
+  /** `--league-hero-bg` of the Dark/Dugout rule for `key` in `theme`, with `var(--x)` resolved. */
+  function darkSchemeHeroBg(theme: 'dark' | 'dugout', key: string): string {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(
+      (m) => m[1].includes(`[data-theme="${theme}"] .league-scheme-${key}`) && m[2].includes('--league-hero-bg'),
+    );
+    if (rules.length !== 1) throw new Error(`hero rule not found: ${theme} ${key}`);
+    const value = /--league-hero-bg:\s*([^;]+);/.exec(rules[0][2])?.[1].trim() ?? '';
+    const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    if (!ref) return value;
+    const declared = new RegExp(`${ref}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1];
+    if (!declared) throw new Error(`${ref} not declared`);
+    return declared;
+  }
+
+  it.each(['dark', 'dugout'] as const)(
+    'white hero text meets 4.5:1 on the %s hero background for every scheme',
+    (theme) => {
+      for (const key of LEAGUE_COLOR_SCHEME_KEYS) {
+        expect([key, contrastRatio('#ffffff', darkSchemeHeroBg(theme, key)) >= 4.5]).toEqual([key, true]);
+      }
+    },
+  );
+
+  it('sets no --league-hero-bg outside Dark and Dugout, so Light keeps --app-brand', () => {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[2].includes('--league-hero-bg:'));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) {
+        expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+      }
+    }
+  });
+});
+
+describe('league hero default fill', () => {
+  // `.league-scheme-*` classes are built at runtime, so Tailwind drops those rules
+  // from the build; the hero must be readable on its default fill without them.
+  // `.league-hero` is a literal class in Hero.tsx, so rules keyed on it survive.
+  function heroDefault(theme: 'dark' | 'dugout'): string {
+    const rule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+      (m) => m[1].includes(`[data-theme="${theme}"] .league-hero`) && m[2].includes('--league-hero-default'),
+    );
+    const value = rule && /--league-hero-default:\s*([^;]+);/.exec(rule[2])?.[1].trim();
+    if (!value) return SEMANTIC_TOKENS[theme].brand;
+    const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    if (!ref) return value;
+    const declared = new RegExp(`${ref}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1];
+    if (!declared) throw new Error(`${ref} not declared`);
+    return declared;
+  }
+
+  it.each(['dark', 'dugout'] as const)('white hero text meets 4.5:1 on the default %s fill', (theme) => {
+    expect(contrastRatio('#ffffff', heroDefault(theme))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('sets no default hero fill in Light', () => {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[2].includes('--league-hero-default:'));
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+    }
+  });
+});
+
+describe('logo chip', () => {
+  it('is white in Dark and Dugout and has no Light rule', () => {
+    expect(css).toMatch(
+      /\[data-theme="dark"\] \.logo-chip,\s*\[data-theme="dugout"\] \.logo-chip\s*\{[^}]*background-color:\s*#fff(fff)?;/,
+    );
+    const rules = [...cssRules.matchAll(/([^{}]+)\{[^}]*\}/g)].filter((m) => m[1].includes('.logo-chip'));
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) {
+        expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+      }
+    }
+  });
+});
+
+describe('league hero small text in Dark and Dugout', () => {
+  // Hero.tsx softens its labels with opacity-90 / text-white/80 and the Updated
+  // badge with bg-white/15. Over the Dark and Dugout fills those land below
+  // 4.5:1, so the themed rules below make them opaque and darken the badge.
+  const THEMES = ['dark', 'dugout'] as const;
+  const WHITE = '#ffffff';
+
+  function hexRgb(hex: string): [number, number, number] {
+    return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  }
+  function rgbHex(rgb: number[]): string {
+    return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+  }
+  /** `top` at `alpha` over the opaque `under`. */
+  function over(top: string, alpha: number, under: string): string {
+    const a = hexRgb(top);
+    const b = hexRgb(under);
+    return rgbHex(a.map((v, i) => v * alpha + b[i] * (1 - alpha)));
+  }
+
+  /** The declarations of the Dark/Dugout rule for `.league-hero .<cls>` in `theme`. */
+  function heroRule(theme: (typeof THEMES)[number], cls: string): string {
+    const rule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) =>
+      m[1].split(',').some((part) => part.trim() === `[data-theme="${theme}"] .league-hero .${cls}`),
+    );
+    if (!rule) throw new Error(`rule not found: ${theme} .${cls}`);
+    return rule[2];
+  }
+
+  /** Every fill the hero can sit on in `theme`: the default and each scheme's. */
+  function heroFills(theme: (typeof THEMES)[number]): string[] {
+    const resolve = (value: string): string => {
+      const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+      if (!ref) return value;
+      const declared = new RegExp(`${ref}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1];
+      if (!declared) throw new Error(`${ref} not declared`);
+      return declared;
+    };
+    const defaultRule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+      (m) => m[1].includes(`[data-theme="${theme}"] .league-hero`) && m[2].includes('--league-hero-default'),
+    );
+    const defaultValue = defaultRule && /--league-hero-default:\s*([^;]+);/.exec(defaultRule[2])?.[1].trim();
+    const fills = [defaultValue ? resolve(defaultValue) : SEMANTIC_TOKENS[theme].brand];
+    for (const key of LEAGUE_COLOR_SCHEME_KEYS) {
+      const rule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+        (m) => m[1].includes(`[data-theme="${theme}"] .league-scheme-${key}`) && m[2].includes('--league-hero-bg'),
+      );
+      const value = rule && /--league-hero-bg:\s*([^;]+);/.exec(rule[2])?.[1].trim();
+      if (value) fills.push(resolve(value));
+    }
+    return fills;
+  }
+
+  it.each(THEMES)('renders the soft labels as opaque white in %s, meeting 4.5:1 on every fill', (theme) => {
+    const body = heroRule(theme, 'league-hero-soft');
+    const opacity = Number(/opacity:\s*([\d.]+)/.exec(body)?.[1]);
+    expect(/color:\s*(#fff(?:fff)?)\s*;/.exec(body)?.[1]).toBeDefined();
+    for (const fill of heroFills(theme)) {
+      const ratio = contrastRatio(over(WHITE, opacity, fill), fill);
+      expect([fill, ratio >= 4.5]).toEqual([fill, true]);
+    }
+  });
+
+  it.each(THEMES)('gives the Updated badge a fill white text reads on in %s', (theme) => {
+    const body = heroRule(theme, 'league-hero-pill');
+    const match = /background-color:\s*rgb\(0 0 0 \/ ([\d.]+)\)/.exec(body);
+    expect(match).not.toBeNull();
+    const alpha = Number(match?.[1]);
+    for (const fill of heroFills(theme)) {
+      const ratio = contrastRatio(WHITE, over('#000000', alpha, fill));
+      expect([fill, ratio >= 4.5]).toEqual([fill, true]);
+    }
+  });
+
+  it('sets no Light rule for the soft labels or the badge', () => {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{[^}]*\}/g)].filter((m) =>
+      /\.league-hero-(soft|pill)\b/.test(m[1]),
+    );
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+    }
   });
 });

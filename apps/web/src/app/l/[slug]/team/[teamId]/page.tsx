@@ -6,6 +6,7 @@ import { TeamHero } from './_components/TeamHero';
 import { TeamStatPanel } from './_components/TeamStatPanel';
 import { TeamBattingTable } from './_components/TeamBattingTable';
 import { TeamPitchingTable } from './_components/TeamPitchingTable';
+import { SignedInOnlyNotice } from '../../_components/SignedInOnlyNotice';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,18 +48,7 @@ export default async function TeamStatPage({
     // Preserve the season context and URL-encode the whole target so reserved
     // characters in the slug/season can't break the redirect query.
     const target = teamHref(data.slug, params.teamId, searchParams.season);
-    return (
-      <main className="mx-auto max-w-md p-12 text-center">
-        <h1 className="text-2xl font-bold">{data.league.name}</h1>
-        <p className="mt-2 text-slate-600">This league is visible to signed-in users only.</p>
-        <a
-          href={`/login?redirectTo=${encodeURIComponent(target)}`}
-          className="mt-4 inline-block rounded bg-slate-900 px-4 py-2 text-white"
-        >
-          Sign in
-        </a>
-      </main>
-    );
+    return <SignedInOnlyNotice leagueName={data.league.name} loginHref={`/login?redirectTo=${encodeURIComponent(target)}`} />;
   }
 
   return (

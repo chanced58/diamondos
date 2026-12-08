@@ -93,17 +93,17 @@ describe('ThemeProvider', () => {
     expect(htmlTheme()).toBe('dark');
     seen.length = 0;
 
-    // Outer re-renders with the new pathname; its layout effect must already see light.
+    // Outer re-renders with a public pathname; its layout effect must still see dark.
     mockPathname = '/l/x';
     view.rerender(
       <Outer>
         <Probe />
       </Outer>,
     );
-    expect(seen).toEqual(['light']);
+    expect(seen).toEqual(['dark']);
   });
 
-  it('re-applies on pathname change: dark app page to light public page', () => {
+  it('keeps the preference across app and public pages', () => {
     localStorage.setItem('dos_theme', 'dark');
     const view = mount();
     expect(htmlTheme()).toBe('dark');
@@ -115,9 +115,8 @@ describe('ThemeProvider', () => {
         <Probe />
       </ThemeProvider>,
     );
-    expect(htmlTheme()).toBe('light');
-    expect(ctx.appliedTheme).toBe('light');
-    expect(ctx.themePreference).toBe('dark');
+    expect(htmlTheme()).toBe('dark');
+    expect(ctx.appliedTheme).toBe('dark');
 
     mockPathname = '/dashboard';
     view.rerender(
@@ -125,6 +124,13 @@ describe('ThemeProvider', () => {
         <Probe />
       </ThemeProvider>,
     );
+    expect(htmlTheme()).toBe('dark');
+  });
+
+  it('resolves System from the OS on a public page', () => {
+    mockPathname = '/l/x';
+    installMatchMedia(true);
+    mount();
     expect(htmlTheme()).toBe('dark');
   });
 
@@ -263,7 +269,7 @@ describe('ThemeProvider theme-color meta', () => {
     expect(themeColor()).toBe(color);
   });
 
-  it('follows the applied theme across navigation: dark OS, public page stays navy', () => {
+  it('follows the applied theme across navigation: dark OS, public page is dark too', () => {
     installMatchMedia(true);
     const view = mount();
     expect(themeColor()).toBe('#0f1115');
@@ -273,7 +279,7 @@ describe('ThemeProvider theme-color meta', () => {
         <Probe />
       </ThemeProvider>,
     );
-    expect(themeColor()).toBe('#1e3a8a');
+    expect(themeColor()).toBe('#0f1115');
   });
 
   it('follows OS changes live under System', () => {

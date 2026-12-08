@@ -40,7 +40,11 @@ export function Sponsors({
 function SponsorTile({ item }: { item: LeagueHomeSponsorAd }): JSX.Element {
   const body = (
     <>
-      <div className="flex aspect-[3/2] items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white p-2">
+      {/* A Light island: sponsor photos are shown on white in every theme. */}
+      <div
+        data-theme="light"
+        className="flex aspect-[3/2] items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white p-2"
+      >
         <NextImage
           unoptimized
           src={item.imageUrl}
