@@ -23,7 +23,10 @@ export function AnnouncementForm({
   onSaved: () => void;
   onCancel: () => void;
 }): JSX.Element {
-  const initialDates = item ? promotionDatesForForm({ startsAt: null, endsAt: item.endsAt, timeZone: item.timeZone }) : null;
+  // The row as the form opened it: a refresh while editing must not move the
+  // stale-edit check to a newer version or change which dates count as untouched.
+  const [opened] = useState(item ? { id: item.id, updatedAt: item.updatedAt, timeZone: item.timeZone } : null);
+  const [initialDates] = useState(() => (item ? promotionDatesForForm({ startsAt: null, endsAt: item.endsAt, timeZone: item.timeZone }) : null));
   const [title, setTitle] = useState(item?.title ?? '');
   const [body, setBody] = useState(item?.body ?? '');
   const [linkUrl, setLinkUrl] = useState(item?.linkUrl ?? '');
@@ -44,13 +47,13 @@ export function AnnouncementForm({
     const dates = { startsOn: null, endsOn: dateOrNull(endsOn) };
     try {
       const message = await onSave({
-        ...(item ? { id: item.id, expectedUpdatedAt: item.updatedAt } : {}),
+        ...(opened ? { id: opened.id, expectedUpdatedAt: opened.updatedAt } : {}),
         title,
         body,
         imagePath: photo?.path ?? null,
         linkUrl: linkUrl.trim() === '' ? null : linkUrl,
         endsOn: dates.endsOn,
-        timeZone: formTimeZone(initialDates, dates, item?.timeZone ?? null),
+        timeZone: formTimeZone(initialDates, dates, opened?.timeZone ?? null),
         ...(owner.kind === 'organization' ? { showOnLeagueHomes } : {}),
       });
       if (message) {

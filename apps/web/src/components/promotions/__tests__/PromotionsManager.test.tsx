@@ -82,6 +82,56 @@ describe('PromotionsManager for an organization', () => {
   });
 });
 
+describe('PromotionsManager editing while the page refreshes', () => {
+  it('should save with the version the form was opened with, not a newer one a refresh brought', async () => {
+    const acts = actions();
+    const owner = { kind: 'organization' as const, id: ORG_ID };
+    const { rerender } = render(<PromotionsManager owner={owner} initial={view(false)} actions={acts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Opening day' }));
+    const refreshed = view(false);
+    refreshed.announcements[0] = { ...refreshed.announcements[0], updatedAt: 'v2', title: 'Changed elsewhere' };
+    rerender(<PromotionsManager owner={owner} initial={refreshed} actions={acts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save announcement' }));
+    await waitFor(() =>
+      expect(acts.saveAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ id: ANN_ID, expectedUpdatedAt: 'v1', title: 'Opening day' })),
+    );
+  });
+
+  it('should keep a sponsor ad edit on the version it was opened with', async () => {
+    const acts = actions();
+    const owner = { kind: 'organization' as const, id: ORG_ID };
+    const ad = {
+      id: 'ad-1', sponsorName: 'Acme', imagePath: `organizations/${ORG_ID}/ads/a.png`, imageUrl: 'https://cdn.test/a.png',
+      linkUrl: null, startsAt: null, endsAt: null, timeZone: 'UTC', sortOrder: 0, updatedAt: 'ad-v1', showOnLeagueHomes: false,
+    };
+    const { rerender } = render(<PromotionsManager owner={owner} initial={{ ...view(false), sponsorAds: [ad] }} actions={acts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Acme' }));
+    rerender(<PromotionsManager owner={owner} initial={{ ...view(false), sponsorAds: [{ ...ad, updatedAt: 'ad-v2' }] }} actions={acts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save sponsor ad' }));
+    await waitFor(() => expect(acts.saveSponsorAd).toHaveBeenCalledWith(expect.objectContaining({ id: 'ad-1', expectedUpdatedAt: 'ad-v1' })));
+  });
+
+  it('should keep the entered zone for untouched dates when a refresh changes the row', async () => {
+    const acts = actions();
+    const owner = { kind: 'organization' as const, id: ORG_ID };
+    const ad = {
+      id: 'ad-1', sponsorName: 'Acme', imagePath: `organizations/${ORG_ID}/ads/a.png`, imageUrl: 'https://cdn.test/a.png',
+      linkUrl: null, startsAt: '2026-04-01T07:00:00.000Z', endsAt: '2099-07-01T07:00:00.000Z', timeZone: 'America/Los_Angeles',
+      sortOrder: 0, updatedAt: 'ad-v1', showOnLeagueHomes: false,
+    };
+    const { rerender } = render(<PromotionsManager owner={owner} initial={{ ...view(false), sponsorAds: [ad] }} actions={acts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Acme' }));
+    const changed = { ...ad, endsAt: '2099-09-01T00:00:00.000Z', timeZone: 'Asia/Tokyo', updatedAt: 'ad-v2' };
+    rerender(<PromotionsManager owner={owner} initial={{ ...view(false), sponsorAds: [changed] }} actions={acts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save sponsor ad' }));
+    await waitFor(() =>
+      expect(acts.saveSponsorAd).toHaveBeenCalledWith(
+        expect.objectContaining({ startsOn: '2026-04-01', endsOn: '2099-06-30', timeZone: 'America/Los_Angeles' }),
+      ),
+    );
+  });
+});
+
 describe('PromotionsManager for a league', () => {
   it('should offer no league pages choice and send none', async () => {
     const acts = actions();
