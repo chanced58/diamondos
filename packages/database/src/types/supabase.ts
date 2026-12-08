@@ -6322,6 +6322,48 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      fn_register_historical_league_player: {
+        Args: {
+          p_actor: string
+          p_date_of_birth: string
+          p_jersey_number: number
+          p_league_id: string
+          p_player_id: string
+          p_primary_position: Database["public"]["Enums"]["player_position"]
+          p_team_id: string
+        }
+        Returns: {
+          bats: Database["public"]["Enums"]["bats_throws"] | null
+          created_at: string
+          date_of_birth: string | null
+          disabled_at: string | null
+          disabled_by: string | null
+          email: string | null
+          first_name: string
+          graduation_year: number | null
+          id: string
+          is_active: boolean
+          is_guest_only: boolean
+          jersey_number: number | null
+          last_name: string
+          notes: string | null
+          phone: string | null
+          primary_position:
+            | Database["public"]["Enums"]["player_position"]
+            | null
+          secondary_positions: Database["public"]["Enums"]["player_position"][]
+          team_id: string | null
+          throws: Database["public"]["Enums"]["bats_throws"] | null
+          updated_at: string
+          user_id: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "players"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       fn_release_player: {
         Args: {
           p_actor: string
