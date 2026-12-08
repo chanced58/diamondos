@@ -248,7 +248,10 @@ describe('loadTeamDetail', () => {
           { id: 'p2', first_name: 'Bo', last_name: 'Abe', user_id: null },
         ],
       },
-      'subscriptions.select': { data: [{ user_id: 'u1' }] },
+      // u1 is Pro through a plan covering their roster, not a subscription of their own.
+      'rpc.player_pro_status': {
+        data: [{ user_id: 'u1', is_pro: true, source: 'roster', source_name: 'Indies', grace_until: null }],
+      },
     });
 
     const result = await loadTeamDetail(db, ACTOR, TEAM, 'independent');

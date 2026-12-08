@@ -2,41 +2,36 @@ import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 import { getProfileByUserId } from '@baseball/database';
 import type { PlayerProfile } from '@baseball/shared';
+import { readPlayerProStates, type PlayerProState } from './player-pro-status';
 
 export const PLAYER_MEDIA_BUCKET = 'player-media';
 
-export interface PlayerProStatus {
-  isPro: boolean;
-  profile: PlayerProfile | null;
-}
+export type PlayerProStatus = PlayerProState & { profile: PlayerProfile | null };
+
+const NOT_PRO: PlayerProStatus = { isPro: false, source: 'none', sourceName: null, graceUntil: null, profile: null };
 
 /**
  * Resolves Player Pro status and profile for a user using the service role key.
  *
- * Pro = an active/trial subscription with entity_type='player' for this user.
+ * Pro = the user's own active/trial player subscription, a team, league or
+ * organization plan that includes Player Pro covering their roster spot, or
+ * the grace after that coverage ended (`player_pro_status`, RosterPlayerPro).
  */
 export async function getPlayerPro(userId: string): Promise<PlayerProStatus> {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceRoleKey) return { isPro: false, profile: null };
+  if (!serviceRoleKey) return NOT_PRO;
 
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey);
 
   try {
-    const [{ data: sub }, profile] = await Promise.all([
-      db
-        .from('subscriptions')
-        .select('id, status')
-        .eq('entity_type', 'player')
-        .eq('user_id', userId)
-        .in('status', ['active', 'trial'])
-        .limit(1)
-        .maybeSingle(),
+    const [states, profile] = await Promise.all([
+      readPlayerProStates(db, [userId]),
       getProfileByUserId(db, userId),
     ]);
-
-    return { isPro: !!sub, profile };
+    const state = states.get(userId) ?? NOT_PRO;
+    return { ...state, profile };
   } catch (err) {
     console.error(`[player-pro] Failed to resolve Pro status for user ${userId}:`, err);
-    return { isPro: false, profile: null };
+    return NOT_PRO;
   }
 }

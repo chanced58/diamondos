@@ -11,7 +11,10 @@ export interface PlayerAdminRowData {
   lastName: string | null;
   email: string | null;
   isPublic: boolean;
+  /** The player's own Pro subscription, which the button turns on and off. */
   isPro: boolean;
+  /** Pro from a team, league or organization plan ("Included with Eagles"), or null. */
+  coverage: string | null;
   createdAt: string;
 }
 
@@ -73,11 +76,16 @@ export function PlayerAdminRow({ row }: { row: PlayerAdminRowData }): JSX.Elemen
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>
+        ) : row.coverage ? (
+          <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
+            Pro
+          </span>
         ) : (
           <span className="text-xs bg-gray-50 text-gray-500 border border-gray-200 px-2 py-0.5 rounded-full">
             Free
           </span>
         )}
+        {row.coverage && <p className="text-xs text-gray-500 mt-1">{row.coverage}</p>}
       </td>
       <td className="px-4 py-3 text-right">
         <button

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readPlayerProStates, type PlayerProState } from '@/lib/player-pro-status';
 import { appliedLeagueTier, needsOrganizationPlan, type PlanRecord, type PlanTier } from '@baseball/shared';
 import { authorizePlatformAdmin } from '../organizations/authorize';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
@@ -121,19 +122,15 @@ async function readProfiles(db: SupabaseClient, userIds: string[]): Promise<Map<
   return new Map(profiles.map((profile) => [profile.id as string, profile]));
 }
 
-/** user ids (of the given ones) holding an active or trial Pro player subscription. */
+/** user ids (of the given ones) with Player Pro: their own subscription, roster coverage or its grace. */
 async function readProUserIds(db: SupabaseClient, userIds: string[]): Promise<Set<string>> {
-  const rows = await readByIds<{ user_id: string }>(userIds, (chunk, from, to) =>
-    db
-      .from('subscriptions')
-      .select('user_id')
-      .eq('entity_type', 'player')
-      .in('status', ['active', 'trial'])
-      .in('user_id', chunk)
-      .order('id')
-      .range(from, to),
-  );
-  return new Set(rows.map((row) => row.user_id));
+  let states: Map<string, PlayerProState>;
+  try {
+    states = await readPlayerProStates(db, userIds);
+  } catch (error) {
+    throw new ReadFailure(error);
+  }
+  return new Set([...states].filter(([, state]) => state.isPro).map(([userId]) => userId));
 }
 
 interface LeagueRef {
