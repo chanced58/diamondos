@@ -45,11 +45,11 @@ export function Hero({
           ) : null}
           <div>
             <h1 className="display text-3xl font-bold drop-shadow">{theme.heroTitle || name}</h1>
-            {theme.heroTagline ? <p className="opacity-90 drop-shadow">{theme.heroTagline}</p> : null}
+            {theme.heroTagline ? <p className="league-hero-soft opacity-90 drop-shadow">{theme.heroTagline}</p> : null}
           </div>
         </div>
         {updatedAt ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur">
+          <span className="league-hero-pill inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full bg-turf-400" />
             Updated {timeAgo(updatedAt)}
           </span>
@@ -57,7 +57,7 @@ export function Hero({
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="mono flex gap-6 text-sm opacity-90">
+        <div className="league-hero-soft mono flex gap-6 text-sm opacity-90">
           <span>
             <strong className="font-semibold">{counters.teams}</strong> {counters.teams === 1 ? 'team' : 'teams'}
           </span>

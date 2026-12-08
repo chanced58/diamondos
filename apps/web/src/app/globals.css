@@ -271,6 +271,15 @@
   [data-theme="dark"] .logo-chip,
   [data-theme="dugout"] .logo-chip { background-color: #fff; }
 
+  /* The league hero's small text. Light softens it (opacity-90, text-white/80)
+     and washes the Updated badge with bg-white/15; on the Dark and Dugout fills
+     that drops below 4.5:1, so there the labels are opaque white and the badge
+     is darkened instead. Pinned in globals-css.test.ts. */
+  [data-theme="dark"] .league-hero .league-hero-soft,
+  [data-theme="dugout"] .league-hero .league-hero-soft { opacity: 1; color: #fff; }
+  [data-theme="dark"] .league-hero .league-hero-pill,
+  [data-theme="dugout"] .league-hero .league-hero-pill { background-color: rgb(0 0 0 / .2); }
+
   /* Team branding (Sidebar.tsx sets --team-sidebar-*) applies in Light only;
      Dark and Dugout keep their own sidebar palette. */
   [data-theme="light"] .sidebar {

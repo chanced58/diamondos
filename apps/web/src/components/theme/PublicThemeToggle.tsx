@@ -87,6 +87,13 @@ export function PublicThemeToggle(): JSX.Element | null {
   }
 
   function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Tab') {
+      // Close and hand focus to the button without cancelling the key: the
+      // browser's Tab runs after keydown from the focused element, so focus
+      // continues past the button (Shift+Tab, before it) in the page's order.
+      close(true);
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     const items = itemRefs.current;
@@ -132,7 +139,7 @@ export function PublicThemeToggle(): JSX.Element | null {
                   tabIndex={-1}
                   aria-checked={preference === themePreference}
                   onClick={() => choose(preference)}
-                  className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-app-fg hover:bg-app-bg focus:bg-app-bg focus:outline-none"
+                  className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-app-fg hover:bg-app-bg focus:bg-app-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
                 >
                   {LABELS[preference]}
                   {preference === themePreference ? <span aria-hidden>✓</span> : null}

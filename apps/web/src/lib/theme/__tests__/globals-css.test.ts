@@ -276,3 +276,88 @@ describe('logo chip', () => {
     }
   });
 });
+
+describe('league hero small text in Dark and Dugout', () => {
+  // Hero.tsx softens its labels with opacity-90 / text-white/80 and the Updated
+  // badge with bg-white/15. Over the Dark and Dugout fills those land below
+  // 4.5:1, so the themed rules below make them opaque and darken the badge.
+  const THEMES = ['dark', 'dugout'] as const;
+  const WHITE = '#ffffff';
+
+  function hexRgb(hex: string): [number, number, number] {
+    return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  }
+  function rgbHex(rgb: number[]): string {
+    return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+  }
+  /** `top` at `alpha` over the opaque `under`. */
+  function over(top: string, alpha: number, under: string): string {
+    const a = hexRgb(top);
+    const b = hexRgb(under);
+    return rgbHex(a.map((v, i) => v * alpha + b[i] * (1 - alpha)));
+  }
+
+  /** The declarations of the Dark/Dugout rule for `.league-hero .<cls>` in `theme`. */
+  function heroRule(theme: (typeof THEMES)[number], cls: string): string {
+    const rule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) =>
+      m[1].split(',').some((part) => part.trim() === `[data-theme="${theme}"] .league-hero .${cls}`),
+    );
+    if (!rule) throw new Error(`rule not found: ${theme} .${cls}`);
+    return rule[2];
+  }
+
+  /** Every fill the hero can sit on in `theme`: the default and each scheme's. */
+  function heroFills(theme: (typeof THEMES)[number]): string[] {
+    const resolve = (value: string): string => {
+      const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+      if (!ref) return value;
+      const declared = new RegExp(`${ref}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1];
+      if (!declared) throw new Error(`${ref} not declared`);
+      return declared;
+    };
+    const defaultRule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+      (m) => m[1].includes(`[data-theme="${theme}"] .league-hero`) && m[2].includes('--league-hero-default'),
+    );
+    const defaultValue = defaultRule && /--league-hero-default:\s*([^;]+);/.exec(defaultRule[2])?.[1].trim();
+    const fills = [defaultValue ? resolve(defaultValue) : SEMANTIC_TOKENS[theme].brand];
+    for (const key of LEAGUE_COLOR_SCHEME_KEYS) {
+      const rule = [...cssRules.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+        (m) => m[1].includes(`[data-theme="${theme}"] .league-scheme-${key}`) && m[2].includes('--league-hero-bg'),
+      );
+      const value = rule && /--league-hero-bg:\s*([^;]+);/.exec(rule[2])?.[1].trim();
+      if (value) fills.push(resolve(value));
+    }
+    return fills;
+  }
+
+  it.each(THEMES)('renders the soft labels as opaque white in %s, meeting 4.5:1 on every fill', (theme) => {
+    const body = heroRule(theme, 'league-hero-soft');
+    const opacity = Number(/opacity:\s*([\d.]+)/.exec(body)?.[1]);
+    expect(/color:\s*(#fff(?:fff)?)\s*;/.exec(body)?.[1]).toBeDefined();
+    for (const fill of heroFills(theme)) {
+      const ratio = contrastRatio(over(WHITE, opacity, fill), fill);
+      expect([fill, ratio >= 4.5]).toEqual([fill, true]);
+    }
+  });
+
+  it.each(THEMES)('gives the Updated badge a fill white text reads on in %s', (theme) => {
+    const body = heroRule(theme, 'league-hero-pill');
+    const match = /background-color:\s*rgb\(0 0 0 \/ ([\d.]+)\)/.exec(body);
+    expect(match).not.toBeNull();
+    const alpha = Number(match?.[1]);
+    for (const fill of heroFills(theme)) {
+      const ratio = contrastRatio(WHITE, over('#000000', alpha, fill));
+      expect([fill, ratio >= 4.5]).toEqual([fill, true]);
+    }
+  });
+
+  it('sets no Light rule for the soft labels or the badge', () => {
+    const rules = [...cssRules.matchAll(/([^{}]+)\{[^}]*\}/g)].filter((m) =>
+      /\.league-hero-(soft|pill)\b/.test(m[1]),
+    );
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, selector] of rules) {
+      for (const part of selector.split(',')) expect(part).toMatch(/\[data-theme="(dark|dugout)"\]/);
+    }
+  });
+});

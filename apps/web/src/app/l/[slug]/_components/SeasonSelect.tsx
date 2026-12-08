@@ -10,7 +10,8 @@ function seasonLabel(option: SeasonOption): string {
 
 const TONES = {
   hero: {
-    label: 'text-white/80',
+    // league-hero-soft: opaque in Dark and Dugout, where 80% white fails 4.5:1.
+    label: 'league-hero-soft text-white/80',
     select: 'rounded-md bg-black/20 px-2 py-1 font-semibold text-white backdrop-blur',
   },
   surface: {

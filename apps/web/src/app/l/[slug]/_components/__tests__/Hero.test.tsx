@@ -68,3 +68,35 @@ describe('Hero', () => {
     expect(screen.getByText('games', { exact: false }).textContent).toBe('— games');
   });
 });
+
+describe('Hero small text', () => {
+  it('marks every translucent label soft and the Updated badge as the pill, so Dark and Dugout can make them readable', () => {
+    const { container } = render(
+      <Hero
+        name="Metro League"
+        logoUrl={null}
+        theme={{ bannerUrl: null, heroTitle: '', heroTagline: 'Play ball' }}
+        counters={{ teams: 4, games: 12, season: '2027' }}
+        seasons={[
+          { season: '2027', imported: false, current: true },
+          { season: '2026', imported: false, current: false },
+        ]}
+        activeSeason="2027"
+        slug="metro"
+        updatedAt={new Date().toISOString()}
+      />,
+    );
+    const translucentText = [...container.querySelectorAll<HTMLElement>('[class]')].filter((el) =>
+      /(^|\s)(opacity-\d+|text-white\/\d+)(\s|$)/.test(el.className),
+    );
+    expect(translucentText.length).toBeGreaterThanOrEqual(3);
+    for (const el of translucentText) {
+      expect([el.textContent, el.classList.contains('league-hero-soft')]).toEqual([el.textContent, true]);
+    }
+
+    const washed = [...container.querySelectorAll<HTMLElement>('[class]')].filter(
+      (el) => /(^|\s)bg-white\/\d+(\s|$)/.test(el.className) && el.textContent,
+    );
+    expect(washed.map((el) => el.classList.contains('league-hero-pill'))).toEqual([true]);
+  });
+});

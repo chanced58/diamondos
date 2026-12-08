@@ -169,8 +169,37 @@ describe('PublicThemeToggle', () => {
   it('keeps menu items out of the Tab order (arrow keys move between them)', () => {
     render(tree());
     openMenu();
-    for (const item of screen.getAllByRole('menuitemradio')) {
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items).toHaveLength(4);
+    for (const item of items) {
       expect(item.getAttribute('tabindex')).toBe('-1');
+    }
+  });
+
+  it.each([
+    ['Tab', false],
+    ['Shift+Tab', true],
+  ])('%s from an item closes the menu and lets the browser move on from the button', (_label, shiftKey) => {
+    render(tree());
+    openMenu();
+    const item = screen.getAllByRole('menuitemradio')[1];
+    item.focus();
+    // fireEvent returns false when a handler called preventDefault.
+    const notPrevented = fireEvent.keyDown(item, { key: 'Tab', shiftKey });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    // The browser's own Tab runs after keydown, from the focused button: Tab goes
+    // to whatever follows it, Shift+Tab to whatever precedes it.
+    expect(document.activeElement).toBe(button());
+    expect(notPrevented).toBe(true);
+  });
+
+  it('gives menu items a visible keyboard focus ring', () => {
+    render(tree());
+    openMenu();
+    for (const item of screen.getAllByRole('menuitemradio')) {
+      const classes = item.className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(['focus-visible:ring-2', 'focus-visible:ring-brand-500']));
     }
   });
 
