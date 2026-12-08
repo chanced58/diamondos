@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createSubscription, updateSubscription } from './actions';
+import { PlayerProFields } from './PlayerProFields';
 
 type EntityType = 'team' | 'league' | 'organization' | 'player';
 
@@ -22,6 +23,8 @@ type Subscription = {
   endsAt: string | null;
   monthlyPriceCents: number | null;
   notes: string | null;
+  includesPlayerPro: boolean;
+  playerProGraceDays: number;
   zohoAccountId: string | null;
   createdAt: string;
   adminSignedIn: boolean | null;
@@ -254,6 +257,11 @@ export function BillingClient({ subscriptions, teams, leagues, organizations, pl
                               : 'bg-amber-50 text-amber-700'
                           }`}>
                             {sub.adminSignedIn ? 'Admin Active' : 'Pending Invite'}
+                          </span>
+                        )}
+                        {sub.includesPlayerPro && (
+                          <span className="text-xs font-medium px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800">
+                            Player Pro · {sub.playerProGraceDays}-day grace
                           </span>
                         )}
                       </div>
@@ -518,6 +526,13 @@ function SubscriptionForm({
           />
         </div>
       </div>
+
+      {entityType !== 'player' && (
+        <PlayerProFields
+          initialIncludes={initial?.includesPlayerPro ?? false}
+          initialGraceDays={initial?.playerProGraceDays}
+        />
+      )}
 
       <div>
         <label htmlFor="sub-notes" className="block text-xs font-medium text-gray-500 mb-1">Notes</label>

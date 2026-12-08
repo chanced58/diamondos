@@ -3,9 +3,9 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PLAN_STATUSES, PLAN_TIERS, type PlanRecord } from '@baseball/shared';
+import { MAX_PLAYER_PRO_GRACE_DAYS, PLAN_STATUSES, PLAN_TIERS, type PlanRecord } from '@baseball/shared';
 import { setPlanAction } from '../actions';
-import { planDraft } from './plan-draft';
+import { planDraft, planSummary } from './plan-draft';
 
 const SELECT = 'text-sm border border-gray-300 rounded-lg px-2 py-1';
 
@@ -29,6 +29,8 @@ export function PlanControl({
   const [editing, setEditing] = useState(false);
   const [tier, setTier] = useState<string>(() => planDraft(current).tier);
   const [status, setStatus] = useState<string>(() => planDraft(current).status);
+  const [includesPlayerPro, setIncludesPlayerPro] = useState<boolean>(() => planDraft(current).includesPlayerPro);
+  const [graceDays, setGraceDays] = useState<string>(() => String(planDraft(current).playerProGraceDays));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +38,15 @@ export function PlanControl({
     setSaving(true);
     setError(null);
     try {
-      const message = await setPlanAction({ entityType, entityId, tier, status });
+      const message = await setPlanAction({
+        entityType,
+        entityId,
+        tier,
+        status,
+        includesPlayerPro,
+        // A blank or non-number field is refused by the plan schema with a readable message.
+        playerProGraceDays: graceDays.trim() === '' ? Number.NaN : Number(graceDays),
+      });
       if (message) {
         setError(message);
         return;
@@ -55,7 +65,7 @@ export function PlanControl({
     return (
       <div className="flex items-center gap-3 text-sm">
         <span className="text-gray-900">
-          {current ? `${label(current.tier)} · ${label(current.status)}` : 'Free (no plan)'}
+          {planSummary(current)}
         </span>
         <button
           type="button"
@@ -63,6 +73,8 @@ export function PlanControl({
             const draft = planDraft(current);
             setTier(draft.tier);
             setStatus(draft.status);
+            setIncludesPlayerPro(draft.includesPlayerPro);
+            setGraceDays(String(draft.playerProGraceDays));
             setEditing(true);
           }}
           className="text-brand-700 hover:underline"
@@ -87,6 +99,32 @@ export function PlanControl({
             <option key={value} value={value}>{label(value)}</option>
           ))}
         </select>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-gray-700">
+          <input
+            type="checkbox"
+            checked={includesPlayerPro}
+            onChange={(event) => setIncludesPlayerPro(event.target.checked)}
+          />
+          Includes Player Pro for every rostered player
+        </label>
+        {includesPlayerPro && (
+          <label className="flex items-center gap-2 text-gray-700">
+            Grace days
+            <input
+              type="number"
+              min={0}
+              max={MAX_PLAYER_PRO_GRACE_DAYS}
+              step={1}
+              value={graceDays}
+              onChange={(event) => setGraceDays(event.target.value)}
+              className={`${SELECT} w-20`}
+            />
+          </label>
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={saving}

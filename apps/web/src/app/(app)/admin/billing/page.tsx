@@ -191,6 +191,8 @@ export default async function BillingPage(): Promise<JSX.Element> {
             endsAt: s.ends_at,
             monthlyPriceCents: s.monthly_price_cents,
             notes: s.notes,
+            includesPlayerPro: s.includes_player_pro,
+            playerProGraceDays: s.player_pro_grace_days,
             zohoAccountId: s.zoho_account_id,
             createdAt: s.created_at,
             adminSignedIn:

@@ -59,27 +59,46 @@ function readByIds<T = Row>(
 const OPEN_PLAN_STATUSES = ['active', 'trial', 'past_due'];
 
 /** The organization's open plan record, null when it has none. Throws on a query error. */
+/** The plan columns the admin pages show. */
+const PLAN_COLUMNS = 'tier, status, includes_player_pro, player_pro_grace_days';
+
+interface PlanRow {
+  tier: PlanRecord['tier'];
+  status: PlanRecord['status'];
+  includes_player_pro: boolean;
+  player_pro_grace_days: number;
+}
+
+function toPlanRecord(row: PlanRow): PlanRecord {
+  return {
+    tier: row.tier,
+    status: row.status,
+    includesPlayerPro: row.includes_player_pro,
+    playerProGraceDays: row.player_pro_grace_days,
+  };
+}
+
 async function readOrganizationPlan(db: SupabaseClient, organizationId: string): Promise<PlanRecord | null> {
   const { data, error } = await db
     .from('subscriptions')
-    .select('tier, status')
+    .select(PLAN_COLUMNS)
     .eq('organization_id', organizationId)
     .in('status', OPEN_PLAN_STATUSES)
     .maybeSingle();
   if (error) throw new ReadFailure(error);
-  return (data as PlanRecord | null) ?? null;
+  return data ? toPlanRecord(data as PlanRow) : null;
 }
 
 /** The league's own open plan record, null when it has none. Throws on a query error. */
 async function readLeaguePlan(db: SupabaseClient, leagueId: string): Promise<PlanRecord | null> {
   const { data, error } = await db
     .from('subscriptions')
-    .select('tier, status')
+    .select(PLAN_COLUMNS)
     .eq('league_id', leagueId)
     .in('status', OPEN_PLAN_STATUSES)
     .maybeSingle();
   if (error) throw new ReadFailure(error);
-  return (data as PlanRecord | null) ?? null;
+  return data ? toPlanRecord(data as PlanRow) : null;
 }
 
 async function countOrganizationLeagues(db: SupabaseClient, organizationId: string): Promise<number> {
@@ -312,10 +331,10 @@ export async function loadOrganizationDetail(
       ),
       readProfiles(db, staff.map((row) => row.user_id)),
       readOrganizationPlan(db, organizationId),
-      readByIds<{ league_id: string } & PlanRecord>(leagueIds, (chunk, from, to) =>
+      readByIds<{ league_id: string } & PlanRow>(leagueIds, (chunk, from, to) =>
         db
           .from('subscriptions')
-          .select('league_id, tier, status')
+          .select(`league_id, ${PLAN_COLUMNS}`)
           .in('league_id', chunk)
           .in('status', OPEN_PLAN_STATUSES)
           .order('id')
@@ -323,7 +342,7 @@ export async function loadOrganizationDetail(
       ),
     ]);
     const ownPlans = new Map<string, PlanRecord>(
-      leaguePlans.map((row) => [row.league_id, { tier: row.tier, status: row.status }]),
+      leaguePlans.map((row) => [row.league_id, toPlanRecord(row)]),
     );
     const teamCounts = new Map<string, number>();
     for (const member of members) teamCounts.set(member.league_id, (teamCounts.get(member.league_id) ?? 0) + 1);
