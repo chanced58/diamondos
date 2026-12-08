@@ -29,6 +29,11 @@ function fakeDb(tables: Record<string, Row[]>, failing: string | null = null) {
           return builder;
         },
         order: () => builder,
+        maybeSingle: () =>
+          Promise.resolve({
+            data: (tables[table] ?? []).find((row) => filters.every(([key, value]) => row[key] === value)) ?? null,
+            error: null,
+          }),
         then: (resolve: (value: unknown) => unknown) =>
           Promise.resolve(
             table === failing
@@ -283,6 +288,24 @@ describe("loadLeaguePromotions with the organization's items", () => {
     const result = await loadLeaguePromotions(db, league(), NOW);
     expect(result.announcements).toBeNull();
     expect(queried).not.toContain('organization_announcements');
+  });
+
+  it("should leave out an automatic organization's items", async () => {
+    const { db } = fakeDb({
+      organizations: [{ id: ORG_ID, auto_created: true }],
+      league_announcements: [announcement('l1', 0, null)],
+      organization_announcements: [orgAnnouncement('o1', 0, true)],
+    });
+    const result = await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(result.announcements?.items.map((item) => item.id)).toEqual(['l1']);
+  });
+
+  it("should leave out another organization's flagged items", async () => {
+    const { db } = fakeDb({
+      organization_announcements: [{ ...orgAnnouncement('elsewhere', 0, true), organization_id: '99999999-9999-4999-8999-999999999999' }],
+    });
+    const result = await loadLeaguePromotions(db, leagueInOrg(), NOW);
+    expect(result.announcements).toBeNull();
   });
 });
 

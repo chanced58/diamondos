@@ -143,7 +143,7 @@ const ORGANIZATION_TABLES = { announcements: 'organization_announcements', spons
 
 /**
  * The organization's items flagged for its league homes, of the kinds that
- * show, when the organization's own plan allows them. A failed read is
+ * show, when the organization is a real one and its own plan allows them. A failed read is
  * reported and gives none, so the league's own items still show.
  */
 async function flaggedOrganizationRows(
@@ -164,6 +164,10 @@ async function flaggedOrganizationRows(
       shown,
     );
     if (rows.announcements.length === 0 && rows.sponsorAds.length === 0) return none;
+    // An automatic (one-league) organization has no home page and no editor, so none of its items show.
+    const { data, error } = await db.from('organizations').select('auto_created').eq('id', organizationId).maybeSingle();
+    if (error) throw new Error(`organizations read failed: ${error.message}`);
+    if ((data as { auto_created?: boolean } | null)?.auto_created === true) return none;
     if (!(await organizationPromotionsAllowed(db, organizationId))) return none;
     return rows;
   } catch (error) {
