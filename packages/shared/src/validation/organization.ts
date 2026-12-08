@@ -65,6 +65,13 @@ export type RemoveOrganizationAdminInput = z.infer<typeof removeOrganizationAdmi
 export const moveLeagueInputSchema = z.object({ leagueId: uuid, organizationId: uuid.nullable() });
 export type MoveLeagueInput = z.infer<typeof moveLeagueInputSchema>;
 
+/** Hide a league from (or show it on) its organization's home page. */
+export const setOrganizationLeagueHiddenInputSchema = z.object({
+  organizationId: uuid,
+  leagueId: uuid,
+  hidden: z.boolean(),
+});
+
 export type OrganizationOverview = {
   organization: {
     id: string;
@@ -72,6 +79,8 @@ export type OrganizationOverview = {
     slug: string;
     logoUrl: string | null;
     stateCode: string | null;
+    /** A one-league automatic organization: no home page. */
+    autoCreated: boolean;
   };
   leagues: Array<{
     id: string;
