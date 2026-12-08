@@ -10,8 +10,16 @@ import { PublishToggle } from './PublishToggle';
 import { HighlightsManager } from './HighlightsManager';
 import { GalleryManager } from './GalleryManager';
 import { CareerStats } from './CareerStats';
+import { CreateProfileForm } from './CreateProfileForm';
+import { proBadge } from './pro-badge';
+import { normalizePlayerHandle } from '@/lib/player-handle';
 
 export const metadata: Metadata = { title: 'My Profile' };
+
+/** A grace end date, in UTC since the server doesn't know the viewer's zone. */
+function formatBadgeDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
 
 export default async function PlayerMePage(): Promise<JSX.Element> {
   // Authenticated SSR client — every read on this page is the owner's own
@@ -22,7 +30,7 @@ export default async function PlayerMePage(): Promise<JSX.Element> {
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect('/login');
 
-  const [{ isPro, profile }, userProfileRes] = await Promise.all([
+  const [proStatus, userProfileRes] = await Promise.all([
     getPlayerPro(user.id),
     db
       .from('user_profiles')
@@ -32,10 +40,25 @@ export default async function PlayerMePage(): Promise<JSX.Element> {
   ]);
   const userProfile = userProfileRes.data;
 
-  // If no player_profiles row exists yet, redirect to setup
+  const { isPro, profile } = proStatus;
+
+  // No profile yet: a Player Pro user (covered by their team's plan) creates
+  // one here; a self-signup player's is still being provisioned.
   if (!profile) {
+    if (isPro) {
+      const suggestedHandle = normalizePlayerHandle(
+        `${userProfile?.first_name ?? ''}${userProfile?.last_name ?? ''}`,
+      ).slice(0, 32);
+      return (
+        <CreateProfileForm
+          suggestedHandle={suggestedHandle}
+          includedWith={proStatus.source === 'roster' ? proStatus.sourceName : null}
+        />
+      );
+    }
     return <OnboardingPrompt email={userProfile?.email ?? user.email ?? ''} />;
   }
+  const badge = proBadge(proStatus, formatBadgeDate);
 
   const [highlights, photos] = await Promise.all([
     listHighlights(db, user.id),
@@ -60,15 +83,18 @@ export default async function PlayerMePage(): Promise<JSX.Element> {
             Everything a college coach needs — measurables, stats, video, all in one link.
           </p>
         </div>
-        <span
-          className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${
-            isPro
-              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-              : 'bg-gray-50 text-gray-600 border border-gray-200'
-          }`}
-        >
-          {isPro ? 'Pro · Active' : 'Free'}
-        </span>
+        <div className="shrink-0 text-right">
+          <span
+            className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${
+              isPro
+                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                : 'bg-gray-50 text-gray-600 border border-gray-200'
+            }`}
+          >
+            {badge.label}
+          </span>
+          {badge.note && <p className="text-xs text-gray-500 mt-1">{badge.note}</p>}
+        </div>
       </header>
 
       <PublishToggle

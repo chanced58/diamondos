@@ -146,23 +146,32 @@ describe('loadMe', () => {
     expect(me.memberships.map((m) => m.teamId)).toEqual(['team-a']);
   });
 
-  it('should not self-heal platform admins or Player Pro users', async () => {
-    for (const gates of [
-      { admin: { is_platform_admin: true }, playerProfile: null },
-      { admin: { is_platform_admin: false }, playerProfile: { user_id: 'user-1' } },
-    ]) {
-      mockHeal.mockClear();
-      const { db } = fakeDb({
-        team_members: [{ data: [] }],
-        user_profiles: [{ data: gates.admin }],
-        player_profiles: [{ data: gates.playerProfile }],
-      });
+  it('should not self-heal platform admins', async () => {
+    const { db } = fakeDb({
+      team_members: [{ data: [] }],
+      user_profiles: [{ data: { is_platform_admin: true } }],
+    });
 
-      const me = await loadMe(db, USER);
+    const me = await loadMe(db, USER);
 
-      expect(mockHeal).not.toHaveBeenCalled();
-      expect(me.memberships).toEqual([]);
-    }
+    expect(mockHeal).not.toHaveBeenCalled();
+    expect(me.memberships).toEqual([]);
+  });
+
+  // A rostered player covered by their team's plan may create a recruiting
+  // profile; it must not stop their membership being healed. Healing finds
+  // nothing for a self-signup player (no team created, no invitation).
+  it('should self-heal a user who has a recruiting profile', async () => {
+    mockHeal.mockResolvedValue(undefined);
+    const { db } = fakeDb({
+      team_members: [{ data: [] }],
+      user_profiles: [{ data: { is_platform_admin: false } }],
+      player_profiles: [{ data: { user_id: USER } }],
+    });
+
+    await loadMe(db, USER);
+
+    expect(mockHeal).toHaveBeenCalledWith(db, USER);
   });
 
   it('should throw when memberships cannot be read', async () => {

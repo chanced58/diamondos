@@ -14,6 +14,7 @@ import {
   type PlayerProfileUpdate,
 } from '@baseball/database';
 import { getPlayerPro, PLAYER_MEDIA_BUCKET } from '@/lib/player-pro';
+import { createRecruitingProfile } from '@/lib/player-profile-create';
 
 const ALLOWED_IMAGE_EXTENSIONS: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -346,4 +347,20 @@ export async function deleteGalleryPhotoAction(id: string): Promise<ActionResult
   revalidatePath('/players/me');
   revalidatePath('/p/[handle]', 'page');
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Create a recruiting profile (rostered players covered by a plan that
+// includes Player Pro; self-signup players get one at sign-in)
+// ---------------------------------------------------------------------------
+
+export async function createPlayerProfileAction(formData: FormData): Promise<ActionResult> {
+  const ctx = await requireUser();
+  if ('error' in ctx) return ctx;
+  const { user, db } = ctx;
+
+  const { isPro } = await getPlayerPro(user.id);
+  const result = await createRecruitingProfile(db, user.id, String(formData.get('handle') ?? ''), isPro);
+  if ('ok' in result) revalidatePath('/players/me');
+  return result;
 }
