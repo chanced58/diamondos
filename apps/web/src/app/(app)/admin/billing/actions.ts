@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import type { AdminDatabase } from '../database-types';
 import { setPlan } from '@/lib/services/billing/plans';
+import { billingDetails } from './billing-details';
 
 async function getAdminClient() {
   const authClient = createServerClient();
@@ -30,27 +31,6 @@ async function getAdminClient() {
 const VALID_TIERS = ['free', 'starter', 'pro'] as const;
 const VALID_TIERS_FOR_UPDATE = ['free', 'starter', 'pro', 'enterprise'] as const;
 const VALID_STATUSES = ['active', 'trial', 'past_due', 'cancelled', 'expired'] as const;
-
-function dollarsToCents(value: string | null): number | null {
-  if (!value) return null;
-  const parsed = parseFloat(value);
-  return Number.isNaN(parsed) ? null : Math.round(parsed * 100);
-}
-
-/** The billing fields both forms edit; every field is sent, so a cleared one clears. */
-function billingDetails(formData: FormData) {
-  const text = (key: string) => ((formData.get(key) as string | null) ?? '').trim() || null;
-  return {
-    billingContactName: text('billingContactName'),
-    billingContactEmail: text('billingContactEmail'),
-    trialStartsAt: text('trialStartsAt'),
-    trialEndsAt: text('trialEndsAt'),
-    startsAt: text('startsAt'),
-    endsAt: text('endsAt'),
-    monthlyPriceCents: dollarsToCents(formData.get('monthlyPriceDollars') as string | null),
-    notes: text('notes'),
-  };
-}
 
 function revalidatePlans() {
   revalidatePath('/admin/billing');
@@ -84,7 +64,7 @@ export async function createSubscription(formData: FormData) {
     if (!tier) return { error: `Invalid tier: ${tierInput}` };
     if (!status) return { error: `Invalid status: ${statusInput}` };
 
-    const details = billingDetails(formData);
+    const details = billingDetails(formData, entityType);
 
     // Team, league and organization plans go through set_subscription_plan,
     // which holds the organization plan rules.
@@ -150,7 +130,7 @@ export async function updateSubscription(formData: FormData) {
     if (readError) return { error: readError.message };
     if (!existing) return { error: 'Subscription not found' };
 
-    const details = billingDetails(formData);
+    const details = billingDetails(formData, existing.entity_type);
 
     if (existing.entity_type !== 'player') {
       const entityId =

@@ -2,8 +2,9 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { coverageLabel, readPlayerProStates, type PlayerProState } from '@/lib/player-pro-status';
 import { PlayerAdminRow, type PlayerAdminRowData } from './PlayerAdminRow';
 
 export const metadata: Metadata = { title: 'Player Pro — Platform Admin' };
@@ -47,10 +48,18 @@ export default async function AdminPlayersPage(): Promise<JSX.Element> {
   };
   const profiles = (profilesResult.data ?? []) as ProfileRow[];
 
+  // The toggle acts on a player's own subscription; the badge also counts a
+  // team, league or organization plan covering them (player_pro_status).
   type SubRow = { user_id: string; status: string };
-  const proUserIds = new Set(
+  const ownProUserIds = new Set(
     ((subsResult.data ?? []) as SubRow[]).map((s) => s.user_id),
   );
+  let proStates = new Map<string, PlayerProState>();
+  try {
+    proStates = await readPlayerProStates(db as unknown as SupabaseClient, profiles.map((p) => p.user_id));
+  } catch (error) {
+    console.error('[admin-players] Pro status read failed:', error);
+  }
 
   type UserProfileRow = {
     id: string;
@@ -81,7 +90,8 @@ export default async function AdminPlayersPage(): Promise<JSX.Element> {
       lastName: up?.last_name ?? null,
       email: up?.email ?? null,
       isPublic: p.is_public,
-      isPro: proUserIds.has(p.user_id),
+      isPro: ownProUserIds.has(p.user_id),
+      coverage: coverageLabel(proStates.get(p.user_id)),
       createdAt: p.created_at,
     };
   });

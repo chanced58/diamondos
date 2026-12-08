@@ -76,11 +76,21 @@ export async function setPlanAction(input: {
   entityId: string;
   tier: string;
   status: string;
+  includesPlayerPro: boolean;
+  /** Left out keeps the stored grace days. */
+  playerProGraceDays?: number;
 }): Promise<string | null> {
   const actor = await currentUserId();
   if ('error' in actor) return actor.error;
 
-  const result = await setPlan(serviceDb(), actor.userId, input);
+  const { includesPlayerPro, playerProGraceDays, ...plan } = input;
+  const result = await setPlan(serviceDb(), actor.userId, {
+    ...plan,
+    details: {
+      includesPlayerPro,
+      ...(playerProGraceDays === undefined ? {} : { playerProGraceDays }),
+    },
+  });
   if (!result.ok) return result.error;
 
   revalidatePath('/admin/organizations', 'layout');

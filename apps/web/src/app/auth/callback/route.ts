@@ -4,6 +4,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { processInvite } from '@/lib/auth/process-invite';
 import { getAppOrigin } from '@/lib/auth/app-url';
 import { ACTIVE_TEAM_COOKIE, isPlatformAdmin } from '@/lib/auth/platform-admin-landing';
+import { normalizePlayerHandle } from '@/lib/player-handle';
 
 /**
  * Server-side auth callback route handler.
@@ -162,8 +163,7 @@ export async function GET(request: NextRequest) {
           // Normalize to the same character set the DB CHECK enforces so the
           // insert can never trip player_profiles_handle_format, and cap at
           // 25 chars so appending a 7-char suffix stays within the 32-char max.
-          const normalizeHandle = (raw: string) =>
-            raw.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 25);
+          const normalizeHandle = (raw: string) => normalizePlayerHandle(raw).slice(0, 25);
           const rawHandle = user.user_metadata?.player_handle as string | undefined;
           const normalized = rawHandle ? normalizeHandle(rawHandle) : '';
           // Fall back to a deterministic default when metadata is missing or

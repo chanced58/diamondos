@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import { PLAN_STATUSES, PLAN_TIERS } from '../utils/subscription-plan';
+import { MAX_PLAYER_PRO_GRACE_DAYS, PLAN_STATUSES, PLAN_TIERS } from '../utils/subscription-plan';
 
 const isoDate = z
   .string()
   .trim()
   .refine((value) => !Number.isNaN(Date.parse(value)), 'Enter a valid date.');
+
+const GRACE_DAYS_MESSAGE = `Grace days must be a whole number from 0 to ${MAX_PLAYER_PRO_GRACE_DAYS}.`;
 
 /** Billing fields a plan write may set; a key left out is left unchanged, null clears it. */
 const planDetailsSchema = z.object({
@@ -16,6 +18,14 @@ const planDetailsSchema = z.object({
   endsAt: isoDate.nullable().optional(),
   monthlyPriceCents: z.number().int().min(0).nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
+  /** Player Pro for every player on the active rosters the plan covers. */
+  includesPlayerPro: z.boolean().optional(),
+  playerProGraceDays: z
+    .number({ invalid_type_error: GRACE_DAYS_MESSAGE })
+    .int(GRACE_DAYS_MESSAGE)
+    .min(0, GRACE_DAYS_MESSAGE)
+    .max(MAX_PLAYER_PRO_GRACE_DAYS, GRACE_DAYS_MESSAGE)
+    .optional(),
 });
 
 /** A platform admin setting a team's, league's or organization's plan (`setPlan`). */

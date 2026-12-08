@@ -48,8 +48,9 @@ export async function loadMe(
   let membershipRows = await readMemberships(db, user.id);
 
   if (membershipRows.length === 0) {
-    const { isPlatformAdmin, hasPlayerProfile } = await readHealingGates(db, user.id);
-    if (!isPlatformAdmin && !hasPlayerProfile) {
+    // A recruiting profile doesn't stop healing: a rostered player may have one,
+    // and healing finds nothing for a self-signup player.
+    if (!(await readIsPlatformAdmin(db, user.id))) {
       const healedTeam = await healMissingTeamMembership(db, user);
       if (healedTeam) membershipRows = await readMemberships(db, user.id);
     }
@@ -109,15 +110,9 @@ async function readMemberships(db: SupabaseClient, userId: string): Promise<Memb
   return (data ?? []) as unknown as MembershipRow[];
 }
 
-async function readHealingGates(db: SupabaseClient, userId: string) {
-  const [adminResult, playerProfileResult] = await Promise.all([
-    db.from('user_profiles').select('is_platform_admin').eq('id', userId).maybeSingle(),
-    db.from('player_profiles').select('user_id').eq('user_id', userId).maybeSingle(),
-  ]);
-  return {
-    isPlatformAdmin: adminResult.data?.is_platform_admin === true,
-    hasPlayerProfile: Boolean(playerProfileResult.data),
-  };
+async function readIsPlatformAdmin(db: SupabaseClient, userId: string): Promise<boolean> {
+  const { data } = await db.from('user_profiles').select('is_platform_admin').eq('id', userId).maybeSingle();
+  return data?.is_platform_admin === true;
 }
 
 async function readPlayerIds(db: SupabaseClient, userId: string): Promise<Map<string, string>> {

@@ -9,6 +9,11 @@ import { VideoEmbed } from './VideoEmbed';
 import { CareerStats } from '../../(app)/players/me/CareerStats';
 import { PLAYER_MEDIA_BUCKET } from '@/lib/player-pro';
 import { PrintProfileButton } from './PrintProfileButton';
+import { noStoreFetch } from '@/lib/api/bearer-auth';
+
+// Roster Player Pro grace ends as the clock passes it, with no write to
+// invalidate a cached page, so every request reads the database afresh.
+export const dynamic = 'force-dynamic';
 
 interface Params {
   params: { handle: string };
@@ -28,7 +33,10 @@ async function loadPublicProfile(handle: string) {
       'SUPABASE_SERVICE_ROLE_KEY is not configured — cannot render public player profile.',
     );
   }
-  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey);
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: noStoreFetch },
+  });
 
   const bundle = await getProfileByHandle(db, handle);
   if (!bundle) return null;

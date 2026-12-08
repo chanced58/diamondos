@@ -52,6 +52,18 @@ describe('setPlan', () => {
     });
   });
 
+  it('sends the Player Pro add-on and grace days as plan details', async () => {
+    const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
+    rpc.mockResolvedValueOnce({ data: SUBSCRIPTION_ID, error: null });
+
+    await setPlan(db, ACTOR, { ...input, details: { includesPlayerPro: true, playerProGraceDays: 45 } });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'set_subscription_plan',
+      expect.objectContaining({ p_details: { includes_player_pro: true, player_pro_grace_days: 45 } }),
+    );
+  });
+
   it('asks the database to refuse an existing open plan when creating', async () => {
     const { db, rpc } = orgDb({ 'user_profiles.select': profiles() });
     rpc.mockResolvedValueOnce({ data: SUBSCRIPTION_ID, error: null });

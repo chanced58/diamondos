@@ -17,6 +17,7 @@ import { pickSidebarLeague, shouldRedirectToSetup } from '@/lib/league-admin/res
 import { resolveLeagueTier } from '@/lib/league-tier';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
+import { readPlayerProStates } from '@/lib/player-pro-status';
 
 export default async function AppLayout({ children }: { children: ReactNode }): Promise<JSX.Element> {
   const supabase = createServerClient();
@@ -50,9 +51,10 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     }
   }
 
-  // Check if user has a Player Pro profile — used to surface the My Profile
-  // nav item and to skip team-membership self-healing for player-only users.
-  let hasPlayerProfile = false;
+  // My Profile shows for a user with a recruiting profile, and for a Player
+  // Pro user without one yet (a rostered player covered by their team's,
+  // league's or organization's plan), who creates it there.
+  let showMyProfile = false;
   if (db) {
     try {
       const { data: pp } = await db
@@ -60,7 +62,8 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         .select('user_id')
         .eq('user_id', user.id)
         .maybeSingle();
-      hasPlayerProfile = !!pp;
+      showMyProfile =
+        !!pp || (!isPlatformAdmin && (await readPlayerProStates(db, [user.id])).get(user.id)?.isPro === true);
     } catch {
       // Non-fatal
     }
@@ -69,15 +72,9 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   // Self-healing (see lib/membership-self-heal.ts): a NON-admin user with no
   // team_members row gets one back from the team they created or an invite
   // they hold. Platform admins don't need team_members rows —
-  // they access teams via the admin panel cookie.
-  //
-  // Dual-role limitation: a Pro player who is ALSO a coach/invitee will skip
-  // this auto-heal on first load because hasPlayerProfile=true short-circuits
-  // below. If they land here with activeTeam already set (from getTeamsForUser),
-  // nothing to heal. If they don't, visiting /dashboard won't auto-create the
-  // team_members row — they'll need to follow their coach invite link or have
-  // the coach re-invite them. Low-volume edge case; revisit if it comes up.
-  if (!activeTeam && !isPlatformAdmin && !hasPlayerProfile && db) {
+  // they access teams via the admin panel cookie. A self-signup player has
+  // neither, so healing finds nothing for them.
+  if (!activeTeam && !isPlatformAdmin && db) {
     activeTeam = await healMissingTeamMembership(db, user);
   }
 
@@ -215,7 +212,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         leagueTier={leagueTier}
         leagueOptions={leagueOptions}
         organizations={organizations}
-        hasPlayerProfile={hasPlayerProfile}
+        hasPlayerProfile={showMyProfile}
         isLeagueAdmin={leagueAccess?.isLeagueAdmin ?? false}
         leagueSchedulesGames={leagueSchedulesGames}
         userName={userName}

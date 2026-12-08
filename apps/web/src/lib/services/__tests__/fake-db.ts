@@ -47,6 +47,12 @@ export function fakeDb(
   }
 
   const db = {
+    // A function call answers from `rpc.<name>`; its arguments record as the call's payload.
+    rpc(name: string, args?: unknown) {
+      const call: FakeCall = { table: `rpc.${name}`, op: 'select', filters: {}, payload: args };
+      calls.push(call);
+      return Promise.resolve({ data: null, error: null, ...next(`rpc.${name}`, call) });
+    },
     from(table: string) {
       const call: FakeCall = { table, op: 'select', filters: {} };
       calls.push(call);

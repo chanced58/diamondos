@@ -9,7 +9,21 @@ export type PlanTier = (typeof PLAN_TIERS)[number];
 export const PLAN_STATUSES = ['active', 'trial', 'past_due', 'cancelled', 'expired'] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
-export type PlanRecord = { tier: PlanTier; status: PlanStatus };
+/**
+ * A plan record. `includesPlayerPro` gives every player on the active rosters
+ * the plan covers Player Pro, kept `playerProGraceDays` after coverage ends
+ * (RosterPlayerPro); absent reads as off / the default grace.
+ */
+export type PlanRecord = {
+  tier: PlanTier;
+  status: PlanStatus;
+  includesPlayerPro?: boolean;
+  playerProGraceDays?: number;
+};
+
+/** Grace days a plan's roster Player Pro starts with, and the most it may have. */
+export const DEFAULT_PLAYER_PRO_GRACE_DAYS = 30;
+export const MAX_PLAYER_PRO_GRACE_DAYS = 365;
 
 /** Statuses that grant a plan's features, as every tier resolver reads them. */
 function counts(record: PlanRecord | null | undefined): record is PlanRecord {

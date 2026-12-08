@@ -14,6 +14,8 @@ const DETAIL_COLUMNS: Record<keyof NonNullable<SetPlanInput['details']>, string>
   endsAt: 'ends_at',
   monthlyPriceCents: 'monthly_price_cents',
   notes: 'notes',
+  includesPlayerPro: 'includes_player_pro',
+  playerProGraceDays: 'player_pro_grace_days',
 };
 
 /** Only the fields given, so the function leaves the rest of the record alone. */
