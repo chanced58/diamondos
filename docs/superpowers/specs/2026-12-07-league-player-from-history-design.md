@@ -58,7 +58,7 @@ Each also carries the distinct imported season names it played
   editable here (it's the imported record's; Edit on the player page changes it).
   Calls the RPC below; same error mapping as create (jersey 23505 → conflict).
 
-**Database** — migration `20261215000000_register_historical_league_player.sql`:
+**Database** — migration `20261216000000_register_historical_league_player.sql`:
 `fn_register_historical_league_player(p_league_id, p_player_id, p_date_of_birth,
 p_jersey_number, p_primary_position, p_team_id, p_actor)`, security definer,
 service role only (as `20261021045944` did for the others). Under a lock on the

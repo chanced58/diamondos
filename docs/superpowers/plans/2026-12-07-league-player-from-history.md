@@ -31,7 +31,7 @@
 ### Task 1: Database function
 
 **Files:**
-- Create: `supabase/migrations/20261215000000_register_historical_league_player.sql`
+- Create: `supabase/migrations/20261216000000_register_historical_league_player.sql`
 - Create: `supabase/tests/database/register-historical-league-player.test.sql`
 - Modify: `packages/database/src/types/supabase.ts` (add `fn_register_historical_league_player` under Functions, next to `fn_create_league_player`, with the same `Returns` shape)
 
@@ -131,7 +131,7 @@
 
 **Files:**
 - Modify: `CLAUDE.md`:
-  - a Database bullet: apply `20261215000000` before deploying the web code that calls it;
+  - a Database bullet: apply `20261216000000` before deploying the web code that calls it;
   - a sentence under **LeaguePlayer**: imported players are offered on League Players' League history tab and registered by `fn_register_historical_league_player`.
 
 - [ ] **Step 1:** Edit CLAUDE.md as above.
