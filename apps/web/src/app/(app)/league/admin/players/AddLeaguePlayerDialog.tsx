@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
 import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import { createLeaguePlayer, registerHistoricalLeaguePlayer } from './actions';
+import { Field, POSITIONS, type Position } from './player-form-fields';
 import { filterHistoryPlayers, historyPlayerLabel } from './history-player-search';
 
 type Team = { id: string; name: string };
@@ -23,13 +24,6 @@ type Mode = 'new' | 'history';
 
 /** The most matches the history picker lists at once; searching narrows the rest. */
 const MAX_HISTORY_MATCHES = 50;
-
-const POSITIONS = [
-  'pitcher','catcher','first_base','second_base','third_base','shortstop',
-  'left_field','center_field','right_field','designated_hitter','utility',
-] as const;
-
-type Position = typeof POSITIONS[number];
 
 export function AddLeaguePlayerDialog({
   leagueId, teams, historyPlayers, initialHistoryPlayerId, onClose, onSuccess,
@@ -272,14 +266,5 @@ function ModeButton({
     >
       {children}
     </button>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }): JSX.Element {
-  return (
-    <label className="text-xs font-medium text-gray-600 flex flex-col gap-1">
-      {label}
-      {children}
-    </label>
   );
 }

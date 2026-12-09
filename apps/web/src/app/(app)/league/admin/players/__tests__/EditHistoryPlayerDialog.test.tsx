@@ -1,0 +1,66 @@
+/** @jest-environment jsdom */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { HistoricalLeaguePlayer } from '@baseball/shared';
+import { EditHistoryPlayerDialog } from '../EditHistoryPlayerDialog';
+import { loadHistoryPlayer, updateHistoryPlayer } from '../actions';
+
+jest.mock('../actions', () => ({ loadHistoryPlayer: jest.fn(), updateHistoryPlayer: jest.fn() }));
+
+const load = loadHistoryPlayer as jest.MockedFunction<typeof loadHistoryPlayer>;
+const update = updateHistoryPlayer as jest.MockedFunction<typeof updateHistoryPlayer>;
+
+const player: HistoricalLeaguePlayer = {
+  playerId: 'p1', firstName: 'Pat', lastName: 'Jones', jerseyNumber: 9, lastTeamName: 'Eagles', lastSeason: '2025', seasons: ['2025'],
+};
+const details = {
+  playerId: 'p1', firstName: 'Pat', lastName: 'Jones', jerseyNumber: 9, primaryPosition: null,
+  bats: null, throws: null, dateOfBirth: null, graduationYear: null, hasAccount: false,
+};
+
+function open(onSuccess = jest.fn()) {
+  render(<EditHistoryPlayerDialog leagueId="l1" player={player} teams={[]} onClose={jest.fn()} onSuccess={onSuccess} />);
+  return onSuccess;
+}
+
+describe('EditHistoryPlayerDialog', () => {
+  beforeEach(() => {
+    load.mockReset();
+    update.mockReset();
+  });
+
+  it('should show the three tabs after load', async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    open();
+    expect(await screen.findByRole('tab', { name: 'Details' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Activate' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Combine' })).toBeTruthy();
+    expect(load).toHaveBeenCalledWith('l1', 'p1');
+  });
+
+  it('should show the load error message', async () => {
+    load.mockResolvedValue({ ok: false, code: 'not_found', message: 'That player isn’t in this league’s history.' });
+    open();
+    expect(await screen.findByText('That player isn’t in this league’s history.')).toBeTruthy();
+  });
+
+  it('should call onSuccess directly when a save has no note', async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    update.mockResolvedValue({ ok: true, data: { playerId: 'p1', note: null } });
+    const onSuccess = open();
+    fireEvent.change(await screen.findByLabelText('First name *'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+  });
+
+  it('should show a note and wait for Close before onSuccess', async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    update.mockResolvedValue({ ok: true, data: { playerId: 'p1', note: 'Saved. The stats will finish updating within six hours.' } });
+    const onSuccess = open();
+    fireEvent.change(await screen.findByLabelText('First name *'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved. The stats will finish updating within six hours.')).toBeTruthy();
+    expect(onSuccess).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onSuccess).toHaveBeenCalled();
+  });
+});

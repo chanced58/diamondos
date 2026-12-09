@@ -1,0 +1,127 @@
+'use client';
+
+import type { JSX } from 'react';
+import { useEffect, useState } from 'react';
+import type { HistoricalLeaguePlayer } from '@baseball/shared';
+import type { HistoricalLeaguePlayerDetails } from '@/lib/services/league-admin/league-players';
+import { loadHistoryPlayer } from './actions';
+import { DetailsTab } from './history-edit/DetailsTab';
+
+type Team = { id: string; name: string };
+
+type Props = {
+  leagueId: string;
+  player: HistoricalLeaguePlayer;
+  teams: Team[];
+  onClose: () => void;
+  onSuccess: () => void;
+};
+
+type Tab = 'details' | 'activate' | 'combine';
+
+const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
+  { id: 'details', label: 'Details' },
+  { id: 'activate', label: 'Activate' },
+  { id: 'combine', label: 'Combine' },
+];
+
+/** Edit dialog for a League history player: Details, Activate and Combine tabs. */
+export function EditHistoryPlayerDialog({ leagueId, player, onClose, onSuccess }: Props): JSX.Element {
+  const [tab, setTab] = useState<Tab>('details');
+  const [details, setDetails] = useState<HistoricalLeaguePlayerDetails | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadHistoryPlayer(leagueId, player.playerId)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) setDetails(res.data);
+        else setLoadError(res.message);
+      })
+      .catch((error) => {
+        console.error('EditHistoryPlayerDialog load failed', { leagueId, playerId: player.playerId, error });
+        if (!cancelled) setLoadError('Unable to load this player right now. Please try again.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, player.playerId]);
+
+  // A write with a follow-up note keeps the dialog open to show it.
+  function onDone(doneNote: string | null) {
+    if (doneNote) setNote(doneNote);
+    else onSuccess();
+  }
+
+  function renderTab(loaded: HistoricalLeaguePlayerDetails): JSX.Element | null {
+    switch (tab) {
+      case 'details':
+        return <DetailsTab leagueId={leagueId} details={loaded} onDone={onDone} />;
+      case 'activate':
+      case 'combine':
+        return null;
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4">
+        <h2 className="text-lg font-semibold">
+          Edit {player.firstName} {player.lastName}
+        </h2>
+        {note ? (
+          <div className="space-y-4">
+            <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded px-3 py-2">{note}</div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onSuccess}
+                className="text-sm font-medium bg-brand-700 text-white px-4 py-2 rounded-lg hover:bg-brand-800"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        ) : loadError ? (
+          <div className="space-y-4">
+            <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded px-3 py-2">{loadError}</div>
+            <div className="flex justify-end">
+              <button type="button" onClick={onClose} className="text-sm px-3 py-2 rounded-lg hover:bg-gray-100">
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : !details ? (
+          <p className="text-sm text-gray-500" role="status">Loading…</p>
+        ) : (
+          <>
+            <div role="tablist" className="flex gap-1 border-b border-gray-200">
+              {TABS.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${
+                    tab === id ? 'border-brand-700 text-brand-700' : 'border-transparent text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel">{renderTab(details)}</div>
+            <div className="flex justify-end">
+              <button type="button" onClick={onClose} className="text-sm px-3 py-2 rounded-lg hover:bg-gray-100">
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

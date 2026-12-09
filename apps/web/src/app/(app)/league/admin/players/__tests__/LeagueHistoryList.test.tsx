@@ -10,30 +10,30 @@ const players: HistoricalLeaguePlayer[] = [
 
 describe('LeagueHistoryList', () => {
   it('should list each player with their last team and seasons', () => {
-    render(<LeagueHistoryList players={players} canEdit={false} onAdd={jest.fn()} />);
+    render(<LeagueHistoryList players={players} canEdit={false} onEdit={jest.fn()} />);
     expect(screen.getByText('Eagles')).toBeTruthy();
     expect(screen.getByText('2025, Spring 2024')).toBeTruthy();
   });
 
-  it('should show no Add buttons to league managers', () => {
-    render(<LeagueHistoryList players={players} canEdit={false} onAdd={jest.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+  it('should show no Edit buttons to league managers', () => {
+    render(<LeagueHistoryList players={players} canEdit={false} onEdit={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
-  it('should hand the player to onAdd when an admin presses Add', () => {
-    const onAdd = jest.fn();
-    render(<LeagueHistoryList players={players} canEdit onAdd={onAdd} />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0]!);
-    expect(onAdd).toHaveBeenCalledWith('p1');
+  it('should hand the player to onEdit when an admin presses Edit', () => {
+    const onEdit = jest.fn();
+    render(<LeagueHistoryList players={players} canEdit onEdit={onEdit} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+    expect(onEdit).toHaveBeenCalledWith('p1');
   });
 
   it('should say when no imported players are waiting', () => {
-    render(<LeagueHistoryList players={[]} canEdit onAdd={jest.fn()} />);
+    render(<LeagueHistoryList players={[]} canEdit onEdit={jest.fn()} />);
     expect(screen.getByText('No imported players are waiting to be added.')).toBeTruthy();
   });
 
   it('should filter by search', () => {
-    render(<LeagueHistoryList players={players} canEdit={false} onAdd={jest.fn()} />);
+    render(<LeagueHistoryList players={players} canEdit={false} onEdit={jest.fn()} />);
     fireEvent.change(screen.getByLabelText('Search league history'), { target: { value: 'olga' } });
     expect(screen.queryByText('Eagles')).toBeNull();
     expect(screen.getByText(/Olga/)).toBeTruthy();
