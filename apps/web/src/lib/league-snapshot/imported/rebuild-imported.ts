@@ -11,6 +11,7 @@ import {
   type ImportedTeamLine,
 } from './build-imported';
 import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergesChangedSince, mergeTargets } from '../player-merges';
+import { playerNamesChangedSince, recordPlayerNameReads, type PlayerNameReads } from '../player-name-reads';
 
 type Row = Record<string, unknown>;
 
@@ -183,12 +184,13 @@ async function readByIds(
  */
 export async function rebuildImportedSeasonSnapshot(db: SupabaseClient, leagueId: string, season: string): Promise<void> {
   // The write is refused when an import was committed or undone after this
-  // read, and redone when a player combine changed; read again and retry, and
-  // fail loudly rather than leave old rows.
+  // read, and redone when a player combine changed or a player whose name it
+  // read was renamed; read again and retry, and fail loudly rather than leave
+  // old rows.
   for (let attempt = 0; attempt < MAX_REBUILD_PASSES; attempt++) {
     if (await rebuildImportedSeasonOnce(db, leagueId, season)) return;
   }
-  fail('rebuild', leagueId, season, `the league's imports or player combines kept changing over ${MAX_REBUILD_PASSES} passes`);
+  fail('rebuild', leagueId, season, `the league's imports, player combines or player names kept changing over ${MAX_REBUILD_PASSES} passes`);
 }
 
 /** Passes before a rebuild gives up on imports changing under it (the caller reports it; the scheduled rebuild retries). */
@@ -302,7 +304,7 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     readByIds(db, 'teams', 'id, name', 'id', teamIds, leagueId, season),
     readByIds(db, 'opponent_teams', 'id, name', 'id', opponentIds, leagueId, season),
     db.from('league_members').select('team_id, opponent_team_id, division_id').eq('league_id', leagueId),
-    readByIds(db, 'players', 'id, first_name, last_name', 'id', playerIds, leagueId, season),
+    readByIds(db, 'players', 'id, first_name, last_name, updated_at', 'id', playerIds, leagueId, season),
     // Only this season's players, in chunks: a league's whole registry can run
     // past the server's row cap, and a missed opt-out would publish a name.
     readByIds(db, 'league_players', 'player_id, public_opt_out', 'player_id', playerIds, leagueId, season, true),
@@ -319,6 +321,11 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     teamInfo.set(t.id as string, { name: t.name as string, divisionId: divisionOf.get(t.id as string) ?? null });
   }
   const optOut = combinedOptOut(new Map(optOuts.map((o) => [o.player_id as string, o.public_opt_out === true])), mergeMap);
+  const nameReads: PlayerNameReads = new Map();
+  recordPlayerNameReads(
+    nameReads,
+    playerNames.map((p) => ({ id: p.id as string, updated_at: (p.updated_at as string | null) ?? null })),
+  );
   const playerInfo = new Map(
     playerNames.map((p) => [
       p.id as string,
@@ -333,8 +340,11 @@ async function rebuildImportedSeasonOnce(db: SupabaseClient, leagueId: string, s
     p_expected_batch_ids: allBatches.map((b) => b.id),
     ...replacementRows(snapshot),
   });
-  // A combine or undo that landed after the read: this write still used the old ones.
-  if (!error) return !(await mergesChangedSince(db, leagueId, merges));
+  // A combine, an undo or a rename that landed after the read: this write still used the old ones.
+  if (!error) {
+    if (await mergesChangedSince(db, leagueId, merges)) return false;
+    return !(await playerNamesChangedSince(db, nameReads, leagueId, season));
+  }
   if ((error as { hint?: string }).hint === 'import_batches_changed') return false;
   fail('replace', leagueId, season, (error as { message: string }).message);
 }

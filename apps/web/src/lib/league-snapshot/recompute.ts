@@ -17,6 +17,7 @@ import { recomputeScheduledLeagueSnapshot } from './scheduled/recompute-schedule
 import { statInningsFromSettings } from '@/lib/stats/stat-innings';
 import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergesChangedSince, mergeTargets } from './player-merges';
 import { readAllPages } from './scheduled/load-inputs';
+import { playerNamesChangedSince, recordPlayerNameReads, type PlayerNameReads } from './player-name-reads';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 
@@ -55,8 +56,9 @@ export async function loadLeagueOptOuts(db: SupabaseClient, leagueId: string, se
  * A league that schedules its own games (`leagues.schedules_games`) is built
  * from its league games (`recomputeScheduledLeagueSnapshot`); every other
  * league from its teams' games, as below. When a player combine is made or
- * undone while it runs, it rebuilds again, so its write never undoes that
- * change's own rebuild; it throws after MAX_COMBINE_PASSES such passes.
+ * undone while it runs, or a player whose name it read is changed (renamed
+ * from League Players, say), it rebuilds again, so its write never undoes
+ * that change's own rebuild; it throws after MAX_COMBINE_PASSES such passes.
  */
 export async function recomputeLeagueSnapshot(
   db: SupabaseClient<Database>,
@@ -65,21 +67,24 @@ export async function recomputeLeagueSnapshot(
 ): Promise<void> {
   for (let pass = 0; pass < MAX_COMBINE_PASSES; pass++) {
     const merges = await loadActiveMerges(db, leagueId);
-    await recomputeLeagueSnapshotOnce(db, leagueId, season);
-    if (!(await mergesChangedSince(db, leagueId, merges))) return;
+    const nameReads: PlayerNameReads = new Map();
+    await recomputeLeagueSnapshotOnce(db, leagueId, season, nameReads);
+    if (await mergesChangedSince(db, leagueId, merges)) continue;
+    if (!(await playerNamesChangedSince(db, nameReads, leagueId, season))) return;
   }
   throw new Error(
-    `recompute player combines kept changing over ${MAX_COMBINE_PASSES} passes (league=${leagueId} season=${season})`,
+    `recompute player combines or names kept changing over ${MAX_COMBINE_PASSES} passes (league=${leagueId} season=${season})`,
   );
 }
 
-/** Passes before a rebuild gives up on player combines changing under it (the scheduled rebuild retries). */
+/** Passes before a rebuild gives up on player combines or names changing under it (the scheduled rebuild retries). */
 const MAX_COMBINE_PASSES = 5;
 
 async function recomputeLeagueSnapshotOnce(
   db: SupabaseClient<Database>,
   leagueId: string,
   season: string,
+  nameReads: PlayerNameReads,
 ): Promise<void> {
   const { data: league, error: leagueErr } = await db
     .from('leagues')
@@ -91,10 +96,10 @@ async function recomputeLeagueSnapshotOnce(
   // adult league, 7 by default.
   const statInnings = statInningsFromSettings(league?.scoring_settings);
   if (league?.schedules_games) {
-    await recomputeScheduledLeagueSnapshot(db, leagueId, season, statInnings);
+    await recomputeScheduledLeagueSnapshot(db, leagueId, season, statInnings, nameReads);
     return;
   }
-  await recomputeTeamGameSnapshot(db, leagueId, season, statInnings);
+  await recomputeTeamGameSnapshot(db, leagueId, season, statInnings, nameReads);
 }
 
 /**
@@ -108,6 +113,7 @@ async function recomputeTeamGameSnapshot(
   leagueId: string,
   season: string,
   statInnings: number,
+  nameReads: PlayerNameReads,
 ): Promise<void> {
   // 1) league member ids — platform teams (team_id) and opponent teams
   //    (opponent_team_id). A row has exactly one of the two set.
@@ -180,10 +186,14 @@ async function recomputeTeamGameSnapshot(
     ]),
   ];
   const playerRows = await inChunks(creditedIds, IN_CHUNK_SIZE, async (chunk) => {
-    const { data, error } = await db.from('players').select('id, first_name, last_name, is_guest_only').in('id', chunk);
+    const { data, error } = await db
+      .from('players')
+      .select('id, first_name, last_name, is_guest_only, updated_at')
+      .in('id', chunk);
     assertOk(error, 'players', leagueId, season);
     return data ?? [];
   });
+  recordPlayerNameReads(nameReads, playerRows);
 
   const snapshot = buildTeamGameSnapshot(
     {

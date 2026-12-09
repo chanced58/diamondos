@@ -276,6 +276,46 @@ describe('rebuildImportedSeasonSnapshot with player combines', () => {
     expect(lastReplacement(fake)?.players.find((row) => row.scope === 'season')?.player_id).toBe('p1');
   });
 
+  it('should rebuild again when a player it read is renamed before its write lands', async () => {
+    const data = { ...tables(), players: [{ id: 'p1', first_name: 'Ada', last_name: 'Lovelace', updated_at: '2026-12-01T00:00:00Z' }] };
+    let writes = 0;
+    const fake = fakeDb(data, {
+      // The rename (and its own rebuild) finishes after this rebuild read the old name.
+      replace_league_import_snapshot: () => {
+        writes++;
+        if (writes === 1) Object.assign(data.players[0], { first_name: 'Augusta', updated_at: '2026-12-09T00:00:00Z' });
+        return { data: null, error: null };
+      },
+    });
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    expect(writes).toBe(2);
+    expect(lastReplacement(fake)?.players.find((row) => row.scope === 'season')).toMatchObject({
+      player_id: 'p1',
+      first_name: 'Augusta',
+    });
+  });
+
+  it('should write once when no player it read changes', async () => {
+    const data = { ...tables(), players: [{ id: 'p1', first_name: 'Ada', last_name: 'Lovelace', updated_at: '2026-12-01T00:00:00Z' }] };
+    const fake = fakeDb(data);
+    await rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009');
+    expect(fake.rpcCalls.filter((c) => c.fn === 'replace_league_import_snapshot')).toHaveLength(1);
+  });
+
+  it('should throw rather than keep rebuilding when a player keeps changing', async () => {
+    const data = { ...tables(), players: [{ id: 'p1', first_name: 'Ada', last_name: 'Lovelace', updated_at: 't0' }] };
+    let writes = 0;
+    const fake = fakeDb(data, {
+      replace_league_import_snapshot: () => {
+        writes++;
+        data.players[0].updated_at = `t${writes}`;
+        return { data: null, error: null };
+      },
+    });
+    await expect(rebuildImportedSeasonSnapshot(fake.db, LEAGUE, 'Summer 2009')).rejects.toThrow(/player names/);
+    expect(writes).toBe(5);
+  });
+
   it('should leave a season the combine does not name alone', async () => {
     const data = {
       ...tables(),
