@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ALL_SECTIONS = ['hero', 'standings', 'leaders', 'customLeaders', 'recent', 'spotlights'] as const;
+export const ALL_SECTIONS = ['hero', 'standings', 'awards', 'leaders', 'customLeaders', 'recent', 'spotlights'] as const;
 export type SectionId = (typeof ALL_SECTIONS)[number];
 
 /**
