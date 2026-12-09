@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import { EditHistoryPlayerDialog } from '../EditHistoryPlayerDialog';
-import { loadHistoryPlayer, updateHistoryPlayer } from '../actions';
+import { loadHistoryPlayer, searchHistoryCombineCandidates, updateHistoryPlayer } from '../actions';
 
 jest.mock('../actions', () => ({
   loadHistoryPlayer: jest.fn(),
@@ -14,6 +14,7 @@ jest.mock('../actions', () => ({
 
 const load = loadHistoryPlayer as jest.MockedFunction<typeof loadHistoryPlayer>;
 const update = updateHistoryPlayer as jest.MockedFunction<typeof updateHistoryPlayer>;
+const search = searchHistoryCombineCandidates as jest.MockedFunction<typeof searchHistoryCombineCandidates>;
 
 const player: HistoricalLeaguePlayer = {
   playerId: 'p1', firstName: 'Pat', lastName: 'Jones', jerseyNumber: 9, lastTeamName: 'Eagles', lastSeason: '2025', seasons: ['2025'],
@@ -24,7 +25,7 @@ const details = {
 };
 
 function open(onSuccess = jest.fn()) {
-  render(<EditHistoryPlayerDialog leagueId="l1" player={player} teams={[]} onClose={jest.fn()} onSuccess={onSuccess} />);
+  render(<EditHistoryPlayerDialog leagueId="l1" leagueSlug="metro" player={player} teams={[]} onClose={jest.fn()} onSuccess={onSuccess} />);
   return onSuccess;
 }
 
@@ -108,5 +109,18 @@ describe('EditHistoryPlayerDialog', () => {
     const panel = screen.getByRole('heading', { name: 'Edit Pat Jones' }).parentElement as HTMLElement;
     expect(panel.className).toContain('max-h-[90vh]');
     expect(panel.className).toContain('overflow-y-auto');
+  });
+
+  it("should pass the league's slug through to Combine's link to the kept player's page", async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    search.mockResolvedValue({
+      ok: true,
+      data: [{ playerId: 'k1', name: 'Robert Jones', teamLabel: 'Eagles', seasons: [], nameManagedHere: true }],
+    });
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Combine' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ro' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Robert Jones/ }));
+    expect(screen.getByRole('link', { name: "the kept player's page" }).getAttribute('href')).toBe('/l/metro/player/k1');
   });
 });

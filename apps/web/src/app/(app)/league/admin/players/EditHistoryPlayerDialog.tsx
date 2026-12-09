@@ -13,6 +13,8 @@ type Team = { id: string; name: string };
 
 type Props = {
   leagueId: string;
+  /** The league's public site slug (links to a player's page); null when it has none. */
+  leagueSlug: string | null;
   player: HistoricalLeaguePlayer;
   teams: Team[];
   onClose: () => void;
@@ -30,7 +32,7 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 ];
 
 /** Edit dialog for a League history player: Details, Activate and Combine tabs. */
-export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSuccess }: Props): JSX.Element {
+export function EditHistoryPlayerDialog({ leagueId, leagueSlug, player, teams, onClose, onSuccess }: Props): JSX.Element {
   const [tab, setTab] = useState<Tab>('details');
   const [details, setDetails] = useState<HistoricalLeaguePlayerDetails | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
           />
         );
       case 'combine':
-        return <CombineTab leagueId={leagueId} details={loaded} onDone={onDone} />;
+        return <CombineTab leagueId={leagueId} leagueSlug={leagueSlug} details={loaded} onDone={onDone} />;
     }
   }
 

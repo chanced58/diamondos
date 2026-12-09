@@ -17,6 +17,8 @@ type Division = { id: string; name: string };
 
 type Props = {
   leagueId: string;
+  /** The league's public site slug (links to a player's page); null when it has none. */
+  leagueSlug: string | null;
   players: LeaguePlayerRow[];
   teams: Team[];
   divisions: Division[];
@@ -34,7 +36,7 @@ type Filter = {
 };
 
 export function LeaguePlayersTable({
-  leagueId, players, teams, divisions, canEdit, historyPlayers,
+  leagueId, leagueSlug, players, teams, divisions, canEdit, historyPlayers,
 }: Props): JSX.Element {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('active');
@@ -231,6 +233,7 @@ export function LeaguePlayersTable({
       {editing && (
         <EditHistoryPlayerDialog
           leagueId={leagueId}
+          leagueSlug={leagueSlug}
           player={editing}
           teams={teams}
           onClose={() => setEditing(null)}

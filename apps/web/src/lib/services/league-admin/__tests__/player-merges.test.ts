@@ -358,7 +358,7 @@ describe('listHistoryCombineCandidates', () => {
     });
     expect(data.map((c) => c.playerId)).toContain(KEPT);
     const pages = calls.filter((c) => c.table === 'league_player_stat_snapshot' && c.filters.or !== undefined);
-    expect(pages.map((c) => c.range)).toEqual([[0, 199], [200, 399], [251, 450]]);
+    expect(pages.map((c) => c.range)).toEqual([[0, 199], [200, 399]]);
   });
 
   it('should answer failed when the registered player search fails', async () => {

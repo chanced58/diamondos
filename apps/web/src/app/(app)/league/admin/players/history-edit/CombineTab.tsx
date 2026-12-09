@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
+import { playerHref } from '@/lib/league-home/player-href';
 import type { HistoryCombineCandidate } from '@/lib/services/league-admin/player-merges';
 import { combineHistoryPlayerAction, searchHistoryCombineCandidates } from '../actions';
 import type { HistoryTabProps } from './types';
@@ -16,8 +17,13 @@ function candidateLabel(candidate: HistoryCombineCandidate): string {
   return [candidate.teamLabel, candidate.seasons.join(', ')].filter(Boolean).join(' · ');
 }
 
+type Props = HistoryTabProps & {
+  /** The league's public site slug, for the link to the kept player's page (where Undo is); null when it has none. */
+  leagueSlug: string | null;
+};
+
 /** Combines the history player into another record of the league, for all seasons. */
-export function CombineTab({ leagueId, details, onDone }: HistoryTabProps): JSX.Element {
+export function CombineTab({ leagueId, leagueSlug, details, onDone }: Props): JSX.Element {
   const [query, setQuery] = useState('');
   const [candidates, setCandidates] = useState<HistoryCombineCandidate[]>([]);
   const [kept, setKept] = useState<HistoryCombineCandidate | null>(null);
@@ -63,6 +69,8 @@ export function CombineTab({ leagueId, details, onDone }: HistoryTabProps): JSX.
     setUseHistoryName(false);
     setErr(null);
   }
+
+  const keptHref = kept && leagueSlug ? playerHref(leagueSlug, kept.playerId) : null;
 
   async function submit() {
     if (!kept) return;
@@ -119,7 +127,15 @@ export function CombineTab({ leagueId, details, onDone }: HistoryTabProps): JSX.
             {!kept.nameManagedHere && <p className="text-xs text-gray-500">{UNMANAGED_NOTE}</p>}
           </fieldset>
           <p className="text-sm text-gray-700">
-            {`Combine ${historyName} into ${kept.name} for all seasons. Undo it from the kept player's page. Undo doesn't change the name back.`}
+            {`Combine ${historyName} into ${kept.name} for all seasons. Undo it from `}
+            {keptHref ? (
+              <a href={keptHref} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">
+                the kept player&apos;s page
+              </a>
+            ) : (
+              "the kept player's page"
+            )}
+            {". Undo doesn't change the name back."}
           </p>
           <div className="flex justify-end gap-2">
             <button

@@ -220,6 +220,8 @@ async function searchSnapshotPlayers(db: SupabaseClient, leagueId: string, words
       matches.push(row);
       players.add(row.player_id);
     }
+    // A short page is the last one (SEARCH_ROWS is well under the server's row cap).
+    if (rows.length < SEARCH_ROWS) break;
     from += rows.length;
   }
   return matches;

@@ -17,10 +17,10 @@ const details = {
 };
 const candidate = { playerId: 'k1', name: 'Robert Jones', teamLabel: 'Eagles', seasons: ['2024', '2025'], nameManagedHere: true };
 
-async function pick(managed = true) {
+async function pick(managed = true, leagueSlug: string | null = 'metro') {
   search.mockResolvedValue({ ok: true, data: [{ ...candidate, nameManagedHere: managed }] });
   const onDone = jest.fn();
-  render(<CombineTab leagueId="l1" details={details} onDone={onDone} />);
+  render(<CombineTab leagueId="l1" leagueSlug={leagueSlug} details={details} onDone={onDone} />);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ro' } });
   fireEvent.click(await screen.findByRole('button', { name: /Robert Jones/ }));
   return onDone;
@@ -34,14 +34,14 @@ describe('CombineTab', () => {
   });
 
   it('should show only the account note for a player with an app account', () => {
-    render(<CombineTab leagueId="l1" details={{ ...details, hasAccount: true }} onDone={jest.fn()} />);
+    render(<CombineTab leagueId="l1" leagueSlug="metro" details={{ ...details, hasAccount: true }} onDone={jest.fn()} />);
     expect(screen.getByText('This player has an app account. Activate them first, then combine the other record into them from their player page.')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('should search after two letters', async () => {
     search.mockResolvedValue({ ok: true, data: [candidate] });
-    render(<CombineTab leagueId="l1" details={details} onDone={jest.fn()} />);
+    render(<CombineTab leagueId="l1" leagueSlug="metro" details={details} onDone={jest.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'R' } });
     await new Promise((r) => setTimeout(r, 400));
     expect(search).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ describe('CombineTab', () => {
 
   it('should clear old candidates as soon as the query changes', async () => {
     search.mockResolvedValueOnce({ ok: true, data: [{ ...candidate, name: 'Pat Smith' }] });
-    render(<CombineTab leagueId="l1" details={details} onDone={jest.fn()} />);
+    render(<CombineTab leagueId="l1" leagueSlug="metro" details={details} onDone={jest.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Pa' } });
     expect(await screen.findByText('Pat Smith')).toBeTruthy();
     search.mockReturnValueOnce(new Promise(() => {}));
@@ -64,7 +64,7 @@ describe('CombineTab', () => {
 
   it('should show a candidate with no seasons without a stray separator', async () => {
     search.mockResolvedValue({ ok: true, data: [{ ...candidate, teamLabel: 'Free agent', seasons: [] }] });
-    render(<CombineTab leagueId="l1" details={details} onDone={jest.fn()} />);
+    render(<CombineTab leagueId="l1" leagueSlug="metro" details={details} onDone={jest.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ro' } });
     await screen.findByText('Robert Jones');
     expect(screen.getByText('Free agent').textContent).toBe('Free agent');
@@ -75,7 +75,9 @@ describe('CombineTab', () => {
     await pick();
     expect((screen.getByLabelText('Use Robert Jones') as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText('Use Bob Jones') as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText("Combine Bob Jones into Robert Jones for all seasons. Undo it from the kept player's page. Undo doesn't change the name back.")).toBeTruthy();
+    expect(
+      screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === "Combine Bob Jones into Robert Jones for all seasons. Undo it from the kept player's page. Undo doesn't change the name back."),
+    ).toBeTruthy();
   });
 
   it('should disable the history name when the kept record is managed elsewhere', async () => {
@@ -98,5 +100,19 @@ describe('CombineTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Combine' }));
     expect(await screen.findByText('Nope.')).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("should link the kept player's page in a new tab", async () => {
+    await pick();
+    const link = screen.getByRole('link', { name: "the kept player's page" });
+    expect(link.getAttribute('href')).toBe('/l/metro/player/k1');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('should name the page without a link when the league has no site slug', async () => {
+    await pick(true, null);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText(/Undo it from the kept player's page\./)).toBeTruthy();
   });
 });
