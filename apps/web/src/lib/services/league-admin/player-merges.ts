@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getLeaguePlayers } from '@baseball/database';
 import {
   combineHistoryPlayerInputSchema,
   createPlayerMergeInputSchema,
@@ -78,6 +77,7 @@ const HINT_MESSAGES: Record<string, string> = {
   merge_player_not_found: 'That player no longer exists.',
   merge_source_not_history: 'That player isn’t in this league’s history.',
   merge_target_not_in_league: 'Pick a player in this league.',
+  merge_target_combined_away: 'That player was combined into another player. Pick the player they were combined into.',
   rename_not_allowed: "This player's record is managed outside this league, so their name can't be changed here.",
 };
 const NOT_FOUND = 'This combine was already undone.';
@@ -196,15 +196,31 @@ interface RegisteredPlayer {
   teamName: string | null;
 }
 
-/** Players registered in the league (not guest-only) whose name holds every word; the query never reaches the database. */
+interface RegisteredRow {
+  player_id: string;
+  player: { first_name: string | null; last_name: string | null; team: { name: string } | null } | null;
+}
+
+/**
+ * Players registered in the league (not guest-only) whose name holds every
+ * word. The database filters by the cleaned first word, as the snapshot search
+ * does, so a large league isn't read whole or cut off at the row cap.
+ */
 async function searchRegisteredPlayers(db: SupabaseClient, leagueId: string, words: string[]): Promise<RegisteredPlayer[]> {
-  const rows = await getLeaguePlayers(db, leagueId);
-  return rows
-    .filter((row) => matchesEveryWord(row.player.first_name, row.player.last_name, words))
+  const { data, error } = await db
+    .from('league_players')
+    .select('player_id, player:players!inner(first_name, last_name, is_guest_only, team:teams(name))')
+    .eq('league_id', leagueId)
+    .eq('player.is_guest_only', false)
+    .or(`first_name.ilike.%${words[0]}%,last_name.ilike.%${words[0]}%`, { referencedTable: 'player' })
+    .limit(SEARCH_ROWS);
+  if (error) throw new Error(`registered player search failed (league=${leagueId}): ${error.message}`);
+  return ((data ?? []) as unknown as RegisteredRow[])
+    .filter((row) => row.player && matchesEveryWord(row.player.first_name, row.player.last_name, words))
     .map((row) => ({
       playerId: row.player_id,
-      name: fullName(row.player.first_name, row.player.last_name),
-      teamName: row.player.team?.name ?? null,
+      name: fullName(row.player?.first_name, row.player?.last_name),
+      teamName: row.player?.team?.name ?? null,
     }));
 }
 

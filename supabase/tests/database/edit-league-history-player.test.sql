@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(29);
 
 -- Users: 1 the league admin who edits and combines, 2 owns Ace's app account.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -182,6 +182,17 @@ SELECT is(
   ARRAY['e8000000-0000-4000-8000-0000000000b1', 'e8000000-0000-4000-8000-0000000000b5']::uuid[],
   'the league manages the names of its history player and its registered-here-only player, not of players registered elsewhere');
 
+-- ── History rule for the web services ───────────────────────────────────────
+SELECT is(
+  public.is_league_history_player('e8000000-0000-4000-8000-0000000000a1', 'e8000000-0000-4000-8000-0000000000b1'),
+  true,
+  'is_league_history_player is true for a history player of the league');
+
+SELECT is(
+  public.is_league_history_player('e8000000-0000-4000-8000-0000000000a1', 'e8000000-0000-4000-8000-0000000000b6'),
+  false,
+  'is_league_history_player is false for a player imported here but registered in another league');
+
 -- ── Combining ───────────────────────────────────────────────────────────────
 CREATE TEMP TABLE combine_kept AS
 SELECT public.fn_combine_league_history_player('e8000000-0000-4000-8000-0000000000a1',
@@ -237,6 +248,9 @@ SELECT is(pg_temp.error_hint(pg_temp.combine_sql('b5', 'ba', false)), 'merge_sou
 SELECT is(pg_temp.error_hint(pg_temp.combine_sql('bc', 'bd', false)), 'merge_target_not_in_league',
   'a kept player with no tie to the league is refused');
 
+SELECT is(pg_temp.error_hint(pg_temp.combine_sql('bc', 'b4', false)), 'merge_target_combined_away',
+  'a kept player that was combined into another player for all seasons is refused');
+
 SELECT is(pg_temp.error_hint(pg_temp.combine_sql('be', 'b5', false)), 'merge_source_has_account',
   'a history player with an app account cannot go into a record without one');
 
@@ -254,6 +268,10 @@ SELECT throws_ok(
   $$ SELECT public.league_players_name_managed('e8000000-0000-4000-8000-0000000000a1',
        ARRAY['e8000000-0000-4000-8000-0000000000b1']::uuid[]) $$,
   '42501', NULL, 'a signed-in user cannot call league_players_name_managed');
+SELECT throws_ok(
+  $$ SELECT public.is_league_history_player('e8000000-0000-4000-8000-0000000000a1',
+       'e8000000-0000-4000-8000-0000000000b1') $$,
+  '42501', NULL, 'a signed-in user cannot call is_league_history_player');
 RESET ROLE;
 
 SELECT * FROM finish();

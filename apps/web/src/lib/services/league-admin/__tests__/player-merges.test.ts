@@ -315,14 +315,31 @@ describe('listHistoryCombineCandidates', () => {
     expect(data).toMatchObject([{ playerId: KEPT, teamLabel: 'Tigers', seasons: ['Spring 2026', 'Spring 2024'] }]);
   });
 
-  it('should filter registered players by every word without sending the query to the database', async () => {
+  it('should filter registered players by every word, sending only the cleaned first word to the database', async () => {
     const { calls, data } = await list(
       { extra: { 'league_players.select': { data: [registered(OTHER, 'Robert', 'Smith'), registered(KEPT, 'Robert', 'Jones')] } } },
       'rob%,smi',
     );
     expect(data.map((c) => c.playerId)).toEqual([OTHER]);
     expect(JSON.stringify(calls.map((c) => c.filters))).not.toContain('rob%,smi');
-    expect(calls.every((c) => !String(c.filters.or ?? '').includes('smi'))).toBe(true);
+    expect(JSON.stringify(calls.map((c) => c.filters))).not.toContain('smi');
+  });
+
+  it('should search registered players in the database, not by reading the whole league', async () => {
+    const { calls } = await list({ extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones')] } } }, 'Bob Jo');
+    const search = calls.find((c) => c.table === 'league_players');
+    expect(search?.filters).toEqual({
+      league_id: LEAGUE,
+      'player.is_guest_only': false,
+      'player.or': 'first_name.ilike.%bob%,last_name.ilike.%bob%',
+    });
+  });
+
+  it('should answer failed when the registered player search fails', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = await list({ extra: { 'league_players.select': { error: { message: 'boom' } } } });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+    spy.mockRestore();
   });
 
   it('should leave out the history player and players combined away for all seasons', async () => {
@@ -388,6 +405,7 @@ describe('combineHistoryPlayer', () => {
     ['merge_target_not_in_league', 'Pick a player in this league.'],
     ['rename_not_allowed', "This player's record is managed outside this league, so their name can't be changed here."],
     ['merge_source_has_account', 'This player has an app account. Open their page and combine the other record into them instead.'],
+    ['merge_target_combined_away', 'That player was combined into another player. Pick the player they were combined into.'],
   ])('should map the %s refusal to a conflict message', async (hint, message) => {
     const { db } = setup({ lines, rpc: { fn_combine_league_history_player: hintError(hint) } });
     expect(await combineHistoryPlayer(db, 'admin-1', input())).toEqual({ ok: false, code: 'conflict', error: message });

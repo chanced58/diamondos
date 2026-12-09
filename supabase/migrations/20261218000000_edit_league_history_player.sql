@@ -10,6 +10,8 @@
 --    a history player: imported stat rows in the league, not guest-only, no
 --    league_players row in any league, no active roster spot, and not the
 --    source of an active all-seasons combine in this league.
+--    public.is_league_history_player(league, player) is its service-role
+--    wrapper, which the edit form's read checks before returning details.
 -- 2. private.league_manages_player_name(league, player): the record is this
 --    league's alone to rename: registered here and in no other league, or a
 --    history player of this league.
@@ -58,6 +60,20 @@ as $$
           and lpm.seasons is null and lpm.undone_at is null
       )
   );
+$$;
+
+-- The same rule for the web services (service role only), so the edit form's
+-- read refuses a player since registered elsewhere or put on a roster.
+create or replace function public.is_league_history_player(
+  p_league_id uuid,
+  p_player_id uuid
+) returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select private.is_league_history_player(p_league_id, p_player_id);
 $$;
 
 -- 2) Name managed by this league -------------------------------------------------
@@ -250,6 +266,17 @@ begin
       using errcode = 'P0001', hint = 'merge_source_not_history';
   end if;
 
+  -- A kept player that was itself combined away for all seasons would hide
+  -- this combine (and any rename) behind the player it went into.
+  if exists (
+    select 1 from public.league_player_merges
+    where league_id = p_league_id and source_player_id = p_target
+      and seasons is null and undone_at is null
+  ) then
+    raise exception 'That player was combined into another player.'
+      using errcode = 'P0001', hint = 'merge_target_combined_away';
+  end if;
+
   if not exists (
     select 1 from public.league_players
     where league_id = p_league_id and player_id = p_target
@@ -290,12 +317,14 @@ $$;
 
 -- Grants ------------------------------------------------------------------------
 revoke all on function private.is_league_history_player(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.is_league_history_player(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.league_manages_player_name(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.league_players_name_managed(uuid, uuid[]) from public, anon, authenticated;
 revoke all on function public.fn_update_historical_league_player(uuid, uuid, jsonb, uuid) from public, anon, authenticated;
 revoke all on function public.fn_combine_league_history_player(uuid, uuid, uuid, boolean, uuid) from public, anon, authenticated;
 
 grant execute on function private.is_league_history_player(uuid, uuid) to service_role;
+grant execute on function public.is_league_history_player(uuid, uuid) to service_role;
 grant execute on function private.league_manages_player_name(uuid, uuid) to service_role;
 grant execute on function public.league_players_name_managed(uuid, uuid[]) to service_role;
 grant execute on function public.fn_update_historical_league_player(uuid, uuid, jsonb, uuid) to service_role;

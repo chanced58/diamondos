@@ -12,6 +12,7 @@ import {
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
+import { reportError } from '@/lib/errors/report-error';
 
 jest.mock('@/lib/league-snapshot/recompute', () => ({ recomputeLeagueSnapshot: jest.fn() }));
 jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({ rebuildImportedSeasonSnapshot: jest.fn() }));
@@ -19,6 +20,7 @@ jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const recompute = recomputeLeagueSnapshot as jest.Mock;
 const rebuildImported = rebuildImportedSeasonSnapshot as jest.Mock;
+const reportErrorMock = reportError as jest.Mock;
 
 const LEAGUE = '11111111-1111-4111-8111-111111111111';
 const PLAYER = '22222222-2222-4222-8222-222222222222';
@@ -434,6 +436,17 @@ describe('updateHistoricalLeaguePlayer', () => {
     expect(result).toEqual({ ok: true, data: { playerId: PLAYER, note: 'Saved. The stats will finish updating within six hours.' } });
   });
 
+  it('should save with a note and an ErrorLog row when reading the player’s lines fails', async () => {
+    const { db } = withEdit('league_admin', { data: true }, { 'league_player_stat_snapshot.select': { error: { message: 'read failed' } } });
+    const result = await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, lastName: 'Lee' });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER, note: 'Saved. The stats will finish updating within six hours.' } });
+    expect(reportErrorMock).toHaveBeenCalledWith('league.player-edit', expect.any(Error), {
+      userId: 'u1',
+      details: { leagueId: LEAGUE, playerId: PLAYER },
+    });
+    expect(rebuildImported).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['REGISTERED_IN_OTHER_LEAGUE', 'conflict', 'That player is registered in another league.'],
     ['MERGED_INTO_PLAYER', 'conflict', 'That player was combined into another player in this league.'],
@@ -460,11 +473,13 @@ describe('loadHistoricalLeaguePlayer', () => {
   };
 
   it('should return the details with whether the player has an account', async () => {
-    const { db } = withRpc({
-      'league_staff.select': staff('league_admin'),
-      'historical_player_game_stats.select': { data: [{ id: 'h1' }] },
-      'players.select': { data: row },
-    });
+    const { db, rpc } = withRpc(
+      {
+        'league_staff.select': staff('league_admin'),
+        'players.select': { data: row },
+      },
+      { data: true },
+    );
     expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({
       ok: true,
       data: {
@@ -480,19 +495,37 @@ describe('loadHistoricalLeaguePlayer', () => {
         hasAccount: true,
       },
     });
+    expect(rpc).toHaveBeenCalledWith('is_league_history_player', { p_league_id: LEAGUE, p_player_id: PLAYER });
   });
 
-  it('should be not found when the league has no history for the player', async () => {
-    const { db } = withRpc({
-      'league_staff.select': staff('league_admin'),
-      'historical_player_game_stats.select': { data: [] },
-      'players.select': { data: row },
-    });
-    expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toMatchObject({
+  it('should be not found, reading no details, when the player isn’t a history player of the league', async () => {
+    // e.g. imported here but since registered in another league or put on a roster.
+    const { db, calls } = withRpc(
+      {
+        'league_staff.select': staff('league_admin'),
+        'players.select': { data: row },
+      },
+      { data: false },
+    );
+    expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({
       ok: false,
       code: 'not_found',
       error: 'That player isn’t in this league’s history.',
     });
+    expect(calls.some((c) => c.table === 'players')).toBe(false);
+  });
+
+  it('should fail, logging the ids, when the history check fails', async () => {
+    const { db, calls } = withRpc(
+      {
+        'league_staff.select': staff('league_admin'),
+        'players.select': { data: row },
+      },
+      { error: { message: 'boom' } },
+    );
+    expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toMatchObject({ ok: false, code: 'failed' });
+    expect(calls.some((c) => c.table === 'players')).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`league=${LEAGUE} player=${PLAYER} actor=u1`), { message: 'boom' });
   });
 
   it('should refuse league managers', async () => {

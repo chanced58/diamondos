@@ -6736,6 +6736,10 @@ export type Database = {
         Returns: boolean
       }
       is_league_game_row: { Args: { p_game_id: string }; Returns: boolean }
+      is_league_history_player: {
+        Args: { p_league_id: string; p_player_id: string }
+        Returns: boolean
+      }
       is_league_scorer: {
         Args: { p_league_id: string; p_user_id: string }
         Returns: boolean

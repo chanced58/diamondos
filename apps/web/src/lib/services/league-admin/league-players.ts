@@ -25,6 +25,7 @@ import {
   type ReleaseLeaguePlayerResponse,
   type TransferLeaguePlayerResponse,
 } from '@baseball/shared';
+import { reportError } from '@/lib/errors/report-error';
 import { authorizeLeagueStaff } from './authorize';
 import { readLeagueLines, rebuildSeasons, seasonsOf } from './league-season-rebuild';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -542,15 +543,19 @@ export async function loadHistoricalLeaguePlayer(
   const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
   if (!access.ok) return access;
 
+  // The same history rule the list and the edit hold to, so a player since
+  // registered elsewhere or put on a roster isn't readable from here.
+  const { data: isHistory, error: historyError } = await db.rpc('is_league_history_player', {
+    p_league_id: leagueId,
+    p_player_id: playerId,
+  });
+  if (historyError) {
+    console.error(`[league-players] loadHistoricalLeaguePlayer history check failed league=${leagueId} player=${playerId} actor=${actorUserId}:`, historyError);
+    return serviceError('failed', 'Something went wrong. Please try again.');
+  }
+  if (isHistory !== true) return serviceError('not_found', NOT_IN_HISTORY);
+
   try {
-    const { data: history, error: historyError } = await db
-      .from('historical_player_game_stats')
-      .select('id')
-      .eq('league_id', leagueId)
-      .eq('player_id', playerId)
-      .limit(1);
-    if (historyError) throw historyError;
-    if (!history || history.length === 0) return serviceError('not_found', NOT_IN_HISTORY);
 
     const { data: player, error: playerError } = await db
       .from('players')
@@ -639,7 +644,10 @@ export async function updateHistoricalLeaguePlayer(
     const lines = await readLeagueLines(db, input.leagueId, [input.playerId]);
     rebuilt = await rebuildSeasons(db, input.leagueId, seasonsOf(lines), actorUserId, 'league.player-edit');
   } catch (rebuildError) {
-    console.error(`[league-players] updateHistoricalLeaguePlayer rebuild failed league=${input.leagueId} player=${input.playerId}:`, rebuildError);
+    reportError('league.player-edit', rebuildError, {
+      userId: actorUserId,
+      details: { leagueId: input.leagueId, playerId: input.playerId },
+    });
   }
   return serviceOk({ playerId: input.playerId, note: rebuilt ? null : REBUILD_PENDING_NOTE });
 }
