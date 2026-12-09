@@ -92,24 +92,6 @@ describe('CombinePlayersPanel', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it('should combine a registered player with no stats as all seasons, with no season list', async () => {
-    search.mockResolvedValue({ candidates: [{ playerId: 'new', name: 'Bobby Jones', seasons: [] }] });
-    renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Combine a duplicate' }));
-    fireEvent.change(screen.getByLabelText('Find the duplicate'), { target: { value: 'bo' } });
-    await act(async () => {
-      jest.advanceTimersByTime(300);
-    });
-    fireEvent.click(await screen.findByRole('radio', { name: /Bobby Jones/ }));
-    expect(screen.getByText('Bobby Jones').parentElement?.textContent).toBe('Bobby Jones');
-    expect(screen.queryByRole('radio', { name: 'Only these seasons' })).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Combine' }));
-    });
-    expect(create).toHaveBeenCalledWith('l1', 'L1', 'new', 'kept', 'all');
-  });
-
   it('should show a refusal in the panel', async () => {
     create.mockResolvedValue({ error: 'These records belong to two different app accounts.' });
     renderPanel();

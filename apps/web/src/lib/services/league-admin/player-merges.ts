@@ -223,14 +223,8 @@ export async function listMergeCandidates(
   try {
     const words = searchWords(query);
     if (words.length === 0) return serviceOk([]);
-    const [snapshotMatches, registered] = await Promise.all([
-      searchSnapshotPlayers(db, leagueId, words),
-      searchRegisteredPlayers(db, leagueId, words),
-    ]);
-    const registeredById = new Map(registered.map((r) => [r.playerId, r]));
-    const ids = [...new Set([...snapshotMatches.map((m) => m.player_id), ...registered.map((r) => r.playerId)])].filter(
-      (id) => id !== targetPlayerId,
-    );
+    const snapshotMatches = await searchSnapshotPlayers(db, leagueId, words);
+    const ids = [...new Set(snapshotMatches.map((m) => m.player_id))].filter((id) => id !== targetPlayerId);
     if (ids.length === 0) return serviceOk([]);
 
     const leagues = leagueMap(leagueId, await leagueSeasons(db, leagueId));
@@ -253,11 +247,7 @@ export async function listMergeCandidates(
           keptHasLine: keptSeasons.has(season),
         };
       });
-      const registeredPlayer = registeredById.get(id);
-      if (seasons.length === 0) {
-        if (registeredPlayer) candidates.push({ playerId: id, name: registeredPlayer.name, seasons: [] });
-        continue;
-      }
+      if (seasons.length === 0) continue;
       const newest = mine.find((l) => l.season === seasons[0].season)!;
       candidates.push({ playerId: id, name: fullName(newest.first_name, newest.last_name), seasons });
     }
@@ -411,7 +401,7 @@ export async function createPlayerMerge(
   let affected: string[];
   try {
     const both = await readLeagueLines(db, leagueId, [sourcePlayerId, targetPlayerId]);
-    // The kept player is the page's player, who has a line here; never a record from outside the league.
+    // The kept player has a line here or is registered in the league; never a record from outside it.
     if (!both.some((l) => l.player_id === targetPlayerId) && !(await isRegisteredInLeague(db, leagueId, targetPlayerId))) {
       return serviceError('invalid', 'The player to keep has no stats in this league.');
     }
@@ -511,7 +501,11 @@ export async function combineHistoryPlayer(
   if (error) {
     return refusal(error as { message?: string; hint?: string }, `combine history league=${leagueId} source=${historyPlayerId} target=${keptPlayerId}`);
   }
-  const result = data as { merge_id: string; renamed: boolean };
+  const result = data as { merge_id?: string; renamed?: boolean } | null;
+  if (!result?.merge_id) {
+    console.error(`[player-merges] combine history league=${leagueId} source=${historyPlayerId}: unexpected rpc result`, data);
+    return serviceError('failed', FAILED);
+  }
 
   const affected = result.renamed ? [...new Set([...historySeasons, ...keptSeasons])] : historySeasons;
   const rebuilt = await rebuildSeasons(db, leagueId, affected, actorUserId);

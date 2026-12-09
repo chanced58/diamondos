@@ -287,14 +287,6 @@ const registered = (id: string, first: string, last: string, team: string | null
   player: { id, first_name: first, last_name: last, team: team ? { id: 't', name: team, organization: null } : null },
 });
 
-describe('listMergeCandidates registered players', () => {
-  it('should offer a registered player with no stats and no seasons', async () => {
-    const { db } = setup({ extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones')] } } });
-    const result = await listMergeCandidates(db, 'admin-1', { leagueId: LEAGUE, targetPlayerId: KEPT, query: 'bob' });
-    expect(result).toEqual({ ok: true, data: [{ playerId: OTHER, name: 'Bobby Jones', seasons: [] }] });
-  });
-});
-
 describe('listHistoryCombineCandidates', () => {
   const input = { leagueId: LEAGUE, historyPlayerId: DUP, query: 'bob' };
   const list = async (s: Setup, query = 'bob') => {
@@ -412,6 +404,13 @@ describe('combineHistoryPlayer', () => {
     const { db } = setup({ lines, rpc: combineRpc(false) });
     await combineHistoryPlayer(db, 'admin-1', input());
     expect(recompute.mock.calls.map((c) => c[2])).toEqual(['Spring 2024']);
+  });
+
+  it('should answer failed when the database returns no result', async () => {
+    const { db } = setup({ lines });
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await combineHistoryPlayer(db, 'admin-1', input())).toMatchObject({ ok: false, code: 'failed' });
+    spy.mockRestore();
   });
 
   it('should return the saved note when a rebuild fails', async () => {

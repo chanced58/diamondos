@@ -208,16 +208,14 @@ export function CombinePlayersPanel({
                   />
                   <span>
                     <span className="font-medium">{candidate.name}</span>
-                    {candidate.seasons.length > 0 ? (
-                      <span className="text-app-fg-muted"> — {candidate.seasons.map((s) => s.season).join(', ')}</span>
-                    ) : null}
+                    <span className="text-app-fg-muted"> — {candidate.seasons.map((s) => s.season).join(', ')}</span>
                   </span>
                 </label>
               ))}
             </fieldset>
           ) : null}
 
-          {chosen && chosen.seasons.length > 0 ? (
+          {chosen ? (
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium text-app-fg">
                 Which of {chosen.name}&apos;s seasons are {playerName}?
