@@ -35,7 +35,7 @@
 ### Task 1: Migration — locked edit and combine functions
 
 **Files:**
-- Create: `supabase/migrations/20261218000000_edit_league_history_player.sql`
+- Create: `supabase/migrations/20261219000000_edit_league_history_player.sql`
 - Create: `supabase/tests/database/edit-league-history-player.test.sql`
 - Modify: `packages/database/src/types/supabase.ts` (Functions: the three public functions)
 
@@ -230,7 +230,7 @@ Pure move so both services can rebuild seasons. No behavior change.
 **Files:**
 - Modify: `CLAUDE.md` (Database list; **LeaguePlayer**, **LeaguePlayerCombine** glossary entries; ErrorLog area `league.player-edit`)
 
-- [ ] **Step 1: Update CLAUDE.md** — Database bullet: "Migration `20261218000000` (see **LeaguePlayer** and **LeaguePlayerCombine**) adds `fn_update_historical_league_player`, `fn_combine_league_history_player` and `league_players_name_managed` (service role only), which League Players' Edit dialog calls: apply it before deploying the web code that calls them." LeaguePlayer: the history tab's **Edit** (Details / Activate / Combine), the name-managed rule. LeaguePlayerCombine: kept player may be registered with no stats; the history-tab combine with the name choice, all or nothing with the rename. ErrorLog areas: add `league.player-edit`.
+- [ ] **Step 1: Update CLAUDE.md** — Database bullet: "Migration `20261219000000` (see **LeaguePlayer** and **LeaguePlayerCombine**) adds `fn_update_historical_league_player`, `fn_combine_league_history_player` and `league_players_name_managed` (service role only), which League Players' Edit dialog calls: apply it before deploying the web code that calls them." LeaguePlayer: the history tab's **Edit** (Details / Activate / Combine), the name-managed rule. LeaguePlayerCombine: kept player may be registered with no stats; the history-tab combine with the name choice, all or nothing with the rename. ErrorLog areas: add `league.player-edit`.
 - [ ] **Step 2: Run** `pnpm type-check`, `pnpm lint`, `pnpm --filter web test`, `pnpm --filter @baseball/shared test` → all PASS.
 - [ ] **Step 3: Commit** `docs: League history Edit dialog in CLAUDE.md`
-- [ ] **Step 4: Ask the user** (popup) to confirm applying the migration to prod; on yes, apply with the Supabase MCP `apply_migration`, then set the `schema_migrations.version` to `20261218000000`. Do this before the PR merges.
+- [ ] **Step 4: Ask the user** (popup) to confirm applying the migration to prod; on yes, apply with the Supabase MCP `apply_migration`, then set the `schema_migrations.version` to `20261219000000`. Do this before the PR merges.

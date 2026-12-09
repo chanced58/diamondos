@@ -169,7 +169,7 @@ the league), and combining is only on the public player card.
 
 ### Migration (decided: checks and writes run in the database)
 
-New migration `20261218000000_edit_league_history_player.sql`, following
+New migration `20261219000000_edit_league_history_player.sql`, following
 `20261216000001`'s precedent of checking under the `players` row lock, so
 no other league can register the player between the check and the write.
 Both functions are service role only, take `p_actor`, and are called by the
