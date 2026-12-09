@@ -178,6 +178,55 @@ describe('LeagueAwardsManager', () => {
     expect(mockRefresh).not.toHaveBeenCalled();
   });
 
+  it('should send the version a winner form opened with, even after the page refreshes under it', async () => {
+    const mvpWinner = {
+      id: 'w2',
+      awardId: MVP,
+      season: '2025 Summer',
+      playerId: P1,
+      playerName: 'Derek Chen',
+      jerseyNumber: 7,
+      team: { kind: 'team' as const, teamId: TEAM_B },
+      teamName: 'River Hawks',
+      note: '.412',
+      updatedAt: 'w2-v1',
+    };
+    const first = view({ winners: [...view().winners, mvpWinner] });
+    const { rerender } = render(<LeagueAwardsManager view={first} readOnly={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    rerender(
+      <LeagueAwardsManager
+        view={{ ...first, winners: [first.winners[0], { ...mvpWinner, note: 'changed elsewhere', updatedAt: 'w2-v2' }] }}
+        readOnly={false}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mockActions.saveAwardWinnerAction).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w2', note: '.412', expectedUpdatedAt: 'w2-v1' }),
+      ),
+    );
+  });
+
+  it('should send the version an award form opened with, even after the page refreshes under it', async () => {
+    const first = view();
+    const { rerender } = render(<LeagueAwardsManager view={first} readOnly={false} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Award types' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    rerender(
+      <LeagueAwardsManager
+        view={{ ...first, awards: first.awards.map((a) => (a.id === MVP ? { ...a, updatedAt: 'a1-v2' } : a)) }}
+        readOnly={false}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save award' }));
+    await waitFor(() =>
+      expect(mockActions.saveLeagueAwardAction).toHaveBeenCalledWith(
+        expect.objectContaining({ id: MVP, expectedUpdatedAt: 'a1' }),
+      ),
+    );
+  });
+
   it('should disable every control when readOnly', () => {
     render(<LeagueAwardsManager view={view({ setupComplete: false })} readOnly />);
     expect(screen.getByText('Finish setting up the league to record awards.')).toBeTruthy();

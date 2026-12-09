@@ -145,6 +145,8 @@ function AwardTypeForm({
   const [name, setName] = useState(award?.name ?? '');
   const [description, setDescription] = useState(award?.description ?? '');
   const [recipient, setRecipient] = useState<AwardRecipient>(award?.recipient ?? 'player');
+  // The version the fields were filled from: a refresh while the form is open must not hide another admin's edit.
+  const [openedVersion] = useState(award?.updatedAt);
   const [busy, setBusy] = useState(false);
   const hasWinners = (award?.winnerCount ?? 0) > 0;
   const trimmed = name.trim();
@@ -161,7 +163,7 @@ function AwardTypeForm({
         name: trimmed,
         description: description.trim(),
         recipient,
-        ...(award ? { id: award.id, expectedUpdatedAt: award.updatedAt } : {}),
+        ...(award ? { id: award.id, expectedUpdatedAt: openedVersion } : {}),
       }),
     );
     setBusy(false);

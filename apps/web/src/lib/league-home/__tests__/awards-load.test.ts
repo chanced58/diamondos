@@ -62,6 +62,10 @@ function tables(overrides: Record<string, Row[]> = {}): Record<string, Row[]> {
     ],
     league_players: [{ league_id: LEAGUE, player_id: P1, public_opt_out: false }],
     league_player_merges: [],
+    // Pages to link: P1 has a stat line in the league; the Mudcats have a 2025 Summer record.
+    league_player_stat_snapshot: [{ league_id: LEAGUE, season: '2025 Summer', player_id: P1, public_opt_out: false }],
+    league_standings_snapshot: [{ league_id: LEAGUE, season: '2025 Summer', team_id: TEAM_A }],
+    league_team_stat_snapshot: [],
     ...overrides,
   };
 }
@@ -130,6 +134,45 @@ describe('loadLeagueAwardsPublic', () => {
     );
     const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, false);
     expect(result.seasons[0].awards[0].winners[0]).toMatchObject({ name: 'Derek C.', playerId: null });
+  });
+
+  it('should honor an opt-out of a duplicate combined into the kept player when the award went to the kept player', async () => {
+    mockDb = awardFakeDb(
+      tables({
+        league_player_merges: [
+          { id: 'm1', league_id: LEAGUE, source_player_id: P_DUP, target_player_id: P1, seasons: null, undone_at: null },
+        ],
+        league_players: [
+          { league_id: LEAGUE, player_id: P1, public_opt_out: false },
+          { league_id: LEAGUE, player_id: P_DUP, public_opt_out: true },
+        ],
+      }),
+    );
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, false);
+    expect(result.seasons[0].awards[0].winners[0]).toMatchObject({ name: 'Derek C.', playerId: null });
+  });
+
+  it('should not link a winner who has no stat line in the league, nor a team with no page for that season', async () => {
+    mockDb = awardFakeDb(tables({ league_player_stat_snapshot: [], league_standings_snapshot: [] }));
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
+    expect(result.seasons[0].champion).toEqual({ teamName: 'Mudcats', teamId: null, note: '18-4' });
+    expect(result.seasons[0].awards[0].winners[0]).toMatchObject({
+      name: 'Derek Chen',
+      playerId: null,
+      teamName: 'Mudcats',
+      teamId: null,
+    });
+  });
+
+  it('should link a team from its team stats row when it has no standings row that season', async () => {
+    mockDb = awardFakeDb(
+      tables({
+        league_standings_snapshot: [],
+        league_team_stat_snapshot: [{ league_id: LEAGUE, season: '2025 Summer', team_id: TEAM_A }],
+      }),
+    );
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
+    expect(result.seasons[0].champion?.teamId).toBe(TEAM_A);
   });
 
   it('should show a deleted player by the copied name with no link', async () => {

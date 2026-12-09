@@ -38,6 +38,8 @@ export function WinnerForm({
   const [playerId, setPlayerId] = useState(winner?.playerId ?? '');
   const [team, setTeam] = useState(teamKey(winner?.team ?? null));
   const [note, setNote] = useState(winner?.note ?? '');
+  // The version the fields were filled from: a refresh while the form is open must not hide another admin's edit.
+  const [openedVersion] = useState(winner?.updatedAt);
   const [busy, setBusy] = useState(false);
   const duplicate = taken.some(
     (w) => w.id !== winner?.id && (forTeam ? team !== '' && teamKey(w.team) === team : playerId !== '' && w.playerId === playerId),
@@ -56,7 +58,7 @@ export function WinnerForm({
         playerId: forTeam ? null : playerId,
         team: option.ref,
         note: note.trim(),
-        ...(winner ? { id: winner.id, expectedUpdatedAt: winner.updatedAt } : {}),
+        ...(winner ? { id: winner.id, expectedUpdatedAt: openedVersion } : {}),
       }),
     );
     setBusy(false);

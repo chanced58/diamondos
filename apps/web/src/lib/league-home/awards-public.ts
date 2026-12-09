@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { compareSeasonNames, type AwardRecipient } from '@baseball/shared';
 import { awardPlayerLinkable, awardPlayerName } from '@/lib/league-awards/public-names';
-import { finalTarget, loadActiveMerges } from '@/lib/league-snapshot/player-merges';
+import { combinedOptOut, finalTarget, loadActiveMerges, mergeMapForSeason } from '@/lib/league-snapshot/player-merges';
 
 /**
  * A league's champions and awards for the public pages: the league home's
@@ -13,10 +13,10 @@ import { finalTarget, loadActiveMerges } from '@/lib/league-snapshot/player-merg
 export interface PublicAwardWinner {
   id: string;
   name: string;
-  /** The player page to link; null for a team award, a removed player, or an opted-out player signed out. */
+  /** The player page to link; null for a team award, a removed player, a player with no stat line in the league, or an opted-out player signed out. */
   playerId: string | null;
   teamName: string;
-  /** Set for an app team that still exists (its team page); null otherwise. */
+  /** Set when the team's page exists for the season (an app team with a record or stats in it); null otherwise. */
   teamId: string | null;
   note: string;
 }
@@ -126,12 +126,18 @@ export async function loadLeagueAwardsPublic(
     if (w.player_id) shownPlayer.set(w.id, finalTarget(merges, w.player_id, w.season));
   }
   const playerIds = [...new Set(shownPlayer.values())];
-  // A combined line is opted out when either record opted out, as the snapshot treats it.
-  const optOutIds = [...new Set([...playerIds, ...winnerRows.flatMap((w) => (w.player_id ? [w.player_id] : []))])];
+  // Opt-outs of every record that could be combined into a shown player, as the snapshot reads them.
+  const optOutIds = [
+    ...new Set([
+      ...playerIds,
+      ...winnerRows.flatMap((w) => (w.player_id ? [w.player_id] : [])),
+      ...merges.map((m) => m.sourcePlayerId),
+    ]),
+  ];
   const teamIds = [...new Set(winnerRows.flatMap((w) => (w.team_id ? [w.team_id] : [])))];
   const opponentIds = [...new Set(winnerRows.flatMap((w) => (w.opponent_team_id ? [w.opponent_team_id] : [])))];
 
-  const [players, optOuts, teams, opponents] = await Promise.all([
+  const [players, optOuts, playerLines, teams, opponents, standingRows, teamStatRows] = await Promise.all([
     readByIds<{ id: string; first_name: string | null; last_name: string | null }>(
       db, leagueId, 'players', 'id, first_name, last_name', 'id', playerIds,
     ),
@@ -139,20 +145,47 @@ export async function loadLeagueAwardsPublic(
       db, leagueId, 'league_players', 'player_id, public_opt_out', 'player_id', optOutIds,
       { inLeague: true },
     ),
+    // A player page exists only for a player with a stat line in this league.
+    readByIds<{ player_id: string; public_opt_out: boolean | null }>(
+      db, leagueId, 'league_player_stat_snapshot', 'player_id, public_opt_out', 'player_id', playerIds,
+      { inLeague: true },
+    ),
     readByIds<{ id: string; name: string }>(db, leagueId, 'teams', 'id, name', 'id', teamIds),
     readByIds<{ id: string; name: string }>(db, leagueId, 'opponent_teams', 'id, name', 'id', opponentIds),
+    // A team page exists for a season only when the team has a record or stats in it.
+    readByIds<{ team_id: string; season: string }>(
+      db, leagueId, 'league_standings_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
+    ),
+    readByIds<{ team_id: string; season: string }>(
+      db, leagueId, 'league_team_stat_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
+    ),
   ]);
   const playerById = new Map(players.map((p) => [p.id, p]));
-  const optedOut = new Set(optOuts.filter((r) => r.public_opt_out).map((r) => r.player_id));
+  const optOut = new Map(optOuts.map((r) => [r.player_id, !!r.public_opt_out]));
+  const hasPlayerPage = new Set(playerLines.filter((r) => isAuthed || !r.public_opt_out).map((r) => r.player_id));
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const opponentName = new Map(opponents.map((t) => [t.id, t.name]));
+  const teamSeasons = new Set([...standingRows, ...teamStatRows].map((r) => `${r.team_id}|${r.season}`));
 
   const teamOf = (w: WinnerRow) => {
-    if (w.team_id && teamName.has(w.team_id)) return { teamName: teamName.get(w.team_id)!, teamId: w.team_id };
+    if (w.team_id && teamName.has(w.team_id)) {
+      const linked = teamSeasons.has(`${w.team_id}|${w.season}`);
+      return { teamName: teamName.get(w.team_id)!, teamId: linked ? w.team_id : null };
+    }
     if (w.opponent_team_id && opponentName.has(w.opponent_team_id)) {
       return { teamName: opponentName.get(w.opponent_team_id)!, teamId: null };
     }
     return { teamName: w.team_name, teamId: null };
+  };
+
+  const optOutsBySeason = new Map<string, Map<string, boolean>>();
+  const isOptedOut = (playerId: string, season: string): boolean => {
+    let flags = optOutsBySeason.get(season);
+    if (!flags) {
+      flags = combinedOptOut(optOut, mergeMapForSeason(merges, season));
+      optOutsBySeason.set(season, flags);
+    }
+    return flags.get(playerId) === true;
   };
 
   const toWinner = (w: WinnerRow): PublicAwardWinner => {
@@ -168,8 +201,8 @@ export async function loadLeagueAwardsPublic(
     );
     const linkable = awardPlayerLinkable(
       {
-        playerId: player ? shownId : null,
-        optedOut: (!!shownId && optedOut.has(shownId)) || (!!w.player_id && optedOut.has(w.player_id)),
+        playerId: player && shownId && hasPlayerPage.has(shownId) ? shownId : null,
+        optedOut: !!shownId && (isOptedOut(shownId, w.season) || (!!w.player_id && optOut.get(w.player_id) === true)),
       },
       isAuthed,
     );

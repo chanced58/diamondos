@@ -1,10 +1,13 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(33);
 
--- Users: 1 creator and league admin.
+-- Users: 1 creator and league admin; 2 entered winners and later deletes their account.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('e1000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
         'league-awards-1@example.test', 'authenticated', 'authenticated',
+        '{"provider":"email","providers":["email"]}'::jsonb, now(), now()),
+       ('e1000000-0000-4000-8000-000000000002', '00000000-0000-0000-0000-000000000000',
+        'league-awards-2@example.test', 'authenticated', 'authenticated',
         '{"provider":"email","providers":["email"]}'::jsonb, now(), now())
 ON CONFLICT (id) DO NOTHING;
 
@@ -117,17 +120,17 @@ SELECT throws_ok(
   'P0001', 'A winner must be in its award''s league.', 'a winner in another league than its award is refused');
 
 -- Valid winners: two MVPs, a team award.
-INSERT INTO public.league_award_winners (id, league_id, award_id, season, player_id, player_name, team_id, team_name)
+INSERT INTO public.league_award_winners (id, league_id, award_id, season, player_id, player_name, team_id, team_name, created_by)
 SELECT ('e6000000-0000-4000-8000-00000000001' || n)::uuid, a.league_id, a.id, '2025 Summer',
        ('e4000000-0000-4000-8000-00000000000' || n)::uuid, p.first_name || ' ' || p.last_name,
-       'e3000000-0000-4000-8000-000000000001', 'Awards Team One'
+       'e3000000-0000-4000-8000-000000000001', 'Awards Team One', 'e1000000-0000-4000-8000-000000000002'
 FROM public.league_awards a
 CROSS JOIN generate_series(1, 3) AS n
 JOIN public.players p ON p.id = ('e4000000-0000-4000-8000-00000000000' || n)::uuid
 WHERE a.league_id = 'e2000000-0000-4000-8000-000000000001' AND a.name = 'MVP';
-INSERT INTO public.league_award_winners (id, league_id, award_id, season, team_id, team_name)
+INSERT INTO public.league_award_winners (id, league_id, award_id, season, team_id, team_name, created_by)
 SELECT 'e6000000-0000-4000-8000-000000000021', league_id, id, '2025 Summer',
-       'e3000000-0000-4000-8000-000000000002', 'Awards Team Two'
+       'e3000000-0000-4000-8000-000000000002', 'Awards Team Two', 'e1000000-0000-4000-8000-000000000002'
 FROM public.league_awards WHERE league_id = 'e2000000-0000-4000-8000-000000000001' AND name = 'Sportsmanship';
 
 -- 16-17: duplicates.
@@ -166,13 +169,24 @@ SELECT results_eq(
   $$VALUES (NULL::uuid, 'Awards Team Two'::text)$$,
   'deleting a winning team keeps the winner with its name');
 
--- 22: added seasons are unique per league whatever the case.
+-- 22-23: deleting the account that entered winners whose player or team is already gone keeps them.
+SELECT lives_ok(
+  $$DELETE FROM auth.users WHERE id = 'e1000000-0000-4000-8000-000000000002'$$,
+  'deleting the entering account after its winning player and team were deleted succeeds');
+SELECT results_eq(
+  $$SELECT player_id, player_name, team_id, team_name, created_by FROM public.league_award_winners
+    WHERE id IN ('e6000000-0000-4000-8000-000000000011', 'e6000000-0000-4000-8000-000000000021') ORDER BY id$$,
+  $$VALUES (NULL::uuid, 'Derek Chen'::text, 'e3000000-0000-4000-8000-000000000001'::uuid, 'Awards Team One'::text, NULL::uuid),
+           (NULL::uuid, ''::text, NULL::uuid, 'Awards Team Two'::text, NULL::uuid)$$,
+  'those winners keep their names with no entering account');
+
+-- 24: added seasons are unique per league whatever the case.
 INSERT INTO public.league_award_seasons (league_id, season) VALUES ('e2000000-0000-4000-8000-000000000001', '2015 Summer');
 SELECT throws_ok(
   $$INSERT INTO public.league_award_seasons (league_id, season) VALUES ('e2000000-0000-4000-8000-000000000001', '2015 summer')$$,
   '23505', NULL, 'an added season differing only in case is refused');
 
--- 23-27: the limit and the order (league 2).
+-- 25-29: the limit and the order (league 2).
 SELECT lives_ok(
   $$SELECT public.insert_league_award('e2000000-0000-4000-8000-000000000002', 'Award ' || n, '', 'player', NULL)
     FROM generate_series(1, 30) AS n$$,
@@ -200,7 +214,7 @@ SELECT results_eq(
   $$VALUES ('Award 2'::text), ('Award 1'::text)$$,
   'moving the first award up changes nothing');
 
--- 28-30: nobody but the service role reads.
+-- 30-32: nobody but the service role reads.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000001', true);
 SELECT throws_ok('SELECT * FROM public.league_awards', '42501', NULL, 'a league admin cannot read awards directly');
@@ -208,7 +222,7 @@ SELECT throws_ok('SELECT * FROM public.league_award_winners', '42501', NULL, 'a 
 SELECT throws_ok('SELECT * FROM public.league_award_seasons', '42501', NULL, 'a league admin cannot read added seasons directly');
 RESET ROLE;
 
--- 31: deleting a league takes its awards, the champion included.
+-- 33: deleting a league takes its awards, the champion included.
 DELETE FROM public.leagues WHERE id = 'e2000000-0000-4000-8000-000000000001';
 SELECT is(
   (SELECT count(*)::integer FROM public.league_awards WHERE league_id = 'e2000000-0000-4000-8000-000000000001'),
