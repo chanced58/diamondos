@@ -113,6 +113,25 @@ describe('loadLeagueAwardsPublic', () => {
     expect(result.seasons[0].awards[0].winners[0]).toMatchObject({ name: 'Derek Chen', playerId: P1 });
   });
 
+  it('should not link a combined winner for a signed-out viewer when the duplicate record opted out', async () => {
+    mockDb = awardFakeDb(
+      tables({
+        league_award_winners: [
+          winner('w22', { award_id: MVP, player_id: P_DUP, player_name: 'Bob Smith', team_id: TEAM_A, team_name: 'Mudcats' }),
+        ],
+        league_player_merges: [
+          { id: 'm1', league_id: LEAGUE, source_player_id: P_DUP, target_player_id: P1, seasons: null, undone_at: null },
+        ],
+        league_players: [
+          { league_id: LEAGUE, player_id: P1, public_opt_out: false },
+          { league_id: LEAGUE, player_id: P_DUP, public_opt_out: true },
+        ],
+      }),
+    );
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, false);
+    expect(result.seasons[0].awards[0].winners[0]).toMatchObject({ name: 'Derek C.', playerId: null });
+  });
+
   it('should show a deleted player by the copied name with no link', async () => {
     mockDb = awardFakeDb(
       tables({

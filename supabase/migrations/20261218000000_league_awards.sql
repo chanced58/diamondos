@@ -194,7 +194,9 @@ as $$
 declare
   v_award public.league_awards%rowtype;
 begin
-  select * into v_award from public.league_awards where id = new.award_id;
+  -- FOR SHARE: a concurrent change of the award's recipient waits for this winner (and its
+  -- lock check then sees it), or this insert waits for the change and reads the new recipient.
+  select * into v_award from public.league_awards where id = new.award_id for share;
   if not found then
     return new; -- the foreign key reports it
   end if;

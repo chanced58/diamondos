@@ -126,6 +126,8 @@ export async function loadLeagueAwardsPublic(
     if (w.player_id) shownPlayer.set(w.id, finalTarget(merges, w.player_id, w.season));
   }
   const playerIds = [...new Set(shownPlayer.values())];
+  // A combined line is opted out when either record opted out, as the snapshot treats it.
+  const optOutIds = [...new Set([...playerIds, ...winnerRows.flatMap((w) => (w.player_id ? [w.player_id] : []))])];
   const teamIds = [...new Set(winnerRows.flatMap((w) => (w.team_id ? [w.team_id] : [])))];
   const opponentIds = [...new Set(winnerRows.flatMap((w) => (w.opponent_team_id ? [w.opponent_team_id] : [])))];
 
@@ -134,7 +136,7 @@ export async function loadLeagueAwardsPublic(
       db, leagueId, 'players', 'id, first_name, last_name', 'id', playerIds,
     ),
     readByIds<{ player_id: string; public_opt_out: boolean | null }>(
-      db, leagueId, 'league_players', 'player_id, public_opt_out', 'player_id', playerIds,
+      db, leagueId, 'league_players', 'player_id, public_opt_out', 'player_id', optOutIds,
       { inLeague: true },
     ),
     readByIds<{ id: string; name: string }>(db, leagueId, 'teams', 'id, name', 'id', teamIds),
@@ -165,7 +167,10 @@ export async function loadLeagueAwardsPublic(
       isAuthed,
     );
     const linkable = awardPlayerLinkable(
-      { playerId: player ? shownId : null, optedOut: !!shownId && optedOut.has(shownId) },
+      {
+        playerId: player ? shownId : null,
+        optedOut: (!!shownId && optedOut.has(shownId)) || (!!w.player_id && optedOut.has(w.player_id)),
+      },
       isAuthed,
     );
     return { id: w.id, name, playerId: linkable ? shownId : null, teamName: team.teamName, teamId: team.teamId, note: w.note };

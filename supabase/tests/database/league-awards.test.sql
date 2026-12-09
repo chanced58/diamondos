@@ -100,7 +100,8 @@ SELECT throws_ok(
     SELECT league_id, id, '2025 Summer', 'e3000000-0000-4000-8000-000000000001',
            'e5000000-0000-4000-8000-000000000001', 'Both'
     FROM public.league_awards WHERE league_id = 'e2000000-0000-4000-8000-000000000001' AND name = 'Sportsmanship'$$,
-  '23514', NULL, 'a winner on two teams is refused');
+  'P0001', 'A player award needs a player, and a team award no player, and every winner one team.',
+  'a winner on two teams is refused');
 SELECT throws_ok(
   $$INSERT INTO public.league_award_winners (league_id, award_id, season, team_name)
     SELECT league_id, id, '2025 Summer', 'Nobody'

@@ -14,8 +14,9 @@ export interface AwardSeason {
  * The seasons an admin can record awards for: the league's snapshot seasons,
  * its current season, seasons added on the awards page and any season that
  * already has winners (so one whose import was undone stays reachable).
- * Names match case-insensitively; the first spelling wins in that order.
- * Newest first.
+ * Names match case-insensitively. A season with winners keeps the spelling
+ * they were saved under, so they stay listed and editable; otherwise the first
+ * spelling wins in that order. Newest first.
  */
 export function mergeAwardSeasons(input: {
   snapshotSeasons: string[];
@@ -36,7 +37,11 @@ export function mergeAwardSeasons(input: {
   for (const season of input.snapshotSeasons) add(season);
   if (input.currentSeason) add(input.currentSeason).isCurrent = true;
   for (const season of input.addedSeasons) add(season).addedHere = true;
-  for (const season of input.winnerSeasons) add(season).hasWinners = true;
+  for (const season of input.winnerSeasons) {
+    const entry = add(season);
+    if (!entry.hasWinners) entry.season = season;
+    entry.hasWinners = true;
+  }
   return [...byKey.values()].sort((a, b) => compareSeasonNames(a.season, b.season));
 }
 
@@ -53,7 +58,9 @@ export function pickSectionSeason(
   pageSeason: string,
   seasonsWithEntries: string[],
 ): { season: string; isFallback: boolean } | null {
-  if (seasonsWithEntries.includes(pageSeason)) return { season: pageSeason, isFallback: false };
+  const key = pageSeason.toLowerCase();
+  const same = seasonsWithEntries.find((season) => season.toLowerCase() === key);
+  if (same) return { season: same, isFallback: false };
   const newest = [...seasonsWithEntries].sort(compareSeasonNames)[0];
   return newest ? { season: newest, isFallback: true } : null;
 }

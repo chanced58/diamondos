@@ -23,6 +23,17 @@ describe('mergeAwardSeasons', () => {
     expect(seasons).toEqual([{ season: '2015 Summer', isCurrent: false, addedHere: true, hasWinners: false }]);
   });
 
+  it("should keep the winners' spelling when a later import names their season in another case", () => {
+    const seasons = mergeAwardSeasons({
+      snapshotSeasons: ['2015 Summer'],
+      currentSeason: null,
+      addedSeasons: ['2015 summer'],
+      winnerSeasons: ['2015 summer'],
+    });
+    expect(seasons).toEqual([{ season: '2015 summer', isCurrent: false, addedHere: true, hasWinners: true }]);
+    expect(missingChampionSeasons(seasons, new Set(['2015 summer']))).toEqual([]);
+  });
+
   it('should mark the current season and never call it missing a champion', () => {
     const seasons = mergeAwardSeasons({
       snapshotSeasons: ['2025 Summer', '2024 Summer'],
@@ -47,5 +58,6 @@ describe('pickSectionSeason', () => {
       isFallback: true,
     });
     expect(pickSectionSeason('2026 Summer', [])).toBeNull();
+    expect(pickSectionSeason('2015 Summer', ['2015 summer'])).toEqual({ season: '2015 summer', isFallback: false });
   });
 });
