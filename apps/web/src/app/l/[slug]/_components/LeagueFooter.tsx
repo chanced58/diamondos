@@ -3,17 +3,20 @@ const LINK = 'text-sm font-semibold text-app-fg-muted hover:text-app-fg';
 /**
  * The league page's footer links, shown whatever sections the league turns
  * off: its organization's home page when it belongs to a real organization,
- * League stats always, League history when the league has imported games.
+ * League stats always, League history when the league has imported games,
+ * Champions & awards when it has any.
  */
 export function LeagueFooter({
   slug,
   statsHref,
   hasHistory,
+  hasAwards = false,
   organization = null,
 }: {
   slug: string;
   statsHref: string;
   hasHistory: boolean;
+  hasAwards?: boolean;
   organization?: { name: string; slug: string } | null;
 }): JSX.Element {
   return (
@@ -29,6 +32,11 @@ export function LeagueFooter({
       {hasHistory && (
         <a href={`/l/${slug}/history`} className={LINK}>
           League history
+        </a>
+      )}
+      {hasAwards && (
+        <a href={`/l/${slug}/awards`} className={LINK}>
+          Champions &amp; awards
         </a>
       )}
     </footer>

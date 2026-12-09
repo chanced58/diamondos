@@ -9,6 +9,8 @@ import { LeagueAdminClient } from '@/app/(app)/league/admin/LeagueAdminClient';
 import { LeagueSeasonCard } from '@/app/(app)/league/admin/LeagueSeasonCard';
 import { LeaguePromotionsManager } from '@/app/(app)/league/admin/announcements/LeaguePromotionsManager';
 import { listLeaguePromotions } from '@/lib/services/league-admin/league-promotions';
+import { LeagueAwardsManager } from '@/app/(app)/league/admin/awards/LeagueAwardsManager';
+import { loadLeagueAwardsAdmin } from '@/lib/services/league-admin/league-awards';
 import { leagueHref, organizationHref, pageData, platformAdminSession, readCrumbNames } from '@/app/(app)/admin/platform-admin-page';
 import { LeagueAdmins, type LeagueAdminLine } from './league-admins';
 import { PlanControl } from '../../plan-control';
@@ -29,7 +31,7 @@ export default async function PlatformAdminLeaguePage({
     'the league',
   );
 
-  const [{ organizationName }, details, members, divisions, staff, allTeamsResult, allOpponentTeamsResult, promotions] = await Promise.all([
+  const [{ organizationName }, details, members, divisions, staff, allTeamsResult, allOpponentTeamsResult, promotions, awards] = await Promise.all([
     readCrumbNames(db, organizationId),
     db.from('leagues').select('description, state_code, current_season, players_may_be_minors').eq('id', leagueId).maybeSingle(),
     getLeagueTeamsAll(db, leagueId),
@@ -38,6 +40,7 @@ export default async function PlatformAdminLeaguePage({
     db.from('teams').select('id, name, organization').order('name'),
     db.from('opponent_teams').select('id, name, city').order('name'),
     listLeaguePromotions(db, userId, { leagueId }),
+    loadLeagueAwardsAdmin(db, userId, { leagueId }),
   ]);
   if (details.error) {
     console.error(`[platform-admin] league details read failed league=${leagueId}:`, details.error);
@@ -151,6 +154,17 @@ export default async function PlatformAdminLeaguePage({
         ) : (
           <p role="alert" className="text-sm text-red-600">
             The announcements and sponsor ads could not be loaded: {promotions.error}
+          </p>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-xl font-bold text-gray-900">Awards</h2>
+        {awards.ok ? (
+          <LeagueAwardsManager view={awards.data} readOnly={!awards.data.setupComplete} />
+        ) : (
+          <p role="alert" className="text-sm text-red-600">
+            The awards could not be loaded: {awards.error}
           </p>
         )}
       </section>

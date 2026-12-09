@@ -1685,6 +1685,175 @@ export type Database = {
           },
         ]
       }
+      league_award_seasons: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          league_id: string
+          season: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id: string
+          season: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id?: string
+          season?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_award_seasons_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      league_award_winners: {
+        Row: {
+          award_id: string
+          award_is_champion: boolean
+          award_recipient: string
+          created_at: string
+          created_by: string | null
+          id: string
+          league_id: string
+          note: string
+          opponent_team_id: string | null
+          player_id: string | null
+          player_name: string
+          season: string
+          team_id: string | null
+          team_name: string
+          updated_at: string
+        }
+        Insert: {
+          award_id: string
+          award_is_champion?: boolean
+          award_recipient?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id: string
+          note?: string
+          opponent_team_id?: string | null
+          player_id?: string | null
+          player_name?: string
+          season: string
+          team_id?: string | null
+          team_name: string
+          updated_at?: string
+        }
+        Update: {
+          award_id?: string
+          award_is_champion?: boolean
+          award_recipient?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          league_id?: string
+          note?: string
+          opponent_team_id?: string | null
+          player_id?: string | null
+          player_name?: string
+          season?: string
+          team_id?: string | null
+          team_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_award_winners_award_id_fkey"
+            columns: ["award_id"]
+            isOneToOne: false
+            referencedRelation: "league_awards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_award_winners_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_award_winners_opponent_team_id_fkey"
+            columns: ["opponent_team_id"]
+            isOneToOne: false
+            referencedRelation: "opponent_teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_award_winners_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "league_award_winners_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      league_awards: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string
+          id: string
+          is_champion: boolean
+          league_id: string
+          name: string
+          recipient: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          is_champion?: boolean
+          league_id: string
+          name: string
+          recipient: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          is_champion?: boolean
+          league_id?: string
+          name?: string
+          recipient?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "league_awards_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       league_channel_members: {
         Row: {
           can_post: boolean
@@ -6289,6 +6458,16 @@ export type Database = {
       }
     },
     Functions: {
+      insert_league_award: {
+        Args: {
+          p_actor: string
+          p_description: string
+          p_league_id: string
+          p_name: string
+          p_recipient: string
+        }
+        Returns: string
+      }
       insert_organization_promotion: {
         Args: {
           p_actor: string
@@ -6845,6 +7024,10 @@ export type Database = {
       match_player_by_external_id: {
         Args: { p_external_id: string; p_service: string }
         Returns: string
+      }
+      move_league_award: {
+        Args: { p_award_id: string; p_direction: string }
+        Returns: undefined
       }
       move_league_promotion: {
         Args: { p_direction: string; p_id: string; p_kind: string; p_league_id: string }
