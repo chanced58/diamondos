@@ -65,6 +65,10 @@ const SAVED_NOTE = 'Combined. The stats will finish updating within six hours.';
 const UNDONE_NOTE = 'Undone. The stats will finish updating within six hours.';
 const MAX_CANDIDATES = 20;
 const SEARCH_ROWS = 200;
+/** Pages of snapshot rows a search reads at most (a player has a row per season and source). */
+const SEARCH_PAGES = 5;
+/** Distinct players a snapshot search collects before it stops paging: well past MAX_CANDIDATES, since some are left out later. */
+const SEARCH_PLAYERS = MAX_CANDIDATES * 3;
 const MAX_CHAIN = 50;
 
 const HINT_MESSAGES: Record<string, string> = {
@@ -177,17 +181,48 @@ function matchesEveryWord(first: string | null, last: string | null, words: stri
   return words.every((word) => name.includes(word));
 }
 
-/** Players with a season line in the league whose name holds every word (only the first word goes to the database). */
+/**
+ * A PostgREST logical filter (for `.or()`) matching a first or last name that
+ * holds every word, so the database applies the whole query before any row
+ * limit. The words come from `searchWords`: letters, digits, apostrophes and
+ * hyphens only, none of PostgREST's reserved characters (`,` `.` `:` `(` `)`
+ * `"`) or LIKE wildcards (`%` `_` `*` `\`), so the raw query never reaches it.
+ */
+export function nameSearchFilter(words: string[]): string {
+  return `and(${words.map((word) => `or(first_name.ilike.%${word}%,last_name.ilike.%${word}%)`).join(',')})`;
+}
+
+/**
+ * Players with a season line in the league whose name holds every word. Rows
+ * repeat per season and source, so the read is ordered by name and paged
+ * until enough distinct players are found.
+ */
 async function searchSnapshotPlayers(db: SupabaseClient, leagueId: string, words: string[]): Promise<NamedPlayer[]> {
-  const { data, error } = await db
-    .from('league_player_stat_snapshot')
-    .select('player_id, first_name, last_name')
-    .eq('league_id', leagueId)
-    .eq('scope', 'season')
-    .or(`first_name.ilike.%${words[0]}%,last_name.ilike.%${words[0]}%`)
-    .limit(SEARCH_ROWS);
-  if (error) throw new Error(`candidate search failed (league=${leagueId}): ${error.message}`);
-  return ((data ?? []) as NamedPlayer[]).filter((row) => matchesEveryWord(row.first_name, row.last_name, words));
+  const matches: NamedPlayer[] = [];
+  const players = new Set<string>();
+  let from = 0;
+  for (let page = 0; page < SEARCH_PAGES && players.size < SEARCH_PLAYERS; page++) {
+    const { data, error } = await db
+      .from('league_player_stat_snapshot')
+      .select('player_id, first_name, last_name')
+      .eq('league_id', leagueId)
+      .eq('scope', 'season')
+      .or(nameSearchFilter(words))
+      .order('first_name')
+      .order('last_name')
+      .order('player_id')
+      .range(from, from + SEARCH_ROWS - 1);
+    if (error) throw new Error(`candidate search failed (league=${leagueId}): ${error.message}`);
+    const rows = (data ?? []) as NamedPlayer[];
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      if (!matchesEveryWord(row.first_name, row.last_name, words)) continue;
+      matches.push(row);
+      players.add(row.player_id);
+    }
+    from += rows.length;
+  }
+  return matches;
 }
 
 interface RegisteredPlayer {
@@ -203,8 +238,9 @@ interface RegisteredRow {
 
 /**
  * Players registered in the league (not guest-only) whose name holds every
- * word. The database filters by the cleaned first word, as the snapshot search
- * does, so a large league isn't read whole or cut off at the row cap.
+ * word. The database applies every cleaned word before the row limit, as the
+ * snapshot search does, so a large league isn't read whole or cut off at the
+ * row cap.
  */
 async function searchRegisteredPlayers(db: SupabaseClient, leagueId: string, words: string[]): Promise<RegisteredPlayer[]> {
   const { data, error } = await db
@@ -212,7 +248,8 @@ async function searchRegisteredPlayers(db: SupabaseClient, leagueId: string, wor
     .select('player_id, player:players!inner(first_name, last_name, is_guest_only, team:teams(name))')
     .eq('league_id', leagueId)
     .eq('player.is_guest_only', false)
-    .or(`first_name.ilike.%${words[0]}%,last_name.ilike.%${words[0]}%`, { referencedTable: 'player' })
+    .or(nameSearchFilter(words), { referencedTable: 'player' })
+    .order('player_id')
     .limit(SEARCH_ROWS);
   if (error) throw new Error(`registered player search failed (league=${leagueId}): ${error.message}`);
   return ((data ?? []) as unknown as RegisteredRow[])

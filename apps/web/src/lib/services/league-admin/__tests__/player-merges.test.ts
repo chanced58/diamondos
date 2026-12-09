@@ -315,24 +315,50 @@ describe('listHistoryCombineCandidates', () => {
     expect(data).toMatchObject([{ playerId: KEPT, teamLabel: 'Tigers', seasons: ['Spring 2026', 'Spring 2024'] }]);
   });
 
-  it('should filter registered players by every word, sending only the cleaned first word to the database', async () => {
+  it('should filter registered players by every word, sending only the cleaned words to the database', async () => {
     const { calls, data } = await list(
       { extra: { 'league_players.select': { data: [registered(OTHER, 'Robert', 'Smith'), registered(KEPT, 'Robert', 'Jones')] } } },
       'rob%,smi',
     );
     expect(data.map((c) => c.playerId)).toEqual([OTHER]);
-    expect(JSON.stringify(calls.map((c) => c.filters))).not.toContain('rob%,smi');
-    expect(JSON.stringify(calls.map((c) => c.filters))).not.toContain('smi');
+    const sent = JSON.stringify(calls.map((c) => c.filters));
+    expect(sent).not.toContain('rob%,smi');
+    expect(sent).toContain('or(first_name.ilike.%rob%,last_name.ilike.%rob%),or(first_name.ilike.%smi%,last_name.ilike.%smi%)');
   });
 
-  it('should search registered players in the database, not by reading the whole league', async () => {
+  it('should search registered players in the database by every word, not by reading the whole league', async () => {
     const { calls } = await list({ extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones')] } } }, 'Bob Jo');
     const search = calls.find((c) => c.table === 'league_players');
     expect(search?.filters).toEqual({
       league_id: LEAGUE,
       'player.is_guest_only': false,
-      'player.or': 'first_name.ilike.%bob%,last_name.ilike.%bob%',
+      'player.or':
+        'and(or(first_name.ilike.%bob%,last_name.ilike.%bob%),or(first_name.ilike.%jo%,last_name.ilike.%jo%))',
     });
+  });
+
+  it('should send the second word to the snapshot search too, ordered by name', async () => {
+    const { calls } = await list({}, 'John Zabriskie');
+    const search = calls.find((c) => c.table === 'league_player_stat_snapshot' && c.filters.or !== undefined);
+    expect(search?.filters.or).toBe(
+      'and(or(first_name.ilike.%john%,last_name.ilike.%john%),or(first_name.ilike.%zabriskie%,last_name.ilike.%zabriskie%))',
+    );
+    expect(search?.orders).toEqual(['first_name', 'last_name', 'player_id']);
+    expect(search?.range).toEqual([0, 199]);
+  });
+
+  it('should page the snapshot search past players with many season rows', async () => {
+    // 250 rows of one player (a row per season and source) come before the match.
+    const repeats = Array.from({ length: 250 }, (_, i) =>
+      line(OTHER, `Season ${i}`, { first_name: 'Bobby', last_name: 'Aaron' }),
+    );
+    const { data, calls } = await list({
+      lines: [...repeats, line(KEPT, 'Spring 2026', { first_name: 'Bobby', last_name: 'Zed' })],
+      seasons: [{ season: 'Spring 2026', has_live_play: true, has_import: false }],
+    });
+    expect(data.map((c) => c.playerId)).toContain(KEPT);
+    const pages = calls.filter((c) => c.table === 'league_player_stat_snapshot' && c.filters.or !== undefined);
+    expect(pages.map((c) => c.range)).toEqual([[0, 199], [200, 399], [251, 450]]);
   });
 
   it('should answer failed when the registered player search fails', async () => {
