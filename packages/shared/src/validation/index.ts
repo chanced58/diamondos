@@ -42,6 +42,7 @@ export * from './tournament-detail';
 export * from './league-page';
 export * from './league-home';
 export * from './league-promotions';
+export * from './league-awards';
 export * from './training';
 export * from './roster-admin';
 export * from './team-members';

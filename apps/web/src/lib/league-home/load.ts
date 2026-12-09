@@ -25,6 +25,8 @@ import { loadSeasonView, type SeasonOption, type SeasonView } from './season-vie
 import { compareStandings } from './standings-order';
 import { loadLeaguePromotions, type LeaguePromotionBlocks } from './promotions';
 import { loadLeagueOrganizationLink, type LeagueOrganizationLink } from './organization-link';
+import { loadLeagueAwardsPublic, type PublicAwardSeasonBlock } from './awards-public';
+import { pickSectionSeason } from '../league-awards/seasons';
 
 export { getStatValue } from './stat-value';
 
@@ -275,6 +277,13 @@ export type LeagueHomeData =
       promotionsChangeAt: LeaguePromotionBlocks['promotionsChangeAt'];
       /** The league's organization, for the footer's "Part of X" link; null for an automatic one. */
       organization: LeagueOrganizationLink | null;
+      /**
+       * The Champions & Awards section: the season shown, else the newest season
+       * with an entry (`isFallback`); null when the league has none.
+       */
+      awards: { block: PublicAwardSeasonBlock; isFallback: boolean } | null;
+      /** The league has a champion or award winner, so the page links its awards page. */
+      hasAwards: boolean;
     };
 
 /** Minimal league identity/visibility lookup for metadata (no snapshot reads). */
@@ -594,6 +603,19 @@ export async function getLeagueHomeData(
     .eq('league_id', league.id);
   if (historyErr) console.error(`[league-home] history count failed league=${league.id}: ${historyErr.message}`);
 
+  // Awards are a section of their own: a failed read is logged and hides it, never failing the page.
+  let awards: { block: PublicAwardSeasonBlock; isFallback: boolean } | null = null;
+  let hasAwards = false;
+  try {
+    const all = await loadLeagueAwardsPublic(db, league.id, isAuthed);
+    hasAwards = all.seasons.length > 0;
+    const picked = pickSectionSeason(season, all.seasons.map((s) => s.season));
+    const block = picked ? all.seasons.find((s) => s.season === picked.season) : undefined;
+    if (picked && block) awards = { block, isFallback: picked.isFallback };
+  } catch (error) {
+    console.error(`[league-home] awards read failed league=${league.id}:`, error);
+  }
+
   // Announcements and sponsor ads never fail the page (a failed read is reported and shows none).
   const [{ announcements, sponsorAds, promotionsChangeAt }, organization] = await Promise.all([
     loadLeaguePromotions(db, league, new Date()),
@@ -641,5 +663,7 @@ export async function getLeagueHomeData(
     sponsorAds,
     promotionsChangeAt,
     organization,
+    awards,
+    hasAwards,
   };
 }

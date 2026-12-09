@@ -15,6 +15,7 @@ import { NotStartedNote, notStartedNoteAfter } from './_components/NotStartedNot
 import { LeagueFooter } from './_components/LeagueFooter';
 import { Announcements } from './_components/Announcements';
 import { Sponsors } from './_components/Sponsors';
+import { AwardsSection } from './_components/AwardsSection';
 import { PromotionRefresh } from './_components/PromotionRefresh';
 import { withPromotionBlocks } from '@baseball/shared';
 import type { SeasonOption } from '@/lib/league-home/season-view';
@@ -141,6 +142,8 @@ export default async function LeagueHomePage({
           </section>
         );
       }
+      case 'awards':
+        return <AwardsSection key="awards" slug={params.slug} awards={data.awards} />;
       case 'spotlights':
         return <Spotlights key="spotlights" items={data.spotlights} slug={params.slug} season={data.season} teamIdByName={teamIds} />;
       case 'leaders':
@@ -201,7 +204,13 @@ export default async function LeagueHomePage({
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
       <PromotionRefresh changeAt={data.promotionsChangeAt} />
-      <LeagueFooter slug={params.slug} statsHref={statsHref} hasHistory={data.hasHistory} organization={data.organization} />
+      <LeagueFooter
+        slug={params.slug}
+        statsHref={statsHref}
+        hasHistory={data.hasHistory}
+        hasAwards={data.hasAwards}
+        organization={data.organization}
+      />
     </main>
   );
 }

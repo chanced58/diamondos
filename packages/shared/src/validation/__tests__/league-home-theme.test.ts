@@ -29,6 +29,20 @@ describe('leagueHomeThemeSchema', () => {
     expect(merged.sections.map((s) => s.id).sort()).toEqual([...ALL_SECTIONS].sort());
   });
 
+  it('mergeWithThemeDefaults should add awards, enabled, right after standings for a stored theme without it', () => {
+    const stored = {
+      sections: ['hero', 'standings', 'leaders', 'customLeaders', 'recent', 'spotlights'].map((id) => ({
+        id,
+        enabled: id !== 'recent',
+      })),
+    };
+    const merged = mergeWithThemeDefaults(stored);
+    const ids = merged.sections.map((s) => s.id);
+    expect(ids.indexOf('awards')).toBe(ids.indexOf('standings') + 1);
+    expect(merged.sections.find((s) => s.id === 'awards')?.enabled).toBe(true);
+    expect(merged.sections.find((s) => s.id === 'recent')?.enabled).toBe(false);
+  });
+
   it('defaults colorScheme to sandlot (grass green + dirt brown)', () => {
     expect(DEFAULT_LEAGUE_HOME_THEME.colorScheme).toBe('sandlot');
   });

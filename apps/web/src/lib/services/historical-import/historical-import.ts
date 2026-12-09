@@ -45,6 +45,13 @@ import { ambiguousGameCount, idlessGameDates } from './ambiguous-games';
 import { loadLeagueStatInnings } from '@/lib/stats/stat-innings';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeImportActor, LEAGUE_NOT_SET_UP_MESSAGE, refuseUnreadyLeague } from './authorize';
+import {
+  loadKnownLeaguePlayers,
+  loadKnownLeagueTeams,
+  type KnownLeaguePlayer,
+  type KnownLeagueTeam,
+  type KnownLeagueTeamLists,
+} from '../league-players/known-league-players';
 
 const IMPORTS_BUCKET = 'imports';
 
@@ -162,11 +169,7 @@ export interface CommitResult {
  * a league-owned opponent team (`kind: 'opponent'`), a league member or a
  * historical team.
  */
-export interface ImportTeamOption {
-  id: string;
-  name: string;
-  kind: 'team' | 'opponent';
-}
+export type ImportTeamOption = KnownLeagueTeam;
 
 export interface ImportPortalData {
   league: { id: string; name: string; setupComplete: boolean };
@@ -334,55 +337,6 @@ async function buildFromBatch(
  * League roster records (`linked_team_id`) and other league-owned opponent
  * teams are never offered.
  */
-async function loadLeagueTeams(
-  db: SupabaseClient,
-  leagueId: string,
-): Promise<ServiceResult<ImportTeamLists>> {
-  const [membersResult, opponentsResult] = await Promise.all([
-    db
-      .from('league_members')
-      .select('team_id, opponent_team_id, is_active, teams(id, name), opponent_teams(id, name)')
-      .eq('league_id', leagueId),
-    db.from('opponent_teams').select('id, name, is_historical, linked_team_id').eq('league_id', leagueId).order('name'),
-  ]);
-  const failure = membersResult.error ?? opponentsResult.error;
-  if (failure) {
-    console.error(`[historical-import] league teams read failed league=${leagueId}:`, failure);
-    return serviceError('failed', GENERIC_FAILURE);
-  }
-  type TeamRef = { id: string; name: string };
-  type MemberRow = {
-    is_active?: boolean;
-    teams: TeamRef | TeamRef[] | null;
-    opponent_teams: TeamRef | TeamRef[] | null;
-  };
-  const one = (ref: TeamRef | TeamRef[] | null) => (Array.isArray(ref) ? ref[0] : ref) ?? null;
-  const teams: ImportTeamOption[] = [];
-  const activeAppTeamIds = new Set<string>();
-  for (const row of (membersResult.data ?? []) as MemberRow[]) {
-    const team = one(row.teams);
-    if (team) {
-      teams.push({ id: team.id, name: team.name, kind: 'team' });
-      if (row.is_active !== false) activeAppTeamIds.add(team.id);
-    }
-    const opponent = one(row.opponent_teams);
-    if (opponent) teams.push({ id: opponent.id, name: opponent.name, kind: 'opponent' });
-  }
-  teams.sort((a, b) => a.name.localeCompare(b.name));
-  const memberIds = new Set(teams.map((t) => t.id));
-  type OpponentRow = TeamRef & { is_historical: boolean; linked_team_id: string | null };
-  const historicalTeams = ((opponentsResult.data ?? []) as OpponentRow[])
-    .filter((t) => t.is_historical && !t.linked_team_id && !memberIds.has(t.id))
-    .map((t): ImportTeamOption => ({ id: t.id, name: t.name, kind: 'opponent' }));
-  return serviceOk({ teams, historicalTeams, activeAppTeamIds });
-}
-
-type ImportTeamLists = {
-  teams: ImportTeamOption[];
-  historicalTeams: ImportTeamOption[];
-  /** App teams whose league membership is active: only their rosters are offered (the database's rule). */
-  activeAppTeamIds: Set<string>;
-};
 
 /** The target an offered team stands for. */
 function optionTarget(option: ImportTeamOption): SubjectTeam {
@@ -392,7 +346,7 @@ function optionTarget(option: ImportTeamOption): SubjectTeam {
 }
 
 /** The offered team a target points at, if it is still offered. */
-function offeredOption(target: SubjectTeam, lists: ImportTeamLists): ImportTeamOption | null {
+function offeredOption(target: SubjectTeam, lists: KnownLeagueTeamLists): ImportTeamOption | null {
   if (target.kind === 'team') return lists.teams.find((t) => t.kind === 'team' && t.id === target.teamId) ?? null;
   if (target.kind === 'opponent') {
     return (
@@ -449,7 +403,7 @@ async function loadRememberedTeams(
 
 function suggestTeam(
   source: SourceTeamSummary,
-  lists: ImportTeamLists,
+  lists: KnownLeagueTeamLists,
   remembered: RememberedTeam[],
 ): { suggestion: SubjectTeam; reason: TeamSuggestionReason; similarTeam: ImportTeamOption | null } {
   if (source.key) {
@@ -577,7 +531,7 @@ async function loadPlayersByTeam(
   sourceTeams: SourceTeamSummary[],
   teamMap: Map<string, SubjectTeam>,
 ): Promise<ServiceResult<Map<string, TeamPlayer[]>>> {
-  const teamsResult = await loadLeagueTeams(db, leagueId);
+  const teamsResult = await loadKnownLeagueTeams(db, leagueId);
   if (!teamsResult.ok) return teamsResult;
   const byDestination = new Map<string, TeamPlayer[]>();
   const bySourceTeam = new Map<string, TeamPlayer[]>();
@@ -605,148 +559,7 @@ async function loadPlayersByTeam(
   return serviceOk(bySourceTeam);
 }
 
-type LeaguePlayer = TeamPlayer & { teamName: string | null; importedOnly: boolean };
-type GuestFlaggedRef = PlayerRef & { is_guest_only?: boolean | null };
-
-function oneRef<T>(ref: T | T[] | null | undefined): T | null {
-  return (Array.isArray(ref) ? ref[0] : ref) ?? null;
-}
-
-/**
- * Every row of a list read, paging with `.range` (the read must order by a
- * unique column so no row is skipped or repeated).
- */
-async function readPages<T>(
-  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
-  what: string,
-): Promise<ServiceResult<T[]>> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += LINK_PAGE_SIZE) {
-    const { data, error } = await read(from, from + LINK_PAGE_SIZE - 1);
-    if (error) {
-      console.error(`[historical-import] ${what} read failed:`, error);
-      return serviceError('failed', GENERIC_FAILURE);
-    }
-    const page = (Array.isArray(data) ? data : []) as T[];
-    rows.push(...page);
-    if (page.length < LINK_PAGE_SIZE) return serviceOk(rows);
-  }
-}
-
-/** Every distinct non-null `player_id` a paged read returns. */
-async function readPlayerIds(
-  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
-  what: string,
-): Promise<ServiceResult<Set<string>>> {
-  const rows = await readPages<{ player_id: string | null }>(read, what);
-  if (!rows.ok) return rows;
-  return serviceOk(new Set(rows.data.flatMap((row) => (row.player_id ? [row.player_id] : []))));
-}
-
-/**
- * Every player a source player may be matched to across the league, the same
- * set the commit function accepts: the league's `league_players`, players on
- * the active roster of an active member app team, and players the league's
- * imports know (linked under `service`, or on its imported stat rows).
- * Guest-only identities are left out.
- */
-async function loadLeaguePlayers(
-  db: SupabaseClient,
-  leagueId: string,
-  service: string,
-): Promise<ServiceResult<Map<string, LeaguePlayer>>> {
-  const teamsResult = await loadLeagueTeams(db, leagueId);
-  if (!teamsResult.ok) return teamsResult;
-  const teamNames = new Map(teamsResult.data.teams.filter((t) => t.kind === 'team').map((t) => [t.id, t.name]));
-  const byId = new Map<string, LeaguePlayer>();
-  const add = (ref: GuestFlaggedRef, teamName: string | null, importedOnly: boolean) => {
-    if (ref.is_guest_only) return;
-    const existing = byId.get(ref.id);
-    if (existing) {
-      if (!existing.teamName && teamName) existing.teamName = teamName;
-      existing.importedOnly &&= importedOnly;
-      return;
-    }
-    byId.set(ref.id, { ...toTeamPlayer(ref, false), teamName, importedOnly });
-  };
-  const refColumns = 'players(id, first_name, last_name, jersey_number, is_guest_only)';
-
-  type RefRow = { team_id?: string | null; players: GuestFlaggedRef | GuestFlaggedRef[] | null };
-  const activeTeamIds = Array.from(teamsResult.data.activeAppTeamIds);
-  if (activeTeamIds.length > 0) {
-    const rosters = await readPages<RefRow>(
-      (from, to) =>
-        db
-          .from('player_team_memberships')
-          .select(`team_id, player_id, ${refColumns}`)
-          .in('team_id', activeTeamIds)
-          .eq('is_active', true)
-          .order('id')
-          .range(from, to),
-      `league rosters league=${leagueId}`,
-    );
-    if (!rosters.ok) return rosters;
-    const rows = rosters.data.sort((a, b) =>
-      (teamNames.get(a.team_id ?? '') ?? '').localeCompare(teamNames.get(b.team_id ?? '') ?? ''),
-    );
-    for (const row of rows) {
-      const ref = oneRef(row.players);
-      if (ref) add(ref, teamNames.get(row.team_id ?? '') ?? null, false);
-    }
-  }
-
-  const registered = await readPages<RefRow>(
-    (from, to) =>
-      db
-        .from('league_players')
-        .select(`player_id, ${refColumns}`)
-        .eq('league_id', leagueId)
-        .order('player_id')
-        .range(from, to),
-    `league players league=${leagueId}`,
-  );
-  if (!registered.ok) return registered;
-  for (const row of registered.data) {
-    const ref = oneRef(row.players);
-    if (ref) add(ref, null, false);
-  }
-
-  const [imported, linked] = await Promise.all([
-    readPlayerIds(
-      (from, to) =>
-        db
-          .from('historical_player_game_stats')
-          .select('player_id')
-          .eq('league_id', leagueId)
-          .not('player_id', 'is', null)
-          .order('player_id')
-          .range(from, to),
-      `imported league players league=${leagueId}`,
-    ),
-    readPlayerIds(
-      (from, to) =>
-        db.from('player_external_ids').select('player_id').eq('service', service).order('player_id').range(from, to),
-      `linked league players service=${service}`,
-    ),
-  ]);
-  if (!imported.ok) return imported;
-  if (!linked.ok) return linked;
-  const unknown = Array.from(new Set([...imported.data, ...linked.data])).filter((id) => !byId.has(id));
-  for (let i = 0; i < unknown.length; i += ID_CHUNK) {
-    const { data, error } = await db
-      .from('players')
-      .select('id, first_name, last_name, jersey_number, is_guest_only')
-      .in('id', unknown.slice(i, i + ID_CHUNK));
-    if (error) {
-      console.error(`[historical-import] imported league players read failed league=${leagueId}:`, error);
-      return serviceError('failed', GENERIC_FAILURE);
-    }
-    for (const ref of (data ?? []) as GuestFlaggedRef[]) add(ref, null, true);
-  }
-  return serviceOk(byId);
-}
-
-function leaguePlayerLabel(player: LeaguePlayer): string {
+function leaguePlayerLabel(player: KnownLeaguePlayer): string {
   const name = `${player.firstName} ${player.lastName}`.trim();
   const number = player.jerseyNumber === null ? '' : ` #${player.jerseyNumber}`;
   const where = player.teamName ?? (player.importedOnly ? 'imported' : null);
@@ -873,7 +686,7 @@ export async function loadImportPortal(
   if (!access.ok) return access;
 
   const [teamsResult, batchesResult] = await Promise.all([
-    loadLeagueTeams(db, leagueId),
+    loadKnownLeagueTeams(db, leagueId),
     db
       .from('import_batches')
       .select('id, source_platform, file_name, status, counts, created_at, committed_at')
@@ -1165,7 +978,7 @@ export async function previewHistoricalImport(
       ? { count: 0, error: null }
       : db.from(table).select('id', { count: 'exact', head: true }).eq('league_id', input.leagueId).in('batch_id', earlierBatchIds);
   const [teamsResult, earlierPlayers, earlierTeams, earlierScores, remembered] = await Promise.all([
-    loadLeagueTeams(db, input.leagueId),
+    loadKnownLeagueTeams(db, input.leagueId),
     countEarlier('historical_player_game_stats'),
     countEarlier('historical_team_game_stats'),
     countEarlier('historical_games'),
@@ -1270,7 +1083,7 @@ export async function previewImportPlayers(
   const service = `${batch.source_platform}:${batch.league_id}`;
   const linksResult = await loadEarlierMatches(db, service, Array.from(lines.keys()));
   if (!linksResult.ok) return linksResult;
-  const leagueResult = await loadLeaguePlayers(db, input.leagueId, service);
+  const leagueResult = await loadKnownLeaguePlayers(db, input.leagueId, service);
   if (!leagueResult.ok) return leagueResult;
   const leaguePlayers = Array.from(leagueResult.data.values()).sort(byName);
 
@@ -1353,7 +1166,7 @@ async function resolveTeamTargets(
   sourceTeams: SourceTeamSummary[],
   teamMap: Map<string, SubjectTeam>,
 ): Promise<ServiceResult<{ byKey: Map<string, ResolvedTeam>; created: number }>> {
-  const teamsResult = await loadLeagueTeams(db, leagueId);
+  const teamsResult = await loadKnownLeagueTeams(db, leagueId);
   if (!teamsResult.ok) return teamsResult;
   // New historical teams reuse a historical team of the same name, never a
   // league member or roster record.
@@ -1486,7 +1299,7 @@ export async function commitHistoricalImport(
         !(offered.get(d.externalPlayerId)?.players ?? []).some((p) => p.playerId === d.playerId),
     );
     if (offMatches.length > 0) {
-      const leagueResult = await loadLeaguePlayers(db, input.leagueId, `${batch.source_platform}:${batch.league_id}`);
+      const leagueResult = await loadKnownLeaguePlayers(db, input.leagueId, `${batch.source_platform}:${batch.league_id}`);
       if (!leagueResult.ok) return leagueResult;
       if (offMatches.some((d) => !leagueResult.data.has(d.playerId))) {
         return serviceError('invalid', "A matched player isn't in this league.");
