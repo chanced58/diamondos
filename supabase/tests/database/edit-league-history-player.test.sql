@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(24);
+SELECT plan(25);
 
 -- Users: 1 the league admin who edits and combines, 2 owns Ace's app account.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -27,7 +27,8 @@ INSERT INTO public.league_members (league_id, team_id) VALUES
 -- b4 combined into b5 for all seasons. b5 and ba registered here only (no
 -- stats). b6 imported here and registered in another league. b7 imported but
 -- on an active roster. bb registered here and in another league. bd tied to
--- no league. bf imported here and registered here.
+-- no league. bf imported here and registered here. c2 a history player with
+-- bb's name.
 INSERT INTO public.players
   (id, team_id, first_name, last_name, jersey_number, bats, date_of_birth, is_active, is_guest_only, user_id) VALUES
   ('e8000000-0000-4000-8000-0000000000b1', NULL, 'Pat', 'Imported', 4, 'right', '2010-01-01', false, false, NULL),
@@ -44,7 +45,8 @@ INSERT INTO public.players
   ('e8000000-0000-4000-8000-0000000000bc', NULL, 'Cy', 'Source', NULL, NULL, NULL, false, false, NULL),
   ('e8000000-0000-4000-8000-0000000000bd', NULL, 'Nora', 'Nowhere', NULL, NULL, NULL, true, false, NULL),
   ('e8000000-0000-4000-8000-0000000000be', NULL, 'Ace', 'Account', NULL, NULL, NULL, false, false, 'e8000000-0000-4000-8000-000000000002'),
-  ('e8000000-0000-4000-8000-0000000000bf', NULL, 'Reg', 'Registered', NULL, NULL, NULL, true, false, NULL);
+  ('e8000000-0000-4000-8000-0000000000bf', NULL, 'Reg', 'Registered', NULL, NULL, NULL, true, false, NULL),
+  ('e8000000-0000-4000-8000-0000000000c2', NULL, 'Dee', 'Dual', NULL, NULL, NULL, false, false, NULL);
 
 INSERT INTO public.player_team_memberships (player_id, team_id, jersey_number, is_active) VALUES
   ('e8000000-0000-4000-8000-0000000000b7', 'e8000000-0000-4000-8000-0000000000c1', 7, true);
@@ -65,7 +67,8 @@ WHERE id IN ('e8000000-0000-4000-8000-0000000000b1', 'e8000000-0000-4000-8000-00
              'e8000000-0000-4000-8000-0000000000b4', 'e8000000-0000-4000-8000-0000000000b6',
              'e8000000-0000-4000-8000-0000000000b7', 'e8000000-0000-4000-8000-0000000000b8',
              'e8000000-0000-4000-8000-0000000000b9', 'e8000000-0000-4000-8000-0000000000bc',
-             'e8000000-0000-4000-8000-0000000000be', 'e8000000-0000-4000-8000-0000000000bf');
+             'e8000000-0000-4000-8000-0000000000be', 'e8000000-0000-4000-8000-0000000000bf',
+             'e8000000-0000-4000-8000-0000000000c2');
 
 INSERT INTO public.league_players (league_id, player_id) VALUES
   ('e8000000-0000-4000-8000-0000000000a1', 'e8000000-0000-4000-8000-0000000000b5'),
@@ -219,6 +222,14 @@ SELECT is(
     WHERE source_player_id = 'e8000000-0000-4000-8000-0000000000bc'),
   0,
   'a refused rename leaves no combine behind');
+
+CREATE TEMP TABLE combine_same_name AS
+SELECT public.fn_combine_league_history_player('e8000000-0000-4000-8000-0000000000a1',
+  'e8000000-0000-4000-8000-0000000000c2', 'e8000000-0000-4000-8000-0000000000bb', true,
+  'e8000000-0000-4000-8000-000000000001') AS result;
+
+SELECT is((SELECT (result ->> 'renamed')::boolean FROM combine_same_name), false,
+  'taking the history player''s name when the names already match renames nothing, even for a record managed elsewhere');
 
 SELECT is(pg_temp.error_hint(pg_temp.combine_sql('b5', 'ba', false)), 'merge_source_not_history',
   'a source that is not a history player is refused');

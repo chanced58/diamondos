@@ -233,6 +233,13 @@ declare
   v_merge_id uuid;
   v_renamed  boolean := false;
 begin
+  -- The per-league combine lock first, as create_league_player_merge takes it
+  -- before its insert's foreign key checks share-lock the players rows:
+  -- taking the row locks first could deadlock with a combine from the player
+  -- page. The lock is re-entrant, so create_league_player_merge re-taking it
+  -- below is harmless.
+  perform pg_advisory_xact_lock(hashtext('league_player_merges:' || p_league_id::text));
+
   -- Lock both records in id order, so two combines of the same pair can't
   -- deadlock, and an edit or register of either waits for this one.
   perform 1 from public.players where id = least(p_source, p_target) for update;
