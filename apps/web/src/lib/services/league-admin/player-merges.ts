@@ -5,7 +5,7 @@ import {
   playerMergesInputSchema,
   undoPlayerMergeInputSchema,
 } from '@baseball/shared';
-import { shownLines, type PlayerLine, type PlayerPageLeague } from '@/lib/league-home/player-page';
+import { shownLines, type PlayerPageLeague } from '@/lib/league-home/player-page';
 import type { SeasonRow } from '@/lib/league-home/season-view';
 import { authorizeLeagueStaff } from './authorize';
 import { leagueSeasons, PAGE_SIZE, readLeagueLines, rebuildSeasons, seasonsOf } from './league-season-rebuild';
