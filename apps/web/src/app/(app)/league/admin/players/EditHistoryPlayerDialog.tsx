@@ -57,8 +57,10 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
     else onSuccess();
   }
 
-  function renderTab(loaded: HistoricalLeaguePlayerDetails): JSX.Element | null {
-    switch (tab) {
+  // Every tab stays mounted (the inactive ones hidden), so unsaved edits
+  // survive switching tabs.
+  function renderTab(id: Tab, loaded: HistoricalLeaguePlayerDetails): JSX.Element {
+    switch (id) {
       case 'details':
         return <DetailsTab leagueId={leagueId} details={loaded} onDone={onDone} />;
       case 'activate':
@@ -111,9 +113,11 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
               {TABS.map(({ id, label }) => (
                 <button
                   key={id}
+                  id={`history-edit-tab-${id}`}
                   type="button"
                   role="tab"
                   aria-selected={tab === id}
+                  aria-controls={`history-edit-panel-${id}`}
                   onClick={() => setTab(id)}
                   className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${
                     tab === id ? 'border-brand-700 text-brand-700' : 'border-transparent text-gray-600 hover:text-gray-900'
@@ -123,7 +127,17 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
                 </button>
               ))}
             </div>
-            <div role="tabpanel">{renderTab(details)}</div>
+            {TABS.map(({ id }) => (
+              <div
+                key={id}
+                id={`history-edit-panel-${id}`}
+                role="tabpanel"
+                aria-labelledby={`history-edit-tab-${id}`}
+                hidden={tab !== id}
+              >
+                {renderTab(id, details)}
+              </div>
+            ))}
             <div className="flex justify-end">
               <button type="button" onClick={onClose} className="text-sm px-3 py-2 rounded-lg hover:bg-gray-100">
                 Cancel

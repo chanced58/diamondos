@@ -11,6 +11,11 @@ const ACCOUNT_NOTE =
   'This player has an app account. Activate them first, then combine the other record into them from their player page.';
 const UNMANAGED_NOTE = "This player's record is managed outside this league, so their name can't be changed here.";
 
+/** Team and seasons under a candidate's name, joining only the parts it has. */
+function candidateLabel(candidate: HistoryCombineCandidate): string {
+  return [candidate.teamLabel, candidate.seasons.join(', ')].filter(Boolean).join(' · ');
+}
+
 /** Combines the history player into another record of the league, for all seasons. */
 export function CombineTab({ leagueId, details, onDone }: HistoryTabProps): JSX.Element {
   const [query, setQuery] = useState('');
@@ -156,7 +161,7 @@ export function CombineTab({ leagueId, details, onDone }: HistoryTabProps): JSX.
                 >
                   <span className="font-medium">{c.name}</span>
                   <span className="block text-xs text-gray-500">
-                    {c.teamLabel} · {c.seasons.join(', ')}
+                    {candidateLabel(c)}
                   </span>
                 </button>
               </li>

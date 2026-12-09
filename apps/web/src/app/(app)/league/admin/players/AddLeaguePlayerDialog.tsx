@@ -14,8 +14,6 @@ type Props = {
   teams: Team[];
   /** Imported players not in the league now, offered under From league history. */
   historyPlayers: HistoricalLeaguePlayer[];
-  /** Opens on From league history with this player picked (the League history tab's Add). */
-  initialHistoryPlayerId?: string;
   onClose: () => void;
   onSuccess: () => void;
 };
@@ -26,16 +24,15 @@ type Mode = 'new' | 'history';
 const MAX_HISTORY_MATCHES = 50;
 
 export function AddLeaguePlayerDialog({
-  leagueId, teams, historyPlayers, initialHistoryPlayerId, onClose, onSuccess,
+  leagueId, teams, historyPlayers, onClose, onSuccess,
 }: Props): JSX.Element {
-  const initialPick = historyPlayers.find((p) => p.playerId === initialHistoryPlayerId) ?? null;
-  const [mode, setMode] = useState<Mode>(initialPick ? 'history' : 'new');
-  const [picked, setPicked] = useState<HistoricalLeaguePlayer | null>(initialPick);
+  const [mode, setMode] = useState<Mode>('new');
+  const [picked, setPicked] = useState<HistoricalLeaguePlayer | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
   const [dob, setDob] = useState('');
-  const [jersey, setJersey] = useState(initialPick?.jerseyNumber != null ? String(initialPick.jerseyNumber) : '');
+  const [jersey, setJersey] = useState('');
   const [position, setPosition] = useState<Position | ''>('');
   const [teamId, setTeamId] = useState('');
   const [saving, setSaving] = useState(false);

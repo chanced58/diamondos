@@ -28,11 +28,12 @@ describe('AddLeaguePlayerDialog', () => {
         leagueId="l1"
         teams={[]}
         historyPlayers={players}
-        initialHistoryPlayerId="p1"
         onClose={jest.fn()}
         onSuccess={jest.fn()}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'From league history' }));
+    fireEvent.click(screen.getByRole('button', { name: /Pat Imported/ }));
     fireEvent.change(screen.getByLabelText('Date of birth'), { target: { value: '2008-04-01' } });
     fireEvent.change(screen.getByLabelText('Primary position'), { target: { value: 'catcher' } });
 

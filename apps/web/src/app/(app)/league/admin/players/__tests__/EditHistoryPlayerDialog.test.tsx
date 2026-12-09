@@ -4,7 +4,13 @@ import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import { EditHistoryPlayerDialog } from '../EditHistoryPlayerDialog';
 import { loadHistoryPlayer, updateHistoryPlayer } from '../actions';
 
-jest.mock('../actions', () => ({ loadHistoryPlayer: jest.fn(), updateHistoryPlayer: jest.fn() }));
+jest.mock('../actions', () => ({
+  loadHistoryPlayer: jest.fn(),
+  updateHistoryPlayer: jest.fn(),
+  registerHistoricalLeaguePlayer: jest.fn(),
+  combineHistoryPlayerAction: jest.fn(),
+  searchHistoryCombineCandidates: jest.fn(),
+}));
 
 const load = loadHistoryPlayer as jest.MockedFunction<typeof loadHistoryPlayer>;
 const update = updateHistoryPlayer as jest.MockedFunction<typeof updateHistoryPlayer>;
@@ -35,6 +41,18 @@ describe('EditHistoryPlayerDialog', () => {
     expect(screen.getByRole('tab', { name: 'Activate' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Combine' })).toBeTruthy();
     expect(load).toHaveBeenCalledWith('l1', 'p1');
+  });
+
+  it('should keep an unsaved Details edit when switching tabs and back', async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    open();
+    fireEvent.change(await screen.findByLabelText('First name *'), { target: { value: 'Samuel' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Activate' }));
+    expect(screen.getByRole('tab', { name: 'Activate' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    expect((screen.getByLabelText('First name *') as HTMLInputElement).value).toBe('Samuel');
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('should show the load error message', async () => {

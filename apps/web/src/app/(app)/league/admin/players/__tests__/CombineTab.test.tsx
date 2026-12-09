@@ -52,6 +52,15 @@ describe('CombineTab', () => {
     expect(screen.getByText(/2024, 2025/)).toBeTruthy();
   });
 
+  it('should show a candidate with no seasons without a stray separator', async () => {
+    search.mockResolvedValue({ ok: true, data: [{ ...candidate, teamLabel: 'Free agent', seasons: [] }] });
+    render(<CombineTab leagueId="l1" details={details} onDone={jest.fn()} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ro' } });
+    await screen.findByText('Robert Jones');
+    expect(screen.getByText('Free agent').textContent).toBe('Free agent');
+    expect(screen.queryByText(/·/)).toBeNull();
+  });
+
   it("should default the name to the kept player's", async () => {
     await pick();
     expect((screen.getByLabelText('Use Robert Jones') as HTMLInputElement).checked).toBe(true);
