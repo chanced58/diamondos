@@ -39,7 +39,11 @@ export function DetailsTab({ leagueId, details, onDone }: HistoryTabProps): JSX.
   if (dob !== text(details.dateOfBirth)) changes.dateOfBirth = dob || null;
   if (gradYear !== text(details.graduationYear)) changes.graduationYear = gradYear === '' ? null : Number(gradYear);
   const changed = Object.keys(changes).length > 0;
-  const valid = firstName.trim() !== '' && lastName.trim() !== '';
+  // An imported record may lack a name part (a first-name-only "Bob"), so a
+  // name is checked only once it is changed: other edits keep it as imported.
+  const firstNameBlank = 'firstName' in changes && firstName.trim() === '';
+  const lastNameBlank = 'lastName' in changes && lastName.trim() === '';
+  const valid = !firstNameBlank && !lastNameBlank;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -67,12 +71,38 @@ export function DetailsTab({ leagueId, details, onDone }: HistoryTabProps): JSX.
         <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded px-3 py-2">{err}</div>
       )}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="First name *">
-          <input required value={firstName} onChange={(e) => setFirstName(e.target.value)} className={INPUT} />
-        </Field>
-        <Field label="Last name *">
-          <input required value={lastName} onChange={(e) => setLastName(e.target.value)} className={INPUT} />
-        </Field>
+        <div>
+          <Field label="First name *">
+            <input
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              aria-invalid={firstNameBlank}
+              aria-describedby={firstNameBlank ? 'history-details-first-name-error' : undefined}
+              className={INPUT}
+            />
+          </Field>
+          {firstNameBlank && (
+            <p id="history-details-first-name-error" className="text-xs text-red-700 mt-1">
+              Enter a first name.
+            </p>
+          )}
+        </div>
+        <div>
+          <Field label="Last name *">
+            <input
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              aria-invalid={lastNameBlank}
+              aria-describedby={lastNameBlank ? 'history-details-last-name-error' : undefined}
+              className={INPUT}
+            />
+          </Field>
+          {lastNameBlank && (
+            <p id="history-details-last-name-error" className="text-xs text-red-700 mt-1">
+              Enter a last name.
+            </p>
+          )}
+        </div>
         <Field label="Jersey #">
           <input type="number" min={0} max={99} value={jersey} onChange={(e) => setJersey(e.target.value)} className={INPUT} />
         </Field>

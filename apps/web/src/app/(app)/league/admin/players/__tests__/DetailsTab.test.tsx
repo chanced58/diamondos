@@ -50,4 +50,34 @@ describe('DetailsTab', () => {
     expect(await screen.findByText('Nope.')).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it('should save another field for an imported player with no last name, leaving the name untouched', async () => {
+    const onDone = jest.fn();
+    render(<DetailsTab leagueId="l1" details={{ ...details, firstName: 'Bob', lastName: '' }} onDone={onDone} />);
+    fireEvent.change(screen.getByLabelText('Jersey #'), { target: { value: '12' } });
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    expect((screen.getByLabelText('Last name *') as HTMLInputElement).required).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(null));
+    expect(update).toHaveBeenCalledWith({ leagueId: 'l1', playerId: 'p1', jerseyNumber: 12 });
+  });
+
+  it('should refuse a changed name left blank and say so', () => {
+    render(<DetailsTab leagueId="l1" details={details} onDone={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText('First name *'), { target: { value: '  ' } });
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Enter a first name.')).toBeTruthy();
+    fireEvent.submit(screen.getByLabelText('First name *').closest('form') as HTMLFormElement);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('should accept a name filled in for an imported player who had none', async () => {
+    const onDone = jest.fn();
+    render(<DetailsTab leagueId="l1" details={{ ...details, firstName: 'Bob', lastName: '' }} onDone={onDone} />);
+    fireEvent.change(screen.getByLabelText('Last name *'), { target: { value: 'Smith' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(null));
+    expect(update).toHaveBeenCalledWith({ leagueId: 'l1', playerId: 'p1', lastName: 'Smith' });
+  });
 });

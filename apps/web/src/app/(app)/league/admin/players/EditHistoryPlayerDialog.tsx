@@ -66,7 +66,15 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
       case 'details':
         return <DetailsTab leagueId={leagueId} details={loaded} onDone={onDone} />;
       case 'activate':
-        return <ActivateTab leagueId={leagueId} details={loaded} teams={teams} onDone={onDone} />;
+        return (
+          <ActivateTab
+            leagueId={leagueId}
+            details={loaded}
+            teams={teams}
+            defaultJersey={player.jerseyNumber}
+            onDone={onDone}
+          />
+        );
       case 'combine':
         return <CombineTab leagueId={leagueId} details={loaded} onDone={onDone} />;
     }
@@ -79,7 +87,7 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
       aria-labelledby={HEADING_ID}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <h2 id={HEADING_ID} className="text-lg font-semibold">
           Edit {player.firstName} {player.lastName}
         </h2>

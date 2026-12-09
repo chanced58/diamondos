@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import { EditHistoryPlayerDialog } from '../EditHistoryPlayerDialog';
 import { loadHistoryPlayer, updateHistoryPlayer } from '../actions';
@@ -89,5 +89,24 @@ describe('EditHistoryPlayerDialog', () => {
     expect(onSuccess).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it("should default Activate's jersey to the history row while Details keeps the stored one", async () => {
+    load.mockResolvedValue({ ok: true, data: { ...details, jerseyNumber: null } });
+    open();
+    const panels = await screen.findAllByRole('tabpanel', { hidden: true });
+    const detailsPanel = panels.find((panel) => panel.id === 'history-edit-panel-details') as HTMLElement;
+    const activatePanel = panels.find((panel) => panel.id === 'history-edit-panel-activate') as HTMLElement;
+    expect((within(detailsPanel).getByLabelText('Jersey #') as HTMLInputElement).value).toBe('');
+    expect((within(activatePanel).getByLabelText('Jersey #', { selector: 'input' }) as HTMLInputElement).value).toBe('9');
+  });
+
+  it('should limit the panel to the viewport height and scroll inside it', async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    open();
+    await screen.findByRole('tab', { name: 'Details' });
+    const panel = screen.getByRole('heading', { name: 'Edit Pat Jones' }).parentElement as HTMLElement;
+    expect(panel.className).toContain('max-h-[90vh]');
+    expect(panel.className).toContain('overflow-y-auto');
   });
 });

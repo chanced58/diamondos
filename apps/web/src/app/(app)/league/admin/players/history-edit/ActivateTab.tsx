@@ -8,12 +8,20 @@ import type { HistoryTabProps } from './types';
 
 const INPUT = 'w-full text-sm border border-gray-300 rounded-lg px-3 py-2';
 
-type Props = HistoryTabProps & { teams: ReadonlyArray<{ id: string; name: string }> };
+type Props = HistoryTabProps & {
+  teams: ReadonlyArray<{ id: string; name: string }>;
+  /**
+   * The League history row's jersey (`HistoricalLeaguePlayer.jerseyNumber`),
+   * which falls back to the latest imported jersey when the record has none,
+   * as Add Player → From league history prefills it.
+   */
+  defaultJersey: number | null;
+};
 
 /** Registers the history player in the league, as Add Player → From league history does. */
-export function ActivateTab({ leagueId, details, teams, onDone }: Props): JSX.Element {
+export function ActivateTab({ leagueId, details, teams, defaultJersey, onDone }: Props): JSX.Element {
   const [dob, setDob] = useState(details.dateOfBirth ?? '');
-  const [jersey, setJersey] = useState(details.jerseyNumber == null ? '' : String(details.jerseyNumber));
+  const [jersey, setJersey] = useState(defaultJersey == null ? '' : String(defaultJersey));
   const [position, setPosition] = useState<Position | ''>((details.primaryPosition ?? '') as Position | '');
   const [teamId, setTeamId] = useState('');
   const [saving, setSaving] = useState(false);
