@@ -42,3 +42,22 @@ export const undoPlayerMergeInputSchema = z.object({
   mergeId: z.string().uuid(),
 });
 export type UndoPlayerMergeInput = z.infer<typeof undoPlayerMergeInputSchema>;
+
+/** Search the league's players to combine a history player into. */
+export const historyCombineCandidatesInputSchema = z.object({
+  leagueId: z.string().uuid(),
+  historyPlayerId: z.string().uuid(),
+  query: z.string().trim().min(2, 'Type at least two letters.').max(60),
+});
+export type HistoryCombineCandidatesInput = z.infer<typeof historyCombineCandidatesInputSchema>;
+
+/** Combine a history player into a kept player for all seasons. */
+export const combineHistoryPlayerInputSchema = z
+  .object({
+    leagueId: z.string().uuid(),
+    historyPlayerId: z.string().uuid(),
+    keptPlayerId: z.string().uuid(),
+    useHistoryName: z.boolean(),
+  })
+  .refine((input) => input.historyPlayerId !== input.keptPlayerId, { message: 'Pick a different player.' });
+export type CombineHistoryPlayerInput = z.infer<typeof combineHistoryPlayerInputSchema>;

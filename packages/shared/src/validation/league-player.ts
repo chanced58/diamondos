@@ -90,3 +90,22 @@ export const updateLeaguePlayerSchema = z.object({
 });
 
 export type UpdateLeaguePlayerInput = z.infer<typeof updateLeaguePlayerSchema>;
+
+/**
+ * Edits a player from the league's imported history. Only the supplied keys
+ * change; null clears a value.
+ */
+export const updateHistoricalLeaguePlayerSchema = z.object({
+  leagueId: uuid(),
+  playerId: uuid(),
+  firstName: trimmedNonEmpty(80).optional(),
+  lastName:  trimmedNonEmpty(80).optional(),
+  dateOfBirth: z.string().date().nullable().optional(),
+  jerseyNumber: z.number().int().min(0).max(99).nullable().optional(),
+  primaryPosition: PLAYER_POSITION.nullable().optional(),
+  bats: BATS_THROWS.nullable().optional(),
+  throws: BATS_THROWS.nullable().optional(),
+  graduationYear: z.number().int().min(1900).max(2100).nullable().optional(),
+});
+
+export type UpdateHistoricalLeaguePlayerInput = z.infer<typeof updateHistoricalLeaguePlayerSchema>;
