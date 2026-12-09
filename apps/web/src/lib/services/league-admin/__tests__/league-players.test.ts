@@ -3,11 +3,22 @@ import {
   listHistoricalLeaguePlayers,
   loadLeaguePlayer,
   registerHistoricalLeaguePlayer,
+  loadHistoricalLeaguePlayer,
   loadLeaguePlayers,
   releaseLeaguePlayer,
+  updateHistoricalLeaguePlayer,
   transferLeaguePlayer,
 } from '../league-players';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
+import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
+import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
+
+jest.mock('@/lib/league-snapshot/recompute', () => ({ recomputeLeagueSnapshot: jest.fn() }));
+jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({ rebuildImportedSeasonSnapshot: jest.fn() }));
+jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+
+const recompute = recomputeLeagueSnapshot as jest.Mock;
+const rebuildImported = rebuildImportedSeasonSnapshot as jest.Mock;
 
 const LEAGUE = '11111111-1111-4111-8111-111111111111';
 const PLAYER = '22222222-2222-4222-8222-222222222222';
@@ -353,5 +364,139 @@ describe('registerHistoricalLeaguePlayer', () => {
   it('should report a taken jersey number as a conflict', async () => {
     const { db } = withRpc({ 'league_staff.select': staff('league_admin') }, { error: { message: 'dup', code: '23505' } });
     expect(await registerHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, teamId: TEAM, jerseyNumber: 7 })).toMatchObject({ code: 'conflict' });
+  });
+});
+
+describe('updateHistoricalLeaguePlayer', () => {
+  /** Routes the rpc by name: the edit and the season list the rebuild reads. */
+  function withEdit(role: string | null, edit: FakeResult, extra: Parameters<typeof fakeDb>[0] = {}) {
+    const fake = fakeDb({
+      'league_staff.select': staff(role),
+      'league_player_stat_snapshot.select': { data: [{ season: 'Spring 2025', source: 'import', scope: 'season', player_id: PLAYER }] },
+      ...extra,
+    });
+    const rpc = jest.fn((fn: string) =>
+      Promise.resolve(
+        fn === 'league_snapshot_seasons'
+          ? { data: [{ season: 'Spring 2025', has_live_play: false, has_import: true }], error: null }
+          : { data: null, error: null, ...edit },
+      ),
+    );
+    Object.assign(fake.db, { rpc });
+    return { ...fake, rpc };
+  }
+  const editCalls = (rpc: jest.Mock) => rpc.mock.calls.filter(([fn]) => fn === 'fn_update_historical_league_player');
+
+  it('should refuse league managers', async () => {
+    const { db, rpc } = withEdit('league_manager', { data: false });
+    expect(await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, bats: 'left' })).toMatchObject({ code: 'forbidden' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('should send only the fields given', async () => {
+    const { db, rpc } = withEdit('league_admin', { data: false });
+    await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, jerseyNumber: null, bats: 'left' });
+    expect(rpc).toHaveBeenCalledWith('fn_update_historical_league_player', {
+      p_league_id: LEAGUE,
+      p_player_id: PLAYER,
+      p_changes: { jersey_number: null, bats: 'left' },
+      p_actor: 'u1',
+    });
+  });
+
+  it('should not call the database when nothing changes', async () => {
+    const { db, rpc } = withEdit('league_admin', { data: false });
+    expect(await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({ ok: true, data: { playerId: PLAYER, note: null } });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('should not rebuild when the name did not change', async () => {
+    const { db } = withEdit('league_admin', { data: false });
+    const result = await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, bats: 'left' });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER, note: null } });
+    expect(recompute).not.toHaveBeenCalled();
+    expect(rebuildImported).not.toHaveBeenCalled();
+  });
+
+  it('should rebuild the player’s seasons after a name change', async () => {
+    const { db, rpc } = withEdit('league_admin', { data: true });
+    const result = await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, firstName: 'Sam' });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER, note: null } });
+    expect(editCalls(rpc)).toHaveLength(1);
+    expect(rebuildImported).toHaveBeenCalledWith(db, LEAGUE, 'Spring 2025');
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it('should save with a note when the rebuild fails', async () => {
+    rebuildImported.mockRejectedValueOnce(new Error('boom'));
+    const { db } = withEdit('league_admin', { data: true });
+    const result = await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, lastName: 'Lee' });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER, note: 'Saved. The stats will finish updating within six hours.' } });
+  });
+
+  it.each([
+    ['REGISTERED_IN_OTHER_LEAGUE', 'conflict', 'That player is registered in another league.'],
+    ['MERGED_INTO_PLAYER', 'conflict', 'That player was combined into another player in this league.'],
+    ['NOT_IN_LEAGUE_HISTORY', 'not_found', 'That player isn’t in this league’s history.'],
+    ['INVALID_NAME', 'invalid', 'Enter a first and last name.'],
+  ])('should map the %s refusal', async (message, code, error) => {
+    const { db } = withEdit('league_admin', { error: { message } });
+    expect(await updateHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, bats: 'left' })).toEqual({ ok: false, code, error });
+  });
+});
+
+describe('loadHistoricalLeaguePlayer', () => {
+  const row = {
+    id: PLAYER,
+    first_name: 'Sam',
+    last_name: 'Lee',
+    jersey_number: 7,
+    primary_position: 'pitcher',
+    bats: 'left',
+    throws: 'right',
+    date_of_birth: '2010-05-01',
+    graduation_year: 2028,
+    user_id: 'acct-1',
+  };
+
+  it('should return the details with whether the player has an account', async () => {
+    const { db } = withRpc({
+      'league_staff.select': staff('league_admin'),
+      'historical_player_game_stats.select': { data: [{ id: 'h1' }] },
+      'players.select': { data: row },
+    });
+    expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({
+      ok: true,
+      data: {
+        playerId: PLAYER,
+        firstName: 'Sam',
+        lastName: 'Lee',
+        jerseyNumber: 7,
+        primaryPosition: 'pitcher',
+        bats: 'left',
+        throws: 'right',
+        dateOfBirth: '2010-05-01',
+        graduationYear: 2028,
+        hasAccount: true,
+      },
+    });
+  });
+
+  it('should be not found when the league has no history for the player', async () => {
+    const { db } = withRpc({
+      'league_staff.select': staff('league_admin'),
+      'historical_player_game_stats.select': { data: [] },
+      'players.select': { data: row },
+    });
+    expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toMatchObject({
+      ok: false,
+      code: 'not_found',
+      error: 'That player isn’t in this league’s history.',
+    });
+  });
+
+  it('should refuse league managers', async () => {
+    const { db } = withRpc({ 'league_staff.select': staff('league_manager') });
+    expect(await loadHistoricalLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toMatchObject({ code: 'forbidden' });
   });
 });
