@@ -149,6 +149,13 @@ export default async function LeagueAdminPage({
             >
               Announcements &amp; sponsors →
             </Link>
+            <span className="mx-2 text-gray-400">·</span>
+            <Link
+              href={`/league/admin/awards?leagueId=${encodeURIComponent(league.id)}`}
+              className="font-semibold text-brand-700 hover:underline"
+            >
+              Awards →
+            </Link>
           </p>
         ) : null}
         {scoringRow?.slug ? (
