@@ -1,6 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getLeaguePlayers } from '@baseball/database';
 import {
+  combineHistoryPlayerInputSchema,
   createPlayerMergeInputSchema,
+  historyCombineCandidatesInputSchema,
   mergeCandidatesInputSchema,
   playerMergesInputSchema,
   undoPlayerMergeInputSchema,
@@ -37,6 +40,16 @@ export interface MergeCandidate {
   seasons: MergeCandidateSeason[];
 }
 
+export interface HistoryCombineCandidate {
+  playerId: string;
+  name: string;
+  /** Newest season's teams, else the registered player's current team, else "Free agent". */
+  teamLabel: string;
+  /** Newest first; empty for a registered player with no stats. */
+  seasons: string[];
+  nameManagedHere: boolean;
+}
+
 export interface PlayerMergeSummary {
   id: string;
   duplicatePlayerId: string;
@@ -63,6 +76,9 @@ const HINT_MESSAGES: Record<string, string> = {
   merge_guest_player: "Guest players can't be combined.",
   merge_same_player: 'Pick a different player.',
   merge_player_not_found: 'That player no longer exists.',
+  merge_source_not_history: 'That player isn’t in this league’s history.',
+  merge_target_not_in_league: 'Pick a player in this league.',
+  rename_not_allowed: "This player's record is managed outside this league, so their name can't be changed here.",
 };
 const NOT_FOUND = 'This combine was already undone.';
 
@@ -145,6 +161,53 @@ function refusal<T>(error: { message?: string; hint?: string } | null, what: str
   return serviceError('failed', FAILED);
 }
 
+interface NamedPlayer {
+  player_id: string;
+  first_name: string;
+  last_name: string;
+}
+
+/** Lower-case words of a search, with anything but letters, digits, apostrophes and hyphens dropped. */
+function searchWords(query: string): string[] {
+  return query.toLowerCase().replace(/[^\p{L}\p{N}' -]/gu, ' ').split(/\s+/).filter(Boolean);
+}
+
+function matchesEveryWord(first: string | null, last: string | null, words: string[]): boolean {
+  const name = `${first ?? ''} ${last ?? ''}`.toLowerCase();
+  return words.every((word) => name.includes(word));
+}
+
+/** Players with a season line in the league whose name holds every word (only the first word goes to the database). */
+async function searchSnapshotPlayers(db: SupabaseClient, leagueId: string, words: string[]): Promise<NamedPlayer[]> {
+  const { data, error } = await db
+    .from('league_player_stat_snapshot')
+    .select('player_id, first_name, last_name')
+    .eq('league_id', leagueId)
+    .eq('scope', 'season')
+    .or(`first_name.ilike.%${words[0]}%,last_name.ilike.%${words[0]}%`)
+    .limit(SEARCH_ROWS);
+  if (error) throw new Error(`candidate search failed (league=${leagueId}): ${error.message}`);
+  return ((data ?? []) as NamedPlayer[]).filter((row) => matchesEveryWord(row.first_name, row.last_name, words));
+}
+
+interface RegisteredPlayer {
+  playerId: string;
+  name: string;
+  teamName: string | null;
+}
+
+/** Players registered in the league (not guest-only) whose name holds every word; the query never reaches the database. */
+async function searchRegisteredPlayers(db: SupabaseClient, leagueId: string, words: string[]): Promise<RegisteredPlayer[]> {
+  const rows = await getLeaguePlayers(db, leagueId);
+  return rows
+    .filter((row) => matchesEveryWord(row.player.first_name, row.player.last_name, words))
+    .map((row) => ({
+      playerId: row.player_id,
+      name: fullName(row.player.first_name, row.player.last_name),
+      teamName: row.player.team?.name ?? null,
+    }));
+}
+
 /** Players of the league whose name matches, with the seasons the league's pages show for them. */
 export async function listMergeCandidates(
   db: SupabaseClient,
@@ -158,21 +221,16 @@ export async function listMergeCandidates(
   if (!access.ok) return access;
 
   try {
-    const words = query.toLowerCase().replace(/[^\p{L}\p{N}' -]/gu, ' ').split(/\s+/).filter(Boolean);
+    const words = searchWords(query);
     if (words.length === 0) return serviceOk([]);
-    const { data, error } = await db
-      .from('league_player_stat_snapshot')
-      .select('player_id, first_name, last_name')
-      .eq('league_id', leagueId)
-      .eq('scope', 'season')
-      .or(`first_name.ilike.%${words[0]}%,last_name.ilike.%${words[0]}%`)
-      .limit(SEARCH_ROWS);
-    if (error) throw new Error(`candidate search failed (league=${leagueId}): ${error.message}`);
-    const matches = ((data ?? []) as Array<{ player_id: string; first_name: string; last_name: string }>).filter((row) => {
-      const name = `${row.first_name} ${row.last_name}`.toLowerCase();
-      return row.player_id !== targetPlayerId && words.every((word) => name.includes(word));
-    });
-    const ids = [...new Set(matches.map((m) => m.player_id))];
+    const [snapshotMatches, registered] = await Promise.all([
+      searchSnapshotPlayers(db, leagueId, words),
+      searchRegisteredPlayers(db, leagueId, words),
+    ]);
+    const registeredById = new Map(registered.map((r) => [r.playerId, r]));
+    const ids = [...new Set([...snapshotMatches.map((m) => m.player_id), ...registered.map((r) => r.playerId)])].filter(
+      (id) => id !== targetPlayerId,
+    );
     if (ids.length === 0) return serviceOk([]);
 
     const leagues = leagueMap(leagueId, await leagueSeasons(db, leagueId));
@@ -195,7 +253,11 @@ export async function listMergeCandidates(
           keptHasLine: keptSeasons.has(season),
         };
       });
-      if (seasons.length === 0) continue;
+      const registeredPlayer = registeredById.get(id);
+      if (seasons.length === 0) {
+        if (registeredPlayer) candidates.push({ playerId: id, name: registeredPlayer.name, seasons: [] });
+        continue;
+      }
       const newest = mine.find((l) => l.season === seasons[0].season)!;
       candidates.push({ playerId: id, name: fullName(newest.first_name, newest.last_name), seasons });
     }
@@ -203,6 +265,77 @@ export async function listMergeCandidates(
     return serviceOk(candidates.slice(0, MAX_CANDIDATES));
   } catch (error) {
     console.error(`[player-merges] listMergeCandidates league=${leagueId} actor=${actorUserId}:`, error);
+    return serviceError('failed', FAILED);
+  }
+}
+
+/**
+ * Players a history player can be combined into: the league's registered
+ * players and anyone with a season line, matched by every word of the query.
+ */
+export async function listHistoryCombineCandidates(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<HistoryCombineCandidate[]>> {
+  const parsed = historyCombineCandidatesInputSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { leagueId, historyPlayerId, query } = parsed.data;
+  const access = await authorizeAdmin(db, actorUserId, leagueId);
+  if (!access.ok) return access;
+
+  try {
+    const words = searchWords(query);
+    if (words.length === 0) return serviceOk([]);
+    const [snapshotMatches, registered, merges] = await Promise.all([
+      searchSnapshotPlayers(db, leagueId, words),
+      searchRegisteredPlayers(db, leagueId, words),
+      readActiveMerges(db, leagueId),
+    ]);
+    const combinedAway = new Set(merges.filter((m) => m.seasons === null).map((m) => m.source_player_id));
+    const registeredById = new Map(registered.map((r) => [r.playerId, r]));
+    const ids = [...new Set([...snapshotMatches.map((m) => m.player_id), ...registered.map((r) => r.playerId)])].filter(
+      (id) => id !== historyPlayerId && !combinedAway.has(id),
+    );
+    if (ids.length === 0) return serviceOk([]);
+
+    const leagues = leagueMap(leagueId, await leagueSeasons(db, leagueId));
+    const shown = shownLines(await readLeagueLines(db, leagueId, ids), leagues);
+
+    const candidates: Array<Omit<HistoryCombineCandidate, 'nameManagedHere'>> = [];
+    for (const id of ids) {
+      const mine = shown.filter((l) => l.player_id === id);
+      const seasons = seasonsOf(mine);
+      const registeredPlayer = registeredById.get(id);
+      if (seasons.length === 0) {
+        if (registeredPlayer) {
+          candidates.push({ playerId: id, name: registeredPlayer.name, teamLabel: registeredPlayer.teamName ?? 'Free agent', seasons: [] });
+        }
+        continue;
+      }
+      const ofNewest = mine.filter((l) => l.season === seasons[0]);
+      const teamLines = ofNewest.filter((l) => l.scope === 'team');
+      const teamNames = [...new Set((teamLines.length ? teamLines : ofNewest).map((l) => l.team_name))];
+      candidates.push({
+        playerId: id,
+        name: registeredPlayer?.name ?? fullName(ofNewest[0].first_name, ofNewest[0].last_name),
+        teamLabel: teamNames.join(', '),
+        seasons,
+      });
+    }
+    candidates.sort((a, b) => a.name.localeCompare(b.name));
+    const top = candidates.slice(0, MAX_CANDIDATES);
+    if (top.length === 0) return serviceOk([]);
+
+    const { data: managed, error: managedError } = await db.rpc('league_players_name_managed', {
+      p_league_id: leagueId,
+      p_player_ids: top.map((c) => c.playerId),
+    });
+    if (managedError) throw new Error(`name managed read failed (league=${leagueId}): ${managedError.message}`);
+    const managedIds = new Set((managed ?? []) as string[]);
+    return serviceOk(top.map((c) => ({ ...c, nameManagedHere: managedIds.has(c.playerId) })));
+  } catch (error) {
+    console.error(`[player-merges] listHistoryCombineCandidates league=${leagueId} actor=${actorUserId}:`, error);
     return serviceError('failed', FAILED);
   }
 }
@@ -258,6 +391,12 @@ export async function listPlayerMerges(
   }
 }
 
+async function isRegisteredInLeague(db: SupabaseClient, leagueId: string, playerId: string): Promise<boolean> {
+  const { data, error } = await db.from('league_players').select('player_id').eq('league_id', leagueId).eq('player_id', playerId).maybeSingle();
+  if (error) throw new Error(`league player read failed (league=${leagueId} player=${playerId}): ${error.message}`);
+  return !!data;
+}
+
 export async function createPlayerMerge(
   db: SupabaseClient,
   actorUserId: string,
@@ -273,7 +412,7 @@ export async function createPlayerMerge(
   try {
     const both = await readLeagueLines(db, leagueId, [sourcePlayerId, targetPlayerId]);
     // The kept player is the page's player, who has a line here; never a record from outside the league.
-    if (!both.some((l) => l.player_id === targetPlayerId)) {
+    if (!both.some((l) => l.player_id === targetPlayerId) && !(await isRegisteredInLeague(db, leagueId, targetPlayerId))) {
       return serviceError('invalid', 'The player to keep has no stats in this league.');
     }
     const lines = both.filter((l) => l.player_id === sourcePlayerId);
@@ -333,4 +472,48 @@ export async function undoPlayerMerge(
 
   const rebuilt = await rebuildSeasons(db, leagueId, affected, actorUserId);
   return serviceOk({ note: rebuilt ? null : UNDONE_NOTE });
+}
+
+/**
+ * Combine a history player into a league player for all seasons, optionally
+ * keeping the history record's name, in one database function; then rebuild
+ * the seasons whose lines moved (and the kept player's when it was renamed).
+ */
+export async function combineHistoryPlayer(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<{ mergeId: string; note: string | null }>> {
+  const parsed = combineHistoryPlayerInputSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { leagueId, historyPlayerId, keptPlayerId, useHistoryName } = parsed.data;
+  const access = await authorizeAdmin(db, actorUserId, leagueId);
+  if (!access.ok) return access;
+
+  let historySeasons: string[];
+  let keptSeasons: string[];
+  try {
+    const lines = await readLeagueLines(db, leagueId, [historyPlayerId, keptPlayerId]);
+    historySeasons = seasonsOf(lines.filter((l) => l.player_id === historyPlayerId));
+    keptSeasons = seasonsOf(lines.filter((l) => l.player_id === keptPlayerId));
+  } catch (error) {
+    console.error(`[player-merges] combineHistoryPlayer read league=${leagueId} source=${historyPlayerId}:`, error);
+    return serviceError('failed', FAILED);
+  }
+
+  const { data, error } = await db.rpc('fn_combine_league_history_player', {
+    p_league_id: leagueId,
+    p_source: historyPlayerId,
+    p_target: keptPlayerId,
+    p_use_source_name: useHistoryName,
+    p_actor: actorUserId,
+  });
+  if (error) {
+    return refusal(error as { message?: string; hint?: string }, `combine history league=${leagueId} source=${historyPlayerId} target=${keptPlayerId}`);
+  }
+  const result = data as { merge_id: string; renamed: boolean };
+
+  const affected = result.renamed ? [...new Set([...historySeasons, ...keptSeasons])] : historySeasons;
+  const rebuilt = await rebuildSeasons(db, leagueId, affected, actorUserId);
+  return serviceOk({ mergeId: result.merge_id, note: rebuilt ? null : SAVED_NOTE });
 }
