@@ -52,6 +52,16 @@ describe('CombineTab', () => {
     expect(screen.getByText(/2024, 2025/)).toBeTruthy();
   });
 
+  it('should clear old candidates as soon as the query changes', async () => {
+    search.mockResolvedValueOnce({ ok: true, data: [{ ...candidate, name: 'Pat Smith' }] });
+    render(<CombineTab leagueId="l1" details={details} onDone={jest.fn()} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Pa' } });
+    expect(await screen.findByText('Pat Smith')).toBeTruthy();
+    search.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Pat' } });
+    expect(screen.queryByText('Pat Smith')).toBeNull();
+  });
+
   it('should show a candidate with no seasons without a stray separator', async () => {
     search.mockResolvedValue({ ok: true, data: [{ ...candidate, teamLabel: 'Free agent', seasons: [] }] });
     render(<CombineTab leagueId="l1" details={details} onDone={jest.fn()} />);

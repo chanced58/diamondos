@@ -36,6 +36,14 @@ describe('ActivateTab', () => {
     });
   });
 
+  it('should activate a player whose position is infield with it in the payload', async () => {
+    const onDone = jest.fn();
+    render(<ActivateTab leagueId="l1" details={{ ...details, primaryPosition: 'infield' }} teams={teams} onDone={onDone} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(null));
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ primaryPosition: 'infield' }));
+  });
+
   it('should show a refusal message', async () => {
     register.mockResolvedValue({ ok: false, code: 'conflict', message: 'Nope.' });
     const onDone = jest.fn();

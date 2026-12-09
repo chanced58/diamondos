@@ -19,6 +19,8 @@ type Props = {
   onSuccess: () => void;
 };
 
+const HEADING_ID = 'edit-history-player-heading';
+
 type Tab = 'details' | 'activate' | 'combine';
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
@@ -71,9 +73,14 @@ export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSu
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={HEADING_ID}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+    >
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4">
-        <h2 className="text-lg font-semibold">
+        <h2 id={HEADING_ID} className="text-lg font-semibold">
           Edit {player.firstName} {player.lastName}
         </h2>
         {note ? (

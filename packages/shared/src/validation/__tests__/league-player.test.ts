@@ -12,6 +12,12 @@ describe('createLeaguePlayerSchema', () => {
     lastName: 'Reyes',
   };
 
+  it('accepts the infield and outfield positions the database enum has', () => {
+    for (const primaryPosition of ['infield', 'outfield'] as const) {
+      expect(createLeaguePlayerSchema.parse({ ...base, primaryPosition }).primaryPosition).toBe(primaryPosition);
+    }
+  });
+
   it('accepts the minimum required shape', () => {
     expect(createLeaguePlayerSchema.parse(base)).toMatchObject({
       firstName: 'Mateo',

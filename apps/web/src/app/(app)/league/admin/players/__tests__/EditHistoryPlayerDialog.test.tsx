@@ -34,6 +34,15 @@ describe('EditHistoryPlayerDialog', () => {
     update.mockReset();
   });
 
+  it('should be a labelled modal dialog while loading and once loaded', async () => {
+    load.mockResolvedValue({ ok: true, data: details });
+    open();
+    const dialog = screen.getByRole('dialog', { name: 'Edit Pat Jones' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    await screen.findByRole('tab', { name: 'Details' });
+    expect(screen.getByRole('dialog', { name: 'Edit Pat Jones' })).toBeTruthy();
+  });
+
   it('should show the three tabs after load', async () => {
     load.mockResolvedValue({ ok: true, data: details });
     open();

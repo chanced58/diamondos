@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const PLAYER_POSITION = z.enum([
   'pitcher','catcher','first_base','second_base','third_base','shortstop',
-  'left_field','center_field','right_field','designated_hitter','utility',
+  'left_field','center_field','right_field','designated_hitter','utility','infield','outfield',
 ]);
 
 /** The positions a league player can be registered with. */

@@ -28,10 +28,9 @@ export function CombineTab({ leagueId, details, onDone }: HistoryTabProps): JSX.
   const historyName = `${details.firstName} ${details.lastName}`.trim();
 
   useEffect(() => {
-    if (details.hasAccount || query.trim().length < 2) {
-      setCandidates([]);
-      return;
-    }
+    setCandidates([]);
+    setErr(null);
+    if (details.hasAccount || query.trim().length < 2) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
