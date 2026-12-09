@@ -118,7 +118,7 @@ SELECT throws_ok(
 
 -- Valid winners: two MVPs, a team award.
 INSERT INTO public.league_award_winners (id, league_id, award_id, season, player_id, player_name, team_id, team_name)
-SELECT ('e6000000-0000-4000-8000-00000000001' || n)::uuid, league_id, id, '2025 Summer',
+SELECT ('e6000000-0000-4000-8000-00000000001' || n)::uuid, a.league_id, a.id, '2025 Summer',
        ('e4000000-0000-4000-8000-00000000000' || n)::uuid, p.first_name || ' ' || p.last_name,
        'e3000000-0000-4000-8000-000000000001', 'Awards Team One'
 FROM public.league_awards a
