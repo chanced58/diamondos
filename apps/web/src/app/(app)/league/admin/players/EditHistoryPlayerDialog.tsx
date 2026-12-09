@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import type { HistoricalLeaguePlayerDetails } from '@/lib/services/league-admin/league-players';
 import { loadHistoryPlayer } from './actions';
+import { ActivateTab } from './history-edit/ActivateTab';
+import { CombineTab } from './history-edit/CombineTab';
 import { DetailsTab } from './history-edit/DetailsTab';
 
 type Team = { id: string; name: string };
@@ -26,7 +28,7 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 ];
 
 /** Edit dialog for a League history player: Details, Activate and Combine tabs. */
-export function EditHistoryPlayerDialog({ leagueId, player, onClose, onSuccess }: Props): JSX.Element {
+export function EditHistoryPlayerDialog({ leagueId, player, teams, onClose, onSuccess }: Props): JSX.Element {
   const [tab, setTab] = useState<Tab>('details');
   const [details, setDetails] = useState<HistoricalLeaguePlayerDetails | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -60,8 +62,9 @@ export function EditHistoryPlayerDialog({ leagueId, player, onClose, onSuccess }
       case 'details':
         return <DetailsTab leagueId={leagueId} details={loaded} onDone={onDone} />;
       case 'activate':
+        return <ActivateTab leagueId={leagueId} details={loaded} teams={teams} onDone={onDone} />;
       case 'combine':
-        return null;
+        return <CombineTab leagueId={leagueId} details={loaded} onDone={onDone} />;
     }
   }
 
@@ -94,7 +97,14 @@ export function EditHistoryPlayerDialog({ leagueId, player, onClose, onSuccess }
             </div>
           </div>
         ) : !details ? (
-          <p className="text-sm text-gray-500" role="status">Loading…</p>
+          <div className="space-y-4">
+            <p className="text-sm text-gray-500" role="status">Loading…</p>
+            <div className="flex justify-end">
+              <button type="button" onClick={onClose} className="text-sm px-3 py-2 rounded-lg hover:bg-gray-100">
+                Cancel
+              </button>
+            </div>
+          </div>
         ) : (
           <>
             <div role="tablist" className="flex gap-1 border-b border-gray-200">
