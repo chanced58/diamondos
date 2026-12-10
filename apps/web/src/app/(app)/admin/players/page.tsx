@@ -49,7 +49,8 @@ export default async function AdminPlayersPage(): Promise<JSX.Element> {
   const profiles = (profilesResult.data ?? []) as ProfileRow[];
 
   // The toggle acts on a player's own subscription; the badge also counts a
-  // team, league or organization plan covering them (player_pro_status).
+  // team, league or organization plan or an admin override covering them
+  // (player_pro_status), and the note says when an override removed Pro.
   type SubRow = { user_id: string; status: string };
   const ownProUserIds = new Set(
     ((subsResult.data ?? []) as SubRow[]).map((s) => s.user_id),
@@ -92,6 +93,7 @@ export default async function AdminPlayersPage(): Promise<JSX.Element> {
       isPublic: p.is_public,
       isPro: ownProUserIds.has(p.user_id),
       coverage: coverageLabel(proStates.get(p.user_id)),
+      coveredPro: proStates.get(p.user_id)?.isPro === true,
       createdAt: p.created_at,
     };
   });

@@ -13,8 +13,13 @@ export interface PlayerAdminRowData {
   isPublic: boolean;
   /** The player's own Pro subscription, which the button turns on and off. */
   isPro: boolean;
-  /** Pro from a team, league or organization plan ("Included with Eagles"), or null. */
+  /**
+   * Pro from elsewhere than the own subscription ("Included with Eagles"), or an
+   * admin override removing it ("Removed by admin override"); null otherwise.
+   */
   coverage: string | null;
+  /** Pro without the own subscription: a covering plan, its grace or an admin override. */
+  coveredPro: boolean;
   createdAt: string;
 }
 
@@ -76,7 +81,7 @@ export function PlayerAdminRow({ row }: { row: PlayerAdminRowData }): JSX.Elemen
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>
-        ) : row.coverage ? (
+        ) : row.coveredPro ? (
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>
