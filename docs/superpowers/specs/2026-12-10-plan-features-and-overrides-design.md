@@ -143,8 +143,19 @@ subscription and grace included, source `override`); force on → `is_pro = true
 **Grace** — only coverage from a **plan** earns grace: the add-on (as today) and a tier that includes
 `player_pro`, using the covering plan's `player_pro_grace_days` (the largest when several plans cover).
 Override coverage never earns grace: `player_pro_covered_users` returns it with no grace days and the
-stamp job skips it, so clearing a force-on ends Pro at once, and a force-off ends Pro immediately with
-grace ignored. Removing `player_pro` from a tier on the matrix does leave plan-earned grace running; the
+stamp job skips it, so clearing a force-on ends Pro at once. A force-off ends Pro immediately with grace
+ignored, at either level:
+- a **player** force-off ignores all of that player's grace;
+- a **team** force-off (on the team, or on a league or organization whose level decides for the team)
+  ignores the grace earned **through that team**. The stamp job records grace per user and covering
+  team (`player_pro_coverage_sources`, next to the per-user `player_pro_coverage`, whose meaning is
+  unchanged), and `player_pro_status` counts a user's grace as the latest end among the teams that
+  earned it, leaving out teams whose chain now decides `player_pro` off
+  (`private.player_pro_forced_off_teams`). Grace earned through another team survives. A per-user stamp
+  that no team's stamp accounts for (stamped before teams were recorded, or through a team since
+  deleted) still counts in full; the migration runs the stamp once so current coverage is recorded at
+  once. Clearing the force-off lets that team's unexpired grace count again.
+Removing `player_pro` from a tier on the matrix does leave plan-earned grace running; the
 confirm dialog says so ("Players keep Player Pro for up to N days of grace").
 `player_pro_status`'s `source` values grow from `own | roster | grace | none` to add `override`; the
 TS `PlayerProState` and `coverageLabel` handle it ("Included by admin override").
@@ -155,9 +166,11 @@ TS `PlayerProState` and `coverageLabel` handle it ("Included by admin override")
 - `set_feature_override(p_entity_type, p_entity_id, p_feature, p_enabled, p_note, p_actor)` — upsert;
   `p_enabled null` clears it. Refuses an unknown entity (HINT `override_entity_not_found`) and a
   `user`-scope feature on a non-player-capable chain mismatch (see Player overrides). Writes audit.
-- Concurrency: each edit sends the `updated_at` it showed (`expectedUpdatedAt`) for overrides, answering
-  `conflict` (`STALE_EDIT_MESSAGE`) as elsewhere. Tier cells are idempotent (set to a state), no token
-  needed.
+- Concurrency: each edit sends the `updated_at` it showed (`expectedUpdatedAt`) for overrides, or, when
+  it showed no override, `expectAbsent` (`p_expect_absent`), so two admins creating the first override
+  at once can't overwrite each other; both are checked under the per-entity, per-feature advisory lock,
+  answering `conflict` (`STALE_EDIT_MESSAGE`) as elsewhere. Tier cells are idempotent (set to a state),
+  no token needed.
 
 ### Web read path
 
@@ -191,8 +204,14 @@ override UI for a player shows only `user`-scope features, and the function refu
 
 **`/admin/plans` — Plans & features.** A matrix: catalog features as rows grouped by category, Free /
 Starter / Pro as columns, a checkbox per cell. Each toggle saves on its own; **removing** a feature from
-a tier first shows a confirm dialog naming how many entities on that tier lose it (count from
-`resolve_entity_features`, ignoring entities whose override keeps it). Tiers are independent (higher
+a tier first shows a confirm dialog naming exactly how many entities lose it: for a team-level feature,
+those on that tier that get it from the tier (`resolve_entity_features`, ignoring entities whose override
+decides it); for Player Pro, those whose plans give it today with no covering plan left once the tier
+stops including it (`entity_feature_covering_plans`: an add-on or another tier's plan keeps it).
+Features the app doesn't check yet (`enforced: false` in `FEATURE_CATALOG`: pitch type & location,
+spray charts, league-wide stats, unlimited staff, parent access, push notifications, MaxPreps export,
+multi-team billing) show "Not enforced yet" with their checkboxes and override selects disabled, and
+the services refuse writes to them. Tiers are independent (higher
 tiers no longer automatically include lower ones); a cell where a lower tier has a feature a higher tier
 lacks shows a warning icon. Below the matrix: the last 50 audit entries. "Reset to defaults" is not
 offered (the seed lives in git).
@@ -215,7 +234,8 @@ columns, 25 per page with Next/Previous). Each result row:
 - Coaches: users with an active coach role (`head_coach`, `assistant_coach`, `athletic_director`) on a
   team; no plan of their own, so the row lists each team with its tier; the arrow opens the first team.
 - Teams / leagues / organizations: effective tier, status, and where it comes from (own plan, league,
-  organization).
+  organization), read from `entity_plans` (the plan deciding the tier, independent of feature rows, so
+  overrides or an empty tier never hide the plan owner).
 
 **`/admin/features/[entityType]/[entityId]` — Entity features.** Header with the entity, its plan
 (tier, status, source, link to the Billing record or the platform admin page for it) and Player Pro
@@ -272,4 +292,4 @@ ServiceResult`, zod schemas in `packages/shared/src/validation/plan-features.ts`
 
 - Exact SQL shape of the resolver (CTEs vs. plpgsql), indexes for search, pagination details.
 - Component structure and styling within the existing admin page patterns and theme rules.
-- Whether the matrix confirm dialog count is exact or "about N".
+- ~~Whether the matrix confirm dialog count is exact or "about N".~~ Exact (see Admin UI).
