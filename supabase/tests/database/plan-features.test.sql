@@ -1,0 +1,257 @@
+BEGIN;
+SELECT plan(54);
+
+-- Plan features (20261221000000): the feature catalog, the tier → feature
+-- map, per-entity overrides, the resolver and the audited write functions.
+
+-- Effective state of one feature for one entity, as resolve_entity_features reports it.
+CREATE FUNCTION pg_temp.has(p_type text, p_id uuid, p_feature text) RETURNS boolean LANGUAGE sql AS $$
+  SELECT enabled FROM public.resolve_entity_features(p_type, ARRAY[p_id]) WHERE feature = p_feature
+$$;
+CREATE FUNCTION pg_temp.src(p_type text, p_id uuid, p_feature text) RETURNS text LANGUAGE sql AS $$
+  SELECT source FROM public.resolve_entity_features(p_type, ARRAY[p_id]) WHERE feature = p_feature
+$$;
+CREATE FUNCTION pg_temp.src_id(p_type text, p_id uuid, p_feature text) RETURNS uuid LANGUAGE sql AS $$
+  SELECT source_entity_id FROM public.resolve_entity_features(p_type, ARRAY[p_id]) WHERE feature = p_feature
+$$;
+CREATE FUNCTION pg_temp.tier(p_type text, p_id uuid) RETURNS public.subscription_tier LANGUAGE sql AS $$
+  SELECT tier FROM private.entity_plan_tier(p_type, p_id)
+$$;
+-- Sets an override as the test actor.
+CREATE FUNCTION pg_temp.force(p_type text, p_id uuid, p_feature text, p_enabled boolean) RETURNS void LANGUAGE sql AS $$
+  SELECT FROM public.set_feature_override(p_type, p_id, p_feature, p_enabled, NULL, 'fa100000-0000-4000-8000-000000000001')
+$$;
+-- HINT of the error a statement raises, NULL when it succeeds.
+CREATE FUNCTION pg_temp.error_hint(p_sql text)
+RETURNS text
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_hint text;
+BEGIN
+  EXECUTE p_sql;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
+  RETURN v_hint;
+END;
+$$;
+
+-- Users: fa1…01 is the admin acting; fa1…02 a player; fa1…03 a user deleted below.
+INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
+SELECT ('fa100000-0000-4000-8000-0000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000',
+       'plan-features-' || n || '@example.test', 'authenticated', 'authenticated',
+       '{"provider":"email","providers":["email"]}'::jsonb, now(), now()
+FROM unnest(ARRAY['01','02','03']) AS n
+ON CONFLICT (id) DO NOTHING;
+
+-- Organizations: A has no plan; P is on Pro; S has one league on Pro and no
+-- plan of its own; V is where a force-off is set; D is deleted below.
+INSERT INTO public.organizations (id, name, created_by) VALUES
+  ('fa200000-0000-4000-8000-000000000001', 'Features Org A', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa200000-0000-4000-8000-000000000002', 'Features Org Pro', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa200000-0000-4000-8000-000000000003', 'Features Org Single', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa200000-0000-4000-8000-000000000004', 'Features Org Override', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa200000-0000-4000-8000-000000000005', 'Features Org Deleted', 'fa100000-0000-4000-8000-000000000001');
+
+INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
+  ('fa300000-0000-4000-8000-000000000001', 'Features Pro League', 'features-pro-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000001'),
+  ('fa300000-0000-4000-8000-000000000002', 'Features Starter League', 'features-starter-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000001'),
+  ('fa300000-0000-4000-8000-000000000003', 'Features Free League', 'features-free-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000002'),
+  ('fa300000-0000-4000-8000-000000000004', 'Features Second League', 'features-second-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000002'),
+  ('fa300000-0000-4000-8000-000000000005', 'Features Single League', 'features-single-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000003'),
+  ('fa300000-0000-4000-8000-000000000006', 'Features Override League', 'features-override-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000004'),
+  ('fa300000-0000-4000-8000-000000000007', 'Features League X', 'features-league-x', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000001'),
+  ('fa300000-0000-4000-8000-000000000008', 'Features League Y', 'features-league-y', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000001'),
+  ('fa300000-0000-4000-8000-000000000009', 'Features Deleted League', 'features-deleted-league', 'fa100000-0000-4000-8000-000000000001', 'fa200000-0000-4000-8000-000000000001');
+
+INSERT INTO public.teams (id, name, created_by) VALUES
+  ('fa400000-0000-4000-8000-000000000001', 'Features Starter Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000002', 'Features League Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000003', 'Features Two League Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000004', 'Features Enterprise Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000005', 'Features Past Due Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000006', 'Features Override Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000007', 'Features XY Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000008', 'Features X Team', 'fa100000-0000-4000-8000-000000000001'),
+  ('fa400000-0000-4000-8000-000000000009', 'Features Deleted Team', 'fa100000-0000-4000-8000-000000000001');
+
+INSERT INTO public.league_members (league_id, team_id, is_active) VALUES
+  ('fa300000-0000-4000-8000-000000000001', 'fa400000-0000-4000-8000-000000000002', true),
+  ('fa300000-0000-4000-8000-000000000001', 'fa400000-0000-4000-8000-000000000003', true),
+  ('fa300000-0000-4000-8000-000000000002', 'fa400000-0000-4000-8000-000000000003', true),
+  ('fa300000-0000-4000-8000-000000000006', 'fa400000-0000-4000-8000-000000000006', true),
+  ('fa300000-0000-4000-8000-000000000007', 'fa400000-0000-4000-8000-000000000007', true),
+  ('fa300000-0000-4000-8000-000000000008', 'fa400000-0000-4000-8000-000000000007', true),
+  ('fa300000-0000-4000-8000-000000000007', 'fa400000-0000-4000-8000-000000000008', true);
+
+-- Plans (inserted after the leagues, so no single-league merge moves them).
+INSERT INTO public.subscriptions (entity_type, team_id, league_id, organization_id, tier, status) VALUES
+  ('team', 'fa400000-0000-4000-8000-000000000001', NULL, NULL, 'starter', 'active'),
+  ('team', 'fa400000-0000-4000-8000-000000000004', NULL, NULL, 'enterprise', 'active'),
+  ('team', 'fa400000-0000-4000-8000-000000000005', NULL, NULL, 'pro', 'past_due'),
+  ('team', 'fa400000-0000-4000-8000-000000000006', NULL, NULL, 'pro', 'active'),
+  ('league', NULL, 'fa300000-0000-4000-8000-000000000001', NULL, 'pro', 'active'),
+  ('league', NULL, 'fa300000-0000-4000-8000-000000000002', NULL, 'starter', 'trial'),
+  ('league', NULL, 'fa300000-0000-4000-8000-000000000003', NULL, 'free', 'active'),
+  ('league', NULL, 'fa300000-0000-4000-8000-000000000005', NULL, 'pro', 'active'),
+  ('organization', NULL, NULL, 'fa200000-0000-4000-8000-000000000002', 'pro', 'active');
+
+-- 1. The seed reproduces today's map.
+SELECT is((SELECT count(*)::int FROM public.plan_features), 18, 'the catalog has 18 features');
+SELECT results_eq(
+  $$SELECT key, category, scope, sort_order FROM public.plan_features ORDER BY sort_order$$,
+  $$VALUES ('pitch_type_location', 'scoring', 'team', 10), ('spray_charts', 'scoring', 'team', 20),
+           ('advanced_batting_stats', 'stats', 'team', 30), ('advanced_pitching_stats', 'stats', 'team', 40),
+           ('opponent_tracking', 'stats', 'team', 50), ('league_wide_stats', 'league', 'team', 60),
+           ('unlimited_staff', 'roster', 'team', 70), ('parent_access', 'roster', 'team', 80),
+           ('topic_channels', 'communication', 'team', 90), ('direct_messages', 'communication', 'team', 100),
+           ('push_notifications', 'communication', 'team', 110), ('pitch_count_compliance', 'compliance', 'team', 120),
+           ('practice_planning', 'compliance', 'team', 130), ('maxpreps_export', 'compliance', 'team', 140),
+           ('custom_branding', 'roster', 'team', 150), ('league_management', 'league', 'team', 160),
+           ('multi_team_billing', 'roster', 'team', 170), ('player_pro', 'player', 'user', 180)$$,
+  'the catalog matches FEATURE_CATALOG');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'starter'), 12, 'Starter has 12 features');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'pro'), 17, 'Pro has 17 features');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'free'), 0, 'Free has none');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE feature = 'player_pro'), 0, 'no tier includes Player Pro');
+SELECT results_eq(
+  $$SELECT feature FROM public.plan_tier_features WHERE tier = 'pro'
+    EXCEPT SELECT feature FROM public.plan_tier_features WHERE tier = 'starter' ORDER BY 1$$,
+  $$VALUES ('custom_branding'), ('league_management'), ('league_wide_stats'), ('multi_team_billing'), ('opponent_tracking')$$,
+  'Pro adds the five Pro-only features to Starter');
+
+-- 2. A team's own plan decides its features.
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000001', 'practice_planning'), true, 'a Starter team plans practices');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000001', 'practice_planning'), 'tier', 'from its tier');
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000001', 'opponent_tracking'), false, 'a Starter team has no opponent tracking');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000001', 'opponent_tracking'), 'none', 'and nothing gives it');
+SELECT is((SELECT count(*)::int FROM public.resolve_entity_features('team', ARRAY['fa400000-0000-4000-8000-000000000001'::uuid])),
+  18, 'a team resolves every catalog feature');
+SELECT is((SELECT count(*)::int FROM public.resolve_entity_features('team', ARRAY['fa4fffff-0000-4000-8000-000000000001'::uuid])),
+  0, 'an unknown team resolves nothing');
+
+-- 3. A team without a plan of its own gets its active leagues' plan.
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000002', 'opponent_tracking'), true, 'a team in a Pro league tracks opponents');
+SELECT is(pg_temp.tier('team', 'fa400000-0000-4000-8000-000000000003'), 'pro'::public.subscription_tier,
+  'a team in a Starter and a Pro league reads the higher');
+
+UPDATE public.league_members SET is_active = false
+WHERE team_id = 'fa400000-0000-4000-8000-000000000002';
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000002', 'opponent_tracking'), false,
+  'an inactive membership gives no league plan');
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000001', 'parent_access', true);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000002', 'parent_access'), false,
+  'nor the league''s overrides');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000003', 'parent_access'), 'inherited_override',
+  'which an active member does inherit');
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000001', 'parent_access', NULL);
+
+-- 4. Leagues and organizations.
+SELECT is(pg_temp.tier('league', 'fa300000-0000-4000-8000-000000000003'), 'pro'::public.subscription_tier,
+  'a Free league in a Pro organization reads Pro');
+SELECT is((SELECT source_entity_type FROM private.entity_plan_tier('league', 'fa300000-0000-4000-8000-000000000003')),
+  'organization', 'from the organization''s plan');
+SELECT is(pg_temp.tier('organization', 'fa200000-0000-4000-8000-000000000003'), 'pro'::public.subscription_tier,
+  'a one-league organization with no plan reads its league''s');
+SELECT is(pg_temp.tier('organization', 'fa200000-0000-4000-8000-000000000001'), 'free'::public.subscription_tier,
+  'a multi-league organization does not read its leagues'' plans');
+
+-- 5. Enterprise reads Pro; a past due plan doesn't count.
+SELECT is(pg_temp.tier('team', 'fa400000-0000-4000-8000-000000000004'), 'pro'::public.subscription_tier, 'enterprise reads Pro');
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000004', 'league_management'), true, 'with Pro''s features');
+SELECT is(pg_temp.tier('team', 'fa400000-0000-4000-8000-000000000005'), 'free'::public.subscription_tier, 'a past due plan does not count');
+
+-- 6. Overrides flow down; the most specific level decides; on wins within a level.
+SELECT pg_temp.force('organization', 'fa200000-0000-4000-8000-000000000004', 'direct_messages', false);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000006', 'direct_messages'), false,
+  'an organization force-off reaches its leagues'' Pro teams');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000006', 'direct_messages'), 'inherited_override', 'as an inherited override');
+SELECT is(pg_temp.src_id('team', 'fa400000-0000-4000-8000-000000000006', 'direct_messages'),
+  'fa200000-0000-4000-8000-000000000004'::uuid, 'naming the organization');
+
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000007', 'opponent_tracking', false);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), false, 'a league force-off reaches its team');
+SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking', true);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), true, 'a team force-on beats its league''s force-off');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), 'override', 'as its own override');
+
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000008', 'opponent_tracking', true);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000007', 'opponent_tracking'), true, 'when two leagues disagree, on wins');
+SELECT is(pg_temp.src_id('team', 'fa400000-0000-4000-8000-000000000007', 'opponent_tracking'),
+  'fa300000-0000-4000-8000-000000000008'::uuid, 'naming the league that turns it on');
+
+-- 7. Player overrides: only user-scoped features.
+SELECT is(pg_temp.error_hint($$SELECT pg_temp.force('player', 'fa100000-0000-4000-8000-000000000002', 'practice_planning', true)$$),
+  'feature_not_user_scoped', 'a player cannot get a team feature');
+SELECT is(pg_temp.error_hint($$SELECT pg_temp.force('player', 'fa100000-0000-4000-8000-000000000002', 'player_pro', true)$$),
+  NULL, 'a player can get Player Pro');
+SELECT results_eq(
+  $$SELECT feature, enabled, source FROM public.resolve_entity_features('player', ARRAY['fa100000-0000-4000-8000-000000000002'::uuid])$$,
+  $$VALUES ('player_pro', true, 'override')$$,
+  'a player resolves only user-scoped features, from their own overrides');
+SELECT is(pg_temp.error_hint($$SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000001', 'no_such_feature', true)$$),
+  'unknown_feature', 'an unknown feature is refused');
+SELECT is(pg_temp.error_hint($$SELECT pg_temp.force('team', 'fa4fffff-0000-4000-8000-000000000001', 'parent_access', true)$$),
+  'override_entity_not_found', 'an unknown team is refused');
+
+-- 8. Stale edits are refused; clearing removes the override and is audited.
+SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', false);
+SELECT is(pg_temp.error_hint($$
+  SELECT public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', true, NULL,
+    'fa100000-0000-4000-8000-000000000001', now() - interval '1 minute')$$),
+  'override_changed', 'an edit of a changed override is refused');
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages'), false, 'and changes nothing');
+SELECT is((SELECT updated_at FROM public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', NULL,
+             'Resolved', 'fa100000-0000-4000-8000-000000000001',
+             (SELECT updated_at FROM public.feature_overrides
+              WHERE entity_type = 'team' AND entity_id = 'fa400000-0000-4000-8000-000000000001' AND feature = 'direct_messages'))),
+  NULL, 'an edit from the current version clears it');
+SELECT is((SELECT count(*)::int FROM public.feature_overrides
+           WHERE entity_type = 'team' AND entity_id = 'fa400000-0000-4000-8000-000000000001'), 0, 'the override is gone');
+SELECT is((SELECT count(*)::int FROM public.plan_feature_audit
+           WHERE action = 'override_cleared' AND entity_id = 'fa400000-0000-4000-8000-000000000001'
+             AND feature = 'direct_messages' AND note = 'Resolved' AND actor = 'fa100000-0000-4000-8000-000000000001'), 1,
+  'clearing is audited');
+
+-- 9. Tier cells: audited only when they change.
+SELECT is(public.set_tier_feature('pro', 'direct_messages', false, 'fa100000-0000-4000-8000-000000000001'), true, 'removing a feature changes the tier');
+SELECT is((SELECT count(*)::int FROM public.plan_feature_audit
+           WHERE action = 'tier_feature_removed' AND tier = 'pro' AND feature = 'direct_messages'), 1, 'and is audited');
+SELECT is(public.set_tier_feature('pro', 'direct_messages', false, 'fa100000-0000-4000-8000-000000000001'), false, 'removing it again changes nothing');
+SELECT is((SELECT count(*)::int FROM public.plan_feature_audit
+           WHERE action = 'tier_feature_removed' AND tier = 'pro' AND feature = 'direct_messages'), 1, 'and is not audited');
+
+-- 10. Deleting an entity deletes its overrides.
+SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000009', 'spray_charts', true);
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000009', 'spray_charts', true);
+SELECT pg_temp.force('organization', 'fa200000-0000-4000-8000-000000000005', 'spray_charts', true);
+SELECT pg_temp.force('player', 'fa100000-0000-4000-8000-000000000003', 'player_pro', true);
+DELETE FROM public.teams WHERE id = 'fa400000-0000-4000-8000-000000000009';
+DELETE FROM public.leagues WHERE id = 'fa300000-0000-4000-8000-000000000009';
+DELETE FROM public.organizations WHERE id = 'fa200000-0000-4000-8000-000000000005';
+DELETE FROM auth.users WHERE id = 'fa100000-0000-4000-8000-000000000003';
+SELECT is((SELECT count(*)::int FROM public.feature_overrides WHERE entity_id = 'fa400000-0000-4000-8000-000000000009'), 0,
+  'a deleted team leaves no overrides');
+SELECT is((SELECT count(*)::int FROM public.feature_overrides WHERE entity_id = 'fa300000-0000-4000-8000-000000000009'), 0,
+  'a deleted league leaves no overrides');
+SELECT is((SELECT count(*)::int FROM public.feature_overrides WHERE entity_id = 'fa200000-0000-4000-8000-000000000005'), 0,
+  'a deleted organization leaves no overrides');
+SELECT is((SELECT count(*)::int FROM public.feature_overrides WHERE entity_id = 'fa100000-0000-4000-8000-000000000003'), 0,
+  'a deleted user leaves no overrides');
+
+-- 11. Service role only.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'fa100000-0000-4000-8000-000000000001', true);
+SELECT throws_ok(
+  $$SELECT * FROM public.resolve_entity_features('team', ARRAY['fa400000-0000-4000-8000-000000000001'::uuid])$$,
+  '42501', NULL, 'a signed-in user cannot resolve features');
+SELECT throws_ok(
+  $$SELECT * FROM public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'spray_charts', false, NULL,
+    'fa100000-0000-4000-8000-000000000001')$$,
+  '42501', NULL, 'a signed-in user cannot set an override');
+SELECT throws_ok('SELECT * FROM public.feature_overrides', '42501', NULL, 'a signed-in user cannot read overrides');
+RESET ROLE;
+
+SELECT * FROM finish();
+ROLLBACK;
