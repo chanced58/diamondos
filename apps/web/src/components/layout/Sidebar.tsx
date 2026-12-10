@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createBrowserClient } from '@/lib/supabase/client';
-import { SubscriptionTier, hasFeature, Feature } from '@baseball/shared';
+import { Feature } from '@baseball/shared';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Icon } from '@/components/ui/icons';
 import { useSidebar } from '@/components/providers/SidebarProvider';
@@ -24,7 +24,6 @@ interface SidebarProps {
   leagueId?: string;
   leagueName?: string;
   leagueSlug?: string;
-  subscriptionTier?: SubscriptionTier;
   /** The active team's effective features (arrays, so they cross the server/client boundary). */
   teamFeatures?: Feature[];
   /** The shown league's effective features. */
@@ -63,7 +62,6 @@ export function Sidebar({
   leagueId,
   leagueName,
   leagueSlug,
-  subscriptionTier,
   teamFeatures,
   leagueFeatures,
   leagueOptions = [],
@@ -84,7 +82,7 @@ export function Sidebar({
 
   const isAdminPanel = isPlatformAdmin && pathname.startsWith('/admin');
 
-  const canPractices = hasFeature(subscriptionTier ?? SubscriptionTier.FREE, Feature.PRACTICE_PLANNING);
+  const canPractices = (teamFeatures ?? []).includes(Feature.PRACTICE_PLANNING);
   const canLeague = canShowLeagueNav(
     teamFeatures ? new Set(teamFeatures) : undefined,
     leagueFeatures ? new Set(leagueFeatures) : undefined,

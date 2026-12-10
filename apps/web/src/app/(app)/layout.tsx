@@ -15,7 +15,6 @@ import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
 import { PATHNAME_HEADER } from '@/lib/request-path';
 import { pickSidebarLeague, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
 import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
-import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
 import { listEditableChildProfiles, type EditableChildProfile } from '@/lib/player-profile-access';
@@ -131,7 +130,6 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   // active team's league, else the first seat. A seat not set up yet stays
   // picked; League Admin sends it to the wizard.
   const teamLeague = activeTeam ? await getActiveLeague(activeTeam.id) : null;
-  const subscriptionTier = activeTeam ? await getTeamTier(activeTeam.id) : null;
   const league = pickSidebarLeague({
     seats: staffSeats,
     rememberedLeagueId: readActiveLeagueId(),
@@ -219,7 +217,6 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         leagueId={league?.id}
         leagueName={league?.name}
         leagueSlug={league?.slug ?? undefined}
-        subscriptionTier={subscriptionTier ?? undefined}
         teamFeatures={teamFeatures}
         leagueFeatures={leagueFeatures}
         leagueOptions={leagueOptions}

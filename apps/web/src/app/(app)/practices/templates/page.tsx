@@ -5,14 +5,13 @@ import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
-import { getTeamTier } from '@/lib/team-tier';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
   Feature,
   PracticeTemplate,
   PracticeTemplateKind,
   SEASON_PHASE_LABELS,
   TEMPLATE_KIND_LABELS,
-  hasFeature,
 } from '@baseball/shared';
 import { listTemplates } from '@baseball/database';
 import { createPracticeServiceClient } from '@/lib/practices/authz';
@@ -45,11 +44,11 @@ export default async function TemplatesPage(): Promise<JSX.Element> {
     );
   }
 
-  const [{ isCoach }, tier] = await Promise.all([
+  const [{ isCoach }, teamFeatures] = await Promise.all([
     getUserAccess(activeTeam.id, user.id),
-    getTeamTier(activeTeam.id),
+    getTeamFeatures(activeTeam.id),
   ]);
-  if (!tier || !hasFeature(tier, Feature.PRACTICE_PLANNING)) {
+  if (!teamFeatures.has(Feature.PRACTICE_PLANNING)) {
     return (
       <div className="p-8">
         <h1 className="text-2xl font-bold text-gray-900">Practice templates</h1>

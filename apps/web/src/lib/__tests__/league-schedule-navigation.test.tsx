@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Feature, SubscriptionTier } from '@baseball/shared';
+import { Feature } from '@baseball/shared';
 import { Sidebar } from '../../components/layout/Sidebar';
 
 jest.mock('next/navigation', () => ({
@@ -19,7 +19,6 @@ it('names the league schedule builder apart from the team schedule', () => {
       userRole="head_coach"
       leagueId="league-1"
       leagueName="Valley League"
-      subscriptionTier={SubscriptionTier.PRO}
       teamFeatures={[Feature.LEAGUE_MANAGEMENT]}
       leagueFeatures={[Feature.LEAGUE_MANAGEMENT]}
       isLeagueAdmin

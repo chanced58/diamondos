@@ -9,9 +9,6 @@ import {
   formatSeasonStat,
   pitcherRestStatusAt,
   pitchingTotals,
-  SubscriptionTier,
-  hasFeature,
-  Feature,
   visiblePitchingColumns,
 } from '@baseball/shared';
 
@@ -31,7 +28,8 @@ type Props = {
   /** The page's render time (ISO); each pitcher's rest counts days in their outing's time zone. */
   now?: string;
   tier?: StatTier;
-  subscriptionTier?: SubscriptionTier;
+  /** The team has the advanced pitching stats feature. */
+  advancedStats?: boolean;
   /** Innings per game for ERA, K/N and BB/N (the league's stat innings); labels "K/9" when 9. Default 7. */
   statInnings?: number;
 };
@@ -75,14 +73,14 @@ export function PitchingStatsTable({
   complianceMap,
   now,
   tier = 'high_school',
-  subscriptionTier = SubscriptionTier.FREE,
+  advancedStats = false,
   statInnings = DEFAULT_STAT_INNINGS,
 }: Props): JSX.Element | null {
   const [sortKey, setSortKey] = useState<SortKey>('inningsPitchedOuts');
   const [sortAsc, setSortAsc] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const isAdvanced = hasFeature(subscriptionTier, Feature.ADVANCED_PITCHING_STATS);
+  const isAdvanced = advancedStats;
   const rest = complianceMap && now ? { complianceMap, now: new Date(now) } : null;
 
   const columns = useMemo(() => statColumns(tier, isAdvanced, statInnings), [tier, isAdvanced, statInnings]);
