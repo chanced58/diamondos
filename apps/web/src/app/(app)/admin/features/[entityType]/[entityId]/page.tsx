@@ -76,6 +76,7 @@ export default async function PlatformAdminFeaturesPage({
               source: row.source,
               sourceName: row.sourceName,
               sourceEntityType: row.sourceEntityType,
+              playerProDetail: row.playerProDetail,
               override: row.override,
             }}
           />

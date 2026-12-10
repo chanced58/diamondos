@@ -226,6 +226,7 @@ describe('loadEntityFeatures', () => {
       source: 'override',
       sourceName: 'Riverside Hawks 14U',
       sourceEntityType: 'team',
+      playerProDetail: null,
       override: { state: 'off', note: 'Abuse report 12/2', setByName: 'Chance Admin', updatedAt: UPDATED_AT },
     });
     expect(result.data.features[1]).toMatchObject({ enabled: true, source: 'tier', sourceName: 'Metro Youth League', override: null });
@@ -255,6 +256,47 @@ describe('loadEntityFeatures', () => {
     expect(result.data.plan).toBeNull();
     expect(result.data.playerPro).toEqual({ isPro: true, source: 'roster', sourceName: 'Riverside Hawks 14U', graceUntil: null });
     expect(result.data.features.map((row) => row.feature.key)).toEqual([Feature.PLAYER_PRO]);
+    // The resolver knows only overrides for a player; Player Pro comes from player_pro_status.
+    expect(result.data.features[0]).toMatchObject({
+      enabled: true,
+      source: 'player_pro',
+      playerProDetail: 'Included with Riverside Hawks 14U',
+      override: null,
+    });
+  });
+
+  it.each([
+    ['own', null, 'Own Player Pro subscription'],
+    ['roster', 'Metro League', 'Included with Metro League'],
+    ['grace', null, expect.stringContaining('In grace until')],
+  ])('should show Player Pro on for a player with %s coverage', async (source, sourceName, detail) => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.entity_override_chain': { data: [{ level: 0, entity_type: 'player', entity_id: USER_ID, name: 'Jamie Ortiz' }] },
+      'rpc.resolve_entity_features': resolverByType({ player: [featureRow(USER_ID, Feature.PLAYER_PRO, { source: 'none' })] }),
+      'feature_overrides.select': { data: [] },
+      'rpc.player_pro_status': {
+        data: [{ user_id: USER_ID, is_pro: true, source, source_name: sourceName, grace_until: '2027-01-15T12:00:00Z' }],
+      },
+    });
+
+    const result = await loadEntityFeatures(db, ACTOR, { entityType: 'player', entityId: USER_ID });
+
+    expect(result.ok && result.data.features[0]).toMatchObject({ enabled: true, source: 'player_pro', playerProDetail: detail });
+  });
+
+  it('should leave Player Pro off for a player without it', async () => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.entity_override_chain': { data: [{ level: 0, entity_type: 'player', entity_id: USER_ID, name: 'Jamie Ortiz' }] },
+      'rpc.resolve_entity_features': resolverByType({ player: [featureRow(USER_ID, Feature.PLAYER_PRO, { source: 'none' })] }),
+      'feature_overrides.select': { data: [] },
+      'rpc.player_pro_status': { data: [{ user_id: USER_ID, is_pro: false, source: 'none', source_name: null, grace_until: null }] },
+    });
+
+    const result = await loadEntityFeatures(db, ACTOR, { entityType: 'player', entityId: USER_ID });
+
+    expect(result.ok && result.data.features[0]).toMatchObject({ enabled: false, source: 'none', playerProDetail: null });
   });
 
   it('should link a team in no league to its independent team page, with its own plan', async () => {

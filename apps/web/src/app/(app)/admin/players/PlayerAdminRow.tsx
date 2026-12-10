@@ -20,6 +20,8 @@ export interface PlayerAdminRowData {
   coverage: string | null;
   /** Pro without the own subscription: a covering plan, its grace or an admin override. */
   coveredPro: boolean;
+  /** An admin override forces Pro off, whatever the subscription or coverage says. */
+  overriddenOff: boolean;
   createdAt: string;
 }
 
@@ -77,11 +79,11 @@ export function PlayerAdminRow({ row }: { row: PlayerAdminRowData }): JSX.Elemen
         )}
       </td>
       <td className="px-4 py-3">
-        {optimisticPro ? (
+        {optimisticPro && !row.overriddenOff ? (
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>
-        ) : row.coveredPro ? (
+        ) : row.coveredPro && !row.overriddenOff ? (
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>

@@ -17,7 +17,7 @@ jest.mock('@/lib/team-tier', () => ({
   resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args),
 }));
 jest.mock('@/lib/features/effective-features', () => ({
-  loadFeatures: (...args: unknown[]) => mockLoadFeatures(...args),
+  loadFeaturesWithTier: (...args: unknown[]) => mockLoadFeatures(...args),
 }));
 jest.mock('@/lib/membership-self-heal', () => ({
   healMissingTeamMembership: (...args: unknown[]) => mockHeal(...args),
@@ -60,10 +60,12 @@ beforeEach(() => {
 
 describe('loadMe', () => {
   it('should return memberships with player ids, tournament flags, tiers and features', async () => {
-    mockResolveTeamTier.mockImplementation(async (_db: unknown, teamId: string) =>
-      teamId === 'team-a' ? SubscriptionTier.PRO : SubscriptionTier.FREE,
+    mockLoadFeatures.mockResolvedValue(
+      new Map([
+        ['team-a', { features: new Set([Feature.LEAGUE_MANAGEMENT]), tier: SubscriptionTier.PRO }],
+        ['team-b', { features: new Set(), tier: SubscriptionTier.FREE }],
+      ]),
     );
-    mockLoadFeatures.mockResolvedValue(new Map([['team-a', new Set([Feature.LEAGUE_MANAGEMENT])]]));
     const { db } = fakeDb({
       team_members: [{
         data: [
@@ -181,8 +183,9 @@ describe('loadMe', () => {
   });
 
   it('should send a team the features an override grants beyond its tier', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.STARTER);
-    mockLoadFeatures.mockResolvedValue(new Map([['team-a', new Set([Feature.OPPONENT_TRACKING])]]));
+    mockLoadFeatures.mockResolvedValue(
+      new Map([['team-a', { features: new Set([Feature.OPPONENT_TRACKING]), tier: SubscriptionTier.STARTER }]]),
+    );
     const { db } = fakeDb({
       team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
     });
@@ -192,6 +195,31 @@ describe('loadMe', () => {
     expect(mockLoadFeatures).toHaveBeenCalledWith(db, 'team', ['team-a']);
     expect(me.memberships[0].tier).toBe(SubscriptionTier.STARTER);
     expect(me.memberships[0].features).toContain(Feature.OPPONENT_TRACKING);
+    expect(mockResolveTeamTier).not.toHaveBeenCalled();
+  });
+
+  it('should take the tier from the TS resolver only for a team whose features fell back', async () => {
+    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.STARTER);
+    mockLoadFeatures.mockResolvedValue(
+      new Map([
+        ['team-a', { features: new Set([Feature.OPPONENT_TRACKING]), tier: SubscriptionTier.PRO }],
+        ['team-b', { features: new Set(), tier: null }],
+      ]),
+    );
+    const { db } = fakeDb({
+      team_members: [{
+        data: [
+          { team_id: 'team-a', role: 'head_coach', teams: { name: 'A', organization: null } },
+          { team_id: 'team-b', role: 'head_coach', teams: { name: 'B', organization: null } },
+        ],
+      }],
+    });
+
+    const me = await loadMe(db, USER);
+
+    expect(me.memberships.map((m) => m.tier)).toEqual([SubscriptionTier.PRO, SubscriptionTier.STARTER]);
+    expect(mockResolveTeamTier).toHaveBeenCalledTimes(1);
+    expect(mockResolveTeamTier).toHaveBeenCalledWith(db, 'team-b');
   });
 
   it('should throw when memberships cannot be read', async () => {

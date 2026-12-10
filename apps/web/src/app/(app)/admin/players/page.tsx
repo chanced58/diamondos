@@ -93,7 +93,8 @@ export default async function AdminPlayersPage(): Promise<JSX.Element> {
       isPublic: p.is_public,
       isPro: ownProUserIds.has(p.user_id),
       coverage: coverageLabel(proStates.get(p.user_id)),
-      coveredPro: proStates.get(p.user_id)?.isPro === true,
+      coveredPro: proStates.get(p.user_id)?.isPro === true && proStates.get(p.user_id)?.source !== 'own',
+      overriddenOff: proStates.get(p.user_id)?.source === 'override' && proStates.get(p.user_id)?.isPro === false,
       createdAt: p.created_at,
     };
   });

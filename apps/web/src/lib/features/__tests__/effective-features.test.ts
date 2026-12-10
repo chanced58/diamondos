@@ -10,7 +10,7 @@ jest.mock('@/lib/league-tier', () => ({
 
 import { reportError } from '@/lib/errors/report-error';
 import { resolveTeamTier } from '@/lib/team-tier';
-import { loadFeatures, loadTeamFeatures } from '../effective-features';
+import { loadFeatures, loadFeaturesWithTier, loadTeamFeatures } from '../effective-features';
 
 const row = (entity_id: string, feature: string, enabled: boolean) => ({
   entity_id,
@@ -93,6 +93,29 @@ describe('effective features', () => {
     const features = await loadFeatures(dbWith(rpc), 'team', ['a', 'b']);
     expect(features.get('b')?.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
     expect(reportError).toHaveBeenCalledWith('features.resolve', expect.any(Error), expect.anything());
+  });
+
+  it('should keep resolved entities exact and fall back only the missing one', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [row('a', Feature.DIRECT_MESSAGES, false), row('a', Feature.LEAGUE_MANAGEMENT, false)],
+      error: null,
+    });
+    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.PRO);
+    const resolved = await loadFeaturesWithTier(dbWith(rpc), 'team', ['a', 'b']);
+    // 'a' is overridden off and stays off; only 'b' takes the tier default.
+    expect(resolved.get('a')).toEqual({ features: new Set(), tier: SubscriptionTier.PRO });
+    expect(resolved.get('b')?.tier).toBeNull();
+    expect(resolved.get('b')?.features.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
+    expect(resolveTeamTier).toHaveBeenCalledTimes(1);
+  });
+
+  it("should report each entity's resolver tier", async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [{ ...row('a', Feature.DIRECT_MESSAGES, true), tier: 'starter' }],
+      error: null,
+    });
+    const resolved = await loadFeaturesWithTier(dbWith(rpc), 'team', ['a']);
+    expect(resolved.get('a')?.tier).toBe(SubscriptionTier.STARTER);
   });
 
   it('should split 60 teams into several calls that each stay under the row cap', async () => {

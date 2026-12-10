@@ -1,7 +1,7 @@
 import 'server-only';
 import * as React from 'react';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULT_TIER_FEATURES, FEATURE_CATALOG, Feature, type SubscriptionTier } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, FEATURE_CATALOG, Feature, SubscriptionTier } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { resolveTeamTier } from '@/lib/team-tier';
 import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
@@ -44,67 +44,95 @@ async function fallbackFeatures(
   return DEFAULT_TIER_FEATURES[tier] ?? new Set<Feature>();
 }
 
+export interface ResolvedEntityFeatures {
+  features: ReadonlySet<Feature>;
+  /** The tier the resolver reports for the entity; null when the features came from the fallback. */
+  tier: SubscriptionTier | null;
+}
+
+function toTier(value: unknown): SubscriptionTier {
+  if (value === 'enterprise') return SubscriptionTier.PRO;
+  return Object.values(SubscriptionTier).includes(value as SubscriptionTier)
+    ? (value as SubscriptionTier)
+    : SubscriptionTier.FREE;
+}
+
 /**
- * The features each entity has right now: plan tier, add-ons and overrides,
- * resolved by `resolve_entity_features`. The RPC returns one row per entity
- * and catalog feature, so ids go in chunks small enough to stay under the
- * PostgREST row cap. If a chunk's call fails, or its response lacks an
- * entity, that chunk's entities fall back to their tier's default features
- * (overrides ignored) and the failure is reported.
+ * The features and tier each entity has right now: plan tier, add-ons and
+ * overrides, resolved by `resolve_entity_features`. The RPC returns one row
+ * per entity and catalog feature, so ids go in chunks small enough to stay
+ * under the PostgREST row cap. If a chunk's call fails, its entities fall back
+ * to their tier's default features (overrides ignored, `tier` null); if only
+ * some entities are missing from a response, just those fall back and the
+ * resolved ones stay exact. Failures are reported.
  */
-export async function loadFeatures(
+export async function loadFeaturesWithTier(
   db: SupabaseClient,
   entityType: FeatureEntityType,
   entityIds: string[],
-): Promise<Map<string, ReadonlySet<Feature>>> {
-  const result = new Map<string, ReadonlySet<Feature>>();
+): Promise<Map<string, ResolvedEntityFeatures>> {
+  const result = new Map<string, ResolvedEntityFeatures>();
   const ids = [...new Set(entityIds)];
 
   for (const idChunk of chunk(ids, CHUNK_SIZE)) {
-    const failure = await loadChunk(db, entityType, idChunk, result);
+    const { failure, missing } = await loadChunk(db, entityType, idChunk, result);
     if (!failure) continue;
     await reportError('features.resolve', failure, {
-      teamId: entityType === 'team' ? idChunk[0] : undefined,
-      details: { entityType, entityCount: idChunk.length },
+      teamId: entityType === 'team' ? missing[0] : undefined,
+      details: { entityType, entityCount: missing.length },
     });
     await Promise.all(
-      idChunk.map(async (id) => {
-        result.set(id, await fallbackFeatures(db, entityType, id));
+      missing.map(async (id) => {
+        result.set(id, { features: await fallbackFeatures(db, entityType, id), tier: null });
       }),
     );
   }
   return result;
 }
 
-/** Resolves one chunk into `result`; returns the failure, leaving `result` untouched, or null. */
+/** {@link loadFeaturesWithTier} for callers that need only the features. */
+export async function loadFeatures(
+  db: SupabaseClient,
+  entityType: FeatureEntityType,
+  entityIds: string[],
+): Promise<Map<string, ReadonlySet<Feature>>> {
+  const resolved = await loadFeaturesWithTier(db, entityType, entityIds);
+  return new Map([...resolved].map(([id, value]) => [id, value.features]));
+}
+
+/**
+ * Resolves one chunk into `result`. Returns the failure (null when none) and
+ * the ids still unresolved: the whole chunk when the call failed, else the
+ * entities the response lacked.
+ */
 async function loadChunk(
   db: SupabaseClient,
   entityType: FeatureEntityType,
   idChunk: string[],
-  result: Map<string, ReadonlySet<Feature>>,
-): Promise<unknown> {
+  result: Map<string, ResolvedEntityFeatures>,
+): Promise<{ failure: unknown; missing: string[] }> {
   const { data, error } = await db.rpc('resolve_entity_features', {
     p_entity_type: entityType,
     p_entity_ids: idChunk,
   });
-  if (error) return error;
+  if (error) return { failure: error, missing: idChunk };
 
-  const seen = new Set<string>();
-  const enabledByEntity = new Map<string, Set<Feature>>();
+  const resolved = new Map<string, { features: Set<Feature>; tier: SubscriptionTier }>();
   for (const row of data ?? []) {
-    seen.add(row.entity_id);
-    const enabled = enabledByEntity.get(row.entity_id) ?? new Set<Feature>();
-    enabledByEntity.set(row.entity_id, enabled);
-    if (row.enabled && KNOWN_FEATURES.has(row.feature)) enabled.add(row.feature as Feature);
+    const entry = resolved.get(row.entity_id) ?? { features: new Set<Feature>(), tier: toTier(row.tier) };
+    resolved.set(row.entity_id, entry);
+    if (row.enabled && KNOWN_FEATURES.has(row.feature)) entry.features.add(row.feature as Feature);
   }
-  const missing = idChunk.filter((id) => !seen.has(id));
-  if (missing.length > 0) {
-    return new Error(
+  for (const [id, entry] of resolved) result.set(id, entry);
+
+  const missing = idChunk.filter((id) => !resolved.has(id));
+  if (missing.length === 0) return { failure: null, missing };
+  return {
+    failure: new Error(
       `resolve_entity_features returned no rows for ${missing.length} of ${idChunk.length} ${entityType} entities (row cap or missing entity)`,
-    );
-  }
-  for (const [id, enabled] of enabledByEntity) result.set(id, enabled);
-  return null;
+    ),
+    missing,
+  };
 }
 
 async function loadOne(

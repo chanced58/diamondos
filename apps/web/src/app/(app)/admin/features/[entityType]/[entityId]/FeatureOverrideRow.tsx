@@ -17,6 +17,8 @@ export interface FeatureOverrideRowData {
   source: string;
   sourceName: string | null;
   sourceEntityType: string | null;
+  /** Player Pro's source in words for a player who has it; null otherwise. */
+  playerProDetail: string | null;
   override: {
     state: 'on' | 'off';
     note: string | null;
@@ -41,11 +43,19 @@ function formatDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString();
 }
 
-function describeSource(row: FeatureOverrideRowData, tierLabel: string | null): string {
+function describeSource(row: FeatureOverrideRowData, tierLabel: string | null, entityType: string): string {
   const forced = row.enabled ? 'Force on' : 'Force off';
   switch (row.source) {
     case 'tier':
+      // A team or league can get its tier from another entity's plan (its league, its organization).
+      if (row.sourceEntityType && row.sourceEntityType !== entityType) {
+        return row.sourceName
+          ? `from ${row.sourceEntityType} ${row.sourceName}'s plan`
+          : `from the ${row.sourceEntityType}'s plan`;
+      }
       return tierLabel ? `from ${tierLabel} tier` : 'from the plan';
+    case 'player_pro':
+      return row.playerProDetail ?? 'Player Pro';
     case 'addon':
       return `Player Pro add-on on ${row.sourceName ?? 'a plan'}`;
     case 'override': {
@@ -110,7 +120,7 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
     });
   }
 
-  const sourceText = describeSource({ ...row, override: savedOverride ?? row.override }, tierLabel);
+  const sourceText = describeSource({ ...row, override: savedOverride ?? row.override }, tierLabel, entityType);
 
   return (
     <div className="flex flex-wrap items-start gap-x-6 gap-y-2 px-4 py-3 border-t border-gray-100 first:border-0">

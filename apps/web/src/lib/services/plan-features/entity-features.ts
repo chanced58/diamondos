@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   FEATURE_CATALOG,
+  Feature,
   entityRefSchema,
   setFeatureOverrideInputSchema,
   type FeatureCatalogEntry,
@@ -58,6 +59,8 @@ export interface EntityFeatureRow {
   sourceName: string | null;
   /** What the deciding override or plan belongs to: `team`, `league`, `organization`. */
   sourceEntityType: string | null;
+  /** Why a player has Player Pro (own subscription, covering plan, grace), in words; null otherwise. */
+  playerProDetail: string | null;
   /** This entity's own override, if it has one. */
   override: {
     state: 'on' | 'off';
@@ -403,13 +406,20 @@ export async function loadEntityFeatures(
         const row = rowsByFeature.get(entry.key);
         if (!row) return [];
         const override = overridesByFeature.get(entry.key);
+        // For a player the resolver knows only the override; Player Pro itself
+        // (own subscription, covering plan, grace) comes from player_pro_status.
+        const proDetail =
+          entityType === 'player' && !override && entry.key === Feature.PLAYER_PRO && playerPro
+            ? describePlayerProSource(playerPro)
+            : null;
         return [
           {
             feature: entry,
-            enabled: row.enabled,
-            source: row.source,
+            enabled: proDetail ? true : row.enabled,
+            source: proDetail ? 'player_pro' : row.source,
             sourceName: row.source_name,
             sourceEntityType: row.source_entity_type,
+            playerProDetail: proDetail,
             override: override
               ? {
                   state: override.enabled ? 'on' : 'off',
@@ -431,6 +441,21 @@ export async function loadEntityFeatures(
     });
   } catch (error) {
     return failed('loadEntityFeatures', subject, actorUserId, error);
+  }
+}
+
+/** Why the player has Player Pro, or null when they don't (or an override decides). */
+function describePlayerProSource(state: PlayerProState): string | null {
+  if (!state.isPro) return null;
+  switch (state.source) {
+    case 'own':
+      return 'Own Player Pro subscription';
+    case 'roster':
+      return `Included with ${state.sourceName ?? 'a plan'}`;
+    case 'grace':
+      return `In grace until ${state.graceUntil ? new Date(state.graceUntil).toLocaleDateString() : 'it ends'}`;
+    default:
+      return null;
   }
 }
 

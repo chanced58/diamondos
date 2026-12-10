@@ -19,6 +19,7 @@ const row = (overrides: Partial<FeatureOverrideRowData> = {}): FeatureOverrideRo
   source: 'tier',
   sourceName: null,
   sourceEntityType: null,
+  playerProDetail: null,
   override: null,
   ...overrides,
 });
@@ -35,6 +36,25 @@ describe('FeatureOverrideRow', () => {
   it('should describe a feature that follows the plan', () => {
     renderRow(row());
     expect(screen.getByText('from Starter tier')).toBeTruthy();
+  });
+
+  it("should name another entity's plan when a team gets its tier from its league", () => {
+    renderRow(row({ sourceName: 'Metro', sourceEntityType: 'league' }));
+    expect(screen.getByText("from league Metro's plan")).toBeTruthy();
+    expect(screen.queryByText('from Starter tier')).toBeNull();
+  });
+
+  it('should say why a player has Player Pro', () => {
+    render(
+      <FeatureOverrideRow
+        entityType="player"
+        entityId="u1"
+        tierLabel={null}
+        row={row({ source: 'player_pro', playerProDetail: 'Included with Riverside Hawks' })}
+      />,
+    );
+    expect(screen.getByText('Included with Riverside Hawks')).toBeTruthy();
+    expect(screen.getByText('✓ on')).toBeTruthy();
   });
 
   it('should name where an inherited override comes from', () => {
