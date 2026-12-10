@@ -105,6 +105,10 @@ export function NotesThread({ teamId, playerId, section, page, canPost, goals, o
   }
 
   async function remove(note: PlayerNote) {
+    // Undo posts the note again as whoever clicks it, so it's offered only on the deleter's own note;
+    // anyone else's (a head coach moderating) is confirmed first instead.
+    const undoable = note.canEdit;
+    if (!undoable && !window.confirm('Delete this note? This can’t be undone.')) return;
     setError(null);
     const message = await attempt(() => deleteNoteAction({ teamId, playerId, noteId: note.id }));
     if (message) {
@@ -112,6 +116,7 @@ export function NotesThread({ teamId, playerId, section, page, canPost, goals, o
       return;
     }
     await onChanged();
+    if (!undoable) return;
     offerUndo({
       label: 'Note deleted.',
       restore: async () => {

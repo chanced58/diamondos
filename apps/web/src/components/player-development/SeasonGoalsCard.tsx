@@ -112,11 +112,16 @@ export function SeasonGoalsCard({ teamId, playerId, seasonId, goals, canAdd, isC
   }
 
   async function remove(goal: SeasonGoal) {
+    // Undo re-creates the goal as whoever clicks it, so it's offered only when that keeps who set it:
+    // a coach on a coach's goal, the player on their own. A coach deleting the player's goal confirms instead.
+    const undoable = goal.createdByRole === (isCoach ? 'coach' : 'player');
+    if (!undoable && !window.confirm(`Delete “${goal.title}”? This can’t be undone.`)) return;
     const message = await run(() => attempt(() => deleteSeasonGoalAction({ teamId, playerId, goalId: goal.id })));
     if (message) {
       setError(message);
       return;
     }
+    if (!undoable) return;
     offerUndo({
       label: `Deleted “${goal.title}”.`,
       restore: () =>
