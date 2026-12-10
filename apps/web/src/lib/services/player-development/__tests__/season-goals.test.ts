@@ -1,5 +1,5 @@
 import { createSeasonGoal, deleteSeasonGoal, moveSeasonGoal, updateSeasonGoal } from '../season-goals';
-import { fakeDb, type FakeResult } from '../../__tests__/fake-db';
+import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
 const mockLoadAccess = jest.fn();
 jest.mock('../authorize', () => ({
@@ -51,7 +51,7 @@ const createInput = { teamId: TEAM, playerId: PLAYER, seasonId: SEASON, title: '
 const updateInput = { teamId: TEAM, playerId: PLAYER, goalId: GOAL, expectedUpdatedAt: UPDATED };
 const baseKeys = { teamId: TEAM, playerId: PLAYER, goalId: GOAL };
 
-function setup(results: Record<string, FakeResult | FakeResult[]> = {}) {
+function setup(results: Record<string, FakeResult | FakeResult[] | ((call: FakeCall) => FakeResult)> = {}) {
   return fakeDb({
     'seasons.select': { data: { id: SEASON } },
     'player_season_goals.select': { data: [] },
@@ -246,8 +246,8 @@ describe('moveSeasonGoal', () => {
   it('swaps sort_order with the neighbour above', async () => {
     mockLoadAccess.mockResolvedValue(coach());
     const { db, calls } = setup({
-      'player_season_goals.select': (call) => ({ data: call.filters.id ? goalRow({ sort_order: 1 }) : siblings }),
-    } as never);
+      'player_season_goals.select': (call: FakeCall) => ({ data: call.filters.id ? goalRow({ sort_order: 1 }) : siblings }),
+    });
     expect((await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'up' })).ok).toBe(true);
     const ups = updates(calls);
     expect(ups).toHaveLength(2);
@@ -258,8 +258,8 @@ describe('moveSeasonGoal', () => {
   it('does nothing at the top of the list', async () => {
     mockLoadAccess.mockResolvedValue(coach());
     const { db, calls } = setup({
-      'player_season_goals.select': (call) => ({ data: call.filters.id ? goalRow() : [goalRow(), ...siblings.slice(2)] }),
-    } as never);
+      'player_season_goals.select': (call: FakeCall) => ({ data: call.filters.id ? goalRow() : [goalRow(), ...siblings.slice(2)] }),
+    });
     expect((await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'up' })).ok).toBe(true);
     expect(updates(calls)).toHaveLength(0);
   });
