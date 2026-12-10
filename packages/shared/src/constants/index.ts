@@ -6,3 +6,4 @@ export * from './tiers';
 export * from './practice';
 export * from './stat-catalog';
 export * from './app-version';
+export * from './player-goals';
