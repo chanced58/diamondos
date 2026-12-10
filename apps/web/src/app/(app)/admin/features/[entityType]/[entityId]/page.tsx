@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 import { OVERRIDE_ENTITY_TYPES, type OverrideEntityType } from '@baseball/shared';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadEntityFeatures } from '@/lib/services/plan-features/entity-features';
-import type { PlayerProState } from '@/lib/player-pro-status';
+import { describePlayerPro } from '@/lib/player-pro-label';
 import { pageData, platformAdminSession } from '../../../platform-admin-page';
 import { FeatureOverrideRow } from './FeatureOverrideRow';
 
@@ -22,21 +22,6 @@ const TYPE_LABELS: Record<OverrideEntityType, string> = {
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function describePlayerPro(state: PlayerProState): string {
-  switch (state.source) {
-    case 'own':
-      return 'Pro · own subscription';
-    case 'roster':
-      return `Pro · included with ${state.sourceName ?? 'a plan'}`;
-    case 'grace':
-      return `Pro · grace until ${state.graceUntil ? new Date(state.graceUntil).toLocaleDateString() : 'it ends'}`;
-    case 'override':
-      return state.isPro ? 'Pro · forced on by an override' : 'Not Pro · forced off by an override';
-    default:
-      return 'Not Pro';
-  }
 }
 
 export default async function PlatformAdminFeaturesPage({

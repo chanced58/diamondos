@@ -92,7 +92,13 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
           setError(result.error);
           return;
         }
+        // The service returns no version only when the override was cleared (follow).
         const updatedAt = result.data.updatedAt;
+        if (state !== 'follow' && !updatedAt) {
+          setError('Saved, but the new version was not returned. Reload the page before editing again.');
+          router.refresh();
+          return;
+        }
         setSavedOverride(
           state === 'follow' || !updatedAt
             ? null

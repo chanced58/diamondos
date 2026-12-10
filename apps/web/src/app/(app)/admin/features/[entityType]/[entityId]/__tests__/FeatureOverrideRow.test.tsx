@@ -70,4 +70,33 @@ describe('FeatureOverrideRow', () => {
     expect(await screen.findByText('Someone else changed this.')).toBeTruthy();
     expect(select.value).toBe('off');
   });
+
+  it('should send the first save\'s returned version with the second save', async () => {
+    const FIRST = '2026-12-04T09:00:00.000001+00:00';
+    setOverride.mockResolvedValueOnce({ ok: true, data: { updatedAt: FIRST } });
+    renderRow(row());
+    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
+    expect(setOverride.mock.calls[0][0]).not.toHaveProperty('expectedUpdatedAt');
+
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(2));
+    expect(setOverride.mock.calls[1][0]).toMatchObject({ state: 'on', expectedUpdatedAt: FIRST });
+  });
+
+  it('should clear the version once the override follows the plan', async () => {
+    setOverride.mockResolvedValueOnce({ ok: true, data: { updatedAt: null } });
+    renderRow(row({ override: { state: 'off', note: null, setByName: null, updatedAt: UPDATED_AT } }));
+    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'follow' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(2));
+    expect(setOverride.mock.calls[1][0]).not.toHaveProperty('expectedUpdatedAt');
+  });
 });

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@baseball/shared';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { SEARCH_PAGE_SIZE, searchCustomers, type CustomerRow } from '@/lib/services/plan-features/customer-search';
+import { describePlayerPro } from '@/lib/player-pro-label';
 import { pageData, platformAdminSession } from '../platform-admin-page';
 
 export const metadata: Metadata = { title: 'Find a customer — Platform Admin' };
@@ -38,7 +39,7 @@ function searchHref(query: string, type: string, page: number): string {
 }
 
 function planText(row: CustomerRow): string | null {
-  if (row.playerPro) return `Player Pro · ${row.playerPro.isPro ? row.playerPro.source : 'none'}`;
+  if (row.playerPro) return `Player Pro: ${describePlayerPro(row.playerPro)}`;
   if (!row.plan) return null;
   return [capitalize(row.plan.tier), row.plan.status, row.plan.sourceLabel].filter(Boolean).join(' · ');
 }
