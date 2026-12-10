@@ -158,6 +158,27 @@ describe('loadDevelopmentAccess', () => {
     expect((await load(db)).actorName).toBe('Team member');
   });
 
+  it('gives a coach nothing for a player whose row is on another team', async () => {
+    mockGetPlayerAccess.mockResolvedValue(access('head_coach', true, true));
+    const { db } = setup({ 'players.select': { data: null } });
+    expect(await load(db)).toEqual({
+      canView: false,
+      isCoach: false,
+      isPlayer: false,
+      isParent: false,
+      canDeleteAnyNote: false,
+      playerUserId: null,
+      personalGoalsHidden: false,
+      actorName: 'Pat Kim',
+    });
+  });
+
+  it('is not the player when the actor has no team access, even on an active row', async () => {
+    mockGetPlayerAccess.mockResolvedValue(access(null, false));
+    const { db } = setup({ 'players.select': { data: { user_id: ACTOR, team_id: TEAM, is_active: true } } });
+    expect(await load(db)).toMatchObject({ canView: false, isPlayer: false, isParent: false });
+  });
+
   it('throws on a lookup error instead of granting access', async () => {
     mockGetPlayerAccess.mockResolvedValue(access('head_coach', true, true));
     const { db } = setup({ 'players.select': { error: { message: 'boom' } } });
@@ -175,13 +196,13 @@ describe('canActForPlayerLogin', () => {
   });
 
   it('allows a linked parent still on the team', async () => {
-    const { db, calls } = fakeDb({ 'parent_player_links.select': link(TEAM), 'team_members.select': { data: [{ team_id: TEAM }] } });
+    const { db, calls } = fakeDb({ 'parent_player_links.select': link(TEAM), 'player_team_memberships.select': { data: [{ player_id: PLAYER, team_id: TEAM }] }, 'team_members.select': { data: [{ team_id: TEAM }] } });
     expect(await canActForPlayerLogin(db, ACTOR, PLAYER_LOGIN)).toEqual({ allowed: true, isPlayer: false });
     expect(calls.find((c) => c.table === 'team_members')!.filters).toMatchObject({ user_id: ACTOR, is_active: true, team_id: [TEAM] });
   });
 
   it('refuses a removed parent (no active membership)', async () => {
-    const { db } = fakeDb({ 'parent_player_links.select': link(TEAM), 'team_members.select': { data: [] } });
+    const { db } = fakeDb({ 'parent_player_links.select': link(TEAM), 'player_team_memberships.select': { data: [{ player_id: PLAYER, team_id: TEAM }] }, 'team_members.select': { data: [] } });
     expect(await canActForPlayerLogin(db, ACTOR, PLAYER_LOGIN)).toEqual({ allowed: false, isPlayer: false });
   });
 
@@ -190,6 +211,16 @@ describe('canActForPlayerLogin', () => {
     expect(await canActForPlayerLogin(db, ACTOR, PLAYER_LOGIN)).toEqual({ allowed: false, isPlayer: false });
     expect(calls.find((c) => c.table === 'parent_player_links')!.filters).toMatchObject({ 'players.is_active': true });
     expect(calls.some((c) => c.table === 'team_members')).toBe(false);
+  });
+
+  it('refuses a parent whose linked row is active but whose team membership ended', async () => {
+    const { db, calls } = fakeDb({
+      'parent_player_links.select': link(TEAM),
+      'player_team_memberships.select': { data: [] },
+      'team_members.select': { data: [{ team_id: TEAM }] },
+    });
+    expect(await canActForPlayerLogin(db, ACTOR, PLAYER_LOGIN)).toEqual({ allowed: false, isPlayer: false });
+    expect(calls.find((c) => c.table === 'player_team_memberships')!.filters).toMatchObject({ is_active: true });
   });
 
   it('refuses a stranger', async () => {

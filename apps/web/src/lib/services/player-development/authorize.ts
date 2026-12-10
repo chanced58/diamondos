@@ -34,17 +34,26 @@ interface PlayerRow {
   is_active: boolean;
 }
 
-/** The player's row when it is active on `teamId`: `players.is_active` plus an active membership. */
-async function loadActiveRow(db: SupabaseClient, teamId: string, playerId: string): Promise<PlayerRow | null> {
-  const { data: row, error } = await db
+/**
+ * The player's row on `teamId` (active or not, so coaches still see a deactivated player), and whether it
+ * is active there: `players.is_active` plus an active membership. `row` is null when the player is not on
+ * the team (traded away, or an id from another team).
+ */
+async function loadRosterRow(
+  db: SupabaseClient,
+  teamId: string,
+  playerId: string,
+): Promise<{ row: PlayerRow | null; active: boolean }> {
+  const { data, error } = await db
     .from('players')
     .select('user_id, team_id, is_active')
     .eq('id', playerId)
     .eq('team_id', teamId)
     .maybeSingle();
   if (error) fail('player lookup', error);
-  const player = row as PlayerRow | null;
-  if (!player || player.is_active !== true) return null;
+  const row = data as PlayerRow | null;
+  if (!row) return { row: null, active: false };
+  if (row.is_active !== true) return { row, active: false };
 
   const { data: membership, error: membershipError } = await db
     .from('player_team_memberships')
@@ -55,7 +64,7 @@ async function loadActiveRow(db: SupabaseClient, teamId: string, playerId: strin
     .limit(1)
     .maybeSingle();
   if (membershipError) fail('membership lookup', membershipError);
-  return membership ? player : null;
+  return { row, active: Boolean(membership) };
 }
 
 async function loadActorName(db: SupabaseClient, actorUserId: string): Promise<string> {
@@ -87,16 +96,32 @@ export async function loadDevelopmentAccess(
   actorUserId: string,
 ): Promise<DevelopmentAccess> {
   const access = await getPlayerAccess(db, teamId, playerId, actorUserId);
+  const [{ row, active }, actorName] = await Promise.all([
+    loadRosterRow(db, teamId, playerId),
+    loadActorName(db, actorUserId),
+  ]);
+
+  // A player who is not on this team (traded, or an id from another team) has nothing here for anyone.
+  if (!row) {
+    return {
+      canView: false,
+      isCoach: false,
+      isPlayer: false,
+      isParent: false,
+      canDeleteAnyNote: false,
+      playerUserId: null,
+      personalGoalsHidden: false,
+      actorName,
+    };
+  }
+
   const role = access.role;
   const isCoach = role !== null && isCoachRole(role);
   const canDeleteAnyNote = isHeadCoachOrAdRole(role);
-
-  const [row, actorName] = await Promise.all([loadActiveRow(db, teamId, playerId), loadActorName(db, actorUserId)]);
-
-  const isPlayer = row !== null && row.user_id === actorUserId;
+  const isPlayer = access.canView && active && row.user_id === actorUserId;
 
   let isParent = false;
-  if (row !== null && role !== null) {
+  if (access.canView && active && role !== null) {
     const { data: link, error } = await db
       .from('parent_player_links')
       .select('player_id')
@@ -107,7 +132,7 @@ export async function loadDevelopmentAccess(
     isParent = Boolean(link);
   }
 
-  const playerUserId = row?.user_id ?? null;
+  const playerUserId = active ? row.user_id : null;
   let personalGoalsHidden = false;
   if (playerUserId) {
     const { data: hidden, error } = await db
@@ -120,8 +145,7 @@ export async function loadDevelopmentAccess(
     personalGoalsHidden = Boolean(hidden);
   }
 
-  const seesAll = seesEveryPlayer(access);
-  const canView = access.canView && (seesAll || isPlayer || isParent);
+  const canView = access.canView && (seesEveryPlayer(access) || isPlayer || isParent);
 
   return { canView, isCoach, isPlayer, isParent, canDeleteAnyNote, playerUserId, personalGoalsHidden, actorName };
 }
@@ -145,13 +169,28 @@ export async function canActForPlayerLogin(
     .eq('players.is_active', true);
   if (error) fail('parent link lookup', error);
 
-  const teamIds = [
-    ...new Set(
-      ((links ?? []) as unknown as Array<{ players: { team_id: string } | Array<{ team_id: string }> }>)
-        .flatMap((link) => (Array.isArray(link.players) ? link.players : [link.players]))
-        .map((player) => player.team_id),
-    ),
-  ];
+  const rows = ((links ?? []) as unknown as Array<{
+    player_id: string;
+    players: { team_id: string } | Array<{ team_id: string }>;
+  }>).flatMap((link) =>
+    (Array.isArray(link.players) ? link.players : [link.players]).map((player) => ({
+      playerId: link.player_id,
+      teamId: player.team_id,
+    })),
+  );
+  if (rows.length === 0) return { allowed: false, isPlayer: false };
+
+  // Active means `players.is_active` and an active membership on the row's own team.
+  const { data: activeMemberships, error: ptmError } = await db
+    .from('player_team_memberships')
+    .select('player_id, team_id')
+    .in('player_id', rows.map((row) => row.playerId))
+    .eq('is_active', true);
+  if (ptmError) fail('membership lookup', ptmError);
+  const activeKeys = new Set(
+    ((activeMemberships ?? []) as Array<{ player_id: string; team_id: string }>).map((m) => `${m.player_id}:${m.team_id}`),
+  );
+  const teamIds = [...new Set(rows.filter((row) => activeKeys.has(`${row.playerId}:${row.teamId}`)).map((row) => row.teamId))];
   if (teamIds.length === 0) return { allowed: false, isPlayer: false };
 
   const { data: memberships, error: membershipError } = await db
