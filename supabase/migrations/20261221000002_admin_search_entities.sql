@@ -268,6 +268,7 @@ grant execute on function private.feature_covering_plans(text, uuid, text) to se
 create or replace function private.player_pro_covered_users(p_user_ids uuid[] default null)
 returns table (
   user_id     uuid,
+  team_id     uuid,
   grace_days  smallint,
   source_type text,
   source_id   uuid,
@@ -344,13 +345,13 @@ as $$
     select oc.team_id, null::smallint, 'override', oc.chain_id, oc.chain_name
     from override_coverage oc
   )
-  select distinct rs.user_id, ct.grace_days, ct.source_type, ct.source_id, ct.source_name
+  select distinct rs.user_id, ct.team_id, ct.grace_days, ct.source_type, ct.source_id, ct.source_name
   from covered_teams ct
   join roster_spots rs on rs.team_id = ct.team_id;
 $$;
 
 comment on function private.player_pro_covered_users(uuid[]) is
-  'Users on an active roster of a team that Player Pro covers, one row per covering source: a plan in the team''s chain with the add-on or a tier including player_pro (source_type team, league or organization, with its grace days; private.feature_covering_plans), or a force-on override deciding for the team (source_type override, the overriding entity, grace days null). A force-off deciding for the team blocks every source. Null ids = everyone.';
+  'Users on an active roster of a team that Player Pro covers, one row per covered team (team_id) and covering source: a plan in the team''s chain with the add-on or a tier including player_pro (source_type team, league or organization, with its grace days; private.feature_covering_plans), or a force-on override deciding for the team (source_type override, the overriding entity, grace days null). A force-off deciding for the team blocks every source. Null ids = everyone.';
 
 revoke execute on function private.player_pro_covered_users(uuid[]) from public, anon, authenticated;
 grant execute on function private.player_pro_covered_users(uuid[]) to service_role;

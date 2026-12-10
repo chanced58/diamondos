@@ -4408,6 +4408,35 @@ export type Database = {
         }
         Relationships: []
       }
+      player_pro_coverage_sources: {
+        Row: {
+          covered_until: string
+          team_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          covered_until: string
+          team_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          covered_until?: string
+          team_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_pro_coverage_sources_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       player_profiles: {
         Row: {
           achievements: string[]
