@@ -1,0 +1,102 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import type { PlayerDevelopment } from '@baseball/shared';
+import { GoalsScreen } from '../GoalsScreen';
+
+jest.mock('../../../lib/supabase', () => ({ getSupabaseClient: jest.fn() }));
+jest.mock('expo-router', () => ({ useNavigation: () => ({ addListener: () => () => {} }) }));
+
+const mockUseDevelopment = jest.fn();
+const mutation = () => ({ mutate: jest.fn(), isPending: false });
+jest.mock('../development-api', () => ({
+  ...jest.requireActual('../development-api'),
+  useDevelopment: (...args: unknown[]) => mockUseDevelopment(...args),
+  useNotes: () => ({ data: undefined, hasNextPage: false, fetchNextPage: jest.fn(), isFetchingNextPage: false }),
+  useDevelopmentMutations: () => new Proxy({}, { get: () => mutation() }),
+}));
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const emptyPage = { notes: [], nextCursor: null };
+
+function development(overrides: Partial<PlayerDevelopment> = {}): PlayerDevelopment {
+  return {
+    player: { id: id(1), firstName: 'Sam', lastName: 'Lee', userId: id(2) },
+    seasons: [{ id: id(3), name: 'Spring 2027', isActive: true }],
+    seasonId: id(3),
+    seasonGoals: [],
+    personalGoals: { state: 'shown', goals: [], canAdd: true, canHide: false, hidden: false },
+    sharedNotes: emptyPage,
+    can: { addSeasonGoal: true, addSharedNote: true, isCoach: false },
+    ...overrides,
+  };
+}
+
+const show = (data: PlayerDevelopment) => {
+  mockUseDevelopment.mockReturnValue({ data, isPending: false, error: null, refetch: jest.fn() });
+  return render(<GoalsScreen teamId="t1" playerId={id(1)} />);
+};
+
+describe('GoalsScreen segments', () => {
+  it('should hide the Coach notes segment when the response carries no coach notes', () => {
+    show(development({ can: { addSeasonGoal: false, addSharedNote: true, isCoach: true } }));
+
+    expect(screen.getByRole('tab', { name: 'Goals' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Player section' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Coach notes' })).toBeNull();
+  });
+
+  it('should show the Coach notes segment when the response carries coach notes', () => {
+    show(development({ coachNotes: emptyPage }));
+
+    expect(screen.getByRole('tab', { name: 'Coach notes' })).toBeTruthy();
+  });
+});
+
+describe('GoalsScreen empty states', () => {
+  it('should say season goals need a season, and point a coach to Seasons', () => {
+    show(development({ seasons: [], seasonId: null, can: { addSeasonGoal: false, addSharedNote: true, isCoach: true } }));
+
+    expect(screen.getByText('Season goals need a season.')).toBeTruthy();
+    expect(screen.getByText(/Seasons screen in More/)).toBeTruthy();
+  });
+
+  it('should not hint at Seasons for someone who is not a coach', () => {
+    show(development({ seasons: [], seasonId: null }));
+
+    expect(screen.getByText('Season goals need a season.')).toBeTruthy();
+    expect(screen.queryByText(/Seasons screen in More/)).toBeNull();
+  });
+
+  it('should explain personal goals wait for the invitation when the player has no login', () => {
+    show(
+      development({
+        player: { id: id(1), firstName: 'Sam', lastName: 'Lee', userId: null },
+        personalGoals: { state: 'no_login', goals: [], canAdd: false, canHide: false, hidden: false },
+      }),
+    );
+
+    expect(screen.getByText('Personal goals appear once Sam accepts their invitation.')).toBeTruthy();
+  });
+});
+
+describe('GoalsScreen notes', () => {
+  it('should render a note with its line breaks', () => {
+    const note = {
+      id: id(9),
+      section: 'shared' as const,
+      body: 'Good swing today.\nWork on the load.',
+      authorName: 'Coach Kim',
+      authorRole: 'head_coach',
+      seasonGoalId: null,
+      personalGoalId: null,
+      createdAt: '2027-03-01T15:00:00.000Z',
+      updatedAt: '2027-03-01T15:00:00.000Z',
+      canEdit: true,
+      canDelete: true,
+    };
+    show(development({ sharedNotes: { notes: [note], nextCursor: null } }));
+    fireEvent.press(screen.getByRole('tab', { name: 'Player section' }));
+
+    expect(screen.getByText('Good swing today.\nWork on the load.')).toBeTruthy();
+    expect(screen.getByText(/Coach Kim/)).toBeTruthy();
+  });
+});

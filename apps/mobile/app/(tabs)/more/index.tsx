@@ -6,6 +6,7 @@ import { useAuth } from '../../../src/providers/AuthProvider';
 import { useCan, useRole } from '../../../src/providers/RoleProvider';
 import { ListGroup } from '../../../src/features/navigation/ListGroup';
 import { openOnWeb, webUrl } from '../../../src/lib/web-links';
+import { useDevelopmentPlayers } from '../../../src/features/player-development/development-api';
 import { appearanceLabel } from '../../../src/theme/appearance-options';
 import { useThemePreference } from '../../../src/theme/ThemeProvider';
 
@@ -25,6 +26,8 @@ export default function MoreScreen() {
   const hasLeague = useCan(Feature.LEAGUE_MANAGEMENT);
   const hasWeb = webUrl('/') !== null;
   const { themePreference } = useThemePreference();
+  // Hidden while loading or on error: a coach with no player of their own has no goals to open.
+  const offersGoals = (useDevelopmentPlayers().data?.length ?? 0) > 0;
 
   return (
     <ScrollView className="flex-1 bg-gray-50" contentContainerStyle={{ padding: 16, paddingTop: 0 }}>
@@ -76,6 +79,13 @@ export default function MoreScreen() {
             title="Seasons"
             subtitle="Create seasons and set the active one"
             onPress={() => router.push('/(tabs)/more/seasons')}
+          />
+        )}
+        {offersGoals && (
+          <ListRow
+            title="Goals"
+            subtitle="Season goals, personal goals and notes"
+            onPress={() => router.push('/(tabs)/more/goals')}
           />
         )}
         {offersTraining && (
