@@ -37,6 +37,7 @@ const baseAccess = {
   isParent: false,
   canDeleteAnyNote: false,
   playerUserId: LOGIN,
+  rosterActive: true,
   personalGoalsHidden: false,
   actorName: 'Pat Actor',
 };
@@ -271,6 +272,14 @@ describe('loadPlayerDevelopment', () => {
     const { db, calls } = setup();
     const data = await okData(db);
     expect(data.personalGoals).toEqual({ state: 'no_login', goals: [], canAdd: false, canHide: false, hidden: false });
+    expect(calls.some((c) => c.table === 'player_personal_goals')).toBe(false);
+  });
+
+  it('shows nothing of a deactivated player\'s personal goals, not the invitation message', async () => {
+    as({ isCoach: true, playerUserId: null, rosterActive: false });
+    const { db, calls } = setup({ 'player_personal_goals.select': { data: [personalRow()] } });
+    const data = await okData(db);
+    expect(data.personalGoals).toEqual({ state: 'hidden', goals: [], canAdd: false, canHide: false, hidden: false });
     expect(calls.some((c) => c.table === 'player_personal_goals')).toBe(false);
   });
 

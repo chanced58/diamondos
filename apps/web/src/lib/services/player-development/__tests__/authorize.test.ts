@@ -68,7 +68,18 @@ describe('loadDevelopmentAccess', () => {
   it('keeps coaches viewing a deactivated player', async () => {
     mockGetPlayerAccess.mockResolvedValue(access('head_coach', true, true));
     const { db } = setup({ 'players.select': { data: { user_id: PLAYER_LOGIN, team_id: TEAM, is_active: false } } });
-    expect(await load(db)).toMatchObject({ canView: true, isCoach: true, playerUserId: null });
+    expect(await load(db)).toMatchObject({ canView: true, isCoach: true, playerUserId: null, rosterActive: false });
+  });
+
+  it('reports rosterActive on an active row', async () => {
+    mockGetPlayerAccess.mockResolvedValue(access('head_coach', true, true));
+    expect((await load(setup().db)).rosterActive).toBe(true);
+  });
+
+  it('reports rosterActive false for an active player row with no active membership', async () => {
+    mockGetPlayerAccess.mockResolvedValue(access('head_coach', true, true));
+    const { db } = setup({ 'player_team_memberships.select': { data: null } });
+    expect(await load(db)).toMatchObject({ rosterActive: false, playerUserId: null });
   });
 
   it('gives the player on an active row isPlayer', async () => {
@@ -167,6 +178,7 @@ describe('loadDevelopmentAccess', () => {
       isParent: false,
       canDeleteAnyNote: false,
       playerUserId: null,
+      rosterActive: false,
       personalGoalsHidden: false,
       actorName: 'Pat Kim',
     });

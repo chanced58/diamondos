@@ -167,6 +167,8 @@ async function loadPersonalGoals(
   db: SupabaseClient,
   access: DevelopmentAccess,
 ): Promise<PlayerDevelopment['personalGoals']> {
+  // A deactivated player's goals aren't this team's to see; say nothing rather than "accepts their invitation".
+  if (!access.rosterActive) return { state: 'hidden', goals: [], canAdd: false, canHide: false, hidden: false };
   if (!access.playerUserId) return { state: 'no_login', goals: [], canAdd: false, canHide: false, hidden: false };
 
   // Hidden from this team: only the player still sees (and can show) them.

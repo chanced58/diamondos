@@ -16,6 +16,8 @@ export interface DevelopmentAccess {
   canDeleteAnyNote: boolean;
   /** The login on the player's row, only while the row is active on the team. */
   playerUserId: string | null;
+  /** The player's row is active on the team (`players.is_active` and an active membership). */
+  rosterActive: boolean;
   /** The player hid personal goals from this team. */
   personalGoalsHidden: boolean;
   /** "First Last" for `author_name`. */
@@ -110,6 +112,7 @@ export async function loadDevelopmentAccess(
       isParent: false,
       canDeleteAnyNote: false,
       playerUserId: null,
+      rosterActive: false,
       personalGoalsHidden: false,
       actorName,
     };
@@ -147,7 +150,17 @@ export async function loadDevelopmentAccess(
 
   const canView = access.canView && (seesEveryPlayer(access) || isPlayer || isParent);
 
-  return { canView, isCoach, isPlayer, isParent, canDeleteAnyNote, playerUserId, personalGoalsHidden, actorName };
+  return {
+    canView,
+    isCoach,
+    isPlayer,
+    isParent,
+    canDeleteAnyNote,
+    playerUserId,
+    rosterActive: active,
+    personalGoalsHidden,
+    actorName,
+  };
 }
 
 /**

@@ -28,6 +28,7 @@ const baseAccess = {
   isParent: false,
   canDeleteAnyNote: false,
   playerUserId: LOGIN,
+  rosterActive: true,
   personalGoalsHidden: false,
   actorName: 'Pat Actor',
 };

@@ -26,6 +26,7 @@ const access = (overrides: Record<string, unknown> = {}) => ({
   isParent: false,
   canDeleteAnyNote: false,
   playerUserId: null,
+  rosterActive: true,
   personalGoalsHidden: false,
   actorName: 'Pat Kim',
   ...overrides,
