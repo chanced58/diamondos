@@ -18,6 +18,7 @@ import { resolveLeagueTier } from '@/lib/league-tier';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
+import { listEditableChildProfiles, type EditableChildProfile } from '@/lib/player-profile-access';
 
 export default async function AppLayout({ children }: { children: ReactNode }): Promise<JSX.Element> {
   const supabase = createServerClient();
@@ -66,6 +67,16 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         !!pp || (!isPlatformAdmin && (await readPlayerProStates(db, [user.id])).get(user.id)?.isPro === true);
     } catch {
       // Non-fatal
+    }
+  }
+
+  // A linked parent gets a "Recruiting: <name>" item per child with a login whose page they may edit.
+  let childProfiles: EditableChildProfile[] = [];
+  if (db && !isPlatformAdmin) {
+    try {
+      childProfiles = await listEditableChildProfiles(db, user.id);
+    } catch (err) {
+      console.error(`[app-layout] child recruiting profiles lookup failed user=${user.id}:`, err);
     }
   }
 
@@ -213,6 +224,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         leagueOptions={leagueOptions}
         organizations={organizations}
         hasPlayerProfile={showMyProfile}
+        childProfiles={childProfiles}
         isLeagueAdmin={leagueAccess?.isLeagueAdmin ?? false}
         leagueSchedulesGames={leagueSchedulesGames}
         userName={userName}

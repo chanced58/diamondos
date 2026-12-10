@@ -131,6 +131,15 @@ export default function PlayerScreen() {
         </View>
       )}
 
+      <SectionHeader title="Development" />
+      <ListGroup>
+        <ListRow
+          title="Goals & notes"
+          subtitle="Season goals, personal goals and notes"
+          onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/goals', params: { playerId } })}
+        />
+      </ListGroup>
+
       {(player.email || player.phone) && (
         <>
           <SectionHeader title="Contact" />

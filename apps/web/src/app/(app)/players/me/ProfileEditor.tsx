@@ -6,9 +6,11 @@ import type { PlayerProfile } from '@baseball/shared';
 
 interface Props {
   profile: PlayerProfile | null;
+  /** The owner's login when a parent edits; omitted when the player edits their own. */
+  ownerUserId?: string;
 }
 
-export function ProfileEditor({ profile }: Props): JSX.Element {
+export function ProfileEditor({ profile, ownerUserId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -30,6 +32,7 @@ export function ProfileEditor({ profile }: Props): JSX.Element {
       className="bg-white border border-gray-200 rounded-xl p-6 space-y-5"
     >
       <h2 className="text-base font-semibold text-gray-900">Profile</h2>
+      {ownerUserId && <input type="hidden" name="ownerUserId" value={ownerUserId} />}
 
       <Field label="Handle (public URL)" name="handle" defaultValue={profile?.handle} prefix="/p/" />
       <Field

@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getPlayerAccess } from '@/lib/roster-access';
+import { canEditRecruitingProfile } from '@/lib/player-profile-access';
 import {
   POSITION_ABBREVIATIONS,
   formatDate,
@@ -20,6 +21,8 @@ import {
 import type { PitchingStats, BattingStats, GameEvent } from '@baseball/shared';
 import { EditPlayerForm, DeactivatePlayerForm, ReactivatePlayerForm } from './EditPlayerForm';
 import { DrillRecommendations } from './DrillRecommendations';
+import { GoalsAndNotes } from '@/components/player-development/GoalsAndNotes';
+import { loadPlayerDevelopment } from '@/lib/services/player-development/load-development';
 import { RELEVANT_EVENT_TYPES } from '../../../../compliance/constants';
 import { buildLineupsByGameId } from '@/lib/stats/lineups';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
@@ -79,7 +82,21 @@ export default async function PlayerPage({
   if (!playerResult.data) notFound();
   const player = playerResult.data;
 
+  // Goals & notes decides its own access (and the coach-only section) from the viewer's team role.
+  const development = await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId });
+
   const isCoach = access.isCoach;
+
+  // A linked parent of a player with a login edits that player's recruiting page and personal goals.
+  const parentProfileLogin =
+    player.user_id && player.user_id !== user.id
+      ? await canEditRecruitingProfile(db, user.id, player.user_id)
+          .then((allowed) => (allowed ? (player.user_id as string) : null))
+          .catch((err: unknown) => {
+            console.error(`[roster-player] recruiting access check failed player=${params.playerId} user=${user.id}:`, err);
+            return null;
+          })
+      : null;
 
   // If this player row has been claimed by a Pro user, link to their public profile
   let claimedProfile: { handle: string; isPublic: boolean } | null = null;
@@ -237,6 +254,16 @@ export default async function PlayerPage({
                   {POSITION_ABBREVIATIONS[pos] ?? pos}
                 </span>
               ))}
+            </div>
+          )}
+          {parentProfileLogin && (
+            <div className="flex flex-wrap gap-4 mt-2 text-sm">
+              <Link href={`/players/profile/${parentProfileLogin}`} className="text-brand-700 hover:underline">
+                Recruiting page →
+              </Link>
+              <Link href={`/players/profile/${parentProfileLogin}/goals`} className="text-brand-700 hover:underline">
+                Personal goals →
+              </Link>
             </div>
           )}
         </div>
@@ -446,6 +473,10 @@ export default async function PlayerPage({
       {/* ── Tier 7 F4 — AI drill recommendations (coaches only) ────────── */}
       {isCoach && player.is_active && (
         <DrillRecommendations teamId={params.teamId} playerId={params.playerId} />
+      )}
+
+      {development.ok && (
+        <GoalsAndNotes initial={development.data} teamId={params.teamId} playerId={params.playerId} />
       )}
 
       {/* ── Per-category note history ──────────────────────────────────── */}

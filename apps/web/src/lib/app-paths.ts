@@ -18,6 +18,7 @@ export const APP_PATH_PREFIXES: readonly string[] = [
   '/messages',
   '/organization',
   '/players/me',
+  '/players/profile',
   '/practices',
   '/schedule',
   '/settings',

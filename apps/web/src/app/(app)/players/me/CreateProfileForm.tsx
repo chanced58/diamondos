@@ -4,8 +4,15 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPlayerProfileAction } from './actions';
 
-/** Shown to a Player Pro user with no recruiting profile yet: pick a handle, start private. */
-export function CreateProfileForm({ suggestedHandle, includedWith }: { suggestedHandle: string; includedWith: string | null }): JSX.Element {
+interface Props {
+  suggestedHandle: string;
+  includedWith: string | null;
+  /** The owner's login when a parent creates the profile; omitted when the player creates their own. */
+  ownerUserId?: string;
+}
+
+/** Shown to a Player Pro user with no recruiting profile yet (or their parent): pick a handle, start private. */
+export function CreateProfileForm({ suggestedHandle, includedWith, ownerUserId }: Props): JSX.Element {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -32,12 +39,17 @@ export function CreateProfileForm({ suggestedHandle, includedWith }: { suggested
     <div className="p-8 max-w-xl mx-auto">
       <form action={submit} className="bg-white border border-gray-200 rounded-xl p-8 space-y-4">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Create your recruiting profile</h1>
+          <h1 className="text-xl font-bold text-gray-900">
+            {ownerUserId ? 'Create a recruiting profile' : 'Create your recruiting profile'}
+          </h1>
           <p className="text-sm text-gray-500 mt-1">
             {includedWith ? `Player Pro is included with ${includedWith}. ` : ''}
-            Pick the handle for your profile link. It starts private; you choose when to publish it.
+            {ownerUserId
+              ? 'Pick the handle for the profile link. It starts private; you choose when to publish it.'
+              : 'Pick the handle for your profile link. It starts private; you choose when to publish it.'}
           </p>
         </div>
+        {ownerUserId && <input type="hidden" name="ownerUserId" value={ownerUserId} />}
         <div>
           <label htmlFor="profile-handle" className="block text-xs font-medium text-gray-500 mb-1">
             Handle
@@ -62,7 +74,7 @@ export function CreateProfileForm({ suggestedHandle, includedWith }: { suggested
           disabled={isPending}
           className="text-sm font-semibold px-4 py-2 rounded-lg bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-50"
         >
-          {isPending ? 'Creating…' : 'Create my profile'}
+          {isPending ? 'Creating…' : ownerUserId ? 'Create profile' : 'Create my profile'}
         </button>
       </form>
     </div>

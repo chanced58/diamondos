@@ -4115,6 +4115,148 @@ export type Database = {
           },
         ]
       }
+      player_notes: {
+        Row: {
+          author_name: string
+          author_role: string
+          author_user_id: string | null
+          body: string
+          created_at: string
+          id: string
+          personal_goal_id: string | null
+          player_id: string
+          season_goal_id: string | null
+          section: string
+          team_id: string
+          updated_at: string
+        }
+        Insert: {
+          author_name: string
+          author_role: string
+          author_user_id?: string | null
+          body: string
+          created_at?: string
+          id?: string
+          personal_goal_id?: string | null
+          player_id: string
+          season_goal_id?: string | null
+          section: string
+          team_id: string
+          updated_at?: string
+        }
+        Update: {
+          author_name?: string
+          author_role?: string
+          author_user_id?: string | null
+          body?: string
+          created_at?: string
+          id?: string
+          personal_goal_id?: string | null
+          player_id?: string
+          season_goal_id?: string | null
+          section?: string
+          team_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_notes_personal_goal_id_fkey"
+            columns: ["personal_goal_id"]
+            isOneToOne: false
+            referencedRelation: "player_personal_goals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_notes_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_notes_season_goal_id_fkey"
+            columns: ["season_goal_id"]
+            isOneToOne: false
+            referencedRelation: "player_season_goals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_notes_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      player_personal_goal_hidden_teams: {
+        Row: {
+          created_at: string
+          team_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          team_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          team_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_personal_goal_hidden_teams_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      player_personal_goals: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          deleted_at: string | null
+          details: string | null
+          id: string
+          sort_order: number
+          status: string
+          target_date: string | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          details?: string | null
+          id?: string
+          sort_order?: number
+          status?: string
+          target_date?: string | null
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          details?: string | null
+          id?: string
+          sort_order?: number
+          status?: string
+          target_date?: string | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       player_pro_coverage: {
         Row: {
           covered_until: string
@@ -4153,6 +4295,7 @@ export type Database = {
           sixty_yard_dash_seconds: number | null
           target_majors: string[]
           updated_at: string
+          updated_by: string | null
           user_id: string
           visibility: string
           weight_lbs: number | null
@@ -4176,6 +4319,7 @@ export type Database = {
           sixty_yard_dash_seconds?: number | null
           target_majors?: string[]
           updated_at?: string
+          updated_by?: string | null
           user_id: string
           visibility?: string
           weight_lbs?: number | null
@@ -4199,11 +4343,91 @@ export type Database = {
           sixty_yard_dash_seconds?: number | null
           target_majors?: string[]
           updated_at?: string
+          updated_by?: string | null
           user_id?: string
           visibility?: string
           weight_lbs?: number | null
         }
         Relationships: []
+      }
+      player_season_goals: {
+        Row: {
+          category: string
+          created_at: string
+          created_by: string | null
+          created_by_role: string
+          deleted_at: string | null
+          details: string | null
+          id: string
+          metric: string | null
+          player_id: string
+          season_id: string
+          sort_order: number
+          status: string
+          target_value: number | null
+          team_id: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          created_by?: string | null
+          created_by_role: string
+          deleted_at?: string | null
+          details?: string | null
+          id?: string
+          metric?: string | null
+          player_id: string
+          season_id: string
+          sort_order?: number
+          status?: string
+          target_value?: number | null
+          team_id: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_role?: string
+          deleted_at?: string | null
+          details?: string | null
+          id?: string
+          metric?: string | null
+          player_id?: string
+          season_id?: string
+          sort_order?: number
+          status?: string
+          target_value?: number | null
+          team_id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_season_goals_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_season_goals_season_id_fkey"
+            columns: ["season_id"]
+            isOneToOne: false
+            referencedRelation: "seasons"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_season_goals_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       player_team_memberships: {
         Row: {

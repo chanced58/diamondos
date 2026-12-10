@@ -7,9 +7,11 @@ import type { PlayerHighlightVideo, VideoProvider } from '@baseball/shared';
 interface Props {
   highlights: PlayerHighlightVideo[];
   isPro: boolean;
+  /** The owner's login when a parent edits; omitted when the player edits their own. */
+  ownerUserId?: string;
 }
 
-export function HighlightsManager({ highlights, isPro }: Props): JSX.Element {
+export function HighlightsManager({ highlights, isPro, ownerUserId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [isAdding, startAdd] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function HighlightsManager({ highlights, isPro }: Props): JSX.Element {
 
   async function handleDelete(id: string) {
     setDeletingId(id);
-    const result = await deleteHighlightAction(id);
+    const result = await deleteHighlightAction(id, ownerUserId);
     if ('error' in result) setError(result.error);
     setDeletingId(null);
   }
@@ -73,6 +75,7 @@ export function HighlightsManager({ highlights, isPro }: Props): JSX.Element {
 
       {isPro && (
         <form id="highlight-form" action={handleAdd} className="space-y-3 pt-4 border-t border-gray-100">
+          {ownerUserId && <input type="hidden" name="ownerUserId" value={ownerUserId} />}
           <div className="grid grid-cols-[1fr,8rem] gap-3">
             <input
               name="title"

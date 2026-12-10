@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { z } from 'zod';
 import { createServerClient } from '@/lib/supabase/server';
 import { HANDLE_REGEX, type VideoProvider } from '@baseball/shared';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@baseball/database';
 import { getPlayerPro, PLAYER_MEDIA_BUCKET } from '@/lib/player-pro';
 import { createRecruitingProfile } from '@/lib/player-profile-create';
+import { canEditRecruitingProfile } from '@/lib/player-profile-access';
 
 const ALLOWED_IMAGE_EXTENSIONS: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -47,6 +49,43 @@ async function requireUser(): Promise<{ error: string } | UserCtx> {
   if (!serviceKey) return { error: 'Server is not configured.' };
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey);
   return { user, db };
+}
+
+const CANNOT_EDIT = "You can't edit this profile.";
+const ownerUserIdSchema = z.string().uuid();
+
+/** The signed-in editor (`actorUserId`) and the login whose profile they edit (`ownerUserId`). */
+type EditorCtx = { actorUserId: string; ownerUserId: string; db: DbClient };
+
+/**
+ * The signed-in user and whose recruiting profile they act on: `requestedOwner` (the form's `ownerUserId`
+ * or an action's argument) when given, else their own. Only the owner or a linked parent passes
+ * (`canEditRecruitingProfile`); anyone else gets CANNOT_EDIT before any write or storage call.
+ */
+async function requireEditor(requestedOwner: unknown): Promise<{ error: string } | EditorCtx> {
+  const ctx = await requireUser();
+  if ('error' in ctx) return ctx;
+  const { user, db } = ctx;
+
+  // Lower-cased so the storage folder is always the id as Postgres prints it.
+  const requested = typeof requestedOwner === 'string' ? requestedOwner.trim().toLowerCase() : '';
+  const ownerUserId = requested === '' ? user.id : requested;
+  if (!ownerUserIdSchema.safeParse(ownerUserId).success) return { error: CANNOT_EDIT };
+
+  try {
+    if (!(await canEditRecruitingProfile(db, user.id, ownerUserId))) return { error: CANNOT_EDIT };
+  } catch (err) {
+    console.error(`[players/me] profile access check failed actor=${user.id} owner=${ownerUserId}:`, err);
+    return { error: 'Could not check your access. Please try again.' };
+  }
+  return { actorUserId: user.id, ownerUserId, db };
+}
+
+/** The owner's editor (theirs or a parent's) and the public page. */
+function revalidateProfilePages(): void {
+  revalidatePath('/players/me');
+  revalidatePath('/players/profile/[userId]', 'page');
+  revalidatePath('/p/[handle]', 'page');
 }
 
 function parseNullableInt(raw: FormDataEntryValue | null): number | null | undefined {
@@ -85,9 +124,24 @@ function parseStringList(raw: FormDataEntryValue | null): string[] | undefined {
 // ---------------------------------------------------------------------------
 
 export async function updateProfileAction(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireUser();
+  const ctx = await requireEditor(formData.get('ownerUserId'));
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { actorUserId, ownerUserId, db } = ctx;
+
+  // An update can create the row (upsertProfile), which skips the Player Pro check, so a parent
+  // creates a child's profile only through createPlayerProfileAction. The owner keeps that path.
+  if (actorUserId !== ownerUserId) {
+    const { data: existing, error: readError } = await db
+      .from('player_profiles')
+      .select('user_id')
+      .eq('user_id', ownerUserId)
+      .maybeSingle();
+    if (readError) {
+      console.error(`[players/me] profile read failed actor=${actorUserId} owner=${ownerUserId}:`, readError.message);
+      return { error: 'Failed to update profile.' };
+    }
+    if (!existing) return { error: 'Create the profile first.' };
+  }
 
   const handleRaw = formData.get('handle');
   const handle =
@@ -109,26 +163,26 @@ export async function updateProfileAction(formData: FormData): Promise<ActionRes
     popTimeSeconds: parseNullableFloat(formData.get('popTimeSeconds')),
     targetMajors: parseStringList(formData.get('targetMajors')),
     achievements: parseStringList(formData.get('achievements')),
+    updatedBy: actorUserId,
   };
 
   if (handle) {
     if (!HANDLE_REGEX.test(handle)) {
       return { error: 'Handle must be 3–32 characters using lowercase letters, numbers, hyphen, or underscore.' };
     }
-    const available = await isHandleAvailable(db, handle, user.id);
+    const available = await isHandleAvailable(db, handle, ownerUserId);
     if (!available) return { error: 'That handle is already taken.' };
     update.handle = handle;
   }
 
   try {
-    await upsertProfile(db, user.id, update);
+    await upsertProfile(db, ownerUserId, update);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to update profile.';
     return { error: message };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
@@ -137,11 +191,11 @@ export async function updateProfileAction(formData: FormData): Promise<ActionRes
 // ---------------------------------------------------------------------------
 
 export async function uploadProfilePhotoAction(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireUser();
+  const ctx = await requireEditor(formData.get('ownerUserId'));
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { actorUserId, ownerUserId, db } = ctx;
 
-  const { isPro } = await getPlayerPro(user.id);
+  const { isPro } = await getPlayerPro(ownerUserId);
   if (!isPro) return { error: 'Photo uploads require a Pro subscription.' };
 
   const file = formData.get('photo') as File | null;
@@ -152,7 +206,7 @@ export async function uploadProfilePhotoAction(formData: FormData): Promise<Acti
   if (!meta) {
     return { error: 'Only JPG, PNG, GIF, or WebP images are allowed.' };
   }
-  const storagePath = `${user.id}/profile.${meta.ext}`;
+  const storagePath = `${ownerUserId}/profile.${meta.ext}`;
 
   const { error: uploadErr } = await db.storage
     .from(PLAYER_MEDIA_BUCKET)
@@ -163,14 +217,13 @@ export async function uploadProfilePhotoAction(formData: FormData): Promise<Acti
   const cacheBusted = `${publicUrl}?v=${Date.now()}`;
 
   try {
-    await upsertProfile(db, user.id, { profilePhotoUrl: cacheBusted });
+    await upsertProfile(db, ownerUserId, { profilePhotoUrl: cacheBusted, updatedBy: actorUserId });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to save photo.';
     return { error: message };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
@@ -180,26 +233,26 @@ export async function uploadProfilePhotoAction(formData: FormData): Promise<Acti
 
 export async function togglePublicAction(
   makePublic: boolean,
+  ownerUserId?: string,
 ): Promise<ActionResult> {
-  const ctx = await requireUser();
+  const ctx = await requireEditor(ownerUserId);
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { actorUserId, db } = ctx;
 
   if (makePublic) {
-    const { isPro } = await getPlayerPro(user.id);
+    const { isPro } = await getPlayerPro(ctx.ownerUserId);
     if (!isPro) return { error: 'Publishing publicly requires a Pro subscription.' };
   }
 
   try {
     // /p/[handle] gates on visibility; toRow keeps is_public in step with it.
-    await upsertProfile(db, user.id, { visibility: makePublic ? 'public' : 'private' });
+    await upsertProfile(db, ctx.ownerUserId, { visibility: makePublic ? 'public' : 'private', updatedBy: actorUserId });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to update visibility.';
     return { error: message };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
@@ -210,11 +263,11 @@ export async function togglePublicAction(
 const VALID_PROVIDERS: VideoProvider[] = ['youtube', 'hudl', 'vimeo', 'other'];
 
 export async function addHighlightAction(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireUser();
+  const ctx = await requireEditor(formData.get('ownerUserId'));
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { ownerUserId, db } = ctx;
 
-  const { isPro } = await getPlayerPro(user.id);
+  const { isPro } = await getPlayerPro(ownerUserId);
   if (!isPro) return { error: 'Highlights require a Pro subscription.' };
 
   const title = String(formData.get('title') ?? '').trim();
@@ -248,29 +301,28 @@ export async function addHighlightAction(formData: FormData): Promise<ActionResu
   }
 
   try {
-    await addHighlight(db, user.id, { title, url, provider });
+    await addHighlight(db, ownerUserId, { title, url, provider });
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Failed to add highlight.' };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
-export async function deleteHighlightAction(id: string): Promise<ActionResult> {
-  const ctx = await requireUser();
+export async function deleteHighlightAction(id: string, ownerUserId?: string): Promise<ActionResult> {
+  const ctx = await requireEditor(ownerUserId);
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { db } = ctx;
 
   try {
-    await deleteHighlight(db, user.id, id);
+    // Scoped to the owner's rows, so an id of another user's highlight deletes nothing.
+    await deleteHighlight(db, ctx.ownerUserId, id);
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Failed to delete highlight.' };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
@@ -279,11 +331,11 @@ export async function deleteHighlightAction(id: string): Promise<ActionResult> {
 // ---------------------------------------------------------------------------
 
 export async function uploadGalleryPhotoAction(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireUser();
+  const ctx = await requireEditor(formData.get('ownerUserId'));
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { ownerUserId, db } = ctx;
 
-  const { isPro } = await getPlayerPro(user.id);
+  const { isPro } = await getPlayerPro(ownerUserId);
   if (!isPro) return { error: 'Gallery uploads require a Pro subscription.' };
 
   const file = formData.get('photo') as File | null;
@@ -296,7 +348,7 @@ export async function uploadGalleryPhotoAction(formData: FormData): Promise<Acti
   if (!meta) {
     return { error: 'Only JPG, PNG, GIF, or WebP images are allowed.' };
   }
-  const storagePath = `${user.id}/gallery/${Date.now()}.${meta.ext}`;
+  const storagePath = `${ownerUserId}/gallery/${Date.now()}.${meta.ext}`;
 
   const { error: uploadErr } = await db.storage
     .from(PLAYER_MEDIA_BUCKET)
@@ -304,27 +356,27 @@ export async function uploadGalleryPhotoAction(formData: FormData): Promise<Acti
   if (uploadErr) return { error: `Upload failed: ${uploadErr.message}` };
 
   try {
-    await addPhoto(db, user.id, { storagePath, caption });
+    await addPhoto(db, ownerUserId, { storagePath, caption });
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Failed to save photo.' };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
-export async function deleteGalleryPhotoAction(id: string): Promise<ActionResult> {
-  const ctx = await requireUser();
+export async function deleteGalleryPhotoAction(id: string, ownerUserId?: string): Promise<ActionResult> {
+  const ctx = await requireEditor(ownerUserId);
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { db } = ctx;
 
-  // Look up storage path so we can remove the object too
+  // Look up storage path so we can remove the object too. Scoped to the
+  // owner's rows, so an id of another user's photo removes nothing.
   const { data: row } = await db
     .from('player_profile_photos')
     .select('storage_path')
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq('user_id', ctx.ownerUserId)
     .maybeSingle();
 
   if (row?.storage_path) {
@@ -339,13 +391,12 @@ export async function deleteGalleryPhotoAction(id: string): Promise<ActionResult
   }
 
   try {
-    await deletePhoto(db, user.id, id);
+    await deletePhoto(db, ctx.ownerUserId, id);
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Failed to delete photo.' };
   }
 
-  revalidatePath('/players/me');
-  revalidatePath('/p/[handle]', 'page');
+  revalidateProfilePages();
   return { ok: true };
 }
 
@@ -355,12 +406,15 @@ export async function deleteGalleryPhotoAction(id: string): Promise<ActionResult
 // ---------------------------------------------------------------------------
 
 export async function createPlayerProfileAction(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireUser();
+  const ctx = await requireEditor(formData.get('ownerUserId'));
   if ('error' in ctx) return ctx;
-  const { user, db } = ctx;
+  const { actorUserId, ownerUserId, db } = ctx;
 
-  const { isPro } = await getPlayerPro(user.id);
-  const result = await createRecruitingProfile(db, user.id, String(formData.get('handle') ?? ''), isPro);
-  if ('ok' in result) revalidatePath('/players/me');
+  const { isPro } = await getPlayerPro(ownerUserId);
+  const result = await createRecruitingProfile(db, ownerUserId, String(formData.get('handle') ?? ''), isPro, actorUserId);
+  if ('ok' in result) {
+    revalidatePath('/players/me');
+    revalidatePath('/players/profile/[userId]', 'page');
+  }
   return result;
 }

@@ -37,7 +37,14 @@ describe('createRecruitingProfile', () => {
       handle: 'jakesmith',
       visibility: 'private',
       is_public: false,
+      updated_by: USER,
     });
+  });
+
+  it('should record a parent creating the profile as its editor', async () => {
+    const { db, calls } = fakeDb();
+    expect(await createRecruitingProfile(db, USER, 'jake', true, 'parent-1')).toEqual({ ok: true });
+    expect(calls.find((call) => call.op === 'insert')?.payload).toMatchObject({ user_id: USER, updated_by: 'parent-1' });
   });
 
   it('should report a failed insert without the database message', async () => {

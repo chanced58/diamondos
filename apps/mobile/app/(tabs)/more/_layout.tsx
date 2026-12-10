@@ -15,9 +15,12 @@ export default function MoreLayout() {
       <Stack.Screen name="roster/new" options={{ title: 'Add player' }} />
       <Stack.Screen name="roster/[playerId]/index" options={{ title: 'Player' }} />
       <Stack.Screen name="roster/[playerId]/edit" options={{ title: 'Edit player' }} />
+      <Stack.Screen name="roster/[playerId]/goals" options={{ title: 'Goals & notes' }} />
       <Stack.Screen name="roster/[playerId]/availability" options={{ title: 'Availability' }} />
       <Stack.Screen name="roster/[playerId]/documents/index" options={{ title: 'Documents' }} />
       <Stack.Screen name="roster/[playerId]/documents/new" options={{ title: 'Upload document' }} />
+      <Stack.Screen name="goals/index" options={{ title: 'Goals' }} />
+      <Stack.Screen name="goals/[teamId]/[playerId]" options={{ title: 'Goals & notes' }} />
       <Stack.Screen name="members/index" options={{ title: 'Team members' }} />
       <Stack.Screen name="members/[memberId]" options={{ title: 'Member' }} />
       <Stack.Screen name="members/invite-staff" options={{ title: 'Invite staff' }} />

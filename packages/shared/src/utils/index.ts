@@ -51,3 +51,4 @@ export * from './league-schedule';
 export * from './roster-entry';
 export * from './subscription-plan';
 export * from './league-promotions';
+export * from './goal-progress';

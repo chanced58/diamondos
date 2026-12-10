@@ -10,12 +10,15 @@ const HANDLE_RULE = 'Handle must be 3–32 characters using lowercase letters, n
  * A Player Pro user without a recruiting profile (a rostered player covered by
  * their team's, league's or organization's plan) creates one: private, with the
  * handle they chose. Self-signup players get theirs from /auth/callback.
+ * `actorUserId` is who creates it (the player, or a linked parent), stored as
+ * `updated_by`; the caller has already authorized them.
  */
 export async function createRecruitingProfile(
   db: SupabaseClient,
   userId: string,
   rawHandle: string,
   isPro: boolean,
+  actorUserId: string = userId,
 ): Promise<CreateProfileResult> {
   if (!isPro) return { error: 'Creating a recruiting profile requires Player Pro.' };
 
@@ -35,7 +38,7 @@ export async function createRecruitingProfile(
 
   const { error } = await db
     .from('player_profiles')
-    .insert({ user_id: userId, handle, visibility: 'private', is_public: false });
+    .insert({ user_id: userId, handle, visibility: 'private', is_public: false, updated_by: actorUserId });
   if (!error) return { ok: true };
   // player_profiles_handle_unique is on lower(handle), so any case collides.
   if (error.code === '23505') return { error: 'That handle is already taken.' };
