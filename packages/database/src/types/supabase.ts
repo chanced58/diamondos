@@ -4219,6 +4219,7 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
+          deleted_at: string | null
           details: string | null
           id: string
           sort_order: number
@@ -4231,6 +4232,7 @@ export type Database = {
         Insert: {
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
           details?: string | null
           id?: string
           sort_order?: number
@@ -4243,6 +4245,7 @@ export type Database = {
         Update: {
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
           details?: string | null
           id?: string
           sort_order?: number
@@ -4353,6 +4356,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           created_by_role: string
+          deleted_at: string | null
           details: string | null
           id: string
           metric: string | null
@@ -4370,6 +4374,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           created_by_role: string
+          deleted_at?: string | null
           details?: string | null
           id?: string
           metric?: string | null
@@ -4387,6 +4392,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           created_by_role?: string
+          deleted_at?: string | null
           details?: string | null
           id?: string
           metric?: string | null

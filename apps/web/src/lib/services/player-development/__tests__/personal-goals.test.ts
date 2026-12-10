@@ -2,11 +2,13 @@ import {
   createPersonalGoal,
   deletePersonalGoal,
   listPersonalGoals,
+  restorePersonalGoal,
   setPersonalGoalsHidden,
   updatePersonalGoal,
 } from '../personal-goals';
 import { STALE_EDIT_MESSAGE } from '../messages';
-import { fakeDb, type FakeResult, type FakeResultFor } from '../../__tests__/fake-db';
+import { GOAL_UNDO_WINDOW_MS } from '@baseball/shared';
+import { fakeDb, type FakeCall, type FakeResult, type FakeResultFor } from '../../__tests__/fake-db';
 
 const mockCanAct = jest.fn();
 jest.mock('../authorize', () => ({
@@ -221,12 +223,45 @@ describe('updatePersonalGoal', () => {
 });
 
 describe('deletePersonalGoal', () => {
-  it('lets the player delete a goal of their login', async () => {
+  const goalCalls = (calls: FakeCall[], op: FakeCall['op']) =>
+    calls.filter((c) => c.table === 'player_personal_goals' && c.op === op);
+
+  it('lets the player delete a goal of their login, soft-deleting it so its notes stay linked', async () => {
     asPlayer();
+    const before = Date.now();
     const { db, calls } = setup({ 'player_personal_goals.select': { data: goalRow() } });
     const result = await deletePersonalGoal(db, LOGIN, { playerUserId: LOGIN, goalId: GOAL });
     expect(result).toEqual({ ok: true, data: { goalId: GOAL } });
-    expect(calls.find((c) => c.op === 'delete')?.filters).toMatchObject({ id: GOAL, user_id: LOGIN });
+    const [softDelete] = goalCalls(calls, 'update');
+    expect(softDelete.filters).toEqual({ id: GOAL, user_id: LOGIN, 'deleted_at is': null });
+    expect(Date.parse((softDelete.payload as { deleted_at: string }).deleted_at)).toBeGreaterThanOrEqual(before);
+    expect(goalCalls(calls, 'delete').some((c) => c.filters.id === GOAL)).toBe(false);
+  });
+
+  it('purges the login’s goals deleted longer ago than the undo window', async () => {
+    asPlayer();
+    const before = Date.now();
+    const { db, calls } = setup({ 'player_personal_goals.select': { data: goalRow() } });
+    await deletePersonalGoal(db, LOGIN, { playerUserId: LOGIN, goalId: GOAL });
+    const [purge] = goalCalls(calls, 'delete');
+    const { 'deleted_at<': cutoff, ...scope } = purge.filters;
+    expect(scope).toEqual({ user_id: LOGIN });
+    expect(Date.parse(cutoff as string)).toBeGreaterThanOrEqual(before - GOAL_UNDO_WINDOW_MS);
+    expect(Date.parse(cutoff as string)).toBeLessThanOrEqual(Date.now() - GOAL_UNDO_WINDOW_MS);
+  });
+
+  it('still answers ok when the purge fails, and reports it', async () => {
+    asPlayer();
+    const { db } = setup({
+      'player_personal_goals.select': { data: goalRow() },
+      'player_personal_goals.delete': { error: { message: 'boom' } },
+    });
+    expect(await deletePersonalGoal(db, LOGIN, { playerUserId: LOGIN, goalId: GOAL })).toEqual({ ok: true, data: { goalId: GOAL } });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'player-development.write',
+      expect.anything(),
+      expect.objectContaining({ details: expect.objectContaining({ step: 'purge' }) }),
+    );
   });
 
   it('refuses a removed parent', async () => {
@@ -234,14 +269,91 @@ describe('deletePersonalGoal', () => {
     const { db, calls } = setup({ 'player_personal_goals.select': { data: goalRow() } });
     const result = await deletePersonalGoal(db, ACTOR, { playerUserId: LOGIN, goalId: GOAL });
     expect(result).toMatchObject({ ok: false, code: 'forbidden' });
-    expect(calls.some((c) => c.op === 'delete')).toBe(false);
+    expect(calls.some((c) => c.op === 'delete' || c.op === 'update')).toBe(false);
   });
 
-  it('answers not_found for a missing goal', async () => {
+  it('answers not_found for a missing or already deleted goal', async () => {
     asParent();
-    const { db } = setup({ 'player_personal_goals.select': { data: null } });
+    const { db, calls } = setup({ 'player_personal_goals.select': { data: null } });
     const result = await deletePersonalGoal(db, ACTOR, { playerUserId: LOGIN, goalId: GOAL });
     expect(result).toMatchObject({ ok: false, code: 'not_found' });
+    expect(goalCalls(calls, 'select')[0].filters).toMatchObject({ id: GOAL, user_id: LOGIN, 'deleted_at is': null });
+  });
+});
+
+describe('restorePersonalGoal', () => {
+  const restoreInput = { playerUserId: LOGIN, goalId: GOAL };
+  const lookupOr = (live: unknown[]) => (call: FakeCall) => ({ data: call.filters.id ? goalRow() : live });
+
+  it('lets a parent restore a goal deleted within the window, keeping its id', async () => {
+    asParent();
+    const before = Date.now();
+    const { db, calls } = setup({ 'player_personal_goals.select': lookupOr([]) });
+    expect(await restorePersonalGoal(db, ACTOR, restoreInput)).toEqual({ ok: true, data: { goalId: GOAL } });
+
+    const lookup = calls.find((c) => c.op === 'select' && c.filters.id === GOAL);
+    expect(lookup?.filters).toMatchObject({ id: GOAL, user_id: LOGIN });
+    expect(Date.parse(lookup?.filters['deleted_at>='] as string)).toBeGreaterThanOrEqual(before - GOAL_UNDO_WINDOW_MS);
+    const restore = calls.find((c) => c.op === 'update');
+    expect(restore?.payload).toEqual({ deleted_at: null });
+    expect(restore?.filters).toMatchObject({ id: GOAL, user_id: LOGIN });
+    expect(Date.parse(restore?.filters['deleted_at>='] as string)).toBeGreaterThanOrEqual(before - GOAL_UNDO_WINDOW_MS);
+    expect(calls.some((c) => c.op === 'insert' || c.op === 'delete')).toBe(false);
+  });
+
+  it('refuses a removed parent', async () => {
+    asOutsider();
+    const { db, calls } = setup({ 'player_personal_goals.select': lookupOr([]) });
+    expect(await restorePersonalGoal(db, ACTOR, restoreInput)).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(calls.some((c) => c.op === 'update')).toBe(false);
+  });
+
+  it('answers not_found for a goal deleted too long ago, or never deleted', async () => {
+    asPlayer();
+    const { db, calls } = setup({ 'player_personal_goals.select': { data: null } });
+    expect(await restorePersonalGoal(db, LOGIN, restoreInput)).toMatchObject({ ok: false, code: 'not_found' });
+    expect(calls.some((c) => c.op === 'update')).toBe(false);
+  });
+
+  it('answers not_found when the goal was purged between the lookup and the restore', async () => {
+    asPlayer();
+    const { db } = setup({ 'player_personal_goals.select': lookupOr([]), 'player_personal_goals.update': { data: null } });
+    expect(await restorePersonalGoal(db, LOGIN, restoreInput)).toMatchObject({ ok: false, code: 'not_found' });
+  });
+
+  it('refuses a restore that would make a 31st goal', async () => {
+    asPlayer();
+    const live = Array.from({ length: 30 }, (_, i) => ({ id: `g${i}` }));
+    const { db, calls } = setup({ 'player_personal_goals.select': lookupOr(live) });
+    expect(await restorePersonalGoal(db, LOGIN, restoreInput)).toMatchObject({ ok: false, code: 'conflict' });
+    expect(calls.find((c) => c.op === 'select' && !c.filters.id)?.filters).toEqual({ user_id: LOGIN, 'deleted_at is': null });
+    expect(calls.some((c) => c.op === 'update')).toBe(false);
+  });
+});
+
+describe('soft-deleted personal goals', () => {
+  it('are not listed', async () => {
+    asPlayer();
+    const { db, calls } = setup();
+    await listPersonalGoals(db, LOGIN, { playerUserId: LOGIN });
+    expect(calls.find((c) => c.table === 'player_personal_goals')?.filters).toEqual({ user_id: LOGIN, 'deleted_at is': null });
+  });
+
+  it('are left out of the 30-goal count', async () => {
+    asPlayer();
+    const { db, calls } = setup();
+    await createPersonalGoal(db, LOGIN, createInput);
+    expect(calls.find((c) => c.table === 'player_personal_goals' && c.op === 'select')?.filters).toEqual({
+      user_id: LOGIN,
+      'deleted_at is': null,
+    });
+  });
+
+  it('can not be edited: the lookup skips them, so the update answers not_found', async () => {
+    asPlayer();
+    const { db, calls } = setup({ 'player_personal_goals.select': { data: null } });
+    expect(await updatePersonalGoal(db, LOGIN, { ...updateInput, title: 'x' })).toMatchObject({ ok: false, code: 'not_found' });
+    expect(calls[0].filters).toMatchObject({ 'deleted_at is': null });
   });
 });
 

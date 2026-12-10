@@ -7,6 +7,7 @@ import { formatDate, type GoalStatus, type PersonalGoal, type PlayerDevelopment 
 import {
   createPersonalGoalAction,
   deletePersonalGoalAction,
+  restorePersonalGoalAction,
   setPersonalGoalsHiddenAction,
   updatePersonalGoalAction,
 } from '@/app/(app)/teams/[teamId]/roster/[playerId]/development-actions';
@@ -120,7 +121,8 @@ export function PersonalGoalsCard({ firstName, playerUserId, scope, data, teams,
     }
     offerUndo({
       label: `Deleted “${goal.title}”.`,
-      restore: () => run(() => create({ title: goal.title, details: goal.details, category: 'other', metric: null, targetValue: null, targetDate: goal.targetDate })),
+      // Brings back the deleted goal itself: same id and status, its notes still on it.
+      restore: () => run(() => attempt(() => restorePersonalGoalAction({ ...scopeIds, playerUserId, goalId: goal.id }))),
     });
   }
 

@@ -80,6 +80,8 @@ export const updateSeasonGoalSchema = z
   );
 
 export const deleteSeasonGoalSchema = z.object({ teamId: uuid, playerId: uuid, goalId: uuid });
+/** Undo of a season goal deleted within `GOAL_UNDO_WINDOW_MS`. */
+export const restoreSeasonGoalSchema = deleteSeasonGoalSchema;
 
 export const moveSeasonGoalSchema = z.object({
   teamId: uuid,
@@ -108,6 +110,8 @@ export const updatePersonalGoalSchema = z.object({
 });
 
 export const deletePersonalGoalSchema = z.object({ playerUserId: uuid, goalId: uuid });
+/** Undo of a personal goal deleted within `GOAL_UNDO_WINDOW_MS`. */
+export const restorePersonalGoalSchema = deletePersonalGoalSchema;
 
 export const setPersonalGoalsHiddenSchema = z.object({
   playerUserId: uuid,

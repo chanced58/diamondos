@@ -129,7 +129,8 @@ async function loadSeasonGoals(
     .select('id, title, details, category, metric, target_value, status, created_by, created_by_role, sort_order, created_at, updated_at')
     .eq('team_id', scope.teamId)
     .eq('player_id', scope.playerId)
-    .eq('season_id', scope.seasonId);
+    .eq('season_id', scope.seasonId)
+    .is('deleted_at', null);
   for (const column of GOAL_ORDER_COLUMNS) query = query.order(column, { ascending: true });
   const { data, error } = await query;
   const rows = check((data ?? []) as SeasonGoalRow[], error, 'season goal lookup') ?? [];
@@ -175,7 +176,7 @@ async function loadPersonalGoals(
   const hidden = access.personalGoalsHidden;
   if (hidden && !access.isPlayer) return { state: 'hidden', goals: [], canAdd: false, canHide: false, hidden: true };
 
-  let query = db.from('player_personal_goals').select('id, title, details, target_date, status, sort_order, created_at, updated_at').eq('user_id', access.playerUserId);
+  let query = db.from('player_personal_goals').select('id, title, details, target_date, status, sort_order, created_at, updated_at').eq('user_id', access.playerUserId).is('deleted_at', null);
   for (const column of GOAL_ORDER_COLUMNS) query = query.order(column, { ascending: true });
   const { data, error } = await query;
   const rows = check((data ?? []) as PersonalGoalRow[], error, 'personal goal lookup') ?? [];

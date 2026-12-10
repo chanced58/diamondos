@@ -14,6 +14,7 @@ import {
   createSeasonGoalAction,
   deleteSeasonGoalAction,
   moveSeasonGoalAction,
+  restoreSeasonGoalAction,
   updateSeasonGoalAction,
 } from '@/app/(app)/teams/[teamId]/roster/[playerId]/development-actions';
 import { GoalForm, type GoalFormValues } from './GoalForm';
@@ -112,8 +113,8 @@ export function SeasonGoalsCard({ teamId, playerId, seasonId, goals, canAdd, isC
   }
 
   async function remove(goal: SeasonGoal) {
-    // Undo re-creates the goal as whoever clicks it, so it's offered only when that keeps who set it:
-    // a coach on a coach's goal, the player on their own. A coach deleting the player's goal confirms instead.
+    // Undo restores the deleted goal itself (same id, status and author, its notes still on it). It's offered
+    // to a coach on a coach's goal and the player on their own; a coach deleting the player's goal confirms instead.
     const undoable = goal.createdByRole === (isCoach ? 'coach' : 'player');
     if (!undoable && !window.confirm(`Delete “${goal.title}”? This can’t be undone.`)) return;
     const message = await run(() => attempt(() => deleteSeasonGoalAction({ teamId, playerId, goalId: goal.id })));
@@ -124,13 +125,7 @@ export function SeasonGoalsCard({ teamId, playerId, seasonId, goals, canAdd, isC
     if (!undoable) return;
     offerUndo({
       label: `Deleted “${goal.title}”.`,
-      restore: () =>
-        run(() =>
-          create({
-            title: goal.title, details: goal.details, category: goal.category, metric: goal.metric,
-            targetValue: goal.targetValue, targetDate: null,
-          }),
-        ),
+      restore: () => run(() => attempt(() => restoreSeasonGoalAction({ teamId, playerId, goalId: goal.id }))),
     });
   }
 

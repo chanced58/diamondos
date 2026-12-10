@@ -235,6 +235,13 @@ describe('loadPlayerDevelopment', () => {
     expect(calls.find((c) => c.table === 'player_personal_goals')!.orders).toEqual(['sort_order', 'created_at', 'id']);
   });
 
+  it('leaves out soft-deleted season and personal goals', async () => {
+    const { db, calls } = setup();
+    await okData(db);
+    expect(calls.find((c) => c.table === 'player_season_goals')!.filters).toMatchObject({ 'deleted_at is': null });
+    expect(calls.find((c) => c.table === 'player_personal_goals')!.filters).toMatchObject({ 'deleted_at is': null });
+  });
+
   it('sets the add rights from the actor', async () => {
     const cases: Array<[Record<string, unknown>, boolean, boolean]> = [
       [{ isCoach: true }, true, true],

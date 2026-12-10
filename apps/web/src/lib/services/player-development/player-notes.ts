@@ -139,7 +139,7 @@ function authorRoleFor(access: DevelopmentAccess): 'coach' | 'player' | 'parent'
   return null;
 }
 
-/** True when the goal exists for this player: a season goal on this team and player, a personal goal of their login. */
+/** True when the goal exists, not deleted, for this player: a season goal on this team and player, a personal goal of their login. */
 async function goalBelongsToPlayer(
   db: SupabaseClient,
   access: DevelopmentAccess,
@@ -153,6 +153,7 @@ async function goalBelongsToPlayer(
       .eq('id', goal.seasonGoalId)
       .eq('team_id', scope.teamId)
       .eq('player_id', scope.playerId)
+      .is('deleted_at', null)
       .maybeSingle();
     if (error) return { ok: false, error, step: 'season goal lookup' };
     return { ok: true, valid: Boolean(data) };
@@ -164,6 +165,7 @@ async function goalBelongsToPlayer(
       .select('id')
       .eq('id', goal.personalGoalId)
       .eq('user_id', access.playerUserId)
+      .is('deleted_at', null)
       .maybeSingle();
     if (error) return { ok: false, error, step: 'personal goal lookup' };
     return { ok: true, valid: Boolean(data) };

@@ -1,20 +1,32 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { PlayerNote, SeasonGoal } from '@baseball/shared';
+import type { PersonalGoal, PlayerDevelopment, PlayerNote, SeasonGoal } from '@baseball/shared';
 import { NotesThread } from '../NotesThread';
+import { PersonalGoalsCard } from '../PersonalGoalsCard';
 import { SeasonGoalsCard } from '../SeasonGoalsCard';
 
 const mockDeleteNote = jest.fn();
 const mockDeleteGoal = jest.fn();
+const mockRestoreGoal = jest.fn();
+const mockCreateGoal = jest.fn();
+const mockDeletePersonalGoal = jest.fn();
+const mockRestorePersonalGoal = jest.fn();
+const mockCreatePersonalGoal = jest.fn();
 jest.mock('@/app/(app)/teams/[teamId]/roster/[playerId]/development-actions', () => ({
   createNoteAction: jest.fn(),
   updateNoteAction: jest.fn(),
   listNotesAction: jest.fn(),
   deleteNoteAction: (...args: unknown[]) => mockDeleteNote(...args),
-  createSeasonGoalAction: jest.fn(),
+  createSeasonGoalAction: (...args: unknown[]) => mockCreateGoal(...args),
   updateSeasonGoalAction: jest.fn(),
   moveSeasonGoalAction: jest.fn(),
   deleteSeasonGoalAction: (...args: unknown[]) => mockDeleteGoal(...args),
+  restoreSeasonGoalAction: (...args: unknown[]) => mockRestoreGoal(...args),
+  createPersonalGoalAction: (...args: unknown[]) => mockCreatePersonalGoal(...args),
+  updatePersonalGoalAction: jest.fn(),
+  deletePersonalGoalAction: (...args: unknown[]) => mockDeletePersonalGoal(...args),
+  restorePersonalGoalAction: (...args: unknown[]) => mockRestorePersonalGoal(...args),
+  setPersonalGoalsHiddenAction: jest.fn(),
 }));
 
 const TEAM_ID = '11111111-1111-4111-8111-111111111111';
@@ -58,6 +70,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockDeleteNote.mockResolvedValue({ ok: true, data: { noteId: 'n' } });
   mockDeleteGoal.mockResolvedValue({ ok: true, data: {} });
+  mockRestoreGoal.mockResolvedValue({ ok: true, data: {} });
+  mockDeletePersonalGoal.mockResolvedValue({ ok: true, data: {} });
+  mockRestorePersonalGoal.mockResolvedValue({ ok: true, data: {} });
   confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -116,5 +131,56 @@ describe('deleting a season goal', () => {
     showGoal(goal({ createdByRole: 'player' }), true);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(mockDeleteGoal).not.toHaveBeenCalled();
+  });
+});
+
+describe('undoing a goal delete', () => {
+  const PLAYER_USER_ID = '44444444-4444-4444-8444-444444444444';
+  const personalGoal = (overrides: Partial<PersonalGoal> = {}): PersonalGoal => ({
+    id: '77777777-7777-4777-8777-777777777777', title: 'Run a 6.8 sixty', details: null, targetDate: null,
+    status: 'achieved', updatedAt: '2026-12-01T10:00:00.000Z', canEdit: true, ...overrides,
+  });
+  const personalData = (goals: PersonalGoal[]): PlayerDevelopment['personalGoals'] => ({
+    state: 'shown', goals, canAdd: true, canHide: true, hidden: false,
+  });
+
+  it('should restore the season goal itself, keeping its id, rather than create a new one', async () => {
+    const deleted = goal({ status: 'achieved' });
+    showGoal(deleted, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() =>
+      expect(mockRestoreGoal).toHaveBeenCalledWith({ teamId: TEAM_ID, playerId: PLAYER_ID, goalId: deleted.id }),
+    );
+    expect(mockCreateGoal).not.toHaveBeenCalled();
+  });
+
+  it('should restore the personal goal itself, keeping its id, rather than create a new one', async () => {
+    const deleted = personalGoal();
+    render(
+      <PersonalGoalsCard
+        firstName="Sam" playerUserId={PLAYER_USER_ID} scope={{ teamId: TEAM_ID, playerId: PLAYER_ID }}
+        data={personalData([deleted])} onChanged={jest.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() =>
+      expect(mockRestorePersonalGoal).toHaveBeenCalledWith({
+        teamId: TEAM_ID, playerId: PLAYER_ID, playerUserId: PLAYER_USER_ID, goalId: deleted.id,
+      }),
+    );
+    expect(mockCreatePersonalGoal).not.toHaveBeenCalled();
+  });
+
+  it('should show why when the goal can no longer be restored', async () => {
+    mockRestoreGoal.mockResolvedValue({ ok: false, code: 'not_found', error: 'This goal can no longer be restored.' });
+    showGoal(goal(), true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    expect(await screen.findByText('This goal can no longer be restored.')).toBeTruthy();
   });
 });

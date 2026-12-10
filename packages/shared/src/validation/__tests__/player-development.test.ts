@@ -1,4 +1,12 @@
-import { createNoteSchema, createPersonalGoalSchema, createSeasonGoalSchema, updatePersonalGoalSchema } from '../player-development';
+import {
+  createNoteSchema,
+  createPersonalGoalSchema,
+  createSeasonGoalSchema,
+  restorePersonalGoalSchema,
+  restoreSeasonGoalSchema,
+  updatePersonalGoalSchema,
+} from '../player-development';
+import { GOAL_UNDO_WINDOW_MS } from '../../constants/player-goals';
 
 const ids = {
   teamId: '11111111-1111-4111-8111-111111111111',
@@ -64,5 +72,22 @@ describe('personal goal target dates', () => {
   it.each(['2028-02-29', '2026-12-31'])('should accept the real date %s', (targetDate) => {
     expect(createPersonalGoalSchema.safeParse({ ...base, targetDate }).success).toBe(true);
     expect(updatePersonalGoalSchema.safeParse({ ...update, targetDate }).success).toBe(true);
+  });
+});
+
+describe('restoring a deleted goal', () => {
+  it('should take a season goal by team, player and goal', () => {
+    expect(restoreSeasonGoalSchema.safeParse({ ...ids, goalId }).success).toBe(true);
+    expect(restoreSeasonGoalSchema.safeParse({ ...ids }).success).toBe(false);
+    expect(restoreSeasonGoalSchema.safeParse({ ...ids, goalId: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  it('should take a personal goal by login and goal', () => {
+    expect(restorePersonalGoalSchema.safeParse({ playerUserId: ids.playerId, goalId }).success).toBe(true);
+    expect(restorePersonalGoalSchema.safeParse({ goalId }).success).toBe(false);
+  });
+
+  it('should keep a deleted goal restorable for 10 minutes', () => {
+    expect(GOAL_UNDO_WINDOW_MS).toBe(10 * 60 * 1000);
   });
 });

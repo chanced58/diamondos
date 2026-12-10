@@ -264,6 +264,16 @@ describe('createPlayerNote', () => {
     expect(calls.find((c) => c.table === 'player_personal_goals')!.filters).toMatchObject({ id: PERSONAL_GOAL, user_id: LOGIN });
   });
 
+  it('refuses a goal that is soft-deleted (invalid): the lookups skip deleted goals', async () => {
+    asCoach();
+    const { db, calls } = setup({ 'player_season_goals.select': { data: null }, 'player_personal_goals.select': { data: null } });
+    expect(await createPlayerNote(db, ACTOR, createInput('shared', { seasonGoalId: SEASON_GOAL }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await createPlayerNote(db, ACTOR, createInput('shared', { personalGoalId: PERSONAL_GOAL }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(calls.find((c) => c.table === 'player_season_goals')!.filters).toMatchObject({ 'deleted_at is': null });
+    expect(calls.find((c) => c.table === 'player_personal_goals')!.filters).toMatchObject({ 'deleted_at is': null });
+    expect(calls.some((c) => c.op === 'insert')).toBe(false);
+  });
+
   it('refuses a personal goal when the player has no login (invalid)', async () => {
     asCoach();
     mockAccess.mockResolvedValue({ ...baseAccess, isCoach: true, playerUserId: null });

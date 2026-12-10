@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   GOAL_LIMIT,
+  GOAL_UNDO_WINDOW_MS,
   createPersonalGoalSchema,
   deletePersonalGoalSchema,
   personalGoalsQuerySchema,
+  restorePersonalGoalSchema,
   setPersonalGoalsHiddenSchema,
   updatePersonalGoalSchema,
   type PersonalGoal,
@@ -101,6 +103,7 @@ export async function listPersonalGoals(
       .from('player_personal_goals')
       .select(GOAL_COLUMNS)
       .eq('user_id', playerUserId)
+      .is('deleted_at', null)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true })
       .order('id', { ascending: true });
@@ -137,7 +140,8 @@ export async function createPersonalGoal(db: SupabaseClient, actorUserId: string
   const { data: existing, error: existingError } = await db
     .from('player_personal_goals')
     .select('sort_order')
-    .eq('user_id', playerUserId);
+    .eq('user_id', playerUserId)
+    .is('deleted_at', null);
   if (existingError) return reportFailure(actorUserId, playerUserId, existingError, 'goal count');
   const rows = (existing ?? []) as Array<{ sort_order: number }>;
   if (rows.length >= GOAL_LIMIT) {
@@ -163,24 +167,29 @@ export async function createPersonalGoal(db: SupabaseClient, actorUserId: string
 
 type Loaded = { ok: true; goal: PersonalGoalRow } | { ok: false; result: GoalResult };
 
-/** The login check and the goal lookup (scoped to the login) every change starts with. */
+/** Goals deleted before this time are past Undo: purged, and never restored. */
+const undoCutoff = (): string => new Date(Date.now() - GOAL_UNDO_WINDOW_MS).toISOString();
+
+/**
+ * The login check and the goal lookup (scoped to the login) every change starts with.
+ * Only a goal that isn't deleted, or with `deleted`, only one deleted within the undo window.
+ */
 async function loadGoalForChange(
   db: SupabaseClient,
   actorUserId: string,
   playerUserId: string,
   goalId: string,
+  { deleted = false }: { deleted?: boolean } = {},
 ): Promise<Loaded> {
   const actor = await canActForPlayerLogin(db, actorUserId, playerUserId);
   if (!actor.allowed) return { ok: false, result: serviceError('forbidden', 'You can not change this goal.') };
 
-  const { data, error } = await db
-    .from('player_personal_goals')
-    .select(GOAL_COLUMNS)
-    .eq('id', goalId)
-    .eq('user_id', playerUserId)
-    .maybeSingle();
+  const lookup = db.from('player_personal_goals').select(GOAL_COLUMNS).eq('id', goalId).eq('user_id', playerUserId);
+  const { data, error } = await (deleted ? lookup.gte('deleted_at', undoCutoff()) : lookup.is('deleted_at', null)).maybeSingle();
   if (error) return { ok: false, result: reportFailure(actorUserId, playerUserId, error, 'goal lookup') };
-  if (!data) return { ok: false, result: serviceError('not_found', 'Goal not found.') };
+  if (!data) {
+    return { ok: false, result: serviceError('not_found', deleted ? 'This goal can no longer be restored.' : 'Goal not found.') };
+  }
   return { ok: true, goal: data as PersonalGoalRow };
 }
 
@@ -218,6 +227,10 @@ export async function updatePersonalGoal(db: SupabaseClient, actorUserId: string
   return serviceOk({ goalId });
 }
 
+/**
+ * Soft-deletes the goal (its notes keep their link, so Undo can restore it whole), then purges the
+ * login's goals deleted longer ago than the undo window; only then do their notes lose the link.
+ */
 export async function deletePersonalGoal(db: SupabaseClient, actorUserId: string, input: unknown): Promise<GoalResult> {
   const parsed = deletePersonalGoalSchema.safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error);
@@ -226,8 +239,53 @@ export async function deletePersonalGoal(db: SupabaseClient, actorUserId: string
   const loaded = await loadGoalForChange(db, actorUserId, playerUserId, goalId);
   if (!loaded.ok) return loaded.result;
 
-  const { error } = await db.from('player_personal_goals').delete().eq('id', goalId).eq('user_id', playerUserId);
+  const { error } = await db
+    .from('player_personal_goals')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', goalId)
+    .eq('user_id', playerUserId)
+    .is('deleted_at', null);
   if (error) return reportFailure(actorUserId, playerUserId, error, 'delete');
+
+  // The delete has happened; a failed purge is reported and retried by the next delete.
+  const { error: purgeError } = await db
+    .from('player_personal_goals')
+    .delete()
+    .eq('user_id', playerUserId)
+    .lt('deleted_at', undoCutoff());
+  if (purgeError) reportFailure(actorUserId, playerUserId, purgeError, 'purge');
+  return serviceOk({ goalId });
+}
+
+/** Undo of a delete: brings back a goal deleted within the undo window with its id, so its notes are still on it. */
+export async function restorePersonalGoal(db: SupabaseClient, actorUserId: string, input: unknown): Promise<GoalResult> {
+  const parsed = restorePersonalGoalSchema.safeParse(input);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { playerUserId, goalId } = parsed.data;
+
+  const loaded = await loadGoalForChange(db, actorUserId, playerUserId, goalId, { deleted: true });
+  if (!loaded.ok) return loaded.result;
+
+  const { data: live, error: liveError } = await db
+    .from('player_personal_goals')
+    .select('id')
+    .eq('user_id', playerUserId)
+    .is('deleted_at', null);
+  if (liveError) return reportFailure(actorUserId, playerUserId, liveError, 'goal count');
+  if ((live ?? []).length >= GOAL_LIMIT) {
+    return serviceError('conflict', `This player already has ${GOAL_LIMIT} personal goals.`);
+  }
+
+  const { data: restored, error } = await db
+    .from('player_personal_goals')
+    .update({ deleted_at: null })
+    .eq('id', goalId)
+    .eq('user_id', playerUserId)
+    .gte('deleted_at', undoCutoff())
+    .select('id')
+    .maybeSingle();
+  if (error) return reportFailure(actorUserId, playerUserId, error, 'restore');
+  if (!restored) return serviceError('not_found', 'This goal can no longer be restored.');
   return serviceOk({ goalId });
 }
 

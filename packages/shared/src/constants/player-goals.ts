@@ -16,6 +16,11 @@ export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
 /** Most season goals one player can hold per team and season. */
 export const GOAL_LIMIT = 30;
+/**
+ * How long a deleted goal stays restorable (soft-deleted, its notes still linked). Older deleted goals
+ * are purged for good the next time one of the player's goals is deleted. The web's Undo offer is shorter.
+ */
+export const GOAL_UNDO_WINDOW_MS = 10 * 60 * 1000;
 export const NOTE_MAX_LENGTH = 4000;
 export const NOTES_PAGE_SIZE = 30;
 

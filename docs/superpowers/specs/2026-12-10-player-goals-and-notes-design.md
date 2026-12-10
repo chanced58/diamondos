@@ -115,6 +115,7 @@ links, logins and a private section, which RLS policies can't express without le
 | created_by | uuid → auth.users, on delete set null | |
 | created_by_role | text not null | `coach` or `player`; decides who may edit it |
 | created_at, updated_at | timestamptz | `updated_at` trigger-maintained |
+| deleted_at | timestamptz | set by a delete (soft delete); null while live |
 
 Checks: the category list, the status list, `(metric is null) = (target_value is null)`, and a
 guard trigger that `season_id` belongs to `team_id`. At most 30 goals per player,
@@ -133,8 +134,15 @@ team and season (service check).
 | sort_order | smallint not null default 0 | |
 | created_by | uuid → auth.users, on delete set null | the player or a parent |
 | created_at, updated_at | timestamptz | |
+| deleted_at | timestamptz | set by a delete (soft delete); null while live |
 
 At most 30 per player.
+
+Both goal tables are soft-deleted so Undo can restore a goal with its id, status, order and
+notes: every read, count, move and note goal link skips rows with `deleted_at` set (a note on
+one shows unattached). Restore works within `GOAL_UNDO_WINDOW_MS` (10 minutes); each delete then
+purges the player's goals deleted longer ago (that season's, or the login's), which is when
+their notes' goal link is set null.
 
 ### `player_personal_goal_hidden_teams`
 
@@ -209,9 +217,11 @@ Signature `(db, actorUserId, input: unknown) → ServiceResult`, as every Mobile
   response can't carry it. It also returns per-item `canEdit` / `canDelete` flags so the
   clients never decide access.
 - `season-goals.ts`: `createSeasonGoal`, `updateSeasonGoal` (title, details, category, metric,
-  target, status, sort order), `deleteSeasonGoal`, `moveSeasonGoal`.
+  target, status, sort order), `deleteSeasonGoal` (soft), `restoreSeasonGoal` (Undo, same rights
+  as delete, within the undo window), `moveSeasonGoal`.
 - `personal-goals.ts`: `listPersonalGoals(db, actor, { playerUserId })` for the account page,
-  `createPersonalGoal`, `updatePersonalGoal`, `deletePersonalGoal`, `setPersonalGoalsHidden`
+  `createPersonalGoal`, `updatePersonalGoal`, `deletePersonalGoal` (soft), `restorePersonalGoal`
+  (Undo), `setPersonalGoalsHidden`
   (`{ teamId, hidden }`, the player only). The actor must be the player or a parent linked to any
   roster row of that login.
 - `player-notes.ts`: `listPlayerNotes` (one section, cursor on `created_at, id`, 30 per page),

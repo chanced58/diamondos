@@ -4,6 +4,8 @@ import {
   createSeasonGoalAction,
   listNotesAction,
   loadDevelopmentAction,
+  restorePersonalGoalAction,
+  restoreSeasonGoalAction,
   setPersonalGoalsHiddenAction,
 } from '../development-actions';
 
@@ -29,6 +31,7 @@ jest.mock('@/lib/services/player-development/season-goals', () => ({
   updateSeasonGoal: mockForward(),
   deleteSeasonGoal: mockForward(),
   moveSeasonGoal: mockForward(),
+  restoreSeasonGoal: mockForward(),
 }));
 jest.mock('@/lib/services/player-development/player-notes', () => ({
   listPlayerNotes: mockForward(),
@@ -40,6 +43,7 @@ jest.mock('@/lib/services/player-development/personal-goals', () => ({
   createPersonalGoal: mockForward(),
   updatePersonalGoal: mockForward(),
   deletePersonalGoal: mockForward(),
+  restorePersonalGoal: mockForward(),
   setPersonalGoalsHidden: mockForward(),
 }));
 
@@ -78,6 +82,20 @@ describe('development actions', () => {
   it('should refresh only the personal goals page for a personal goal write from it', async () => {
     await setPersonalGoalsHiddenAction({ playerUserId: 'u2', teamId: TEAM, hidden: true });
     expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE]]);
+  });
+
+  it('should restore a season goal as the signed-in user and refresh the roster player page', async () => {
+    const input = { teamId: TEAM, playerId: PLAYER, goalId: 'g1' };
+    await restoreSeasonGoalAction(input);
+    expect(mockService).toHaveBeenCalledWith(expect.anything(), 'u1', input);
+    expect(mockRevalidatePath.mock.calls).toEqual([[ROSTER_PAGE]]);
+  });
+
+  it('should restore a personal goal and refresh the pages it shows on', async () => {
+    const input = { teamId: TEAM, playerId: PLAYER, playerUserId: 'u2', goalId: 'g1' };
+    await restorePersonalGoalAction(input);
+    expect(mockService).toHaveBeenCalledWith(expect.anything(), 'u1', input);
+    expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE], [ROSTER_PAGE]]);
   });
 
   it('should refresh nothing when the service refuses a write', async () => {

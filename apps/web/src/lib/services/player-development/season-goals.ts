@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   GOAL_LIMIT,
+  GOAL_UNDO_WINDOW_MS,
   createSeasonGoalSchema,
   deleteSeasonGoalSchema,
   moveSeasonGoalSchema,
+  restoreSeasonGoalSchema,
   updateSeasonGoalSchema,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
@@ -49,25 +51,34 @@ type Loaded =
   | { ok: true; access: DevelopmentAccess; goal: GoalRow }
   | { ok: false; result: GoalResult };
 
-/** The access check and the goal lookup (scoped to this team and player) every write starts with. */
+/** Goals deleted before this time are past Undo: purged, and never restored. */
+const undoCutoff = (): string => new Date(Date.now() - GOAL_UNDO_WINDOW_MS).toISOString();
+
+/**
+ * The access check and the goal lookup (scoped to this team and player) every write starts with.
+ * Only a goal that isn't deleted, or with `deleted`, only one deleted within the undo window.
+ */
 async function loadGoalForChange(
   db: SupabaseClient,
   actorUserId: string,
   scope: Scope & { goalId: string },
+  { deleted = false }: { deleted?: boolean } = {},
 ): Promise<Loaded> {
   const access = await loadDevelopmentAccess(db, scope.teamId, scope.playerId, actorUserId);
   if (!access.canView) return { ok: false, result: serviceError('not_found', 'Player not found.') };
 
-  const { data, error } = await db
+  const lookup = db
     .from('player_season_goals')
     .select(GOAL_COLUMNS)
     .eq('id', scope.goalId)
     .eq('team_id', scope.teamId)
-    .eq('player_id', scope.playerId)
-    .maybeSingle();
+    .eq('player_id', scope.playerId);
+  const { data, error } = await (deleted ? lookup.gte('deleted_at', undoCutoff()) : lookup.is('deleted_at', null)).maybeSingle();
   if (error) return { ok: false, result: failed(scope, actorUserId, error, 'goal lookup') };
   const goal = data as GoalRow | null;
-  if (!goal) return { ok: false, result: serviceError('not_found', 'Goal not found.') };
+  if (!goal) {
+    return { ok: false, result: serviceError('not_found', deleted ? 'This goal can no longer be restored.' : 'Goal not found.') };
+  }
   if (!mayChangeGoal(access, goal)) {
     return { ok: false, result: serviceError('forbidden', 'You can not change this goal.') };
   }
@@ -98,7 +109,8 @@ export async function createSeasonGoal(db: SupabaseClient, actorUserId: string, 
     .select('sort_order')
     .eq('team_id', teamId)
     .eq('player_id', playerId)
-    .eq('season_id', seasonId);
+    .eq('season_id', seasonId)
+    .is('deleted_at', null);
   if (existingError) return failed(scope, actorUserId, existingError, 'goal count');
   const rows = (existing ?? []) as Array<{ sort_order: number }>;
   if (rows.length >= GOAL_LIMIT) {
@@ -177,16 +189,69 @@ export async function updateSeasonGoal(db: SupabaseClient, actorUserId: string, 
   return serviceOk({ goalId });
 }
 
+/**
+ * Soft-deletes the goal (its notes keep their link, so Undo can restore it whole), then purges this
+ * player's goals for the season deleted longer ago than the undo window; only then do their notes lose the link.
+ */
 export async function deleteSeasonGoal(db: SupabaseClient, actorUserId: string, input: unknown): Promise<GoalResult> {
   const parsed = deleteSeasonGoalSchema.safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error);
   const { teamId, playerId, goalId } = parsed.data;
+  const scope = { teamId, playerId };
 
-  const loaded = await loadGoalForChange(db, actorUserId, { teamId, playerId, goalId });
+  const loaded = await loadGoalForChange(db, actorUserId, { ...scope, goalId });
   if (!loaded.ok) return loaded.result;
 
-  const { error } = await db.from('player_season_goals').delete().eq('id', goalId);
-  if (error) return failed({ teamId, playerId }, actorUserId, error, 'delete');
+  const { error } = await db
+    .from('player_season_goals')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', goalId)
+    .is('deleted_at', null);
+  if (error) return failed(scope, actorUserId, error, 'delete');
+
+  // The delete has happened; a failed purge is reported and retried by the next delete.
+  const { error: purgeError } = await db
+    .from('player_season_goals')
+    .delete()
+    .eq('team_id', teamId)
+    .eq('player_id', playerId)
+    .eq('season_id', loaded.goal.season_id)
+    .lt('deleted_at', undoCutoff());
+  if (purgeError) failed(scope, actorUserId, purgeError, 'purge');
+  return serviceOk({ goalId });
+}
+
+/** Undo of a delete: brings back a goal deleted within the undo window with its id, so its notes are still on it. */
+export async function restoreSeasonGoal(db: SupabaseClient, actorUserId: string, input: unknown): Promise<GoalResult> {
+  const parsed = restoreSeasonGoalSchema.safeParse(input);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { teamId, playerId, goalId } = parsed.data;
+  const scope = { teamId, playerId };
+
+  const loaded = await loadGoalForChange(db, actorUserId, { ...scope, goalId }, { deleted: true });
+  if (!loaded.ok) return loaded.result;
+
+  const { data: live, error: liveError } = await db
+    .from('player_season_goals')
+    .select('id')
+    .eq('team_id', teamId)
+    .eq('player_id', playerId)
+    .eq('season_id', loaded.goal.season_id)
+    .is('deleted_at', null);
+  if (liveError) return failed(scope, actorUserId, liveError, 'goal count');
+  if ((live ?? []).length >= GOAL_LIMIT) {
+    return serviceError('conflict', `This player already has ${GOAL_LIMIT} goals this season.`);
+  }
+
+  const { data: restored, error } = await db
+    .from('player_season_goals')
+    .update({ deleted_at: null })
+    .eq('id', goalId)
+    .gte('deleted_at', undoCutoff())
+    .select('id')
+    .maybeSingle();
+  if (error) return failed(scope, actorUserId, error, 'restore');
+  if (!restored) return serviceError('not_found', 'This goal can no longer be restored.');
   return serviceOk({ goalId });
 }
 
@@ -205,6 +270,7 @@ export async function moveSeasonGoal(db: SupabaseClient, actorUserId: string, in
     .eq('team_id', teamId)
     .eq('player_id', playerId)
     .eq('season_id', loaded.goal.season_id)
+    .is('deleted_at', null)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
     .order('id', { ascending: true });

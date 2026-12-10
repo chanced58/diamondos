@@ -11,6 +11,10 @@
 -- Every read and write goes through service-role services (the rules span team
 -- roles, parent links, logins and a private section), so RLS is on with no policies.
 --
+-- Goals are soft-deleted (deleted_at) so Undo can restore one with its id, status and
+-- notes; the services purge a player's goals deleted more than 10 minutes ago (the undo
+-- window, GOAL_UNDO_WINDOW_MS), and only then do its notes lose the link (on delete set null).
+--
 -- Apply before deploying the web code that reads them.
 
 -- 1) Season goals -----------------------------------------------------------------
@@ -32,6 +36,7 @@ create table public.player_season_goals (
   created_by_role  text not null check (created_by_role in ('coach', 'player')),
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
+  deleted_at       timestamptz,
   constraint player_season_goals_metric_target check ((metric is null) = (target_value is null))
 );
 
@@ -39,6 +44,8 @@ comment on table public.player_season_goals is
   'A goal for one player on one team in one season, optionally tied to a stat metric. Service role only.';
 comment on column public.player_season_goals.created_by_role is
   'coach or player; decides who may edit the goal.';
+comment on column public.player_season_goals.deleted_at is
+  'Set when the goal is deleted; null while live. Restorable for the undo window, then purged.';
 
 create index idx_player_season_goals_player
   on public.player_season_goals (team_id, player_id, season_id, sort_order);
@@ -81,11 +88,14 @@ create table public.player_personal_goals (
   sort_order   smallint not null default 0,
   created_by   uuid references auth.users (id) on delete set null,
   created_at   timestamptz not null default now(),
-  updated_at   timestamptz not null default now()
+  updated_at   timestamptz not null default now(),
+  deleted_at   timestamptz
 );
 
 comment on table public.player_personal_goals is
   'A goal owned by a player''s login, shared with every team unless hidden. Service role only.';
+comment on column public.player_personal_goals.deleted_at is
+  'Set when the goal is deleted; null while live. Restorable for the undo window, then purged.';
 
 create index idx_player_personal_goals_user
   on public.player_personal_goals (user_id, sort_order);

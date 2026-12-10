@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(28);
 
 -- Users: 1 is the player's login, 2 is another login.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -137,7 +137,15 @@ SELECT ok((SELECT updated_at > now() - interval '1 hour' FROM public.player_pers
 SELECT ok((SELECT updated_at > now() - interval '1 hour' FROM public.player_notes
            WHERE id = 'f7000000-0000-4000-8000-000000000001'), 'note updated_at moves');
 
--- 23-25: deleting a goal keeps its note, detached, and doesn't mark the note edited.
+-- 23-25: goals are soft-deleted; a soft-deleted goal keeps its notes linked, so Undo restores it whole.
+SELECT has_column('public', 'player_season_goals', 'deleted_at', 'player_season_goals.deleted_at exists');
+SELECT has_column('public', 'player_personal_goals', 'deleted_at', 'player_personal_goals.deleted_at exists');
+UPDATE public.player_season_goals SET deleted_at = now() WHERE id = 'f5000000-0000-4000-8000-000000000001';
+SELECT is((SELECT season_goal_id FROM public.player_notes WHERE id = 'f7000000-0000-4000-8000-000000000001'),
+  'f5000000-0000-4000-8000-000000000001'::uuid, 'a soft-deleted goal keeps its note''s season_goal_id');
+
+-- 26-28: purging a goal (the hard delete after the undo window) keeps its note, detached,
+-- and doesn't mark the note edited.
 -- Put the note's updated_at back in the past first; an update that leaves body alone keeps it.
 UPDATE public.player_notes SET updated_at = now() - interval '1 day'
   WHERE id = 'f7000000-0000-4000-8000-000000000001';

@@ -9,6 +9,7 @@ import {
   createSeasonGoal,
   deleteSeasonGoal,
   moveSeasonGoal,
+  restoreSeasonGoal,
   updateSeasonGoal,
 } from '@/lib/services/player-development/season-goals';
 import {
@@ -20,6 +21,7 @@ import {
 import {
   createPersonalGoal,
   deletePersonalGoal,
+  restorePersonalGoal,
   setPersonalGoalsHidden,
   updatePersonalGoal,
 } from '@/lib/services/player-development/personal-goals';
@@ -73,6 +75,9 @@ export async function updateSeasonGoalAction(input: GoalWrite) {
 export async function deleteSeasonGoalAction(input: GoalWrite) {
   return run(deleteSeasonGoal, input, rosterPage(input));
 }
+export async function restoreSeasonGoalAction(input: GoalWrite) {
+  return run(restoreSeasonGoal, input, rosterPage(input));
+}
 export async function moveSeasonGoalAction(input: GoalWrite) {
   return run(moveSeasonGoal, input, rosterPage(input));
 }
@@ -103,6 +108,9 @@ export async function updatePersonalGoalAction(input: GoalWrite) {
 }
 export async function deletePersonalGoalAction(input: GoalWrite) {
   return run(deletePersonalGoal, input, personalGoalPages(input));
+}
+export async function restorePersonalGoalAction(input: GoalWrite) {
+  return run(restorePersonalGoal, input, personalGoalPages(input));
 }
 export async function setPersonalGoalsHiddenAction(input: GoalWrite) {
   return run(setPersonalGoalsHidden, input, personalGoalPages(input));

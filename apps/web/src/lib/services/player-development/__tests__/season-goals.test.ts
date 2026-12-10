@@ -1,4 +1,5 @@
-import { createSeasonGoal, deleteSeasonGoal, moveSeasonGoal, updateSeasonGoal } from '../season-goals';
+import { createSeasonGoal, deleteSeasonGoal, moveSeasonGoal, restoreSeasonGoal, updateSeasonGoal } from '../season-goals';
+import { GOAL_UNDO_WINDOW_MS } from '@baseball/shared';
 import { STALE_EDIT_MESSAGE } from '../messages';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
@@ -225,24 +226,156 @@ describe('updateSeasonGoal', () => {
 });
 
 describe('deleteSeasonGoal', () => {
-  it('lets a coach delete any goal', async () => {
+  /** True when an ISO time is the undo cutoff of a call made between `before` and now. */
+  const isCutoff = (value: unknown, before: number) => {
+    const at = Date.parse(value as string);
+    return at >= before - GOAL_UNDO_WINDOW_MS && at <= Date.now() - GOAL_UNDO_WINDOW_MS;
+  };
+
+  it('lets a coach delete any goal, soft-deleting it so its notes stay linked', async () => {
     mockLoadAccess.mockResolvedValue(coach());
+    const before = Date.now();
     const { db, calls } = setup({ 'player_season_goals.select': { data: goalRow() } });
     expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toEqual({ ok: true, data: { goalId: GOAL } });
-    expect(calls.some((c) => c.op === 'delete' && c.filters.id === GOAL)).toBe(true);
+    const [softDelete] = updates(calls);
+    expect(softDelete.filters).toEqual({ id: GOAL, 'deleted_at is': null });
+    const deletedAt = Date.parse((softDelete.payload as { deleted_at: string }).deleted_at);
+    expect(deletedAt).toBeGreaterThanOrEqual(before);
+    expect(deletedAt).toBeLessThanOrEqual(Date.now());
+    expect(calls.some((c) => c.op === 'delete' && c.filters.id === GOAL)).toBe(false);
+  });
+
+  it('purges this player’s season goals deleted longer ago than the undo window', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const before = Date.now();
+    const { db, calls } = setup({ 'player_season_goals.select': { data: goalRow() } });
+    await deleteSeasonGoal(db, ACTOR, baseKeys);
+    const purges = calls.filter((c) => c.table === 'player_season_goals' && c.op === 'delete');
+    expect(purges).toHaveLength(1);
+    const { 'deleted_at<': cutoff, ...scope } = purges[0].filters;
+    expect(scope).toEqual({ team_id: TEAM, player_id: PLAYER, season_id: SEASON });
+    expect(isCutoff(cutoff, before)).toBe(true);
+  });
+
+  it('still answers ok when the purge fails, and reports it', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db } = setup({
+      'player_season_goals.select': { data: goalRow() },
+      'player_season_goals.delete': { error: { message: 'boom' } },
+    });
+    expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toEqual({ ok: true, data: { goalId: GOAL } });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'player-development.write',
+      expect.anything(),
+      expect.objectContaining({ details: expect.objectContaining({ step: 'purge' }) }),
+    );
+  });
+
+  it('looks only among goals that are not deleted', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db, calls } = setup({ 'player_season_goals.select': { data: null } });
+    expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'not_found' });
+    expect(calls[0].filters).toMatchObject({ id: GOAL, 'deleted_at is': null });
+    expect(updates(calls)).toHaveLength(0);
   });
 
   it('refuses the player deleting a coach goal', async () => {
     mockLoadAccess.mockResolvedValue(player());
     const { db, calls } = setup({ 'player_season_goals.select': { data: goalRow() } });
     expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'forbidden' });
-    expect(calls.some((c) => c.op === 'delete')).toBe(false);
+    expect(calls.some((c) => c.op === 'delete' || c.op === 'update')).toBe(false);
   });
 
   it('refuses a parent', async () => {
     mockLoadAccess.mockResolvedValue(access({ isParent: true }));
     const { db } = setup({ 'player_season_goals.select': { data: goalRow({ created_by_role: 'player' }) } });
     expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'forbidden' });
+  });
+});
+
+describe('restoreSeasonGoal', () => {
+  const deleted = goalRow({ deleted_at: new Date().toISOString() });
+  const lookupOr = (siblings: unknown[]) => (call: FakeCall) => ({ data: call.filters.id ? deleted : siblings });
+
+  it('lets a coach restore a goal deleted within the window, keeping its id and everything else', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const before = Date.now();
+    const { db, calls } = setup({ 'player_season_goals.select': lookupOr([]) });
+    expect(await restoreSeasonGoal(db, ACTOR, baseKeys)).toEqual({ ok: true, data: { goalId: GOAL } });
+
+    const lookup = calls.find((c) => c.op === 'select' && c.filters.id === GOAL);
+    expect(lookup?.filters).toMatchObject({ id: GOAL, team_id: TEAM, player_id: PLAYER });
+    expect(Date.parse(lookup?.filters['deleted_at>='] as string)).toBeGreaterThanOrEqual(before - GOAL_UNDO_WINDOW_MS);
+
+    const [restore] = updates(calls);
+    expect(restore.payload).toEqual({ deleted_at: null });
+    expect(restore.filters).toMatchObject({ id: GOAL });
+    expect(Date.parse(restore.filters['deleted_at>='] as string)).toBeGreaterThanOrEqual(before - GOAL_UNDO_WINDOW_MS);
+    expect(calls.some((c) => c.op === 'insert' || c.op === 'delete')).toBe(false);
+  });
+
+  it('lets the player restore their own goal', async () => {
+    mockLoadAccess.mockResolvedValue(player());
+    const { db } = setup({
+      'player_season_goals.select': (call: FakeCall) => ({ data: call.filters.id ? { ...deleted, created_by_role: 'player' } : [] }),
+    });
+    expect((await restoreSeasonGoal(db, ACTOR, baseKeys)).ok).toBe(true);
+  });
+
+  it('refuses the player restoring a coach goal', async () => {
+    mockLoadAccess.mockResolvedValue(player());
+    const { db, calls } = setup({ 'player_season_goals.select': lookupOr([]) });
+    expect(await restoreSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(updates(calls)).toHaveLength(0);
+  });
+
+  it('answers not_found for a goal deleted too long ago, or never deleted', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db, calls } = setup({ 'player_season_goals.select': { data: null } });
+    expect(await restoreSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'not_found' });
+    expect(updates(calls)).toHaveLength(0);
+  });
+
+  it('answers not_found when the goal was purged between the lookup and the restore', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db } = setup({ 'player_season_goals.select': lookupOr([]), 'player_season_goals.update': { data: null } });
+    expect(await restoreSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'not_found' });
+  });
+
+  it('refuses a restore that would make a 31st goal', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const live = Array.from({ length: 30 }, (_, i) => ({ id: `g${i}` }));
+    const { db, calls } = setup({ 'player_season_goals.select': lookupOr(live) });
+    expect(await restoreSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ ok: false, code: 'conflict' });
+    const count = calls.find((c) => c.op === 'select' && !c.filters.id);
+    expect(count?.filters).toEqual({ team_id: TEAM, player_id: PLAYER, season_id: SEASON, 'deleted_at is': null });
+    expect(updates(calls)).toHaveLength(0);
+  });
+});
+
+describe('soft-deleted season goals', () => {
+  it('are left out of the 30-goal count', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db, calls } = setup();
+    await createSeasonGoal(db, ACTOR, createInput);
+    expect(calls.find((c) => c.table === 'player_season_goals' && c.op === 'select')?.filters).toMatchObject({ 'deleted_at is': null });
+  });
+
+  it('can not be edited: the lookup skips them, so the update answers not_found', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db, calls } = setup({ 'player_season_goals.select': { data: null } });
+    expect(await updateSeasonGoal(db, ACTOR, { ...updateInput, title: 'x' })).toMatchObject({ ok: false, code: 'not_found' });
+    expect(calls[0].filters).toMatchObject({ 'deleted_at is': null });
+  });
+
+  it('are not siblings when moving a goal', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db, calls } = setup({
+      'player_season_goals.select': (call: FakeCall) => ({ data: call.filters.id ? goalRow() : [goalRow()] }),
+    });
+    await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'down' });
+    const siblings = calls.filter((c) => c.op === 'select' && !c.filters.id);
+    expect(siblings[0].filters).toMatchObject({ season_id: SEASON, 'deleted_at is': null });
   });
 });
 
