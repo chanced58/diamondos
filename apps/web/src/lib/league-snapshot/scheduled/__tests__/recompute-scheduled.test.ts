@@ -184,6 +184,15 @@ describe('recomputeScheduledLeagueSnapshot', () => {
     expect(standing(calls, HAWKS)).toMatchObject({ wins: 0, losses: 1, runs_for: 0, runs_against: 1, division_id: 'div-1' });
   });
 
+  it('should record the players rows it read names from, for the stale-name check', async () => {
+    const { db } = scheduledLeague({ games: [LG1], events: { 'lg-1-home': HAWKS_BOOK } });
+    const nameReads = new Map<string, string>();
+
+    await recomputeScheduledLeagueSnapshot(db, LEAGUE, SEASON, 7, nameReads);
+
+    expect([...nameReads.keys()]).toEqual(expect.arrayContaining(['o1', 'h1', 'op', 'hp']));
+  });
+
   it("should keep a traded player's earlier games with their old team and combine the season line under the new team", async () => {
     // t1 batted for the Owls on April 1 (Owls' book), then was traded and batted for the Hawks on April 8 (Hawks' book).
     const lg2: LeagueGameSpec = { id: 'lg-2', home: HAWKS, away: OWLS, scheduledAt: '2027-04-08T23:00:00Z', homeStatus: 'completed' };

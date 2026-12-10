@@ -141,12 +141,52 @@ async function combineTool(
   return { leagueId, merges: await loadPlayerMergeSummaries(db, leagueId, playerId) };
 }
 
+/** No batting or pitching tables: the page shows "No stats recorded yet." */
+const EMPTY_CARD: PlayerCard = { batting: null, pitching: null, eraFootnote: null, showLeagueColumn: false };
+
+/**
+ * The page of a player with no line shown in this league, for league admins
+ * and platform admins only, when combines feed them here: Undo lives on this
+ * page, and a combine can leave the kept player nothing shown (a registered
+ * player with no stats kept over a duplicate whose imported lines sit in a
+ * season the league shows from live play). Named from the players row, with
+ * no stats. Null for anyone else, or a player no combine feeds.
+ */
+async function combineOnlyPage(
+  db: SupabaseClient,
+  league: LeagueRow,
+  slug: string,
+  playerId: string,
+  viewerUserId: string | null,
+): Promise<PlayerPageData | null> {
+  const admin = await combineTool(db, league.id, playerId, viewerUserId);
+  if (!admin || admin.merges.length === 0) return null;
+  const { data, error } = await db.from('players').select('first_name, last_name').eq('id', playerId).maybeSingle();
+  if (error) fail('player name read failed', `league=${league.id} player=${playerId} ${error.message}`);
+  const player = data as { first_name: string | null; last_name: string | null } | null;
+  if (!player) return null;
+  return {
+    ok: true,
+    slug,
+    admin,
+    league: { id: league.id, name: league.name },
+    theme: mergeWithThemeDefaults(league.home_theme as Parameters<typeof mergeWithThemeDefaults>[0]),
+    player: {
+      name: memberDisplayName({ firstName: player.first_name ?? '', lastName: player.last_name ?? '' }),
+      currentTeam: null,
+    },
+    ...EMPTY_CARD,
+  };
+}
+
 /**
  * The player page at /l/[slug]/player/[playerId]: the player's lines from
  * every league (their record and any linked to the same account), each league
  * showing the source its pages show, filtered by each league's visibility and
  * minors rule and, for the public, by opt-out. 404 when the player has no line
- * in this league. Reads with the service role; throws on a read error.
+ * shown in this league, except for league admins and platform admins of a
+ * player combines feed (`combineOnlyPage`), so Undo stays reachable. Reads
+ * with the service role; throws on a read error.
  */
 export async function getPlayerPageData(
   slug: string,
@@ -184,7 +224,8 @@ export async function getPlayerPageData(
   if (hereError) fail('snapshot lookup failed', `league=${league.id} player=${playerId} ${hereError.message}`);
   if (!here || here.length === 0) {
     const keptPlayer = await combinedInto(db, league.id, playerId);
-    return keptPlayer ? { redirectTo: keptPlayer } : { notFound: true };
+    if (keptPlayer) return { redirectTo: keptPlayer };
+    return (await combineOnlyPage(db, league, slug, playerId, viewerUserId)) ?? { notFound: true };
   }
 
   let lines = await readPlayerLines(db, await accountPlayerIds(db, playerId));
@@ -216,7 +257,9 @@ export async function getPlayerPageData(
 
   const shown = shownLines(lines, leagues).filter((line) => isAuthed || !line.public_opt_out);
   const linesHere = shown.filter((line) => line.league_id === league.id);
-  if (linesHere.length === 0) return { notFound: true };
+  if (linesHere.length === 0) {
+    return (await combineOnlyPage(db, league, slug, playerId, viewerUserId)) ?? { notFound: true };
+  }
 
   // Name and current team from the newest season in this league.
   const newest = [...linesHere].sort(

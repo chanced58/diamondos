@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
 import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import { createLeaguePlayer, registerHistoricalLeaguePlayer } from './actions';
+import { Field, POSITIONS, type Position } from './player-form-fields';
 import { filterHistoryPlayers, historyPlayerLabel } from './history-player-search';
 
 type Team = { id: string; name: string };
@@ -13,8 +14,6 @@ type Props = {
   teams: Team[];
   /** Imported players not in the league now, offered under From league history. */
   historyPlayers: HistoricalLeaguePlayer[];
-  /** Opens on From league history with this player picked (the League history tab's Add). */
-  initialHistoryPlayerId?: string;
   onClose: () => void;
   onSuccess: () => void;
 };
@@ -24,24 +23,16 @@ type Mode = 'new' | 'history';
 /** The most matches the history picker lists at once; searching narrows the rest. */
 const MAX_HISTORY_MATCHES = 50;
 
-const POSITIONS = [
-  'pitcher','catcher','first_base','second_base','third_base','shortstop',
-  'left_field','center_field','right_field','designated_hitter','utility',
-] as const;
-
-type Position = typeof POSITIONS[number];
-
 export function AddLeaguePlayerDialog({
-  leagueId, teams, historyPlayers, initialHistoryPlayerId, onClose, onSuccess,
+  leagueId, teams, historyPlayers, onClose, onSuccess,
 }: Props): JSX.Element {
-  const initialPick = historyPlayers.find((p) => p.playerId === initialHistoryPlayerId) ?? null;
-  const [mode, setMode] = useState<Mode>(initialPick ? 'history' : 'new');
-  const [picked, setPicked] = useState<HistoricalLeaguePlayer | null>(initialPick);
+  const [mode, setMode] = useState<Mode>('new');
+  const [picked, setPicked] = useState<HistoricalLeaguePlayer | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
   const [dob, setDob] = useState('');
-  const [jersey, setJersey] = useState(initialPick?.jerseyNumber != null ? String(initialPick.jerseyNumber) : '');
+  const [jersey, setJersey] = useState('');
   const [position, setPosition] = useState<Position | ''>('');
   const [teamId, setTeamId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -272,14 +263,5 @@ function ModeButton({
     >
       {children}
     </button>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }): JSX.Element {
-  return (
-    <label className="text-xs font-medium text-gray-600 flex flex-col gap-1">
-      {label}
-      {children}
-    </label>
   );
 }

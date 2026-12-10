@@ -13,6 +13,7 @@ import {
   leagueAdminInputSchema,
   leagueAdminPlayerInputSchema,
   registerHistoricalLeaguePlayerSchema,
+  updateHistoricalLeaguePlayerSchema,
   releasePlayerSchema,
   transferPlayerSchema,
   type HistoricalLeaguePlayer,
@@ -24,7 +25,9 @@ import {
   type ReleaseLeaguePlayerResponse,
   type TransferLeaguePlayerResponse,
 } from '@baseball/shared';
+import { reportError } from '@/lib/errors/report-error';
 import { authorizeLeagueStaff } from './authorize';
+import { readLeagueLines, rebuildSeasons, seasonsOf } from './league-season-rebuild';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
@@ -72,6 +75,8 @@ function rpcFailure<T>(action: string, leagueId: string, actorUserId: string, er
       return serviceError('conflict', 'That player was combined into another player in this league.');
     case 'REGISTERED_IN_OTHER_LEAGUE':
       return serviceError('conflict', 'That player is registered in another league.');
+    case 'INVALID_NAME':
+      return serviceError('invalid', 'Enter a first and last name.');
   }
   if (error.code === UNIQUE_VIOLATION) {
     return serviceError('conflict', 'That jersey number is already taken on the team. Pick another or leave it blank.');
@@ -507,4 +512,142 @@ export async function registerHistoricalLeaguePlayer(
   });
   if (error) return rpcFailure('registerHistoricalLeaguePlayer', input.leagueId, actorUserId, error);
   return serviceOk({ playerId: (data as { id: string }).id });
+}
+
+export interface HistoricalLeaguePlayerDetails {
+  playerId: string;
+  firstName: string;
+  lastName: string;
+  jerseyNumber: number | null;
+  primaryPosition: string | null;
+  bats: string | null;
+  throws: string | null;
+  dateOfBirth: string | null;
+  graduationYear: number | null;
+  hasAccount: boolean;
+}
+
+const NOT_IN_HISTORY = 'That player isn’t in this league’s history.';
+const REBUILD_PENDING_NOTE = 'Saved. The stats will finish updating within six hours.';
+
+/** A history player's details for the edit form; league admins only. */
+export async function loadHistoricalLeaguePlayer(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<HistoricalLeaguePlayerDetails>> {
+  const parsed = leagueAdminPlayerInputSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { leagueId, playerId } = parsed.data;
+
+  const access = await authorizeLeagueStaff(db, actorUserId, leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
+  if (!access.ok) return access;
+
+  // The same history rule the list and the edit hold to, so a player since
+  // registered elsewhere or put on a roster isn't readable from here.
+  const { data: isHistory, error: historyError } = await db.rpc('is_league_history_player', {
+    p_league_id: leagueId,
+    p_player_id: playerId,
+  });
+  if (historyError) {
+    console.error(`[league-players] loadHistoricalLeaguePlayer history check failed league=${leagueId} player=${playerId} actor=${actorUserId}:`, historyError);
+    return serviceError('failed', 'Something went wrong. Please try again.');
+  }
+  if (isHistory !== true) return serviceError('not_found', NOT_IN_HISTORY);
+
+  try {
+
+    const { data: player, error: playerError } = await db
+      .from('players')
+      .select('id, first_name, last_name, jersey_number, primary_position, bats, throws, date_of_birth, graduation_year, user_id')
+      .eq('id', playerId)
+      .maybeSingle();
+    if (playerError) throw playerError;
+    if (!player) return serviceError('not_found', NOT_IN_HISTORY);
+
+    const row = player as {
+      id: string;
+      first_name: string;
+      last_name: string;
+      jersey_number: number | null;
+      primary_position: string | null;
+      bats: string | null;
+      throws: string | null;
+      date_of_birth: string | null;
+      graduation_year: number | null;
+      user_id: string | null;
+    };
+    return serviceOk({
+      playerId: row.id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      jerseyNumber: row.jersey_number,
+      primaryPosition: row.primary_position,
+      bats: row.bats,
+      throws: row.throws,
+      dateOfBirth: row.date_of_birth,
+      graduationYear: row.graduation_year,
+      hasAccount: row.user_id !== null,
+    });
+  } catch (error) {
+    return failed('loadHistoricalLeaguePlayer', leagueId, actorUserId, error);
+  }
+}
+
+const CHANGE_COLUMNS = {
+  firstName: 'first_name',
+  lastName: 'last_name',
+  dateOfBirth: 'date_of_birth',
+  jerseyNumber: 'jersey_number',
+  primaryPosition: 'primary_position',
+  bats: 'bats',
+  throws: 'throws',
+  graduationYear: 'graduation_year',
+} as const;
+
+/**
+ * Edits a history player's details through `fn_update_historical_league_player`.
+ * A name change rewrites the name on their snapshot lines, so the seasons they
+ * appear in are rebuilt; when that fails the edit still stands and the note says
+ * the scheduled rebuild will finish it.
+ */
+export async function updateHistoricalLeaguePlayer(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<{ playerId: string; note: string | null }>> {
+  const parsed = updateHistoricalLeaguePlayerSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const input = parsed.data;
+
+  const access = await authorizeLeagueStaff(db, actorUserId, input.leagueId, { requireAdmin: true, forbiddenMessage: ADMIN_ONLY });
+  if (!access.ok) return access;
+
+  const changes: Record<string, unknown> = {};
+  for (const [key, column] of Object.entries(CHANGE_COLUMNS)) {
+    const value = input[key as keyof typeof CHANGE_COLUMNS];
+    if (value !== undefined) changes[column] = value;
+  }
+  if (Object.keys(changes).length === 0) return serviceOk({ playerId: input.playerId, note: null });
+
+  const { data, error } = await db.rpc('fn_update_historical_league_player', {
+    p_league_id: input.leagueId,
+    p_player_id: input.playerId,
+    p_changes: changes,
+    p_actor: actorUserId,
+  });
+  if (error) return rpcFailure('updateHistoricalLeaguePlayer', input.leagueId, actorUserId, error);
+  if (data !== true) return serviceOk({ playerId: input.playerId, note: null });
+
+  let rebuilt = false;
+  try {
+    const lines = await readLeagueLines(db, input.leagueId, [input.playerId]);
+    rebuilt = await rebuildSeasons(db, input.leagueId, seasonsOf(lines), actorUserId, 'league.player-edit');
+  } catch (rebuildError) {
+    reportError('league.player-edit', rebuildError, {
+      userId: actorUserId,
+      details: { leagueId: input.leagueId, playerId: input.playerId },
+    });
+  }
+  return serviceOk({ playerId: input.playerId, note: rebuilt ? null : REBUILD_PENDING_NOTE });
 }

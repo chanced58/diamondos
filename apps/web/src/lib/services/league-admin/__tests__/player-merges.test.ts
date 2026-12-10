@@ -3,7 +3,14 @@ import { fakeDb, type FakeCall, type FakeResult, type FakeResultFor } from '@/li
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';
 import { reportError } from '@/lib/errors/report-error';
-import { createPlayerMerge, listMergeCandidates, listPlayerMerges, undoPlayerMerge } from '../player-merges';
+import {
+  combineHistoryPlayer,
+  createPlayerMerge,
+  listHistoryCombineCandidates,
+  listMergeCandidates,
+  listPlayerMerges,
+  undoPlayerMerge,
+} from '../player-merges';
 
 jest.mock('@/lib/league-snapshot/recompute', () => ({ recomputeLeagueSnapshot: jest.fn() }));
 jest.mock('@/lib/league-snapshot/imported/rebuild-imported', () => ({ rebuildImportedSeasonSnapshot: jest.fn() }));
@@ -145,6 +152,17 @@ describe('createPlayerMerge', () => {
     expect(rpcCalls.some((c) => c.fn === 'create_league_player_merge')).toBe(false);
   });
 
+  it('should accept a kept player registered in the league with no stats', async () => {
+    const { db, rpcCalls } = setup({
+      lines: [line(DUP, 'Spring 2024')],
+      extra: { 'league_players.select': { data: { player_id: OTHER } } },
+      rpc: { create_league_player_merge: { data: MERGE } },
+    });
+    const result = await createPlayerMerge(db, 'admin-1', { leagueId: LEAGUE, sourcePlayerId: DUP, targetPlayerId: OTHER, seasons: 'all' });
+    expect(result).toMatchObject({ ok: true });
+    expect(rpcCalls.some((c) => c.fn === 'create_league_player_merge')).toBe(true);
+  });
+
   it('should refuse a season the duplicate has no line in', async () => {
     const { db, rpcCalls } = setup({ lines: dupLines });
     const result = await createPlayerMerge(db, 'admin-1', input(['Fall 2019']));
@@ -261,6 +279,189 @@ describe('listMergeCandidates', () => {
     const { db } = setup({ lines: [line(KEPT, 'Spring 2024')] });
     const result = await listMergeCandidates(db, 'admin-1', { leagueId: LEAGUE, targetPlayerId: KEPT, query: 'rob' });
     expect(result).toEqual({ ok: true, data: [] });
+  });
+});
+
+const registered = (id: string, first: string, last: string, team: string | null = null) => ({
+  player_id: id,
+  player: { id, first_name: first, last_name: last, team: team ? { id: 't', name: team, organization: null } : null },
+});
+
+describe('listHistoryCombineCandidates', () => {
+  const input = { leagueId: LEAGUE, historyPlayerId: DUP, query: 'bob' };
+  const list = async (s: Setup, query = 'bob') => {
+    const { db, calls, rpcCalls } = setup(s);
+    const result = await listHistoryCombineCandidates(db, 'admin-1', { ...input, query });
+    return { result, calls, rpcCalls, data: result.ok ? result.data : [] };
+  };
+
+  it('should offer a registered player with no stats as "Free agent"', async () => {
+    const { data } = await list({ extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones')] } } });
+    expect(data).toEqual([{ playerId: OTHER, name: 'Bobby Jones', teamLabel: 'Free agent', seasons: [], nameManagedHere: false }]);
+  });
+
+  it('should show the team name of a registered player on a team', async () => {
+    const { data } = await list({ extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones', 'Lions')] } } });
+    expect(data[0].teamLabel).toBe('Lions');
+  });
+
+  it('should label a player with stats by the newest season teams', async () => {
+    const { data } = await list({
+      lines: [
+        line(KEPT, 'Spring 2024', { team_name: 'Old', first_name: 'Bobby', last_name: 'Smith' }),
+        line(KEPT, 'Spring 2026', { team_name: 'Tigers', first_name: 'Bobby', last_name: 'Smith' }),
+      ],
+    });
+    expect(data).toMatchObject([{ playerId: KEPT, teamLabel: 'Tigers', seasons: ['Spring 2026', 'Spring 2024'] }]);
+  });
+
+  it('should filter registered players by every word, sending only the cleaned words to the database', async () => {
+    const { calls, data } = await list(
+      { extra: { 'league_players.select': { data: [registered(OTHER, 'Robert', 'Smith'), registered(KEPT, 'Robert', 'Jones')] } } },
+      'rob%,smi',
+    );
+    expect(data.map((c) => c.playerId)).toEqual([OTHER]);
+    const sent = JSON.stringify(calls.map((c) => c.filters));
+    expect(sent).not.toContain('rob%,smi');
+    expect(sent).toContain('or(first_name.ilike.%rob%,last_name.ilike.%rob%),or(first_name.ilike.%smi%,last_name.ilike.%smi%)');
+  });
+
+  it('should search registered players in the database by every word, not by reading the whole league', async () => {
+    const { calls } = await list({ extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones')] } } }, 'Bob Jo');
+    const search = calls.find((c) => c.table === 'league_players');
+    expect(search?.filters).toEqual({
+      league_id: LEAGUE,
+      'player.is_guest_only': false,
+      'player.or':
+        'and(or(first_name.ilike.%bob%,last_name.ilike.%bob%),or(first_name.ilike.%jo%,last_name.ilike.%jo%))',
+    });
+  });
+
+  it('should send the second word to the snapshot search too, ordered by name', async () => {
+    const { calls } = await list({}, 'John Zabriskie');
+    const search = calls.find((c) => c.table === 'league_player_stat_snapshot' && c.filters.or !== undefined);
+    expect(search?.filters.or).toBe(
+      'and(or(first_name.ilike.%john%,last_name.ilike.%john%),or(first_name.ilike.%zabriskie%,last_name.ilike.%zabriskie%))',
+    );
+    expect(search?.orders).toEqual(['first_name', 'last_name', 'player_id']);
+    expect(search?.range).toEqual([0, 199]);
+  });
+
+  it('should page the snapshot search past players with many season rows', async () => {
+    // 250 rows of one player (a row per season and source) come before the match.
+    const repeats = Array.from({ length: 250 }, (_, i) =>
+      line(OTHER, `Season ${i}`, { first_name: 'Bobby', last_name: 'Aaron' }),
+    );
+    const { data, calls } = await list({
+      lines: [...repeats, line(KEPT, 'Spring 2026', { first_name: 'Bobby', last_name: 'Zed' })],
+      seasons: [{ season: 'Spring 2026', has_live_play: true, has_import: false }],
+    });
+    expect(data.map((c) => c.playerId)).toContain(KEPT);
+    const pages = calls.filter((c) => c.table === 'league_player_stat_snapshot' && c.filters.or !== undefined);
+    expect(pages.map((c) => c.range)).toEqual([[0, 199], [200, 399]]);
+  });
+
+  it('should answer failed when the registered player search fails', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = await list({ extra: { 'league_players.select': { error: { message: 'boom' } } } });
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
+    spy.mockRestore();
+  });
+
+  it('should leave out the history player and players combined away for all seasons', async () => {
+    const { data } = await list({
+      lines: [line(DUP, 'Spring 2024')],
+      merges: [
+        { id: 'm1', source_player_id: OTHER, target_player_id: KEPT, seasons: null, created_at: 'x', created_by: null },
+        { id: 'm2', source_player_id: MERGE, target_player_id: KEPT, seasons: ['Spring 2024'], created_at: 'x', created_by: null },
+      ],
+      extra: {
+        'league_players.select': {
+          data: [registered(DUP, 'Bob', 'A'), registered(OTHER, 'Bobby', 'Jones'), registered(MERGE, 'Bobbie', 'Lee')],
+        },
+      },
+    });
+    expect(data.map((c) => c.playerId)).toEqual([MERGE]);
+  });
+
+  it('should mark nameManagedHere from league_players_name_managed', async () => {
+    const { data, rpcCalls } = await list({
+      extra: { 'league_players.select': { data: [registered(OTHER, 'Bobby', 'Jones'), registered(KEPT, 'Bobby', 'Smith')] } },
+      rpc: { league_players_name_managed: { data: [KEPT] } },
+    });
+    expect(data.map((c) => [c.playerId, c.nameManagedHere])).toEqual([
+      [OTHER, false],
+      [KEPT, true],
+    ]);
+    expect(rpcCalls.filter((c) => c.fn === 'league_players_name_managed')).toHaveLength(1);
+  });
+
+  it('should refuse managers', async () => {
+    const { db } = setup({ role: 'league_manager' });
+    expect(await listHistoryCombineCandidates(db, 'mgr', input)).toMatchObject({ ok: false, code: 'forbidden' });
+  });
+});
+
+describe('combineHistoryPlayer', () => {
+  const input = (useHistoryName = false) => ({ leagueId: LEAGUE, historyPlayerId: DUP, keptPlayerId: KEPT, useHistoryName });
+  const lines = [line(DUP, 'Spring 2024'), line(KEPT, 'Spring 2026')];
+  const combineRpc = (renamed: boolean) => ({ fn_combine_league_history_player: { data: { merge_id: MERGE, renamed } } });
+
+  it('should refuse managers', async () => {
+    const { db, rpcCalls } = setup({ role: 'league_manager', lines });
+    expect(await combineHistoryPlayer(db, 'mgr', input())).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(rpcCalls.some((c) => c.fn === 'fn_combine_league_history_player')).toBe(false);
+  });
+
+  it('should pass the direction and name choice to the database', async () => {
+    const { db, rpcCalls } = setup({ lines, rpc: combineRpc(true) });
+    const result = await combineHistoryPlayer(db, 'admin-1', input(true));
+    expect(result).toEqual({ ok: true, data: { mergeId: MERGE, note: null } });
+    expect(rpcCalls.find((c) => c.fn === 'fn_combine_league_history_player')?.args).toEqual({
+      p_league_id: LEAGUE,
+      p_source: DUP,
+      p_target: KEPT,
+      p_use_source_name: true,
+      p_actor: 'admin-1',
+    });
+  });
+
+  it.each([
+    ['merge_source_not_history', 'That player isn’t in this league’s history.'],
+    ['merge_target_not_in_league', 'Pick a player in this league.'],
+    ['rename_not_allowed', "This player's record is managed outside this league, so their name can't be changed here."],
+    ['merge_source_has_account', 'This player has an app account. Open their page and combine the other record into them instead.'],
+    ['merge_target_combined_away', 'That player was combined into another player. Pick the player they were combined into.'],
+  ])('should map the %s refusal to a conflict message', async (hint, message) => {
+    const { db } = setup({ lines, rpc: { fn_combine_league_history_player: hintError(hint) } });
+    expect(await combineHistoryPlayer(db, 'admin-1', input())).toEqual({ ok: false, code: 'conflict', error: message });
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it("should rebuild the kept player's seasons too when renamed", async () => {
+    const { db } = setup({ lines, rpc: combineRpc(true) });
+    await combineHistoryPlayer(db, 'admin-1', input(true));
+    expect(recompute.mock.calls.map((c) => c[2]).sort()).toEqual(['Spring 2024', 'Spring 2026']);
+  });
+
+  it("should rebuild only the history player's seasons when not renamed", async () => {
+    const { db } = setup({ lines, rpc: combineRpc(false) });
+    await combineHistoryPlayer(db, 'admin-1', input());
+    expect(recompute.mock.calls.map((c) => c[2])).toEqual(['Spring 2024']);
+  });
+
+  it('should answer failed when the database returns no result', async () => {
+    const { db } = setup({ lines });
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await combineHistoryPlayer(db, 'admin-1', input())).toMatchObject({ ok: false, code: 'failed' });
+    spy.mockRestore();
+  });
+
+  it('should return the saved note when a rebuild fails', async () => {
+    recompute.mockRejectedValue(new Error('boom'));
+    const { db } = setup({ lines, rpc: combineRpc(false) });
+    const result = await combineHistoryPlayer(db, 'admin-1', input());
+    expect(result).toEqual({ ok: true, data: { mergeId: MERGE, note: 'Combined. The stats will finish updating within six hours.' } });
   });
 });
 

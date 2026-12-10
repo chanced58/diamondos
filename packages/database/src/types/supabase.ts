@@ -6698,6 +6698,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      fn_combine_league_history_player: {
+        Args: {
+          p_actor: string
+          p_league_id: string
+          p_source: string
+          p_target: string
+          p_use_source_name: boolean
+        }
+        Returns: Json
+      }
       fn_register_historical_league_player: {
         Args: {
           p_actor: string
@@ -6782,6 +6792,15 @@ export type Database = {
           p_first_name: string
           p_jersey_number: number | null
           p_last_name: string
+          p_player_id: string
+        }
+        Returns: boolean
+      }
+      fn_update_historical_league_player: {
+        Args: {
+          p_actor: string
+          p_changes: Json
+          p_league_id: string
           p_player_id: string
         }
         Returns: boolean
@@ -6896,6 +6915,10 @@ export type Database = {
         Returns: boolean
       }
       is_league_game_row: { Args: { p_game_id: string }; Returns: boolean }
+      is_league_history_player: {
+        Args: { p_league_id: string; p_player_id: string }
+        Returns: boolean
+      }
       is_league_scorer: {
         Args: { p_league_id: string; p_user_id: string }
         Returns: boolean
@@ -6975,6 +6998,10 @@ export type Database = {
           has_live_play: boolean
           has_import: boolean
         }[]
+      }
+      league_players_name_managed: {
+        Args: { p_league_id: string; p_player_ids: string[] }
+        Returns: string[]
       }
       league_player_identities: {
         Args: { p_since?: string }

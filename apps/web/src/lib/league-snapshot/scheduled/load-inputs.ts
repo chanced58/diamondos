@@ -9,6 +9,7 @@ import {
   type ScoreConflict,
 } from '@baseball/shared';
 import { combinedOptOut, loadActiveMerges, mergeMapForSeason, mergeTargets } from '../player-merges';
+import { recordPlayerNameReads, type PlayerNameReads } from '../player-name-reads';
 import { IN_CHUNK_SIZE, inChunks } from '@/lib/services/chunked-in';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import { lineupContextsFromRows, type LineupRow } from '@/lib/stats/lineups';
@@ -119,6 +120,7 @@ interface PlayerRow {
   team_id: string | null;
   first_name: string;
   last_name: string;
+  updated_at: string;
 }
 
 type QueryResult = { data: unknown; error: { message: string } | null };
@@ -206,6 +208,7 @@ export async function loadScheduledLeagueInputs(
   db: SupabaseClient,
   leagueId: string,
   season: string,
+  nameReads?: PlayerNameReads,
 ): Promise<ScheduledLeagueInputs> {
   const check = <T>(result: QueryResult, what: string) => rowsOf<T>(result, what, leagueId, season);
   const readAll = <T>(what: string, page: (from: number, to: number) => PromiseLike<QueryResult>) =>
@@ -313,7 +316,7 @@ export async function loadScheduledLeagueInputs(
       readAll<PlayerRow>('players', (from, to) =>
         db
           .from('players')
-          .select('id, team_id, first_name, last_name')
+          .select('id, team_id, first_name, last_name, updated_at')
           .in('team_id', gameTeamIds)
           .order('id')
           .range(from, to),
@@ -435,8 +438,9 @@ export async function loadScheduledLeagueInputs(
     ],
     (ids) =>
       readAll<PlayerRow>('players by id', (from, to) =>
-        db.from('players').select('id, team_id, first_name, last_name').in('id', ids).order('id').range(from, to),
+        db.from('players').select('id, team_id, first_name, last_name, updated_at').in('id', ids).order('id').range(from, to),
       ),
+    nameReads,
   );
 
   return { memberTeamIds, divisionOf, teamNames, players, optOut, games, mergeMap };
@@ -447,11 +451,13 @@ async function loadPlayerNames(
   rosterRows: PlayerRow[],
   otherPlayerIds: string[],
   readById: (ids: string[]) => Promise<PlayerRow[]>,
+  nameReads: PlayerNameReads | undefined,
 ): Promise<{ id: string; firstName: string; lastName: string }[]> {
   const named = new Map(rosterRows.map((row) => [row.id, row]));
   const missing = [...new Set(otherPlayerIds)].filter((id) => !named.has(id));
   if (missing.length) {
     for (const row of await readById(missing)) named.set(row.id, row);
   }
+  recordPlayerNameReads(nameReads, [...named.values()]);
   return [...named.values()].map((row) => ({ id: row.id, firstName: row.first_name, lastName: row.last_name }));
 }

@@ -60,6 +60,7 @@ export default async function LeaguePlayersPage({
       <LeaguePlayersTable
         key={leagueId}
         leagueId={leagueId}
+        leagueSlug={league.seat.slug ?? null}
         players={players}
         teams={rosterTeams}
         divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}

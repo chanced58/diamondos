@@ -60,9 +60,15 @@ jest.mock('@/lib/services/league-admin/authorize', () => ({
         : { ok: false, code: 'forbidden', error: 'no' },
     ),
 }));
+/** Whether combines feed the page player (the summaries the combine tool lists). */
+let hasCombines = true;
 jest.mock('@/lib/services/league-admin/player-merges', () => ({
   loadPlayerMergeSummaries: (_db: unknown, leagueId: string, playerId: string) =>
-    Promise.resolve([{ id: 'm1', duplicatePlayerId: 'dup', duplicateName: 'Bob', seasons: null, createdAt: 'x', createdByName: null, leagueId, playerId }]),
+    Promise.resolve(
+      hasCombines
+        ? [{ id: 'm1', duplicatePlayerId: 'dup', duplicateName: 'Bob', seasons: null, createdAt: 'x', createdByName: null, leagueId, playerId }]
+        : [],
+    ),
 }));
 
 import { getPlayerMeta, getPlayerPageData } from '../player-load';
@@ -103,6 +109,7 @@ function snap(over: Row): Row[] {
 beforeEach(() => {
   belongsTo = new Set();
   adminOf = new Set();
+  hasCombines = true;
   tables = {
     leagues: [leagueRow('L1'), leagueRow('L2')],
     players: [{ id: 'p1', user_id: null }],
@@ -269,5 +276,54 @@ describe('getPlayerPageData combine tool', () => {
       { id: 'm1', league_id: 'L1', source_player_id: 'p1', target_player_id: 'k1', seasons: null, undone_at: '2026-12-01T00:00:00Z' },
     ];
     await expect(getPlayerPageData('l1', 'p1', null)).resolves.toEqual({ notFound: true });
+  });
+});
+
+describe('getPlayerPageData for a kept player with nothing shown here', () => {
+  // k1 is registered with no stats; a duplicate's imported line was combined
+  // into k1 for Spring 2025, which the league shows from live play.
+  function keptWithImportOnly() {
+    tables.players = [
+      { id: 'p1', user_id: null },
+      { id: 'k1', user_id: null, first_name: 'Robert', last_name: 'Smith' },
+    ];
+    tables.league_player_stat_snapshot = [...snap({}), ...snap({ player_id: 'k1', source: 'import', first_name: 'Bob', last_name: '' })];
+  }
+
+  it('should give a league admin the page with the combine tool and no stats', async () => {
+    keptWithImportOnly();
+    adminOf = new Set(['admin-1|L1']);
+    const data = await getPlayerPageData('l1', 'k1', 'admin-1');
+    expect(data).toMatchObject({
+      ok: true,
+      player: { name: 'Robert Smith', currentTeam: null },
+      admin: { leagueId: 'L1', merges: [{ id: 'm1' }] },
+      batting: null,
+      pitching: null,
+    });
+  });
+
+  it('should give a league admin the page of a kept player with no snapshot line at all', async () => {
+    tables.players = [{ id: 'k1', user_id: null, first_name: 'Robert', last_name: 'Smith' }];
+    adminOf = new Set(['admin-1|L1']);
+    await expect(getPlayerPageData('l1', 'k1', 'admin-1')).resolves.toMatchObject({ ok: true, player: { name: 'Robert Smith' } });
+  });
+
+  it('should still 404 for the public and for staff who are not admins', async () => {
+    keptWithImportOnly();
+    await expect(getPlayerPageData('l1', 'k1', null)).resolves.toEqual({ notFound: true });
+    await expect(getPlayerPageData('l1', 'k1', 'manager-1')).resolves.toEqual({ notFound: true });
+  });
+
+  it('should still 404 for an admin when no combine feeds the player', async () => {
+    keptWithImportOnly();
+    adminOf = new Set(['admin-1|L1']);
+    hasCombines = false;
+    await expect(getPlayerPageData('l1', 'k1', 'admin-1')).resolves.toEqual({ notFound: true });
+  });
+
+  it('should not name the player in the metadata when no line names them', async () => {
+    tables.players = [{ id: 'k1', user_id: null, first_name: 'Robert', last_name: 'Smith' }];
+    await expect(getPlayerMeta('l1', 'k1')).resolves.toMatchObject({ publicName: null });
   });
 });

@@ -6,15 +6,24 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getLeagueAccess } from '@/lib/league-access';
 import {
   updateLeaguePlayerSchema,
+  type CombineHistoryPlayerInput, type UpdateHistoricalLeaguePlayerInput,
   type CreateLeaguePlayerInput, type RegisterHistoricalLeaguePlayerInput, type TransferPlayerInput,
   type ReleasePlayerInput, type UpdateLeaguePlayerInput,
 } from '@baseball/shared';
 import {
   createLeaguePlayer as createLeaguePlayerService,
+  loadHistoricalLeaguePlayer,
+  updateHistoricalLeaguePlayer,
+  type HistoricalLeaguePlayerDetails,
   registerHistoricalLeaguePlayer as registerHistoricalLeaguePlayerService,
   releaseLeaguePlayer,
   transferLeaguePlayer,
 } from '@/lib/services/league-admin/league-players';
+import {
+  combineHistoryPlayer,
+  listHistoryCombineCandidates,
+  type HistoryCombineCandidate,
+} from '@/lib/services/league-admin/player-merges';
 import type { ServiceResult } from '@/lib/services/result';
 
 type Result<T> =
@@ -74,6 +83,50 @@ export async function registerHistoricalLeaguePlayer(
   if (!userId) return NOT_AUTHENTICATED;
   const result = await registerHistoricalLeaguePlayerService(service(), userId, input);
   if (result.ok) revalidatePath('/league/admin/players');
+  return toResult(result);
+}
+
+export async function loadHistoryPlayer(
+  leagueId: string,
+  playerId: string,
+): Promise<Result<HistoricalLeaguePlayerDetails>> {
+  const userId = await actorId();
+  if (!userId) return NOT_AUTHENTICATED;
+  return toResult(await loadHistoricalLeaguePlayer(service(), userId, { leagueId, playerId }));
+}
+
+export async function updateHistoryPlayer(
+  input: UpdateHistoricalLeaguePlayerInput,
+): Promise<Result<{ playerId: string; note: string | null }>> {
+  const userId = await actorId();
+  if (!userId) return NOT_AUTHENTICATED;
+  const result = await updateHistoricalLeaguePlayer(service(), userId, input);
+  if (result.ok) revalidatePath('/league/admin/players');
+  return toResult(result);
+}
+
+export async function searchHistoryCombineCandidates(
+  leagueId: string,
+  historyPlayerId: string,
+  query: string,
+): Promise<Result<HistoryCombineCandidate[]>> {
+  const userId = await actorId();
+  if (!userId) return NOT_AUTHENTICATED;
+  return toResult(
+    await listHistoryCombineCandidates(service(), userId, { leagueId, historyPlayerId, query }),
+  );
+}
+
+export async function combineHistoryPlayerAction(
+  input: CombineHistoryPlayerInput,
+): Promise<Result<{ mergeId: string; note: string | null }>> {
+  const userId = await actorId();
+  if (!userId) return NOT_AUTHENTICATED;
+  const result = await combineHistoryPlayer(service(), userId, input);
+  if (result.ok) {
+    revalidatePath('/league/admin/players');
+    revalidatePath('/l', 'layout');
+  }
   return toResult(result);
 }
 

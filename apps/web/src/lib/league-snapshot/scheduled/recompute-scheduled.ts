@@ -18,6 +18,7 @@ import {
   type PlayerTeamInfo,
 } from '../aggregate';
 import { remapLines } from '../player-merges';
+import type { PlayerNameReads } from '../player-name-reads';
 import { replaceLeagueSeasonSnapshot, type LeagueSeasonSnapshot } from '../write';
 import { deriveSideStats, type SideStats } from './side-stats';
 import {
@@ -306,14 +307,16 @@ export function buildScheduledSnapshot(
  * Rebuild the league snapshot of a league that schedules its own games, from
  * its league games only (team-created games never count), with ERA per
  * `statInnings` innings. Throws with the league and season on any failed
- * read or write.
+ * read or write. `nameReads` records the players rows it read names from,
+ * for the caller's stale-name check.
  */
 export async function recomputeScheduledLeagueSnapshot(
   db: SupabaseClient,
   leagueId: string,
   season: string,
   statInnings: number,
+  nameReads?: PlayerNameReads,
 ): Promise<void> {
-  const inputs = await loadScheduledLeagueInputs(db, leagueId, season);
+  const inputs = await loadScheduledLeagueInputs(db, leagueId, season, nameReads);
   await replaceLeagueSeasonSnapshot(db, leagueId, season, buildScheduledSnapshot(inputs, leagueId, season, statInnings));
 }

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
+import { publicPlayerPageHref } from './public-page-href';
 import { getPlayerTransfers } from '@baseball/database';
 import { TransferHistoryTimeline } from './TransferHistoryTimeline';
 
@@ -61,6 +62,8 @@ export default async function PlayerDetailPage({
 
   const transfers = await getPlayerTransfers(db, params.playerId);
   const currentTeam = Array.isArray(player.team) ? player.team[0] : player.team;
+  // League admins undo combines from the player's public page; it needs the league's site slug.
+  const publicPageHref = publicPlayerPageHref(staffLeague, params.playerId);
 
   return (
     <div className="p-8 max-w-3xl space-y-6">
@@ -75,6 +78,16 @@ export default async function PlayerDetailPage({
           {currentTeam?.name ?? <span className="text-amber-700">Free agent</span>}
           {player.jersey_number != null && <span className="ml-2">#{player.jersey_number}</span>}
         </p>
+        {publicPageHref && (
+          <a
+            href={publicPageHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-block text-sm text-brand-700 hover:underline"
+          >
+            Public player page
+          </a>
+        )}
       </header>
 
       <section className="bg-white border border-gray-200 rounded-xl p-6 grid grid-cols-2 gap-4 text-sm">

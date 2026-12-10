@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { LeaguePlayerRow } from '@baseball/database';
 import type { HistoricalLeaguePlayer } from '@baseball/shared';
 import { AddLeaguePlayerDialog } from './AddLeaguePlayerDialog';
+import { EditHistoryPlayerDialog } from './EditHistoryPlayerDialog';
 import { LeagueHistoryList } from './LeagueHistoryList';
 import { TradePlayerDialog } from './TradePlayerDialog';
 import { ReleasePlayerDialog } from './ReleasePlayerDialog';
@@ -16,6 +17,8 @@ type Division = { id: string; name: string };
 
 type Props = {
   leagueId: string;
+  /** The league's public site slug (links to a player's page); null when it has none. */
+  leagueSlug: string | null;
   players: LeaguePlayerRow[];
   teams: Team[];
   divisions: Division[];
@@ -26,9 +29,6 @@ type Props = {
 
 type Tab = 'active' | 'history';
 
-/** How the Add Player dialog opens: blank, or on From league history with a player picked. */
-type Adding = { historyPlayerId?: string } | null;
-
 type Filter = {
   search: string;
   teamId: string;   // '' = all, 'free' = free agents
@@ -36,12 +36,13 @@ type Filter = {
 };
 
 export function LeaguePlayersTable({
-  leagueId, players, teams, divisions, canEdit, historyPlayers,
+  leagueId, leagueSlug, players, teams, divisions, canEdit, historyPlayers,
 }: Props): JSX.Element {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('active');
   const [filter, setFilter] = useState<Filter>({ search: '', teamId: '', divisionId: '' });
-  const [adding, setAdding] = useState<Adding>(null);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<HistoricalLeaguePlayer | null>(null);
   const [tradeTarget, setTradeTarget] = useState<LeaguePlayerRow | null>(null);
   const [releaseTarget, setReleaseTarget] = useState<LeaguePlayerRow | null>(null);
 
@@ -67,7 +68,8 @@ export function LeaguePlayersTable({
   const freeAgents = players.filter((p) => p.player.team_id === null);
 
   function onAfterMutation() {
-    setAdding(null);
+    setAdding(false);
+    setEditing(null);
     setTradeTarget(null);
     setReleaseTarget(null);
     router.refresh();
@@ -78,7 +80,7 @@ export function LeaguePlayersTable({
       <div className="flex justify-end gap-2">
         {canEdit && (
           <button
-            onClick={() => setAdding({})}
+            onClick={() => setAdding(true)}
             className="text-sm font-medium bg-brand-700 text-white px-4 py-2 rounded-lg hover:bg-brand-800"
           >
             + Add Player
@@ -99,7 +101,7 @@ export function LeaguePlayersTable({
         <LeagueHistoryList
           players={historyPlayers}
           canEdit={canEdit}
-          onAdd={(playerId) => setAdding({ historyPlayerId: playerId })}
+          onEdit={(playerId) => setEditing(historyPlayers.find((p) => p.playerId === playerId) ?? null)}
         />
       ) : (
         <>
@@ -224,8 +226,17 @@ export function LeaguePlayersTable({
           leagueId={leagueId}
           teams={teams}
           historyPlayers={historyPlayers}
-          initialHistoryPlayerId={adding.historyPlayerId}
-          onClose={() => setAdding(null)}
+          onClose={() => setAdding(false)}
+          onSuccess={onAfterMutation}
+        />
+      )}
+      {editing && (
+        <EditHistoryPlayerDialog
+          leagueId={leagueId}
+          leagueSlug={leagueSlug}
+          player={editing}
+          teams={teams}
+          onClose={() => setEditing(null)}
           onSuccess={onAfterMutation}
         />
       )}

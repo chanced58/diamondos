@@ -8,22 +8,22 @@ import { filterHistoryPlayers } from './history-player-search';
 type Props = {
   players: HistoricalLeaguePlayer[];
   canEdit: boolean;
-  onAdd: (playerId: string) => void;
+  onEdit: (playerId: string) => void;
 };
 
 /**
  * League Players' League history tab: imported players who aren't in the
- * league now, with an Add button for league admins.
+ * league now, with an Edit button for league admins.
  */
-export function LeagueHistoryList({ players, canEdit, onAdd }: Props): JSX.Element {
+export function LeagueHistoryList({ players, canEdit, onEdit }: Props): JSX.Element {
   const [search, setSearch] = useState('');
   const filtered = useMemo(() => filterHistoryPlayers(players, search), [players, search]);
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-500">
-        Players from the league&rsquo;s imported seasons who aren&rsquo;t in the league now. Adding one keeps their
-        imported stats with them.
+        Players from the league&rsquo;s imported seasons who aren&rsquo;t in the league now. Edit one to fix their
+        details, activate them, or combine them with another player.
       </p>
       <input
         type="text"
@@ -69,10 +69,10 @@ export function LeagueHistoryList({ players, canEdit, onAdd }: Props): JSX.Eleme
                   {canEdit && (
                     <td className="px-4 py-3 text-right">
                       <button
-                        onClick={() => onAdd(player.playerId)}
+                        onClick={() => onEdit(player.playerId)}
                         className="text-xs font-medium text-gray-700 border border-gray-300 rounded-md px-2 py-1 hover:bg-gray-50"
                       >
-                        Add
+                        Edit
                       </button>
                     </td>
                   )}
