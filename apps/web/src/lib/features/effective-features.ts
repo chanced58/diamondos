@@ -1,7 +1,7 @@
 import 'server-only';
 import * as React from 'react';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULT_TIER_FEATURES, Feature, type SubscriptionTier } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, FEATURE_CATALOG, Feature, type SubscriptionTier } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { resolveTeamTier } from '@/lib/team-tier';
 import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
@@ -13,7 +13,10 @@ const cache: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => 
 
 export type FeatureEntityType = 'team' | 'league' | 'organization';
 
-const CHUNK_SIZE = 200;
+/** PostgREST `max_rows` (supabase/config.toml); it applies to RPC results too. */
+const POSTGREST_MAX_ROWS = 1000;
+/** The RPC returns one row per entity and catalog feature, so a chunk must stay under the cap. */
+const CHUNK_SIZE = Math.max(1, Math.floor(POSTGREST_MAX_ROWS / FEATURE_CATALOG.length));
 const KNOWN_FEATURES: ReadonlySet<string> = new Set(Object.values(Feature));
 
 const TIER_RESOLVERS: Record<
@@ -43,8 +46,10 @@ async function fallbackFeatures(
 
 /**
  * The features each entity has right now: plan tier, add-ons and overrides,
- * resolved by `resolve_entity_features`. One RPC per 200 entities. If the RPC
- * fails, every entity of that call falls back to its tier's default features
+ * resolved by `resolve_entity_features`. The RPC returns one row per entity
+ * and catalog feature, so ids go in chunks small enough to stay under the
+ * PostgREST row cap. If a chunk's call fails, or its response lacks an
+ * entity, that chunk's entities fall back to their tier's default features
  * (overrides ignored) and the failure is reported.
  */
 export async function loadFeatures(
@@ -54,38 +59,52 @@ export async function loadFeatures(
 ): Promise<Map<string, ReadonlySet<Feature>>> {
   const result = new Map<string, ReadonlySet<Feature>>();
   const ids = [...new Set(entityIds)];
-  if (ids.length === 0) return result;
-
-  const enabledByEntity = new Map<string, Set<Feature>>(ids.map((id) => [id, new Set<Feature>()]));
-  let failure: unknown = null;
 
   for (const idChunk of chunk(ids, CHUNK_SIZE)) {
-    const { data, error } = await db.rpc('resolve_entity_features', {
-      p_entity_type: entityType,
-      p_entity_ids: idChunk,
+    const failure = await loadChunk(db, entityType, idChunk, result);
+    if (!failure) continue;
+    await reportError('features.resolve', failure, {
+      teamId: entityType === 'team' ? idChunk[0] : undefined,
+      details: { entityType, entityCount: idChunk.length },
     });
-    if (error) {
-      failure = error;
-      break;
-    }
-    for (const row of data ?? []) {
-      if (!row.enabled || !KNOWN_FEATURES.has(row.feature)) continue;
-      enabledByEntity.get(row.entity_id)?.add(row.feature as Feature);
-    }
+    await Promise.all(
+      idChunk.map(async (id) => {
+        result.set(id, await fallbackFeatures(db, entityType, id));
+      }),
+    );
   }
-
-  if (!failure) return enabledByEntity;
-
-  await reportError('features.resolve', failure, {
-    teamId: entityType === 'team' ? ids[0] : undefined,
-    details: { entityType, entityCount: ids.length },
-  });
-  await Promise.all(
-    ids.map(async (id) => {
-      result.set(id, await fallbackFeatures(db, entityType, id));
-    }),
-  );
   return result;
+}
+
+/** Resolves one chunk into `result`; returns the failure, leaving `result` untouched, or null. */
+async function loadChunk(
+  db: SupabaseClient,
+  entityType: FeatureEntityType,
+  idChunk: string[],
+  result: Map<string, ReadonlySet<Feature>>,
+): Promise<unknown> {
+  const { data, error } = await db.rpc('resolve_entity_features', {
+    p_entity_type: entityType,
+    p_entity_ids: idChunk,
+  });
+  if (error) return error;
+
+  const seen = new Set<string>();
+  const enabledByEntity = new Map<string, Set<Feature>>();
+  for (const row of data ?? []) {
+    seen.add(row.entity_id);
+    const enabled = enabledByEntity.get(row.entity_id) ?? new Set<Feature>();
+    enabledByEntity.set(row.entity_id, enabled);
+    if (row.enabled && KNOWN_FEATURES.has(row.feature)) enabled.add(row.feature as Feature);
+  }
+  const missing = idChunk.filter((id) => !seen.has(id));
+  if (missing.length > 0) {
+    return new Error(
+      `resolve_entity_features returned no rows for ${missing.length} of ${idChunk.length} ${entityType} entities (row cap or missing entity)`,
+    );
+  }
+  for (const [id, enabled] of enabledByEntity) result.set(id, enabled);
+  return null;
 }
 
 async function loadOne(

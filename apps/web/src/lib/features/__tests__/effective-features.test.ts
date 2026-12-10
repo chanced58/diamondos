@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Feature, SubscriptionTier } from '@baseball/shared';
+import { FEATURE_CATALOG, Feature, SubscriptionTier } from '@baseball/shared';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: jest.fn() }));
@@ -71,12 +71,44 @@ describe('effective features', () => {
   it('should batch many teams into one call', async () => {
     const ids = ['a', 'b', 'c'];
     const rpc = jest.fn().mockResolvedValue({
-      data: [row('a', Feature.LEAGUE_MANAGEMENT, true), row('b', Feature.LEAGUE_MANAGEMENT, true)],
+      data: [
+        row('a', Feature.LEAGUE_MANAGEMENT, true),
+        row('b', Feature.LEAGUE_MANAGEMENT, true),
+        row('c', Feature.LEAGUE_MANAGEMENT, false),
+      ],
       error: null,
     });
     const features = await loadFeatures(dbWith(rpc), 'team', ids);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(features.get('a')?.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
     expect(features.get('c')?.size).toBe(0);
+  });
+
+  it('should fall back and report when an entity is missing from a successful response', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [row('a', Feature.LEAGUE_MANAGEMENT, true)],
+      error: null,
+    });
+    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.PRO);
+    const features = await loadFeatures(dbWith(rpc), 'team', ['a', 'b']);
+    expect(features.get('b')?.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
+    expect(reportError).toHaveBeenCalledWith('features.resolve', expect.any(Error), expect.anything());
+  });
+
+  it('should split 60 teams into several calls that each stay under the row cap', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `t${i}`);
+    const rpc = jest.fn().mockImplementation(async (_fn: string, args: { p_entity_ids: string[] }) => ({
+      data: args.p_entity_ids.flatMap((id) =>
+        FEATURE_CATALOG.map((entry) => row(id, entry.key, true)),
+      ),
+      error: null,
+    }));
+    const features = await loadFeatures(dbWith(rpc), 'team', ids);
+    expect(rpc.mock.calls.length).toBeGreaterThan(1);
+    for (const [, args] of rpc.mock.calls) {
+      expect(args.p_entity_ids.length * FEATURE_CATALOG.length).toBeLessThanOrEqual(1000);
+    }
+    expect(ids.every((id) => (features.get(id)?.size ?? 0) > 0)).toBe(true);
+    expect(reportError).not.toHaveBeenCalled();
   });
 });
