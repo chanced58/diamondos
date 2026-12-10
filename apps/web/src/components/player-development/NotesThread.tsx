@@ -10,7 +10,8 @@ import {
   updateNoteAction,
 } from '@/app/(app)/teams/[teamId]/roster/[playerId]/development-actions';
 import { useUndo } from './use-undo';
-import { BUTTON, FIELD, GENERIC_ERROR, LINK_BUTTON, PRIMARY_BUTTON, attempt } from './ui';
+import type { ServiceResult } from '@/lib/services/result';
+import { BUTTON, FIELD, GENERIC_ERROR, LINK_BUTTON, PRIMARY_BUTTON, attempt, errorOf } from './ui';
 
 /** A goal a note can be about. `value` is `season:<id>` or `personal:<id>`. */
 export interface AboutOption {
@@ -61,6 +62,17 @@ export function NotesThread({ teamId, playerId, section, page, canPost, goals, o
 
   const create = (text: string, goalIds: { seasonGoalId: string | null; personalGoalId: string | null }) =>
     attempt(() => createNoteAction({ teamId, playerId, section, body: text, ...goalIds }));
+  /** The create's whole result (its code included); a thrown action reads as `failed`. */
+  const createResult = async (
+    text: string,
+    goalIds: { seasonGoalId: string | null; personalGoalId: string | null },
+  ): Promise<ServiceResult<unknown>> => {
+    try {
+      return await createNoteAction({ teamId, playerId, section, body: text, ...goalIds });
+    } catch {
+      return { ok: false, code: 'failed', error: GENERIC_ERROR };
+    }
+  };
 
   async function post(event: React.FormEvent) {
     event.preventDefault();
@@ -120,15 +132,14 @@ export function NotesThread({ teamId, playerId, section, page, canPost, goals, o
     offerUndo({
       label: 'Note deleted.',
       restore: async () => {
-        // Post it again on the goal it showed, if any: a note still pointing at a deleted goal (kept for that
-        // goal's Undo) showed unattached, and linking a new note to a deleted goal is refused.
-        const onListedGoal = aboutLabel(note) !== null;
-        const failure = await create(
-          note.body,
-          onListedGoal
-            ? { seasonGoalId: note.seasonGoalId, personalGoalId: note.personalGoalId }
-            : { seasonGoalId: null, personalGoalId: null },
-        );
+        // Post it again on its goal. A note can still point at a goal deleted since (kept for that goal's Undo),
+        // which a new note can't link to: only then, when the post answers invalid, post it unattached.
+        const linked = await createResult(note.body, { seasonGoalId: note.seasonGoalId, personalGoalId: note.personalGoalId });
+        const onGoal = Boolean(note.seasonGoalId || note.personalGoalId);
+        const failure =
+          !linked.ok && linked.code === 'invalid' && onGoal
+            ? await create(note.body, { seasonGoalId: null, personalGoalId: null })
+            : errorOf(linked);
         if (!failure) await onChanged();
         return failure;
       },

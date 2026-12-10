@@ -123,14 +123,37 @@ describe('undoing a note delete', () => {
     await waitFor(() => expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({ seasonGoalId: GOAL_ID })));
   });
 
-  it('should post the note again unattached when its goal was deleted, so Undo still works', async () => {
+  it('should keep the link to a live goal of another season, which this season’s list doesn’t show', async () => {
     showWithGoals(note({ seasonGoalId: GOAL_ID }), []);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
 
-    await waitFor(() =>
-      expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({ body: 'Great hustle', seasonGoalId: null, personalGoalId: null })),
-    );
+    await waitFor(() => expect(mockCreateNote).toHaveBeenCalledTimes(1));
+    expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({ seasonGoalId: GOAL_ID }));
+  });
+
+  it('should post the note again unattached when its goal was deleted, so Undo still works', async () => {
+    mockCreateNote
+      .mockResolvedValueOnce({ ok: false, code: 'invalid', error: 'That goal does not belong to this player.' })
+      .mockResolvedValueOnce({ ok: true, data: { noteId: 'n2' } });
+    showWithGoals(note({ seasonGoalId: GOAL_ID }), []);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => expect(mockCreateNote).toHaveBeenCalledTimes(2));
+    expect(mockCreateNote.mock.calls[0][0]).toMatchObject({ seasonGoalId: GOAL_ID });
+    expect(mockCreateNote.mock.calls[1][0]).toMatchObject({ body: 'Great hustle', seasonGoalId: null, personalGoalId: null });
+    expect(screen.queryByText('That goal does not belong to this player.')).toBeNull();
+  });
+
+  it('should not retry when the post fails for another reason, and show why', async () => {
+    mockCreateNote.mockResolvedValue({ ok: false, code: 'forbidden', error: 'You can not add notes for this player.' });
+    showWithGoals(note({ seasonGoalId: GOAL_ID }), []);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    expect(await screen.findByText('You can not add notes for this player.')).toBeTruthy();
+    expect(mockCreateNote).toHaveBeenCalledTimes(1);
   });
 });
 
