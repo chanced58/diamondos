@@ -139,6 +139,12 @@ describe('listPlayerNotes', () => {
     expect(calls.find((c) => c.table === 'player_notes')!.range).toEqual([0, 30]);
   });
 
+  it('throws when the coach section is read without coach access', async () => {
+    const { db, calls } = setup();
+    await expect(readNotesPage(db, baseAccess, TEAM, PLAYER, 'coach', undefined, ACTOR)).rejects.toThrow(/coach/i);
+    expect(calls.filter((c) => c.table === 'player_notes')).toHaveLength(0);
+  });
+
   it('returns a null cursor below a full page', async () => {
     asCoach();
     const { db } = setup({ 'player_notes.select': { data: [noteRow()] } });

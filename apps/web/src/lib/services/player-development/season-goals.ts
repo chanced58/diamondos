@@ -41,7 +41,7 @@ function failed(scope: Scope, actorUserId: string, error: unknown, what: string)
 }
 
 /** Any coach may change any goal; the player only the goals a player wrote. */
-function mayChangeGoal(access: DevelopmentAccess, goal: GoalRow): boolean {
+export function mayChangeGoal(access: DevelopmentAccess, goal: Pick<GoalRow, 'created_by_role'>): boolean {
   return access.isCoach || (access.isPlayer && goal.created_by_role === 'player');
 }
 

@@ -80,6 +80,7 @@ export async function readNotesPage(
   cursor: string | undefined,
   actorUserId: string,
 ): Promise<NotesPage> {
+  if (section === 'coach' && !access.isCoach) throw new Error('coach notes need coach access');
   let query = db
     .from('player_notes')
     .select(NOTE_COLUMNS)
