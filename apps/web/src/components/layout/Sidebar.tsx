@@ -30,6 +30,8 @@ interface SidebarProps {
   leagueOptions?: LeagueOption[];
   organizations?: Array<{ name: string; slug: string }>;
   hasPlayerProfile?: boolean;
+  /** Linked children whose recruiting page the user may edit (`listEditableChildProfiles`). */
+  childProfiles?: Array<{ userId: string; firstName: string }>;
   isLeagueAdmin?: boolean;
   /** The league schedules its own games (`leagues.schedules_games`). */
   leagueSchedulesGames?: boolean;
@@ -64,6 +66,7 @@ export function Sidebar({
   leagueOptions = [],
   organizations = [],
   hasPlayerProfile,
+  childProfiles = [],
   isLeagueAdmin,
   leagueSchedulesGames = false,
   userInitials,
@@ -130,6 +133,11 @@ export function Sidebar({
     ...(hasPlayerProfile
       ? [{ href: '/players/me', label: 'My Profile', icon: <Icon.team /> }]
       : []),
+    ...childProfiles.map((child) => ({
+      href: `/players/profile/${child.userId}`,
+      label: `Recruiting: ${child.firstName}`,
+      icon: <Icon.team />,
+    })),
     ...(!isPlatformAdmin ? [{ href: '/admin', label: 'Admin', icon: <Icon.gear /> }] : []),
   ];
 

@@ -9,9 +9,11 @@ interface Props {
   currentUrl: string | null | undefined;
   isPro: boolean;
   initials: string;
+  /** The owner's login when a parent edits; omitted when the player edits their own. */
+  ownerUserId?: string;
 }
 
-export function PhotoUpload({ currentUrl, isPro, initials }: Props): JSX.Element {
+export function PhotoUpload({ currentUrl, isPro, initials, ownerUserId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -44,6 +46,7 @@ export function PhotoUpload({ currentUrl, isPro, initials }: Props): JSX.Element
         </div>
         {isPro ? (
           <form action={handleSubmit} className="flex flex-col gap-2">
+            {ownerUserId && <input type="hidden" name="ownerUserId" value={ownerUserId} />}
             <input
               type="file"
               name="photo"

@@ -182,6 +182,8 @@ export type PlayerProfileUpdate = Partial<{
   pitchVelocityMph: number | null;
   popTimeSeconds: number | null;
   achievements: string[];
+  /** The login making this write (the player or a parent), stored as `updated_by`. */
+  updatedBy: string;
 }>;
 
 function toRow(update: PlayerProfileUpdate): Record<string, unknown> {
@@ -208,6 +210,7 @@ function toRow(update: PlayerProfileUpdate): Record<string, unknown> {
   if (update.pitchVelocityMph !== undefined) row.pitch_velocity_mph = update.pitchVelocityMph;
   if (update.popTimeSeconds !== undefined) row.pop_time_seconds = update.popTimeSeconds;
   if (update.achievements !== undefined) row.achievements = update.achievements;
+  if (update.updatedBy !== undefined) row.updated_by = update.updatedBy;
   return row;
 }
 

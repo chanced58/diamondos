@@ -8,9 +8,11 @@ interface Props {
   isPro: boolean;
   handle: string | null;
   publicUrl: string | null;
+  /** The owner's login when a parent edits; omitted when the player edits their own. */
+  ownerUserId?: string;
 }
 
-export function PublishToggle({ isPublic, isPro, handle, publicUrl }: Props): JSX.Element {
+export function PublishToggle({ isPublic, isPro, handle, publicUrl, ownerUserId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [optimistic, setOptimistic] = useState(isPublic);
@@ -20,7 +22,7 @@ export function PublishToggle({ isPublic, isPro, handle, publicUrl }: Props): JS
     setOptimistic(next);
     setError(null);
     startTransition(() => {
-      togglePublicAction(next).then((result) => {
+      togglePublicAction(next, ownerUserId).then((result) => {
         if ('error' in result) {
           setOptimistic(!next);
           setError(result.error);

@@ -10,9 +10,11 @@ interface Props {
   photos: PlayerProfilePhoto[];
   isPro: boolean;
   publicUrlForPath: (path: string) => string;
+  /** The owner's login when a parent edits; omitted when the player edits their own. */
+  ownerUserId?: string;
 }
 
-export function GalleryManager({ photos, isPro, publicUrlForPath }: Props): JSX.Element {
+export function GalleryManager({ photos, isPro, publicUrlForPath, ownerUserId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [isAdding, startAdd] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -33,7 +35,7 @@ export function GalleryManager({ photos, isPro, publicUrlForPath }: Props): JSX.
 
   async function handleDelete(id: string) {
     setDeletingId(id);
-    const result = await deleteGalleryPhotoAction(id);
+    const result = await deleteGalleryPhotoAction(id, ownerUserId);
     if ('error' in result) setError(result.error);
     setDeletingId(null);
   }
@@ -77,6 +79,7 @@ export function GalleryManager({ photos, isPro, publicUrlForPath }: Props): JSX.
 
       {isPro && (
         <form id="gallery-form" action={handleAdd} className="space-y-3 pt-4 border-t border-gray-100">
+          {ownerUserId && <input type="hidden" name="ownerUserId" value={ownerUserId} />}
           <input
             name="photo"
             type="file"
