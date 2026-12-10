@@ -41,8 +41,11 @@ export function RecruitingProfileView({ data, db, title, subtitle, careerNote, o
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? '';
   const publicUrl = profile.handle && appUrl ? `${appUrl}/p/${profile.handle}` : null;
 
-  const getPublicPhotoUrl = (path: string) =>
-    db.storage.from(PLAYER_MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
+  // Built here: GalleryManager is a client component, so it can take data but not a function.
+  const galleryPhotos = photos.map((photo) => ({
+    ...photo,
+    publicUrl: db.storage.from(PLAYER_MEDIA_BUCKET).getPublicUrl(photo.storagePath).data.publicUrl,
+  }));
 
   return (
     <div className="p-6 md:p-8 max-w-4xl mx-auto space-y-6">
@@ -86,7 +89,7 @@ export function RecruitingProfileView({ data, db, title, subtitle, careerNote, o
 
       <HighlightsManager highlights={highlights} isPro={isPro} ownerUserId={ownerUserId} />
 
-      <GalleryManager photos={photos} isPro={isPro} publicUrlForPath={getPublicPhotoUrl} ownerUserId={ownerUserId} />
+      <GalleryManager photos={galleryPhotos} isPro={isPro} ownerUserId={ownerUserId} />
 
       <section className="bg-white border border-gray-200 rounded-xl p-6">
         <h2 className="text-base font-semibold text-gray-900 mb-4">Career stats</h2>

@@ -116,6 +116,15 @@ describe('a linked parent editing a child’s profile', () => {
     expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({ user_id: OWNER, updated_by: PARENT });
   });
 
+  it('should not create the owner’s profile through a profile update', async () => {
+    mockDb = fakeDb({ 'player_profiles.select': { data: null } });
+    expect(await updateProfileAction(form({ ownerUserId: OWNER, handle: 'marcus', headline: 'SS' }))).toEqual({
+      error: 'Create the profile first.',
+    });
+    expect(callsOn('player_profiles', 'upsert')).toHaveLength(0);
+    expect(callsOn('player_profiles', 'select')[0].filters).toEqual({ user_id: OWNER });
+  });
+
   it('should use the owner id lower-cased for the check and the storage folder', async () => {
     expect(await uploadProfilePhotoAction(form({ ownerUserId: OWNER.toUpperCase(), photo: png() }))).toEqual({ ok: true });
     expect(mockCanEdit).toHaveBeenCalledWith(expect.anything(), PARENT, OWNER);
@@ -212,6 +221,15 @@ describe('the player editing their own profile (no ownerUserId)', () => {
     });
     expect(await updateProfileAction(form({ headline: 'CF' }))).toEqual({ ok: true });
     expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({ user_id: SELF, updated_by: SELF, headline: 'CF' });
+  });
+
+  it('should still let the player create their own profile through a profile update, as before', async () => {
+    mockDb = fakeDb({
+      'player_profiles.select': { data: null },
+      'player_profiles.upsert': { data: { ...PROFILE_ROW, user_id: SELF } },
+    });
+    expect(await updateProfileAction(form({ handle: 'marcus', headline: 'CF' }))).toEqual({ ok: true });
+    expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({ user_id: SELF, handle: 'marcus' });
   });
 
   it('should check Pro on the signed-in user and use their folder', async () => {

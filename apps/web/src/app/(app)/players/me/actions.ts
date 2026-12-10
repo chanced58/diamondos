@@ -128,6 +128,21 @@ export async function updateProfileAction(formData: FormData): Promise<ActionRes
   if ('error' in ctx) return ctx;
   const { actorUserId, ownerUserId, db } = ctx;
 
+  // An update can create the row (upsertProfile), which skips the Player Pro check, so a parent
+  // creates a child's profile only through createPlayerProfileAction. The owner keeps that path.
+  if (actorUserId !== ownerUserId) {
+    const { data: existing, error: readError } = await db
+      .from('player_profiles')
+      .select('user_id')
+      .eq('user_id', ownerUserId)
+      .maybeSingle();
+    if (readError) {
+      console.error(`[players/me] profile read failed actor=${actorUserId} owner=${ownerUserId}:`, readError.message);
+      return { error: 'Failed to update profile.' };
+    }
+    if (!existing) return { error: 'Create the profile first.' };
+  }
+
   const handleRaw = formData.get('handle');
   const handle =
     typeof handleRaw === 'string' && handleRaw.trim().length > 0

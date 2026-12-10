@@ -6,15 +6,17 @@ import { useState, useTransition } from 'react';
 import { uploadGalleryPhotoAction, deleteGalleryPhotoAction } from './actions';
 import type { PlayerProfilePhoto } from '@baseball/shared';
 
+/** A gallery photo with its public URL, built on the server (a client component takes only data). */
+export type GalleryPhoto = PlayerProfilePhoto & { publicUrl: string };
+
 interface Props {
-  photos: PlayerProfilePhoto[];
+  photos: GalleryPhoto[];
   isPro: boolean;
-  publicUrlForPath: (path: string) => string;
   /** The owner's login when a parent edits; omitted when the player edits their own. */
   ownerUserId?: string;
 }
 
-export function GalleryManager({ photos, isPro, publicUrlForPath, ownerUserId }: Props): JSX.Element {
+export function GalleryManager({ photos, isPro, ownerUserId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [isAdding, startAdd] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export function GalleryManager({ photos, isPro, publicUrlForPath, ownerUserId }:
                 fill
                 unoptimized
                 sizes="(min-width: 1024px) 280px, 33vw"
-                src={publicUrlForPath(p.storagePath)}
+                src={p.publicUrl}
                 alt={p.caption ?? ''}
                 className="w-full h-full object-cover"
               />
