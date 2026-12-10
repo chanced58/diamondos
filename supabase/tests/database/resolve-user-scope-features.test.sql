@@ -91,7 +91,8 @@ SELECT is(pg_temp.feat('team', 'fe400000-0000-4000-8000-000000000005', 'player_p
   'an inactive league membership covers nothing');
 SELECT results_eq(
   $$SELECT owner_name, tier::text, grace_days, by_tier, by_addon
-    FROM public.entity_feature_covering_plans('team', ARRAY['fe400000-0000-4000-8000-000000000004'::uuid], 'player_pro')$$,
+    FROM public.entity_feature_covering_plans('team', ARRAY['fe400000-0000-4000-8000-000000000004'::uuid], 'player_pro')
+    ORDER BY owner_name$$,
   $$VALUES ('US Both Team', 'starter', 30::smallint, false, true), ('US Pro League', 'pro', 30::smallint, true, false)$$,
   'entity_feature_covering_plans lists every covering plan, with its tier and whether the tier or the add-on covers');
 SELECT throws_ok(
