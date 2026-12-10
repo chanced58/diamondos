@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(28);
+SELECT plan(32);
 
 -- Users: 1 is the player's login, 2 is another login.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -157,6 +157,38 @@ SELECT is((SELECT count(*)::integer FROM public.player_notes WHERE id = 'f700000
 SELECT ok((SELECT updated_at < now() - interval '1 hour' FROM public.player_notes
            WHERE id = 'f7000000-0000-4000-8000-000000000001'),
   'clearing the note''s goal leaves updated_at alone');
+
+-- 29-32: "Last edited by" can't be forged. A signed-in writer (through RLS) is always recorded as
+-- themselves; the service role (no auth.uid()) keeps the editor it passes.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"f1000000-0000-4000-8000-000000000001"}', true);
+INSERT INTO public.player_profiles (user_id, handle, updated_by)
+VALUES ('f1000000-0000-4000-8000-000000000001', 'goals-one', 'f1000000-0000-4000-8000-000000000002');
+RESET ROLE;
+SELECT is((SELECT updated_by FROM public.player_profiles WHERE user_id = 'f1000000-0000-4000-8000-000000000001'),
+  'f1000000-0000-4000-8000-000000000001'::uuid, 'the owner inserting with another updated_by is recorded as the owner');
+
+-- Service-role calls carry no user: clear the signed-in user set above.
+SELECT set_config('request.jwt.claims', '', true);
+SELECT set_config('request.jwt.claim.sub', '', true);
+SET LOCAL ROLE service_role;
+UPDATE public.player_profiles SET updated_by = 'f1000000-0000-4000-8000-000000000002'
+  WHERE user_id = 'f1000000-0000-4000-8000-000000000001';
+INSERT INTO public.player_profiles (user_id, handle, updated_by)
+VALUES ('f1000000-0000-4000-8000-000000000002', 'goals-two', 'f1000000-0000-4000-8000-000000000001');
+RESET ROLE;
+SELECT is((SELECT updated_by FROM public.player_profiles WHERE user_id = 'f1000000-0000-4000-8000-000000000001'),
+  'f1000000-0000-4000-8000-000000000002'::uuid, 'a service-role update keeps the updated_by it sets');
+SELECT is((SELECT updated_by FROM public.player_profiles WHERE user_id = 'f1000000-0000-4000-8000-000000000002'),
+  'f1000000-0000-4000-8000-000000000001'::uuid, 'a service-role insert keeps the updated_by it sets');
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"f1000000-0000-4000-8000-000000000001"}', true);
+UPDATE public.player_profiles SET headline = 'SS', updated_by = 'f1000000-0000-4000-8000-000000000002'
+  WHERE user_id = 'f1000000-0000-4000-8000-000000000001';
+RESET ROLE;
+SELECT is((SELECT updated_by FROM public.player_profiles WHERE user_id = 'f1000000-0000-4000-8000-000000000001'),
+  'f1000000-0000-4000-8000-000000000001'::uuid, 'the owner updating with another updated_by is recorded as the owner');
 
 SELECT * FROM finish();
 ROLLBACK;

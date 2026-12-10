@@ -175,7 +175,10 @@ A guard trigger refuses a `season_goal_id` whose goal is on another team or play
 ### `player_profiles.updated_by`
 
 Add `updated_by uuid → auth.users on delete set null`, written by every profile write, so the
-player can see "Last edited by Mom, Dec 10". No other recruiting-page schema change.
+player can see "Last edited by Mom, Dec 10". The owner can write the row through RLS, so a
+`before insert or update` trigger sets `updated_by` to `auth.uid()` for any signed-in writer;
+only the service role (no `auth.uid()`) records another login, the editor its actions checked.
+No other recruiting-page schema change.
 
 ### Types
 

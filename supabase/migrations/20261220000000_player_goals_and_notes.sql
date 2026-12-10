@@ -1,7 +1,8 @@
 -- Player goals and notes: season goals (coach or player set, optionally tied to a
 -- stat), personal goals (the player's own, across teams), a per-team hide switch for
 -- personal goals, and notes in a shared player section or a coach-only section.
--- Also records who last edited a recruiting profile (player_profiles.updated_by).
+-- Also records who last edited a recruiting profile (player_profiles.updated_by), which a
+-- signed-in writer can't set to anyone but themselves.
 --
 -- player_season_goals                 goals for one player, team and season
 -- player_personal_goals               goals owned by the player's login, not a team
@@ -195,3 +196,30 @@ alter table public.player_profiles
 
 comment on column public.player_profiles.updated_by is
   'The login that made the last profile write (the player or a parent), shown as "Last edited by".';
+
+-- The owner can insert and update their row through RLS (player_profiles_insert_own /
+-- _update_own), so a client could otherwise write someone else's id here. A signed-in writer
+-- is always recorded as themselves; the service role (no auth.uid(), as the other guard
+-- triggers detect it) keeps the editor it passes: the web actions check that editor (the
+-- player or a linked parent) first.
+create or replace function public.player_profiles_stamp_updated_by()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_caller uuid := auth.uid();
+begin
+  if v_caller is not null then
+    new.updated_by := v_caller;
+  end if;
+  return new;
+end;
+$$;
+
+comment on function public.player_profiles_stamp_updated_by() is
+  'Trigger function: player_profiles.updated_by is the signed-in writer; only the service role sets it to another login.';
+
+create trigger trg_player_profiles_stamp_updated_by
+  before insert or update on public.player_profiles
+  for each row execute function public.player_profiles_stamp_updated_by();
