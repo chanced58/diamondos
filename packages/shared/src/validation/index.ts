@@ -58,3 +58,4 @@ export * from './league-schedule';
 export * from './roster-entry';
 export * from './subscription-plan';
 export * from './player-development';
+export * from './plan-features';

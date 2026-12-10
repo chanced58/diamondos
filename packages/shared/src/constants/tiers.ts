@@ -2,6 +2,9 @@
  * Subscription tier definitions and feature gating.
  *
  * Three tiers: Free → Starter → Pro.
+ * `DEFAULT_TIER_FEATURES` is the default map and the fallback when the
+ * database cannot be read; the database (plan feature tables) is the source
+ * of truth at runtime.
  * The `enterprise` value still exists in the Postgres enum but is not
  * surfaced in the application — removing a Postgres enum value is
  * unnecessarily destructive.
@@ -42,6 +45,9 @@ export enum Feature {
   CUSTOM_BRANDING = 'custom_branding',
   LEAGUE_MANAGEMENT = 'league_management',
   MULTI_TEAM_BILLING = 'multi_team_billing',
+
+  // Player (user-scoped; in no tier by default)
+  PLAYER_PRO = 'player_pro',
 }
 
 /** Features available at each tier. Higher tiers include all lower-tier features. */
@@ -69,7 +75,8 @@ const PRO_FEATURES = new Set<Feature>([
   Feature.MULTI_TEAM_BILLING,
 ]);
 
-const TIER_FEATURES: Record<SubscriptionTier, Set<Feature>> = {
+/** Default features per tier; `player_pro` is in no tier. */
+export const DEFAULT_TIER_FEATURES: Readonly<Record<SubscriptionTier, ReadonlySet<Feature>>> = {
   [SubscriptionTier.FREE]: new Set<Feature>(),
   [SubscriptionTier.STARTER]: STARTER_FEATURES,
   [SubscriptionTier.PRO]: PRO_FEATURES,
@@ -77,7 +84,7 @@ const TIER_FEATURES: Record<SubscriptionTier, Set<Feature>> = {
 
 /** Check whether a subscription tier grants access to a specific feature. */
 export function hasFeature(tier: SubscriptionTier, feature: Feature): boolean {
-  return TIER_FEATURES[tier]?.has(feature) ?? false;
+  return DEFAULT_TIER_FEATURES[tier]?.has(feature) ?? false;
 }
 
 /** All tiers available in the application (excludes enterprise). */
