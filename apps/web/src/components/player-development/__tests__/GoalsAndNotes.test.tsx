@@ -109,4 +109,20 @@ describe('GoalsAndNotes', () => {
     expect(screen.getByText('Clean DP feeds', { selector: 'p' })).toBeTruthy();
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
+
+  it('renders a note date in a <time> element carrying the ISO timestamp', () => {
+    const createdAt = '2026-11-18T23:59:30.000Z';
+    setup(development({
+      sharedNotes: {
+        notes: [{
+          id: '66666666-6666-4666-8666-666666666666', section: 'shared', body: 'Nice work', authorName: 'Coach Alvarez',
+          authorRole: 'coach', seasonGoalId: null, personalGoalId: null, createdAt, updatedAt: createdAt,
+          canEdit: false, canDelete: false,
+        }],
+        nextCursor: null,
+      },
+    }));
+    const time = document.querySelector('time');
+    expect(time?.getAttribute('datetime')).toBe(createdAt);
+  });
 });

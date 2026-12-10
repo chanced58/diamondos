@@ -173,7 +173,8 @@ export function NotesThread({ teamId, playerId, section, page, canPost, goals, o
               <p className="text-xs text-gray-500">
                 {note.authorName ?? 'Former member'}
                 {note.authorRole ? ` · ${ROLE_LABELS[note.authorRole] ?? note.authorRole}` : ''}
-                {` · ${formatDate(note.createdAt)}`}
+                {' · '}
+                <time dateTime={note.createdAt} suppressHydrationWarning>{formatDate(note.createdAt)}</time>
                 {note.updatedAt !== note.createdAt ? ' · edited' : ''}
               </p>
               {editingId === note.id ? (
