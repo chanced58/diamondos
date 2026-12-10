@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(54);
+SELECT plan(59);
 
 -- Plan features (20261221000000): the feature catalog, the tier → feature
 -- map, per-entity overrides, the resolver and the audited write functions.
@@ -171,7 +171,8 @@ SELECT is(pg_temp.src_id('team', 'fa400000-0000-4000-8000-000000000006', 'direct
   'fa200000-0000-4000-8000-000000000004'::uuid, 'naming the organization');
 
 SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000007', 'opponent_tracking', false);
-SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), false, 'a league force-off reaches its team');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), 'inherited_override',
+  'a league force-off reaches its team');
 SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking', true);
 SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), true, 'a team force-on beats its league''s force-off');
 SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000008', 'opponent_tracking'), 'override', 'as its own override');
@@ -180,6 +181,22 @@ SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000008', 'opponent
 SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000007', 'opponent_tracking'), true, 'when two leagues disagree, on wins');
 SELECT is(pg_temp.src_id('team', 'fa400000-0000-4000-8000-000000000007', 'opponent_tracking'),
   'fa300000-0000-4000-8000-000000000008'::uuid, 'naming the league that turns it on');
+
+-- The most specific level decides even when it turns a feature off (team 6
+-- is on Pro, so its tier would turn these on).
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000006', 'spray_charts', false);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000006', 'spray_charts'), false,
+  'a league force-off beats the team''s tier');
+SELECT is(pg_temp.src_id('team', 'fa400000-0000-4000-8000-000000000006', 'spray_charts'),
+  'fa300000-0000-4000-8000-000000000006'::uuid, 'naming the league');
+SELECT pg_temp.force('organization', 'fa200000-0000-4000-8000-000000000004', 'spray_charts', true);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000006', 'spray_charts'), false,
+  'a league force-off beats its organization''s force-on');
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000006', 'maxpreps_export', true);
+SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000006', 'maxpreps_export', false);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000006', 'maxpreps_export'), false,
+  'a team force-off beats its league''s force-on');
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000006', 'maxpreps_export'), 'override', 'as its own override');
 
 -- 7. Player overrides: only user-scoped features.
 SELECT is(pg_temp.error_hint($$SELECT pg_temp.force('player', 'fa100000-0000-4000-8000-000000000002', 'practice_planning', true)$$),
