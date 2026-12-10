@@ -3,6 +3,7 @@ import {
   FEATURE_CATALOG,
   Feature,
   entityRefSchema,
+  isFeatureEnforced,
   setFeatureOverrideInputSchema,
   type FeatureCatalogEntry,
   type OverrideEntityType,
@@ -21,6 +22,9 @@ import { concurrentWriteRefusal } from '../write-conflict';
  * reads the plan matrix and customer search share: the resolver in batches,
  * plan records, people's names and each entity's plan in words.
  */
+
+/** The answer to a write of a feature the app doesn't check yet. */
+export const NOT_ENFORCED_MESSAGE = "This feature isn't enforced yet.";
 
 export const MATRIX_TIERS = ['free', 'starter', 'pro'] as const;
 export type MatrixTier = (typeof MATRIX_TIERS)[number];
@@ -472,6 +476,7 @@ export async function setFeatureOverride(
   const parsed = setFeatureOverrideInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
+  if (!isFeatureEnforced(input.feature)) return serviceError('invalid', NOT_ENFORCED_MESSAGE);
 
   const { data, error } = await db.rpc('set_feature_override', {
     p_entity_type: input.entityType,

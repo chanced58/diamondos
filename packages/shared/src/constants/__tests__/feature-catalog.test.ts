@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { FEATURE_CATALOG } from '../feature-catalog';
+import { FEATURE_CATALOG, isFeatureEnforced } from '../feature-catalog';
 import { APP_TIERS, DEFAULT_TIER_FEATURES, Feature, SubscriptionTier, hasFeature } from '../tiers';
 
 const STARTER_KEYS = [
@@ -51,6 +51,27 @@ describe('feature catalog', () => {
     expect(FEATURE_CATALOG.filter((e) => e.scope === 'user').map((e) => e.key)).toEqual([
       Feature.PLAYER_PRO,
     ]);
+  });
+
+  it('should mark as enforced only the features the app checks', () => {
+    // Each has a check: stats pages and services (advanced stats, opponents), messaging
+    // (topics, DMs), the pitch-count edge function, practices, team branding, league
+    // pages, and player_pro_status. Moving one out of this list needs a check added.
+    expect(FEATURE_CATALOG.filter((e) => e.enforced).map((e) => e.key)).toEqual([
+      Feature.ADVANCED_BATTING_STATS,
+      Feature.ADVANCED_PITCHING_STATS,
+      Feature.OPPONENT_TRACKING,
+      Feature.TOPIC_CHANNELS,
+      Feature.DIRECT_MESSAGES,
+      Feature.PITCH_COUNT_COMPLIANCE,
+      Feature.PRACTICE_PLANNING,
+      Feature.CUSTOM_BRANDING,
+      Feature.LEAGUE_MANAGEMENT,
+      Feature.PLAYER_PRO,
+    ]);
+    expect(isFeatureEnforced(Feature.SPRAY_CHARTS)).toBe(false);
+    expect(isFeatureEnforced(Feature.PRACTICE_PLANNING)).toBe(true);
+    expect(isFeatureEnforced('no_such_feature')).toBe(false);
   });
 
   it('should keep the default tier map identical to the pre-database map', () => {

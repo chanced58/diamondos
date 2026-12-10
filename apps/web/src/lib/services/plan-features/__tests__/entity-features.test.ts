@@ -79,6 +79,20 @@ describe('setFeatureOverride', () => {
     ]);
   });
 
+  it('should refuse a feature the app does not check yet without writing', async () => {
+    const { db, rpcCalls } = planDb({ 'user_profiles.select': profiles() });
+
+    const result = await setFeatureOverride(db, ACTOR, {
+      entityType: 'team',
+      entityId: TEAM_ID,
+      feature: Feature.SPRAY_CHARTS,
+      state: 'off',
+    });
+
+    expect(result).toEqual({ ok: false, code: 'invalid', error: "This feature isn't enforced yet." });
+    expect(rpcCalls('set_feature_override')).toEqual([]);
+  });
+
   it('should clear the override when the editor goes back to following the plan', async () => {
     const { db, rpcCalls } = planDb({
       'user_profiles.select': profiles(),

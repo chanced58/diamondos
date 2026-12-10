@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   FEATURE_CATALOG,
   Feature,
+  isFeatureEnforced,
   setTierFeatureInputSchema,
   type FeatureCatalogEntry,
   type OverrideEntityType,
@@ -10,6 +11,7 @@ import { authorizePlatformAdmin } from '../organizations/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import {
   MATRIX_TIERS,
+  NOT_ENFORCED_MESSAGE,
   PLAN_OWNER_TYPES,
   RESOLVE_CHUNK_SIZE,
   effectiveTier,
@@ -301,7 +303,7 @@ function personLevelLoss(plans: readonly CoveringPlanRow[], tier: MatrixTier): {
  * have no covering plan left once the tier stops including it (an add-on or
  * another tier's plan keeps it); `graceDays` is the largest grace of the plans
  * that stop covering them, since plan-earned grace keeps running after the
- * removal.
+ * removal. A feature the app doesn't check yet is refused (`invalid`).
  */
 export async function previewTierFeatureRemoval(
   db: SupabaseClient,
@@ -314,6 +316,7 @@ export async function previewTierFeatureRemoval(
   const parsed = removalPreviewInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const { tier, feature } = parsed.data;
+  if (!isFeatureEnforced(feature)) return serviceError('invalid', NOT_ENFORCED_MESSAGE);
   const personLevel = FEATURE_CATALOG.find((entry) => entry.key === feature)?.scope === 'user';
 
   try {
@@ -345,7 +348,10 @@ export async function previewTierFeatureRemoval(
   }
 }
 
-/** Add a feature to a tier or take it off; `changed` is false when the cell was already so. */
+/**
+ * Add a feature to a tier or take it off; `changed` is false when the cell was
+ * already so. A feature the app doesn't check yet is refused (`invalid`).
+ */
 export async function setTierFeature(
   db: SupabaseClient,
   actorUserId: string,
@@ -357,6 +363,7 @@ export async function setTierFeature(
   const parsed = setTierFeatureInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
+  if (!isFeatureEnforced(input.feature)) return serviceError('invalid', NOT_ENFORCED_MESSAGE);
 
   const { data, error } = await db.rpc('set_tier_feature', {
     p_tier: input.tier,

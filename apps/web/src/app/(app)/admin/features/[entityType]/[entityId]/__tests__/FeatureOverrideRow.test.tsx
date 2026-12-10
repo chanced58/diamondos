@@ -13,9 +13,10 @@ const setOverride = setFeatureOverrideAction as jest.Mock;
 const UPDATED_AT = '2026-12-03T10:15:00.123456+00:00';
 
 const row = (overrides: Partial<FeatureOverrideRowData> = {}): FeatureOverrideRowData => ({
-  feature: Feature.SPRAY_CHARTS,
-  label: 'Spray charts',
-  description: 'Spray charts.',
+  feature: Feature.PRACTICE_PLANNING,
+  label: 'Practice planning',
+  description: 'Practice planning.',
+  enforced: true,
   enabled: true,
   source: 'tier',
   sourceName: null,
@@ -67,14 +68,14 @@ describe('FeatureOverrideRow', () => {
     renderRow(
       row({ override: { state: 'on', note: 'Trial', setByName: 'Chance', updatedAt: UPDATED_AT } }),
     );
-    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'off' } });
-    fireEvent.change(screen.getByLabelText('Spray charts note'), { target: { value: 'Abuse report' } });
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText('Practice planning note'), { target: { value: 'Abuse report' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(setOverride).toHaveBeenCalledWith({
         entityType: 'team',
         entityId: 't1',
-        feature: Feature.SPRAY_CHARTS,
+        feature: Feature.PRACTICE_PLANNING,
         state: 'off',
         note: 'Abuse report',
         expectedUpdatedAt: UPDATED_AT,
@@ -85,7 +86,7 @@ describe('FeatureOverrideRow', () => {
   it('should show the conflict message and keep the choice', async () => {
     setOverride.mockResolvedValue({ ok: false, code: 'conflict', error: 'Someone else changed this.' });
     renderRow(row());
-    const select = screen.getByLabelText('Spray charts override') as HTMLSelectElement;
+    const select = screen.getByLabelText('Practice planning override') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: 'off' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Someone else changed this.')).toBeTruthy();
@@ -96,13 +97,13 @@ describe('FeatureOverrideRow', () => {
     const FIRST = '2026-12-04T09:00:00.000001+00:00';
     setOverride.mockResolvedValueOnce({ ok: true, data: { updatedAt: FIRST } });
     renderRow(row());
-    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'off' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
     expect(setOverride.mock.calls[0][0]).not.toHaveProperty('expectedUpdatedAt');
 
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true));
-    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'on' } });
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(2));
     expect(setOverride.mock.calls[1][0]).toMatchObject({ state: 'on', expectedUpdatedAt: FIRST });
@@ -111,14 +112,21 @@ describe('FeatureOverrideRow', () => {
   it('should clear the version once the override follows the plan', async () => {
     setOverride.mockResolvedValueOnce({ ok: true, data: { updatedAt: null } });
     renderRow(row({ override: { state: 'off', note: null, setByName: null, updatedAt: UPDATED_AT } }));
-    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'follow' } });
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'follow' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true));
-    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'on' } });
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(2));
     expect(setOverride.mock.calls[1][0]).not.toHaveProperty('expectedUpdatedAt');
+  });
+
+  it('should show a feature the app does not check yet without letting it change', () => {
+    renderRow(row({ feature: Feature.SPRAY_CHARTS, label: 'Spray charts', enforced: false }));
+    expect(screen.getByText('Not enforced yet')).toBeTruthy();
+    expect((screen.getByLabelText('Spray charts override') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('should take a refreshed override as its baseline when nothing is drafted', () => {
@@ -132,8 +140,8 @@ describe('FeatureOverrideRow', () => {
         row={row({ enabled: false, source: 'override', override: { state: 'off', note: 'Late fee', setByName: 'Bo', updatedAt: NEWER } })}
       />,
     );
-    expect((screen.getByLabelText('Spray charts override') as HTMLSelectElement).value).toBe('off');
-    expect((screen.getByLabelText('Spray charts note') as HTMLInputElement).value).toBe('Late fee');
+    expect((screen.getByLabelText('Practice planning override') as HTMLSelectElement).value).toBe('off');
+    expect((screen.getByLabelText('Practice planning note') as HTMLInputElement).value).toBe('Late fee');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -141,7 +149,7 @@ describe('FeatureOverrideRow', () => {
     const { rerender } = renderRow(
       row({ override: { state: 'on', note: null, setByName: null, updatedAt: UPDATED_AT } }),
     );
-    fireEvent.change(screen.getByLabelText('Spray charts note'), { target: { value: 'Draft' } });
+    fireEvent.change(screen.getByLabelText('Practice planning note'), { target: { value: 'Draft' } });
     rerender(
       <FeatureOverrideRow
         entityType="team"
@@ -150,7 +158,7 @@ describe('FeatureOverrideRow', () => {
         row={row({ override: { state: 'on', note: 'Other admin', setByName: 'Bo', updatedAt: '2026-12-05T08:00:00+00:00' } })}
       />,
     );
-    expect((screen.getByLabelText('Spray charts note') as HTMLInputElement).value).toBe('Draft');
+    expect((screen.getByLabelText('Practice planning note') as HTMLInputElement).value).toBe('Draft');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
     expect(setOverride.mock.calls[0][0]).toMatchObject({ note: 'Draft', expectedUpdatedAt: UPDATED_AT });
@@ -159,7 +167,7 @@ describe('FeatureOverrideRow', () => {
   it('should say the save may have gone through and reload when the action throws', async () => {
     setOverride.mockRejectedValueOnce(new Error('network'));
     renderRow(row());
-    fireEvent.change(screen.getByLabelText('Spray charts override'), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'off' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/may or may not have gone through/)).toBeTruthy();
     expect(refresh).toHaveBeenCalled();

@@ -19,9 +19,32 @@ export interface FeatureCatalogEntry {
   scope: FeatureScope;
   description: string;
   sortOrder: number;
+  /**
+   * Whether the app checks the feature anywhere (web, mobile or an edge
+   * function), so a tier change or an override actually changes what a
+   * customer gets. The admin pages show the rest as "Not enforced yet" and
+   * refuse to change them.
+   */
+  enforced: boolean;
 }
 
 type CatalogRow = [Feature, string, FeatureCategory, string];
+
+/**
+ * Features with no check in the app yet: forcing them on or off, or moving
+ * them between tiers, would change nothing. Scoring takes pitch type, location
+ * and spray charts from the game's own settings; nothing reads the others.
+ */
+const UNENFORCED_FEATURES: ReadonlySet<Feature> = new Set([
+  Feature.PITCH_TYPE_LOCATION,
+  Feature.SPRAY_CHARTS,
+  Feature.LEAGUE_WIDE_STATS,
+  Feature.UNLIMITED_STAFF,
+  Feature.PARENT_ACCESS,
+  Feature.PUSH_NOTIFICATIONS,
+  Feature.MAXPREPS_EXPORT,
+  Feature.MULTI_TEAM_BILLING,
+]);
 
 const ROWS: CatalogRow[] = [
   [Feature.PITCH_TYPE_LOCATION, 'Pitch type & location', 'scoring', 'Record pitch type and location on every pitch.'],
@@ -52,8 +75,14 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = ROWS.map(
     scope: key === Feature.PLAYER_PRO ? 'user' : 'team',
     description,
     sortOrder: (index + 1) * 10,
+    enforced: !UNENFORCED_FEATURES.has(key),
   }),
 );
+
+/** Whether the app checks `feature` anywhere; unknown keys read as not enforced. */
+export function isFeatureEnforced(feature: string): boolean {
+  return FEATURE_CATALOG.some((entry) => entry.key === feature && entry.enforced);
+}
 
 export const OVERRIDE_ENTITY_TYPES = ['player', 'team', 'league', 'organization'] as const;
 export type OverrideEntityType = (typeof OVERRIDE_ENTITY_TYPES)[number];

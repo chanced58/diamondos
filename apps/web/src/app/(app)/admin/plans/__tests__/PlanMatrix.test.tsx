@@ -17,7 +17,7 @@ const preview = previewTierFeatureRemovalAction as jest.Mock;
 
 const matrix = (overrides: Partial<PlanMatrixData> = {}): PlanMatrixData => ({
   features: FEATURE_CATALOG,
-  tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [Feature.SPRAY_CHARTS, Feature.PLAYER_PRO] },
+  tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING, Feature.PLAYER_PRO] },
   warnings: [],
   audit: [],
   ...overrides,
@@ -34,9 +34,9 @@ beforeEach(() => {
 describe('PlanMatrix', () => {
   it('should save a checked cell at once', async () => {
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Free', 'Spray charts'));
+    fireEvent.click(cell('Free', 'Practice planning'));
     await waitFor(() =>
-      expect(setTier).toHaveBeenCalledWith({ tier: 'free', feature: Feature.SPRAY_CHARTS, included: true }),
+      expect(setTier).toHaveBeenCalledWith({ tier: 'free', feature: Feature.PRACTICE_PLANNING, included: true }),
     );
     expect(preview).not.toHaveBeenCalled();
   });
@@ -44,25 +44,25 @@ describe('PlanMatrix', () => {
   it('should confirm with the preview count before an unchecked cell is saved', async () => {
     preview.mockResolvedValue({ ok: true, data: { affected: 7, graceDays: null } });
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Starter', 'Spray charts'));
-    expect(await screen.findByText(/Remove Spray charts from Starter\?/)).toBeTruthy();
+    fireEvent.click(cell('Starter', 'Practice planning'));
+    expect(await screen.findByText(/Remove Practice planning from Starter\?/)).toBeTruthy();
     expect(screen.getByText(/7 customers lose it\./)).toBeTruthy();
     expect(setTier).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
-      expect(setTier).toHaveBeenCalledWith({ tier: 'starter', feature: Feature.SPRAY_CHARTS, included: false }),
+      expect(setTier).toHaveBeenCalledWith({ tier: 'starter', feature: Feature.PRACTICE_PLANNING, included: false }),
     );
   });
 
   it('should save nothing when the confirm is cancelled', async () => {
     preview.mockResolvedValue({ ok: true, data: { affected: 1, graceDays: null } });
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Starter', 'Spray charts'));
+    fireEvent.click(cell('Starter', 'Practice planning'));
     expect(await screen.findByText(/1 customer loses it\./)).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(setTier).not.toHaveBeenCalled();
-    expect(cell('Starter', 'Spray charts').checked).toBe(true);
+    expect(cell('Starter', 'Practice planning').checked).toBe(true);
   });
 
   it('should mention grace days when the preview carries them', async () => {
@@ -75,17 +75,28 @@ describe('PlanMatrix', () => {
   it('should show a save error next to the cell and leave it unchanged', async () => {
     setTier.mockResolvedValue({ ok: false, code: 'failed', error: 'Could not save.' });
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Free', 'Spray charts'));
+    fireEvent.click(cell('Free', 'Practice planning'));
     expect(await screen.findByText('Could not save.')).toBeTruthy();
-    expect(cell('Free', 'Spray charts').checked).toBe(false);
+    expect(cell('Free', 'Practice planning').checked).toBe(false);
+  });
+
+  it('should label a feature the app does not check yet and lock its cells', () => {
+    render(<PlanMatrix matrix={matrix({ tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [] } })} />);
+    expect(screen.getAllByText('Not enforced yet').length).toBe(
+      FEATURE_CATALOG.filter((entry) => !entry.enforced).length,
+    );
+    expect(cell('Starter', 'Spray charts').disabled).toBe(true);
+    fireEvent.click(cell('Starter', 'Spray charts'));
+    expect(preview).not.toHaveBeenCalled();
+    expect(cell('Starter', 'Practice planning').disabled).toBe(false);
   });
 
   it('should flag a feature a higher tier lacks', () => {
     render(
       <PlanMatrix
         matrix={matrix({
-          tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [] },
-          warnings: [{ feature: Feature.SPRAY_CHARTS, lowerTier: 'starter', higherTier: 'pro' }],
+          tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [] },
+          warnings: [{ feature: Feature.PRACTICE_PLANNING, lowerTier: 'starter', higherTier: 'pro' }],
         })}
       />,
     );
@@ -106,8 +117,8 @@ describe('PlanMatrix', () => {
               entityType: null,
               entityId: null,
               entityName: null,
-              feature: Feature.SPRAY_CHARTS,
-              featureLabel: 'Spray charts',
+              feature: Feature.PRACTICE_PLANNING,
+              featureLabel: 'Practice planning',
               enabled: null,
               note: null,
             },
@@ -116,18 +127,18 @@ describe('PlanMatrix', () => {
       />,
     );
     expect(screen.getByText('Ada Admin')).toBeTruthy();
-    expect(screen.getByText('Added Spray charts to Starter')).toBeTruthy();
+    expect(screen.getByText('Added Practice planning to Starter')).toBeTruthy();
   });
 
   it('should show a refreshed matrix with another cell changed', () => {
     const { rerender } = render(<PlanMatrix matrix={matrix()} />);
-    expect(cell('Free', 'Spray charts').checked).toBe(false);
+    expect(cell('Free', 'Practice planning').checked).toBe(false);
     rerender(
       <PlanMatrix
-        matrix={matrix({ tiers: { free: [Feature.SPRAY_CHARTS], starter: [Feature.SPRAY_CHARTS], pro: [Feature.SPRAY_CHARTS] } })}
+        matrix={matrix({ tiers: { free: [Feature.PRACTICE_PLANNING], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING] } })}
       />,
     );
-    expect(cell('Free', 'Spray charts').checked).toBe(true);
+    expect(cell('Free', 'Practice planning').checked).toBe(true);
     expect(cell('Pro', 'Player Pro').checked).toBe(false);
   });
 
@@ -135,30 +146,30 @@ describe('PlanMatrix', () => {
     let finish: (value: unknown) => void = () => undefined;
     setTier.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Free', 'Spray charts'));
-    await waitFor(() => expect(cell('Starter', 'Spray charts').disabled).toBe(true));
-    fireEvent.click(cell('Starter', 'Spray charts'));
+    fireEvent.click(cell('Free', 'Practice planning'));
+    await waitFor(() => expect(cell('Starter', 'Practice planning').disabled).toBe(true));
+    fireEvent.click(cell('Starter', 'Practice planning'));
     expect(preview).not.toHaveBeenCalled();
 
     await act(async () => finish({ ok: true, data: { changed: true } }));
-    expect(cell('Starter', 'Spray charts').disabled).toBe(false);
-    expect(cell('Free', 'Spray charts').checked).toBe(true);
+    expect(cell('Starter', 'Practice planning').disabled).toBe(false);
+    expect(cell('Free', 'Practice planning').checked).toBe(true);
   });
 
   it('should show an error on the cell and reload when the save throws', async () => {
     setTier.mockRejectedValueOnce(new Error('network'));
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Free', 'Spray charts'));
+    fireEvent.click(cell('Free', 'Practice planning'));
     expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
     expect(refresh).toHaveBeenCalled();
-    expect(cell('Free', 'Spray charts').checked).toBe(false);
-    expect(cell('Free', 'Spray charts').disabled).toBe(false);
+    expect(cell('Free', 'Practice planning').checked).toBe(false);
+    expect(cell('Free', 'Practice planning').disabled).toBe(false);
   });
 
   it('should show an error on the cell when the removal preview throws', async () => {
     preview.mockRejectedValueOnce(new Error('network'));
     render(<PlanMatrix matrix={matrix()} />);
-    fireEvent.click(cell('Starter', 'Spray charts'));
+    fireEvent.click(cell('Starter', 'Practice planning'));
     expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });

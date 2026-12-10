@@ -400,6 +400,15 @@ describe('previewTierFeatureRemoval', () => {
     expect(calls.map((call) => call.p_entity_ids.length)).toEqual([40, 5]);
   });
 
+  it('should refuse a feature the app does not check yet without resolving anything', async () => {
+    const { db, rpcCalls } = planDb({ 'user_profiles.select': profiles() });
+
+    const result = await previewTierFeatureRemoval(db, ACTOR, { tier: 'starter', feature: Feature.SPRAY_CHARTS });
+
+    expect(result).toEqual({ ok: false, code: 'invalid', error: "This feature isn't enforced yet." });
+    expect(rpcCalls('resolve_entity_features')).toEqual([]);
+  });
+
   it('should refuse a tier it does not know', async () => {
     const { db } = planDb({ 'user_profiles.select': profiles() });
 
@@ -413,12 +422,21 @@ describe('setTierFeature', () => {
   it('should set one cell and say whether it changed', async () => {
     const { db, rpcCalls } = planDb({ 'user_profiles.select': profiles(), 'rpc.set_tier_feature': { data: true } });
 
-    const result = await setTierFeature(db, ACTOR, { tier: 'starter', feature: Feature.SPRAY_CHARTS, included: false });
+    const result = await setTierFeature(db, ACTOR, { tier: 'starter', feature: Feature.PRACTICE_PLANNING, included: false });
 
     expect(result).toEqual({ ok: true, data: { changed: true } });
     expect(rpcCalls('set_tier_feature')).toEqual([
-      { p_tier: 'starter', p_feature: Feature.SPRAY_CHARTS, p_included: false, p_actor: ACTOR },
+      { p_tier: 'starter', p_feature: Feature.PRACTICE_PLANNING, p_included: false, p_actor: ACTOR },
     ]);
+  });
+
+  it('should refuse a feature the app does not check yet without writing', async () => {
+    const { db, rpcCalls } = planDb({ 'user_profiles.select': profiles() });
+
+    const result = await setTierFeature(db, ACTOR, { tier: 'pro', feature: Feature.SPRAY_CHARTS, included: false });
+
+    expect(result).toEqual({ ok: false, code: 'invalid', error: "This feature isn't enforced yet." });
+    expect(rpcCalls('set_tier_feature')).toEqual([]);
   });
 
   it('should answer invalid for a feature the database does not know', async () => {
@@ -427,7 +445,7 @@ describe('setTierFeature', () => {
       'rpc.set_tier_feature': { error: { code: '22023', hint: 'unknown_feature', message: 'Unknown feature' } },
     });
 
-    const result = await setTierFeature(db, ACTOR, { tier: 'starter', feature: Feature.SPRAY_CHARTS, included: true });
+    const result = await setTierFeature(db, ACTOR, { tier: 'starter', feature: Feature.PRACTICE_PLANNING, included: true });
 
     expect(result).toMatchObject({ ok: false, code: 'invalid' });
   });

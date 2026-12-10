@@ -72,6 +72,7 @@ export default async function PlatformAdminFeaturesPage({
               feature: row.feature.key,
               label: row.feature.label,
               description: row.feature.description,
+              enforced: row.feature.enforced,
               enabled: row.enabled,
               source: row.source,
               sourceName: row.sourceName,

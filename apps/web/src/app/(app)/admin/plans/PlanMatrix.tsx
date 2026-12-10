@@ -3,7 +3,7 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Feature } from '@baseball/shared';
+import type { Feature, FeatureCatalogEntry } from '@baseball/shared';
 import type { AuditEntry, PlanMatrix as PlanMatrixData } from '@/lib/services/plan-features/plan-matrix';
 import { previewTierFeatureRemovalAction, setTierFeatureAction } from './actions';
 
@@ -145,8 +145,10 @@ export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element 
     });
   }
 
-  function toggle(tier: Tier, feature: Feature, label: string, included: boolean): void {
-    if (busy || pending) return;
+  function toggle(tier: Tier, entry: FeatureCatalogEntry, included: boolean): void {
+    // A feature the app doesn't check yet can't be moved (the server refuses it too).
+    if (busy || pending || !entry.enforced) return;
+    const { key: feature, label } = entry;
     void (included ? startRemoval(tier, feature, label) : save(tier, feature, true));
   }
 
@@ -215,7 +217,14 @@ export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element 
                 .map((entry) => (
                   <tr key={entry.key} className="border-t border-gray-100 align-top">
                     <td className="px-4 py-3">
-                      <p className="font-medium text-gray-900">{entry.label}</p>
+                      <p className="font-medium text-gray-900">
+                        {entry.label}
+                        {!entry.enforced && (
+                          <span className="ml-2 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                            Not enforced yet
+                          </span>
+                        )}
+                      </p>
                       <p className="text-xs text-gray-500">{entry.description}</p>
                     </td>
                     {TIERS.map((tier) => {
@@ -229,8 +238,9 @@ export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element 
                               type="checkbox"
                               aria-label={`${entry.label} on ${tier.label}`}
                               checked={included}
-                              disabled={busy || pending !== null}
-                              onChange={() => toggle(tier.key, entry.key, entry.label, included)}
+                              disabled={!entry.enforced || busy || pending !== null}
+                              title={entry.enforced ? undefined : "The app doesn't check this feature yet"}
+                              onChange={() => toggle(tier.key, entry, included)}
                               className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                             />
                             {warning && (

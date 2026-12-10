@@ -12,6 +12,8 @@ export interface FeatureOverrideRowData {
   feature: Feature;
   label: string;
   description: string;
+  /** False when the app doesn't check the feature yet: shown, but not editable. */
+  enforced: boolean;
   enabled: boolean;
   /** `tier`, `addon`, `override`, `inherited_override` or `none`. */
   source: string;
@@ -161,6 +163,7 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
           <span className={row.enabled ? 'text-green-700' : 'text-red-600'}>{row.enabled ? '✓ on' : '✗ off'}</span>
         </p>
         <p className="text-xs text-gray-500">{sourceText}</p>
+        {!row.enforced && <p className="text-xs font-medium text-gray-600">Not enforced yet</p>}
         {error && (
           <p role="alert" className="text-xs text-red-600 mt-1">
             {error}
@@ -171,7 +174,7 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
         <select
           aria-label={`${row.label} override`}
           value={state}
-          disabled={pending}
+          disabled={pending || !row.enforced}
           onChange={(event) => setState(event.target.value as OverrideState)}
           className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-900"
         >
@@ -188,7 +191,7 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
             placeholder="Note (optional)"
             maxLength={500}
             value={note}
-            disabled={pending}
+            disabled={pending || !row.enforced}
             onChange={(event) => setNote(event.target.value)}
             className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-56 bg-white text-gray-900"
           />
@@ -196,7 +199,7 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
         <button
           type="button"
           onClick={() => void save()}
-          disabled={pending || !changed}
+          disabled={pending || !changed || !row.enforced}
           className="bg-brand-700 text-white text-sm font-semibold px-3 py-1.5 rounded-lg hover:bg-brand-800 disabled:opacity-50 transition-colors"
         >
           {pending ? '…' : 'Save'}
