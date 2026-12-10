@@ -151,15 +151,16 @@ export function useDevelopment(teamId: string | null, playerId: string, seasonId
 
 /**
  * Notes after the first page, which arrives with the development view: pass
- * that page's `nextCursor` as `firstCursor`; the query stays idle without one.
+ * that page's `nextCursor` as `firstCursor`. The query stays idle until
+ * `requested` (the user asked for older notes) and while there is no cursor.
  */
-export function useNotes(teamId: string, playerId: string, section: NoteSection, firstCursor: string | null) {
+export function useNotes(teamId: string, playerId: string, section: NoteSection, firstCursor: string | null, requested: boolean) {
   return useInfiniteQuery({
     queryKey: [...playerKey(teamId, playerId), 'notes', section, firstCursor],
     queryFn: ({ pageParam }) => fetchNotesPage(teamId, playerId, section, pageParam),
     initialPageParam: firstCursor ?? undefined,
     getNextPageParam: (page: NotesPage) => page.nextCursor ?? undefined,
-    enabled: firstCursor !== null,
+    enabled: requested && firstCursor !== null,
   });
 }
 

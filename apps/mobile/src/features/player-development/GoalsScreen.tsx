@@ -277,11 +277,14 @@ function NotesTab({
 }) {
   const mutations = useDevelopmentMutations(teamId, playerId, data.player.userId);
   const firstPage = section === 'coach' ? data.coachNotes : data.sharedNotes;
-  const more = useNotes(teamId, playerId, section, firstPage?.nextCursor ?? null);
-  const [asking, setAsking] = useState(false);
+  const firstCursor = firstPage?.nextCursor ?? null;
+  // The cursor the user asked older notes for; a new first-page cursor (after a refresh) starts over.
+  const [requestedFor, setRequestedFor] = useState<string | null>(null);
+  const requested = firstCursor !== null && requestedFor === firstCursor;
+  const more = useNotes(teamId, playerId, section, firstCursor, requested);
   const notes = [...(firstPage?.notes ?? []), ...(more.data?.pages.flatMap((page) => page.notes) ?? [])];
   const canAdd = section === 'coach' ? data.can.isCoach : data.can.addSharedNote;
-  const hasMore = asking && more.data ? more.hasNextPage : firstPage?.nextCursor != null;
+  const hasMore = requested && more.data ? more.hasNextPage : firstCursor !== null;
 
   const confirmDelete = (note: PlayerNote) =>
     Alert.alert('Delete this note?', 'This can’t be undone.', [
@@ -315,8 +318,8 @@ function NotesTab({
           <Button
             label="Load older notes"
             variant="secondary"
-            loading={more.isFetchingNextPage}
-            onPress={() => (asking ? void more.fetchNextPage() : setAsking(true))}
+            loading={more.isFetching}
+            onPress={() => (requested ? void more.fetchNextPage() : setRequestedFor(firstCursor))}
           />
         </View>
       )}
