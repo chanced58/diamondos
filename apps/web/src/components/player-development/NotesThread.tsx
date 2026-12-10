@@ -120,7 +120,15 @@ export function NotesThread({ teamId, playerId, section, page, canPost, goals, o
     offerUndo({
       label: 'Note deleted.',
       restore: async () => {
-        const failure = await create(note.body, { seasonGoalId: note.seasonGoalId, personalGoalId: note.personalGoalId });
+        // Post it again on the goal it showed, if any: a note still pointing at a deleted goal (kept for that
+        // goal's Undo) showed unattached, and linking a new note to a deleted goal is refused.
+        const onListedGoal = aboutLabel(note) !== null;
+        const failure = await create(
+          note.body,
+          onListedGoal
+            ? { seasonGoalId: note.seasonGoalId, personalGoalId: note.personalGoalId }
+            : { seasonGoalId: null, personalGoalId: null },
+        );
         if (!failure) await onChanged();
         return failure;
       },

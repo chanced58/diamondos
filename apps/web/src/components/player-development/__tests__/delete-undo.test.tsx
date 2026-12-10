@@ -6,6 +6,7 @@ import { PersonalGoalsCard } from '../PersonalGoalsCard';
 import { SeasonGoalsCard } from '../SeasonGoalsCard';
 
 const mockDeleteNote = jest.fn();
+const mockCreateNote = jest.fn();
 const mockDeleteGoal = jest.fn();
 const mockRestoreGoal = jest.fn();
 const mockCreateGoal = jest.fn();
@@ -13,7 +14,7 @@ const mockDeletePersonalGoal = jest.fn();
 const mockRestorePersonalGoal = jest.fn();
 const mockCreatePersonalGoal = jest.fn();
 jest.mock('@/app/(app)/teams/[teamId]/roster/[playerId]/development-actions', () => ({
-  createNoteAction: jest.fn(),
+  createNoteAction: (...args: unknown[]) => mockCreateNote(...args),
   updateNoteAction: jest.fn(),
   listNotesAction: jest.fn(),
   deleteNoteAction: (...args: unknown[]) => mockDeleteNote(...args),
@@ -69,6 +70,7 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 beforeEach(() => {
   jest.clearAllMocks();
   mockDeleteNote.mockResolvedValue({ ok: true, data: { noteId: 'n' } });
+  mockCreateNote.mockResolvedValue({ ok: true, data: { noteId: 'n2' } });
   mockDeleteGoal.mockResolvedValue({ ok: true, data: {} });
   mockRestoreGoal.mockResolvedValue({ ok: true, data: {} });
   mockDeletePersonalGoal.mockResolvedValue({ ok: true, data: {} });
@@ -100,6 +102,35 @@ describe('deleting a note', () => {
     showNote(note({ canEdit: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(mockDeleteNote).not.toHaveBeenCalled();
+  });
+});
+
+describe('undoing a note delete', () => {
+  const GOAL_ID = '55555555-5555-4555-8555-555555555555';
+  const showWithGoals = (shown: PlayerNote, goals: Array<{ value: string; label: string }>) =>
+    render(
+      <NotesThread
+        teamId={TEAM_ID} playerId={PLAYER_ID} section="shared" page={{ notes: [shown], nextCursor: null }}
+        canPost={false} goals={goals} onChanged={jest.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+  it('should post the note again on its goal while the goal is still there', async () => {
+    showWithGoals(note({ seasonGoalId: GOAL_ID }), [{ value: `season:${GOAL_ID}`, label: 'Clean DP feeds' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({ seasonGoalId: GOAL_ID })));
+  });
+
+  it('should post the note again unattached when its goal was deleted, so Undo still works', async () => {
+    showWithGoals(note({ seasonGoalId: GOAL_ID }), []);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() =>
+      expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({ body: 'Great hustle', seasonGoalId: null, personalGoalId: null })),
+    );
   });
 });
 
