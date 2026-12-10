@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(61);
+SELECT plan(64);
 
 -- Plan features (20261221000000): the feature catalog, the tier → feature
 -- map, per-entity overrides, the resolver and the audited write functions.
@@ -156,6 +156,16 @@ SELECT is(pg_temp.tier('organization', 'fa200000-0000-4000-8000-000000000003'), 
   'a one-league organization with no plan reads its league''s');
 SELECT is(pg_temp.tier('organization', 'fa200000-0000-4000-8000-000000000001'), 'free'::public.subscription_tier,
   'a multi-league organization does not read its leagues'' plans');
+SELECT results_eq(
+  $$SELECT entity_id, tier::text, status::text, source_entity_type, source_name
+    FROM public.entity_plans('team', ARRAY['fa400000-0000-4000-8000-000000000003', 'fa400000-0000-4000-8000-000000000002',
+                                           'fa4fffff-0000-4000-8000-000000000001']::uuid[])$$,
+  $$VALUES ('fa400000-0000-4000-8000-000000000002'::uuid, 'free', NULL::text, NULL::text, NULL::text),
+           ('fa400000-0000-4000-8000-000000000003'::uuid, 'pro', 'active', 'league', 'Features Pro League')$$,
+  'entity_plans names each team''s deciding plan and owner (free with none) and skips unknown ids');
+SELECT throws_ok(
+  $$SELECT * FROM public.entity_plans('player', ARRAY['fa100000-0000-4000-8000-000000000002'::uuid])$$,
+  '22023', NULL, 'entity_plans refuses a player, who holds no plan');
 
 -- 5. Enterprise reads Pro; a past due plan doesn't count.
 SELECT is(pg_temp.tier('team', 'fa400000-0000-4000-8000-000000000004'), 'pro'::public.subscription_tier, 'enterprise reads Pro');
@@ -281,6 +291,9 @@ SELECT throws_ok(
     'fa100000-0000-4000-8000-000000000001')$$,
   '42501', NULL, 'a signed-in user cannot set an override');
 SELECT throws_ok('SELECT * FROM public.feature_overrides', '42501', NULL, 'a signed-in user cannot read overrides');
+SELECT throws_ok(
+  $$SELECT * FROM public.entity_plans('team', ARRAY['fa400000-0000-4000-8000-000000000001'::uuid])$$,
+  '42501', NULL, 'a signed-in user cannot read plans');
 RESET ROLE;
 
 SELECT * FROM finish();

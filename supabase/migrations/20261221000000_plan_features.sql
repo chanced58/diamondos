@@ -11,6 +11,7 @@
 -- plan_feature_audit   every change to the two tables above, append-only
 --
 -- private.entity_plan_tier          the plan that decides an entity's tier
+-- public.entity_plans               that plan for many teams, leagues or organizations
 -- public.entity_override_chain      an entity and the entities whose overrides reach it
 -- public.resolve_entity_features    each feature's state and why, for many entities at once
 -- public.set_tier_feature / public.set_feature_override   the audited writes
@@ -241,6 +242,48 @@ comment on function private.entity_plan_tier(text, uuid) is
 
 revoke execute on function private.entity_plan_tier(text, uuid) from public, anon, authenticated;
 grant execute on function private.entity_plan_tier(text, uuid) to service_role;
+
+-- The plan that decides each tier (private.entity_plan_tier) for many existing
+-- teams, leagues or organizations, read on its own so the admin pages name the
+-- plan owner whatever the features say (an unknown id gives no row).
+create or replace function public.entity_plans(p_entity_type text, p_entity_ids uuid[])
+returns table (
+  entity_id           uuid,
+  tier                public.subscription_tier,
+  status              public.subscription_status,
+  source_entity_type  text,
+  source_entity_id    uuid,
+  source_name         text
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_entity_type is null or p_entity_type not in ('team', 'league', 'organization') then
+    raise exception 'Unknown entity type %.', coalesce(p_entity_type, 'null') using errcode = '22023';
+  end if;
+
+  return query
+  select ids.id, pt.tier, pt.status, pt.source_entity_type, pt.source_entity_id, pt.source_name
+  from (select distinct x.id from unnest(p_entity_ids) as x (id) where x.id is not null) ids
+  cross join lateral private.entity_plan_tier(p_entity_type, ids.id) pt
+  where case p_entity_type
+    when 'team' then exists (select 1 from public.teams t where t.id = ids.id)
+    when 'league' then exists (select 1 from public.leagues l where l.id = ids.id)
+    else exists (select 1 from public.organizations o where o.id = ids.id)
+  end
+  order by ids.id;
+end;
+$$;
+
+comment on function public.entity_plans(text, uuid[]) is
+  'The plan deciding the tier of each existing team, league or organization (private.entity_plan_tier): tier (enterprise read as pro), status and the plan owner; tier free and nulls when no plan counts. Service role only.';
+
+revoke execute on function public.entity_plans(text, uuid[]) from public, anon, authenticated;
+grant execute on function public.entity_plans(text, uuid[]) to service_role;
 
 -- 6) The override chain -----------------------------------------------------------
 -- Level 0 is the entity itself (no rows when it doesn't exist); a team's

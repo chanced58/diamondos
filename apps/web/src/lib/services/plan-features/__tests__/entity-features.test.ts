@@ -10,6 +10,8 @@ import {
   USER_ID,
   featureRow,
   planDb,
+  planRow,
+  plansByType,
   profiles,
   resolverByType,
 } from './helpers';
@@ -198,9 +200,18 @@ describe('loadEntityFeatures', () => {
         data: [{ feature: Feature.DIRECT_MESSAGES, enabled: false, note: 'Abuse report 12/2', set_by: ACTOR, updated_at: UPDATED_AT }],
       },
       'leagues.select': { data: { organization_id: ORG_ID } },
-      'subscriptions.select': {
-        data: [{ entity_type: 'league', team_id: null, league_id: LEAGUE_ID, organization_id: null, tier: 'enterprise', status: 'trial' }],
-      },
+      'rpc.entity_plans': plansByType({
+        team: [
+          planRow(TEAM_ID, {
+            tier: 'pro',
+            status: 'trial',
+            source_entity_type: 'league',
+            source_entity_id: LEAGUE_ID,
+            source_name: 'Metro Youth League',
+          }),
+        ],
+      }),
+      'subscriptions.select': { data: [] },
     });
 
     const result = await loadEntityFeatures(db, ACTOR, { entityType: 'team', entityId: TEAM_ID });
@@ -230,6 +241,66 @@ describe('loadEntityFeatures', () => {
       override: { state: 'off', note: 'Abuse report 12/2', setByName: 'Chance Admin', updatedAt: UPDATED_AT },
     });
     expect(result.data.features[1]).toMatchObject({ enabled: true, source: 'tier', sourceName: 'Metro Youth League', override: null });
+  });
+
+  it('should name the plan owner from SQL even when no feature comes from the tier', async () => {
+    // Every feature of the inherited Pro plan is overridden or absent, so no
+    // feature row names the plan; entity_plans still does.
+    const { db, rpcCalls } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.entity_override_chain': teamChain,
+      'rpc.resolve_entity_features': resolverByType({
+        team: [
+          featureRow(TEAM_ID, Feature.PRACTICE_PLANNING, {
+            enabled: false,
+            tier: 'pro',
+            source: 'override',
+            source_entity_type: 'team',
+            source_entity_id: TEAM_ID,
+            source_name: 'Riverside Hawks 14U',
+          }),
+          featureRow(TEAM_ID, Feature.PLAYER_PRO, { tier: 'pro' }),
+        ],
+      }),
+      'feature_overrides.select': {
+        data: [{ feature: Feature.PRACTICE_PLANNING, enabled: false, note: null, set_by: null, updated_at: UPDATED_AT }],
+      },
+      'leagues.select': { data: { organization_id: ORG_ID } },
+      'rpc.entity_plans': plansByType({
+        team: [
+          planRow(TEAM_ID, {
+            tier: 'pro',
+            status: 'active',
+            source_entity_type: 'league',
+            source_entity_id: LEAGUE_ID,
+            source_name: 'Metro Youth League',
+          }),
+        ],
+      }),
+      'subscriptions.select': { data: [] },
+    });
+
+    const result = await loadEntityFeatures(db, ACTOR, { entityType: 'team', entityId: TEAM_ID });
+
+    expect(result.ok && result.data.plan).toEqual({ tier: 'pro', status: 'active', sourceLabel: 'from league Metro Youth League' });
+    expect(rpcCalls('entity_plans')).toEqual([{ p_entity_type: 'team', p_entity_ids: [TEAM_ID] }]);
+  });
+
+  it('should show a past due plan of its own when no plan counts', async () => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.entity_override_chain': { data: [{ level: 0, entity_type: 'team', entity_id: TEAM_ID, name: 'Hawks' }] },
+      'rpc.resolve_entity_features': resolverByType({ team: [featureRow(TEAM_ID, Feature.PRACTICE_PLANNING)] }),
+      'feature_overrides.select': { data: [] },
+      'rpc.entity_plans': plansByType({ team: [planRow(TEAM_ID)] }),
+      'subscriptions.select': {
+        data: [{ entity_type: 'team', team_id: TEAM_ID, league_id: null, organization_id: null, tier: 'pro', status: 'past_due' }],
+      },
+    });
+
+    const result = await loadEntityFeatures(db, ACTOR, { entityType: 'team', entityId: TEAM_ID });
+
+    expect(result.ok && result.data.plan).toEqual({ tier: 'free', status: 'past_due', sourceLabel: 'own plan' });
   });
 
   it('should list only person-level features for a player, with their Player Pro', async () => {
@@ -316,6 +387,17 @@ describe('loadEntityFeatures', () => {
         ],
       }),
       'feature_overrides.select': { data: [] },
+      'rpc.entity_plans': plansByType({
+        team: [
+          planRow(TEAM_ID, {
+            tier: 'starter',
+            status: 'active',
+            source_entity_type: 'team',
+            source_entity_id: TEAM_ID,
+            source_name: 'Hawks',
+          }),
+        ],
+      }),
       'subscriptions.select': {
         data: [{ entity_type: 'team', team_id: TEAM_ID, league_id: null, organization_id: null, tier: 'starter', status: 'active' }],
       },
@@ -333,6 +415,7 @@ describe('loadEntityFeatures', () => {
       'rpc.entity_override_chain': { data: [{ level: 0, entity_type: 'organization', entity_id: ORG_ID, name: 'Metro Baseball' }] },
       'rpc.resolve_entity_features': resolverByType({ organization: [featureRow(ORG_ID, Feature.SPRAY_CHARTS)] }),
       'feature_overrides.select': { data: [] },
+      'rpc.entity_plans': plansByType({ organization: [planRow(ORG_ID)] }),
       'subscriptions.select': { data: [] },
     });
 

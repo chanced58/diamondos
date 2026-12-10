@@ -1,4 +1,3 @@
-import { Feature } from '@baseball/shared';
 import { searchCustomers } from '../customer-search';
 import {
   ACTOR,
@@ -10,10 +9,10 @@ import {
   TEAM_3,
   TEAM_ID,
   USER_ID,
-  featureRow,
   planDb,
+  planRow,
+  plansByType,
   profiles,
-  resolverByType,
 } from './helpers';
 
 beforeEach(() => {
@@ -95,34 +94,37 @@ describe('searchCustomers', () => {
           { user_id: COACH_ID, team_id: TEAM_2, teams: { name: 'Hawks 12U' } },
         ],
       },
-      'rpc.resolve_entity_features': resolverByType({
+      'rpc.entity_plans': plansByType({
         team: [
-          featureRow(TEAM_ID, Feature.SPRAY_CHARTS, {
-            enabled: true,
+          planRow(TEAM_ID, {
             tier: 'pro',
-            source: 'tier',
+            status: 'active',
             source_entity_type: 'team',
             source_entity_id: TEAM_ID,
             source_name: 'Riverside Hawks 14U',
           }),
-          featureRow(TEAM_2, Feature.SPRAY_CHARTS, { tier: 'free' }),
-          featureRow(TEAM_3, Feature.SPRAY_CHARTS, { enabled: true, tier: 'pro', source: 'tier', source_entity_type: 'league', source_entity_id: LEAGUE_ID }),
+          planRow(TEAM_2),
+          planRow(TEAM_3, {
+            tier: 'pro',
+            status: 'active',
+            source_entity_type: 'league',
+            source_entity_id: LEAGUE_ID,
+            source_name: 'Metro Youth League',
+          }),
         ],
         league: [
-          featureRow(LEAGUE_ID, Feature.SPRAY_CHARTS, {
-            enabled: true,
+          planRow(LEAGUE_ID, {
             tier: 'starter',
-            source: 'tier',
+            status: 'active',
             source_entity_type: 'organization',
             source_entity_id: ORG_ID,
             source_name: 'Metro Baseball',
           }),
         ],
         organization: [
-          featureRow(ORG_ID, Feature.SPRAY_CHARTS, {
-            enabled: true,
+          planRow(ORG_ID, {
             tier: 'starter',
-            source: 'tier',
+            status: 'active',
             source_entity_type: 'organization',
             source_entity_id: ORG_ID,
             source_name: 'Metro Baseball',
@@ -190,12 +192,14 @@ describe('searchCustomers', () => {
       overrideCount: 2,
       href: `/admin/features/team/${TEAM_ID}`,
     });
-    // The page's teams and the coaches' teams resolve together.
-    const teamCalls = (rpcCalls('resolve_entity_features') as Array<{ p_entity_type: string; p_entity_ids: string[] }>).filter(
+    // The page's teams and the coaches' teams read their plans together, from
+    // entity_plans alone: no feature is resolved for a search.
+    const teamCalls = (rpcCalls('entity_plans') as Array<{ p_entity_type: string; p_entity_ids: string[] }>).filter(
       (call) => call.p_entity_type === 'team',
     );
     expect(teamCalls).toHaveLength(1);
     expect([...teamCalls[0].p_entity_ids].sort()).toEqual([TEAM_ID, TEAM_2, TEAM_3].sort());
+    expect(rpcCalls('resolve_entity_features')).toEqual([]);
   });
 
   it('should answer failed when the search fails', async () => {

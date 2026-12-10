@@ -86,12 +86,8 @@ export interface EntityFeatures {
 export const RESOLVE_CHUNK_SIZE = 40;
 /** PostgREST returns at most 1000 rows per request. */
 const READ_PAGE_SIZE = 1000;
-const COUNTING_STATUSES: ReadonlySet<string> = new Set(['active', 'trial']);
 /** Statuses of an open record (one per entity); cancelled and expired ones are history. */
 const OPEN_STATUSES = ['active', 'trial', 'past_due'];
-const TEAM_SCOPED_FEATURES: ReadonlySet<string> = new Set(
-  FEATURE_CATALOG.filter((entry) => entry.scope === 'team').map((entry) => entry.key),
-);
 const PLAN_OWNER_COLUMN: Record<PlanOwnerType, 'team_id' | 'league_id' | 'organization_id'> = {
   team: 'team_id',
   league: 'league_id',
@@ -143,16 +139,6 @@ export async function resolveFeatureRows(
     rows.push(...((data ?? []) as ResolvedFeatureRow[]));
   }
   return rows;
-}
-
-export function groupByEntity(rows: readonly ResolvedFeatureRow[]): Map<string, ResolvedFeatureRow[]> {
-  const grouped = new Map<string, ResolvedFeatureRow[]>();
-  for (const row of rows) {
-    const list = grouped.get(row.entity_id) ?? [];
-    list.push(row);
-    grouped.set(row.entity_id, list);
-  }
-  return grouped;
 }
 
 /** enterprise reads as pro; anything unknown as free. */
@@ -210,78 +196,81 @@ export async function readPlanRecords(
   return records;
 }
 
-interface PlanOwner {
-  type: PlanOwnerType;
-  id: string;
-  name: string | null;
+/** One row of `entity_plans`: the plan that decides an entity's tier. */
+interface EntityPlanRow {
+  entity_id: string;
+  tier: string;
+  status: PlanStatus | null;
+  source_entity_type: string | null;
+  source_entity_id: string | null;
+  source_name: string | null;
 }
 
-/**
- * The owner of the plan that decides the entity's tier, as the resolver names
- * it on a team-level feature the tier gives. Null when no such row exists (a
- * tier with no features, Free by default, or every one overridden).
- */
-function decidingPlanOwner(rows: readonly ResolvedFeatureRow[]): PlanOwner | null {
-  const row = rows.find(
-    (candidate) =>
-      candidate.source === 'tier' &&
-      TEAM_SCOPED_FEATURES.has(candidate.feature) &&
-      candidate.source_entity_id !== null &&
-      (PLAN_OWNER_TYPES as readonly string[]).includes(candidate.source_entity_type ?? ''),
-  );
-  if (!row) return null;
-  return { type: row.source_entity_type as PlanOwnerType, id: row.source_entity_id as string, name: row.source_name };
+/** `entity_plans` for many entities of one type, a chunk at a time, keyed by id. Throws on error. */
+async function readEntityPlans(
+  db: SupabaseClient,
+  entityType: PlanOwnerType,
+  entityIds: readonly string[],
+): Promise<Map<string, EntityPlanRow>> {
+  const ids = [...new Set(entityIds)];
+  const plans = new Map<string, EntityPlanRow>();
+  for (let start = 0; start < ids.length; start += RESOLVE_CHUNK_SIZE) {
+    const { data, error } = await db.rpc('entity_plans', {
+      p_entity_type: entityType,
+      p_entity_ids: ids.slice(start, start + RESOLVE_CHUNK_SIZE),
+    });
+    if (error) throw error;
+    for (const row of (data ?? []) as EntityPlanRow[]) plans.set(row.entity_id, row);
+  }
+  return plans;
 }
 
 export interface PlanSubject {
   type: PlanOwnerType;
   id: string;
-  rows: readonly ResolvedFeatureRow[];
 }
 
 /**
- * Each entity's plan in words, keyed `type:id`. The tier is the resolver's;
- * the plan that decides it is the one the resolver names for a team-level
- * feature from the tier, and its record gives the status. With no such plan
- * named, the entity's own open record (if any) is shown. One read per entity
- * type, whatever the number of entities.
+ * Each entity's plan in words, keyed `type:id`: the tier, status and owner of
+ * the plan that decides its tier, as `entity_plans` reads it (on its own, so
+ * no feature or override changes the billing source shown). With no plan
+ * counting, the entity's own open record (a past due one) is shown if it has
+ * one. One read per entity type, whatever the number of entities; an entity
+ * that no longer exists is left out.
  */
 export async function loadPlanSummaries(
   db: SupabaseClient,
   subjects: readonly PlanSubject[],
 ): Promise<Map<string, PlanSummary>> {
-  const owners = subjects.map((subject) => ({ subject, owner: decidingPlanOwner(subject.rows) }));
   const idsByType: Record<PlanOwnerType, Set<string>> = { team: new Set(), league: new Set(), organization: new Set() };
-  for (const { subject, owner } of owners) {
-    idsByType[subject.type].add(subject.id);
-    if (owner) idsByType[owner.type].add(owner.id);
-  }
-  const records = await readPlanRecords(db, idsByType, OPEN_STATUSES);
+  for (const subject of subjects) idsByType[subject.type].add(subject.id);
+
+  const [plansByType, records] = await Promise.all([
+    Promise.all(PLAN_OWNER_TYPES.map((type) => readEntityPlans(db, type, [...idsByType[type]]))),
+    readPlanRecords(db, idsByType, OPEN_STATUSES),
+  ]);
+  const plans = Object.fromEntries(PLAN_OWNER_TYPES.map((type, index) => [type, plansByType[index]])) as Record<
+    PlanOwnerType,
+    Map<string, EntityPlanRow>
+  >;
 
   const summaries = new Map<string, PlanSummary>();
-  for (const { subject, owner } of owners) {
-    const tier = effectiveTier(subject.rows[0]?.tier);
-    summaries.set(entityKey(subject.type, subject.id), summarizePlan(subject, owner, tier, records));
+  for (const subject of subjects) {
+    const plan = plans[subject.type].get(subject.id);
+    if (!plan) continue;
+    summaries.set(entityKey(subject.type, subject.id), summarizePlan(subject, plan, records));
   }
   return summaries;
 }
 
-function summarizePlan(
-  subject: PlanSubject,
-  owner: PlanOwner | null,
-  tier: MatrixTier,
-  records: Map<string, PlanRecordRow[]>,
-): PlanSummary {
-  if (owner) {
-    const ownerRecords = (records.get(entityKey(owner.type, owner.id)) ?? []).filter((record) =>
-      COUNTING_STATUSES.has(record.status),
-    );
-    const record = ownerRecords.find((candidate) => effectiveTier(candidate.tier) === tier) ?? ownerRecords[0];
-    const isOwn = owner.type === subject.type && owner.id === subject.id;
+function summarizePlan(subject: PlanSubject, plan: EntityPlanRow, records: Map<string, PlanRecordRow[]>): PlanSummary {
+  const tier = effectiveTier(plan.tier);
+  if (plan.source_entity_type && plan.source_entity_id) {
+    const isOwn = plan.source_entity_type === subject.type && plan.source_entity_id === subject.id;
     return {
       tier,
-      status: record?.status ?? null,
-      sourceLabel: isOwn ? 'own plan' : `from ${owner.type} ${owner.name ?? ''}`.trimEnd(),
+      status: plan.status,
+      sourceLabel: isOwn ? 'own plan' : `from ${plan.source_entity_type} ${plan.source_name ?? ''}`.trimEnd(),
     };
   }
   const own = records.get(entityKey(subject.type, subject.id))?.[0];
@@ -394,9 +383,7 @@ export async function loadEntityFeatures(
         db,
         overrides.map((row) => row.set_by).filter((id): id is string => id !== null),
       ),
-      entityType === 'player'
-        ? Promise.resolve(null)
-        : loadPlanSummaries(db, [{ type: entityType, id: entityId, rows }]),
+      entityType === 'player' ? Promise.resolve(null) : loadPlanSummaries(db, [{ type: entityType, id: entityId }]),
     ]);
 
     const rowsByFeature = new Map(rows.map((row) => [row.feature, row]));

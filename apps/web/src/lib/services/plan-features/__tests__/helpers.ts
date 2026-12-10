@@ -65,6 +65,37 @@ export function resolverByType(rows: Partial<Record<'team' | 'league' | 'organiz
   };
 }
 
+export interface PlanRow {
+  entity_id: string;
+  tier: string;
+  status: string | null;
+  source_entity_type: string | null;
+  source_entity_id: string | null;
+  source_name: string | null;
+}
+
+/** One entity_plans row; with no owner given, the entity has no counting plan (Free). */
+export function planRow(entityId: string, row: Partial<PlanRow> = {}): PlanRow {
+  return {
+    entity_id: entityId,
+    tier: 'free',
+    status: null,
+    source_entity_type: null,
+    source_entity_id: null,
+    source_name: null,
+    ...row,
+  };
+}
+
+/** entity_plans answered per entity type. */
+export function plansByType(rows: Partial<Record<'team' | 'league' | 'organization', PlanRow[]>>): FakeResultFor {
+  return (call: FakeCall): FakeResult => {
+    const payload = call.payload as { p_entity_type: keyof typeof rows; p_entity_ids: string[] };
+    const ofType = rows[payload.p_entity_type] ?? [];
+    return { data: ofType.filter((row) => payload.p_entity_ids.includes(row.entity_id)) };
+  };
+}
+
 export function planDb(results: Record<string, FakeResult | FakeResult[] | FakeResultFor> = {}) {
   const fake = fakeDb(results);
   return {

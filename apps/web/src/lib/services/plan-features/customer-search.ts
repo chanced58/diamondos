@@ -4,17 +4,14 @@ import { readPlayerProStates, type PlayerProState } from '@/lib/player-pro-statu
 import { authorizePlatformAdmin } from '../organizations/authorize';
 import { invalidInput, serviceOk, type ServiceResult } from '../result';
 import {
-  effectiveTier,
   entityKey,
   failed,
-  groupByEntity,
   loadPlanSummaries,
   readByIds,
-  resolveFeatureRows,
   type MatrixTier,
   type PlanOwnerType,
+  type PlanSubject,
   type PlanSummary,
-  type ResolvedFeatureRow,
 } from './entity-features';
 
 /**
@@ -120,34 +117,24 @@ async function describeHits(db: SupabaseClient, hits: readonly SearchHit[]): Pro
   const coachTeams = await readCoachTeams(db, idsOf('coach'));
   const coachedTeamIds = [...coachTeams.values()].flat().map((team) => team.teamId);
 
-  const [teamRows, leagueRows, organizationRows, overrideCounts, playerPro] = await Promise.all([
-    resolveFeatureRows(db, 'team', [...idsOf('team'), ...coachedTeamIds]),
-    resolveFeatureRows(db, 'league', idsOf('league')),
-    resolveFeatureRows(db, 'organization', idsOf('organization')),
+  const planSubjects: PlanSubject[] = [
+    ...hits
+      .filter((hit) => PLAN_TYPES.has(hit.entity_type))
+      .map((hit) => ({ type: hit.entity_type as PlanOwnerType, id: hit.entity_id })),
+    ...coachedTeamIds.map((teamId) => ({ type: 'team' as const, id: teamId })),
+  ];
+  const [plans, overrideCounts, playerPro] = await Promise.all([
+    loadPlanSummaries(db, planSubjects),
     countOverrides(db, hits),
     readPlayerProStates(db, idsOf('player')),
   ]);
-  const rowsByType: Record<PlanOwnerType, Map<string, ResolvedFeatureRow[]>> = {
-    team: groupByEntity(teamRows),
-    league: groupByEntity(leagueRows),
-    organization: groupByEntity(organizationRows),
-  };
-  const plans = await loadPlanSummaries(
-    db,
-    hits
-      .filter((hit) => PLAN_TYPES.has(hit.entity_type))
-      .map((hit) => {
-        const type = hit.entity_type as PlanOwnerType;
-        return { type, id: hit.entity_id, rows: rowsByType[type].get(hit.entity_id) ?? [] };
-      }),
-  );
 
   return hits.map((hit): CustomerRow => {
     const base = { entityType: hit.entity_type, entityId: hit.entity_id, name: hit.name, subtitle: hit.subtitle };
     if (hit.entity_type === 'coach') {
       const teams = (coachTeams.get(hit.entity_id) ?? []).map((team) => ({
         ...team,
-        tier: effectiveTier(rowsByType.team.get(team.teamId)?.[0]?.tier),
+        tier: plans.get(entityKey('team', team.teamId))?.tier ?? 'free',
       }));
       return {
         ...base,

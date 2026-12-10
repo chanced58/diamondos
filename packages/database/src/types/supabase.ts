@@ -7506,6 +7506,17 @@ export type Database = {
           name: string
         }[]
       }
+      entity_plans: {
+        Args: { p_entity_ids: string[]; p_entity_type: string }
+        Returns: {
+          entity_id: string
+          source_entity_id: string | null
+          source_entity_type: string | null
+          source_name: string | null
+          status: Database["public"]["Enums"]["subscription_status"] | null
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }[]
+      }
       resolve_entity_features: {
         Args: { p_entity_ids: string[]; p_entity_type: string }
         Returns: {
