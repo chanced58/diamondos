@@ -168,9 +168,13 @@ create trigger trg_player_notes_guard
   before insert or update of team_id, player_id, season_goal_id, personal_goal_id on public.player_notes
   for each row execute function public.player_notes_guard();
 
+-- Only a body change is an edit: a deleted goal or account nulling season_goal_id, personal_goal_id or
+-- author_user_id (on delete set null) must not mark the note "edited".
 create trigger trg_player_notes_touch_updated_at
   before update on public.player_notes
-  for each row execute function public.touch_league_snapshot_updated_at();
+  for each row
+  when (old.body is distinct from new.body)
+  execute function public.touch_league_snapshot_updated_at();
 
 alter table public.player_notes enable row level security;
 revoke all on public.player_notes from anon, authenticated;

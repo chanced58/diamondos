@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(24);
+SELECT plan(25);
 
 -- Users: 1 is the player's login, 2 is another login.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -137,12 +137,18 @@ SELECT ok((SELECT updated_at > now() - interval '1 hour' FROM public.player_pers
 SELECT ok((SELECT updated_at > now() - interval '1 hour' FROM public.player_notes
            WHERE id = 'f7000000-0000-4000-8000-000000000001'), 'note updated_at moves');
 
--- 23-24: deleting a goal keeps its note, detached.
+-- 23-25: deleting a goal keeps its note, detached, and doesn't mark the note edited.
+-- Put the note's updated_at back in the past first; an update that leaves body alone keeps it.
+UPDATE public.player_notes SET updated_at = now() - interval '1 day'
+  WHERE id = 'f7000000-0000-4000-8000-000000000001';
 DELETE FROM public.player_season_goals WHERE id = 'f5000000-0000-4000-8000-000000000001';
 SELECT is((SELECT season_goal_id FROM public.player_notes WHERE id = 'f7000000-0000-4000-8000-000000000001'),
   NULL, 'the note''s season_goal_id is null after the goal is deleted');
 SELECT is((SELECT count(*)::integer FROM public.player_notes WHERE id = 'f7000000-0000-4000-8000-000000000001'),
   1, 'the note still exists');
+SELECT ok((SELECT updated_at < now() - interval '1 hour' FROM public.player_notes
+           WHERE id = 'f7000000-0000-4000-8000-000000000001'),
+  'clearing the note''s goal leaves updated_at alone');
 
 SELECT * FROM finish();
 ROLLBACK;
