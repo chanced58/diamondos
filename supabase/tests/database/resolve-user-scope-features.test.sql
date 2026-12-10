@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(16);
 
 -- resolve_entity_features for person-level features (20261221000002): with no
 -- deciding override, Player Pro is on for a team, league or organization when
@@ -89,6 +89,14 @@ SELECT is(pg_temp.feat('team', 'fe400000-0000-4000-8000-000000000004', 'player_p
   'a covering tier is named before an add-on, even a more specific one');
 SELECT is(pg_temp.feat('team', 'fe400000-0000-4000-8000-000000000005', 'player_pro'), 'false none -',
   'an inactive league membership covers nothing');
+SELECT results_eq(
+  $$SELECT owner_name, tier::text, grace_days, by_tier, by_addon
+    FROM public.entity_feature_covering_plans('team', ARRAY['fe400000-0000-4000-8000-000000000004'::uuid], 'player_pro')$$,
+  $$VALUES ('US Both Team', 'starter', 30::smallint, false, true), ('US Pro League', 'pro', 30::smallint, true, false)$$,
+  'entity_feature_covering_plans lists every covering plan, with its tier and whether the tier or the add-on covers');
+SELECT throws_ok(
+  $$SELECT * FROM public.entity_feature_covering_plans('player', ARRAY['fe100000-0000-4000-8000-000000000011'::uuid], 'player_pro')$$,
+  '22023', NULL, 'a player has no covering plans to list');
 
 -- 3. Leagues and organizations.
 SELECT is(pg_temp.feat('league', 'fe300000-0000-4000-8000-000000000001', 'player_pro'), 'true addon US Add-on League',

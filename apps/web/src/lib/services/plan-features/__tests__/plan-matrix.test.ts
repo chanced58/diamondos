@@ -185,6 +185,27 @@ describe('loadPlanMatrix', () => {
   });
 });
 
+interface CoveringRow {
+  entity_id: string;
+  tier: string;
+  grace_days: number;
+  by_tier: boolean;
+  by_addon: boolean;
+}
+
+/** One entity_feature_covering_plans row: a plan whose tier covers the feature, unless told otherwise. */
+function covering(entityId: string, tier: string, graceDays: number, row: Partial<CoveringRow> = {}): CoveringRow {
+  return { entity_id: entityId, tier, grace_days: graceDays, by_tier: true, by_addon: false, ...row };
+}
+
+/** entity_feature_covering_plans answered per entity type. */
+function coveringByType(rows: Partial<Record<'team' | 'league' | 'organization', CoveringRow[]>>) {
+  return (call: FakeCall): FakeResult => {
+    const payload = call.payload as { p_entity_type: keyof typeof rows; p_entity_ids: string[] };
+    return { data: (rows[payload.p_entity_type] ?? []).filter((row) => payload.p_entity_ids.includes(row.entity_id)) };
+  };
+}
+
 /** leagues reads: an organization's leagues (by organization_id) and leagues' organizations (by id). */
 function leagues(rows: Array<{ id: string; organization_id: string }>) {
   return (call: FakeCall): FakeResult => {
@@ -242,67 +263,104 @@ describe('previewTierFeatureRemoval', () => {
     expect(planRead.filters).toMatchObject({ status: ['active', 'trial'], tier: ['pro', 'enterprise'] });
   });
 
-  it('should count Player Pro coverage from plans on the tier and give their largest grace', async () => {
-    const { db } = planDb({
+  it('should count only Player Pro coverage that no other plan keeps, with the largest grace of the plans that stop', async () => {
+    const tierRow = (entityId: string, ownerType: string, ownerId: string) =>
+      featureRow(entityId, Feature.PLAYER_PRO, {
+        enabled: true,
+        tier: 'pro',
+        source: 'tier',
+        source_entity_type: ownerType,
+        source_entity_id: ownerId,
+      });
+    const { db, rpcCalls } = planDb({
       'user_profiles.select': profiles(),
       'subscriptions.select': {
         data: [
-          { entity_type: 'league', team_id: null, league_id: LEAGUE_ID, organization_id: null, tier: 'pro', player_pro_grace_days: 30 },
-          { entity_type: 'organization', team_id: null, league_id: null, organization_id: ORG_ID, tier: 'enterprise', player_pro_grace_days: 45 },
+          { entity_type: 'league', team_id: null, league_id: LEAGUE_ID, organization_id: null, tier: 'pro' },
+          { entity_type: 'organization', team_id: null, league_id: null, organization_id: ORG_ID, tier: 'enterprise' },
         ],
       },
       'leagues.select': leagues([{ id: LEAGUE_ID, organization_id: ORG_ID }]),
       'league_members.select': { data: [{ team_id: TEAM_ID }, { team_id: TEAM_2 }, { team_id: TEAM_3 }] },
       'rpc.resolve_entity_features': resolverByType({
         team: [
-          featureRow(TEAM_ID, Feature.PLAYER_PRO, {
-            enabled: true,
-            tier: 'free',
-            source: 'tier',
-            source_entity_type: 'league',
-            source_entity_id: LEAGUE_ID,
-          }),
-          // Covered by the add-on only: removing the feature from a tier changes nothing.
-          featureRow(TEAM_2, Feature.PLAYER_PRO, {
-            enabled: true,
-            tier: 'pro',
-            source: 'addon',
-            source_entity_type: 'league',
-            source_entity_id: LEAGUE_ID,
-          }),
-          // Covered by its own Starter plan: not a Pro plan.
-          featureRow(TEAM_3, Feature.PLAYER_PRO, {
-            enabled: true,
-            tier: 'starter',
-            source: 'tier',
-            source_entity_type: 'team',
-            source_entity_id: TEAM_3,
-          }),
+          tierRow(TEAM_ID, 'league', LEAGUE_ID),
+          // The resolver names the tier first, though this plan also has the add-on.
+          tierRow(TEAM_2, 'league', LEAGUE_ID),
+          tierRow(TEAM_3, 'league', LEAGUE_ID),
         ],
-        league: [
-          featureRow(LEAGUE_ID, Feature.PLAYER_PRO, {
-            enabled: true,
-            tier: 'pro',
-            source: 'tier',
-            source_entity_type: 'league',
-            source_entity_id: LEAGUE_ID,
-          }),
-        ],
+        league: [tierRow(LEAGUE_ID, 'league', LEAGUE_ID)],
         organization: [
-          featureRow(ORG_ID, Feature.PLAYER_PRO, {
-            enabled: true,
-            tier: 'pro',
-            source: 'tier',
-            source_entity_type: 'organization',
-            source_entity_id: ORG_ID,
-          }),
+          tierRow(ORG_ID, 'organization', ORG_ID),
         ],
+      }),
+      'rpc.entity_feature_covering_plans': coveringByType({
+        team: [
+          // Two Pro plans, both stop covering: loses it.
+          covering(TEAM_ID, 'pro', 30),
+          covering(TEAM_ID, 'pro', 45),
+          // The same Pro plan carries the add-on: keeps it.
+          covering(TEAM_2, 'pro', 30, { by_addon: true }),
+          // Its own Starter plan still covers it: keeps it.
+          covering(TEAM_3, 'starter', 10),
+          covering(TEAM_3, 'pro', 30),
+        ],
+        league: [covering(LEAGUE_ID, 'pro', 30), covering(LEAGUE_ID, 'pro', 45)],
+        organization: [covering(ORG_ID, 'pro', 45)],
       }),
     });
 
     const result = await previewTierFeatureRemoval(db, ACTOR, { tier: 'pro', feature: Feature.PLAYER_PRO });
 
     expect(result).toEqual({ ok: true, data: { affected: 3, graceDays: 45 } });
+    const teamCall = (rpcCalls('entity_feature_covering_plans') as Array<{ p_entity_type: string; p_entity_ids: string[]; p_feature: string }>).find(
+      (call) => call.p_entity_type === 'team',
+    );
+    expect(teamCall?.p_feature).toBe(Feature.PLAYER_PRO);
+    expect([...(teamCall?.p_entity_ids ?? [])].sort()).toEqual([TEAM_ID, TEAM_2, TEAM_3].sort());
+  });
+
+  it('should leave out an entity whose override decides Player Pro', async () => {
+    const { db, rpcCalls } = planDb({
+      'user_profiles.select': profiles(),
+      'subscriptions.select': {
+        data: [{ entity_type: 'team', team_id: TEAM_ID, league_id: null, organization_id: null, tier: 'pro' }],
+      },
+      'rpc.resolve_entity_features': resolverByType({
+        team: [
+          featureRow(TEAM_ID, Feature.PLAYER_PRO, {
+            enabled: true,
+            tier: 'pro',
+            source: 'override',
+            source_entity_type: 'team',
+            source_entity_id: TEAM_ID,
+          }),
+        ],
+      }),
+      'rpc.entity_feature_covering_plans': coveringByType({ team: [covering(TEAM_ID, 'pro', 30)] }),
+    });
+
+    const result = await previewTierFeatureRemoval(db, ACTOR, { tier: 'pro', feature: Feature.PLAYER_PRO });
+
+    expect(result).toEqual({ ok: true, data: { affected: 0, graceDays: null } });
+    expect(rpcCalls('entity_feature_covering_plans')).toEqual([]);
+  });
+
+  it('should answer failed when the covering plans cannot be read', async () => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'subscriptions.select': {
+        data: [{ entity_type: 'team', team_id: TEAM_ID, league_id: null, organization_id: null, tier: 'pro' }],
+      },
+      'rpc.resolve_entity_features': resolverByType({
+        team: [featureRow(TEAM_ID, Feature.PLAYER_PRO, { enabled: true, tier: 'pro', source: 'tier' })],
+      }),
+      'rpc.entity_feature_covering_plans': { error: { message: 'boom' } },
+    });
+
+    const result = await previewTierFeatureRemoval(db, ACTOR, { tier: 'pro', feature: Feature.PLAYER_PRO });
+
+    expect(result).toMatchObject({ ok: false, code: 'failed' });
   });
 
   it('should look at every entity for the Free tier', async () => {

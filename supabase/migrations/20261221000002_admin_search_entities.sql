@@ -8,7 +8,8 @@
 --    feature for an entity (a tier that includes it, or for player_pro the
 --    includes_player_pro add-on), over the same reach Player Pro coverage
 --    uses. private.player_pro_covered_users (20261221000001) is rebuilt on it
---    with no change in behavior.
+--    with no change in behavior. public.entity_feature_covering_plans reads it
+--    for many entities, for the matrix's removal preview.
 -- 3. public.resolve_entity_features: a person-level feature (plan_features.scope
 --    'user') of a team, league or organization with no deciding override is on
 --    when a covering plan reaches it, so the admin pages agree with who
@@ -207,16 +208,19 @@ grant execute on function public.admin_search_entities(text, text[], integer, in
 -- entity's override chain (a team, its active leagues, their organizations; a
 -- league and its organization; an organization), plus, for an organization
 -- with exactly one league, that league (whose plan is the organization's).
--- level is the chain level (0 = the entity itself); by_tier says the tier
--- covers it (false = only the add-on).
+-- level is the chain level (0 = the entity itself); tier is the plan's tier
+-- (enterprise read as pro); by_tier says the tier covers it, by_addon that the
+-- add-on does (both can be true).
 create or replace function private.feature_covering_plans(p_entity_type text, p_entity_id uuid, p_feature text)
 returns table (
   level        integer,
   owner_type   text,
   owner_id     uuid,
   owner_name   text,
+  tier         public.subscription_tier,
   grace_days   smallint,
-  by_tier      boolean
+  by_tier      boolean,
+  by_addon     boolean
 )
 language sql
 stable
@@ -235,7 +239,8 @@ as $$
       and (select count(*) from public.leagues l2 where l2.organization_id = p_entity_id) = 1
   ),
   plans as (
-    select r.level, r.entity_type, r.entity_id, r.name, s.player_pro_grace_days, s.includes_player_pro,
+    select r.level, r.entity_type, r.entity_id, r.name, private.effective_tier(s.tier) as plan_tier,
+           s.player_pro_grace_days, s.includes_player_pro,
            exists (
              select 1 from public.plan_tier_features tf
              where tf.tier = private.effective_tier(s.tier)
@@ -250,17 +255,62 @@ as $$
        or (r.entity_type = 'organization' and s.entity_type = 'organization' and s.organization_id = r.entity_id)
      )
   )
-  select p.level, p.entity_type, p.entity_id, p.name, p.player_pro_grace_days, p.tier_includes
+  select p.level, p.entity_type, p.entity_id, p.name, p.plan_tier, p.player_pro_grace_days, p.tier_includes,
+         p_feature = 'player_pro' and p.includes_player_pro
   from plans p
   where p.tier_includes
      or (p_feature = 'player_pro' and p.includes_player_pro);
 $$;
 
 comment on function private.feature_covering_plans(text, uuid, text) is
-  'Open plans reaching an entity (its override chain, plus a one-league organization''s league) that cover a person-level feature: by tier, or the includes_player_pro add-on for player_pro. One row per plan with its owner, chain level, grace days and by_tier.';
+  'Open plans reaching an entity (its override chain, plus a one-league organization''s league) that cover a person-level feature: by tier, or the includes_player_pro add-on for player_pro. One row per plan with its owner, chain level, tier, grace days, by_tier and by_addon.';
 
 revoke execute on function private.feature_covering_plans(text, uuid, text) from public, anon, authenticated;
 grant execute on function private.feature_covering_plans(text, uuid, text) to service_role;
+
+-- private.feature_covering_plans for many existing teams, leagues or
+-- organizations at once (an unknown id gives no rows), so the plan matrix can
+-- tell which entities keep a person-level feature once a tier stops including
+-- it: those with a covering plan left (an add-on, or a plan on another tier).
+create or replace function public.entity_feature_covering_plans(
+  p_entity_type  text,
+  p_entity_ids   uuid[],
+  p_feature      text
+)
+returns table (
+  entity_id    uuid,
+  owner_type   text,
+  owner_id     uuid,
+  owner_name   text,
+  tier         public.subscription_tier,
+  grace_days   smallint,
+  by_tier      boolean,
+  by_addon     boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_entity_type is null or p_entity_type not in ('team', 'league', 'organization') then
+    raise exception 'Unknown entity type %.', coalesce(p_entity_type, 'null') using errcode = '22023';
+  end if;
+
+  return query
+  select ids.id, cp.owner_type, cp.owner_id, cp.owner_name, cp.tier, cp.grace_days, cp.by_tier, cp.by_addon
+  from (select distinct x.id from unnest(p_entity_ids) as x (id) where x.id is not null) ids
+  cross join lateral private.feature_covering_plans(p_entity_type, ids.id, p_feature) cp
+  order by ids.id, cp.level, cp.owner_name, cp.owner_id;
+end;
+$$;
+
+comment on function public.entity_feature_covering_plans(text, uuid[], text) is
+  'Every open plan covering a person-level feature for each given team, league or organization (private.feature_covering_plans): owner, tier, grace days, by_tier, by_addon. Service role only.';
+
+revoke execute on function public.entity_feature_covering_plans(text, uuid[], text) from public, anon, authenticated;
+grant execute on function public.entity_feature_covering_plans(text, uuid[], text) to service_role;
 
 -- Player Pro coverage on the shared definition: the same plans as before (the
 -- team's chain, the add-on or a tier including player_pro), the same override

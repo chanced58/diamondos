@@ -7497,6 +7497,19 @@ export type Database = {
           total_count: number
         }[]
       }
+      entity_feature_covering_plans: {
+        Args: { p_entity_ids: string[]; p_entity_type: string; p_feature: string }
+        Returns: {
+          by_addon: boolean
+          by_tier: boolean
+          entity_id: string
+          grace_days: number
+          owner_id: string
+          owner_name: string
+          owner_type: string
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }[]
+      }
       entity_override_chain: {
         Args: { p_entity_id: string; p_entity_type: string }
         Returns: {

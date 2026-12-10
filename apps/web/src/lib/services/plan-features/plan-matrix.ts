@@ -11,6 +11,7 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
 import {
   MATRIX_TIERS,
   PLAN_OWNER_TYPES,
+  RESOLVE_CHUNK_SIZE,
   effectiveTier,
   entityKey,
   failed,
@@ -229,36 +230,78 @@ async function entitiesReachedBy(db: SupabaseClient, owners: EntityIds): Promise
   return reached;
 }
 
-/** Counting plans whose tier reads as `tier`, with each owner's largest grace days. */
-async function readTierPlans(db: SupabaseClient, tier: MatrixTier): Promise<Map<string, number>> {
+/** Owners of the counting plans whose tier reads as `tier`. */
+async function readTierPlanOwners(db: SupabaseClient, tier: MatrixTier): Promise<EntityIds> {
   const storedTiers = tier === 'pro' ? ['pro', 'enterprise'] : [tier];
   const records = await readAll<PlanRecordRow>((from, to) =>
     db
       .from('subscriptions')
-      .select('entity_type, team_id, league_id, organization_id, tier, player_pro_grace_days')
+      .select('entity_type, team_id, league_id, organization_id, tier')
       .in('entity_type', [...PLAN_OWNER_TYPES])
       .in('status', ['active', 'trial'])
       .in('tier', storedTiers)
       .order('id')
       .range(from, to),
   );
-  const graceByOwner = new Map<string, number>();
+  const owners = emptyEntityIds();
   for (const record of records) {
     const ownerId = recordOwnerId(record);
-    if (!ownerId) continue;
-    const key = entityKey(record.entity_type, ownerId);
-    graceByOwner.set(key, Math.max(graceByOwner.get(key) ?? 0, record.player_pro_grace_days ?? 0));
+    if (ownerId) owners[record.entity_type].add(ownerId);
   }
-  return graceByOwner;
+  return owners;
+}
+
+/** One row of `entity_feature_covering_plans`: an open plan covering a person-level feature for an entity. */
+interface CoveringPlanRow {
+  entity_id: string;
+  tier: string;
+  grace_days: number | null;
+  by_tier: boolean;
+  by_addon: boolean;
+}
+
+/** Every plan covering `feature` for each entity, keyed by entity id. Throws on error. */
+async function readCoveringPlans(
+  db: SupabaseClient,
+  entityType: PlanOwnerType,
+  entityIds: readonly string[],
+  feature: Feature,
+): Promise<Map<string, CoveringPlanRow[]>> {
+  const ids = [...new Set(entityIds)];
+  const plans = new Map<string, CoveringPlanRow[]>();
+  for (let start = 0; start < ids.length; start += RESOLVE_CHUNK_SIZE) {
+    const { data, error } = await db.rpc('entity_feature_covering_plans', {
+      p_entity_type: entityType,
+      p_entity_ids: ids.slice(start, start + RESOLVE_CHUNK_SIZE),
+      p_feature: feature,
+    });
+    if (error) throw error;
+    for (const row of (data ?? []) as CoveringPlanRow[]) plans.set(row.entity_id, [...(plans.get(row.entity_id) ?? []), row]);
+  }
+  return plans;
 }
 
 /**
- * How many teams, leagues and organizations lose `feature` if it comes off
- * `tier`: those on that tier that get the feature from it today (an entity
- * whose override decides it is left out). For a person-level feature
- * (Player Pro) an entity counts when the plan covering it is on that tier, and
- * `graceDays` is the largest grace of those plans: plan-earned grace keeps
- * running after the removal.
+ * Whether an entity whose plans give it a person-level feature loses it once
+ * `tier` stops including it, and the largest grace of the plans that stop
+ * covering it. It keeps the feature while any covering plan is left: an
+ * add-on, or a plan on another tier that includes it.
+ */
+function personLevelLoss(plans: readonly CoveringPlanRow[], tier: MatrixTier): { lost: boolean; graceDays: number } {
+  const stopping = plans.filter((plan) => plan.by_tier && !plan.by_addon && effectiveTier(plan.tier) === tier);
+  const lost = stopping.length > 0 && stopping.length === plans.length;
+  return { lost, graceDays: Math.max(0, ...stopping.map((plan) => plan.grace_days ?? 0)) };
+}
+
+/**
+ * Exactly how many teams, leagues and organizations lose `feature` if it
+ * comes off `tier`. A team-level feature: those on that tier that get the
+ * feature from it today (an entity whose override decides it is left out). A
+ * person-level feature (Player Pro): those whose plans give it today and that
+ * have no covering plan left once the tier stops including it (an add-on or
+ * another tier's plan keeps it); `graceDays` is the largest grace of the plans
+ * that stop covering them, since plan-earned grace keeps running after the
+ * removal.
  */
 export async function previewTierFeatureRemoval(
   db: SupabaseClient,
@@ -274,30 +317,26 @@ export async function previewTierFeatureRemoval(
   const personLevel = FEATURE_CATALOG.find((entry) => entry.key === feature)?.scope === 'user';
 
   try {
-    const tierPlans = await readTierPlans(db, tier);
-    const owners = emptyEntityIds();
-    for (const key of tierPlans.keys()) {
-      const [type, id] = key.split(':') as [PlanOwnerType, string];
-      owners[type].add(id);
-    }
-    const candidates = tier === 'free' ? await allEntities(db) : await entitiesReachedBy(db, owners);
+    const candidates = tier === 'free' ? await allEntities(db) : await entitiesReachedBy(db, await readTierPlanOwners(db, tier));
 
     let affected = 0;
     let graceDays: number | null = null;
     for (const type of PLAN_OWNER_TYPES) {
-      const rows = await resolveFeatureRows(db, type, [...candidates[type]]);
-      for (const row of rows) {
-        if (row.feature !== feature || !row.enabled || row.source !== 'tier') continue;
-        if (!personLevel) {
-          if (effectiveTier(row.tier) === tier) affected += 1;
-          continue;
-        }
-        const grace = row.source_entity_type && row.source_entity_id
-          ? tierPlans.get(entityKey(row.source_entity_type, row.source_entity_id))
-          : undefined;
-        if (grace === undefined) continue;
+      const rows = (await resolveFeatureRows(db, type, [...candidates[type]])).filter((row) => row.feature === feature);
+      if (!personLevel) {
+        affected += rows.filter((row) => row.enabled && row.source === 'tier' && effectiveTier(row.tier) === tier).length;
+        continue;
+      }
+      // Entities whose plans decide the feature today (no override does) and give it.
+      const planCovered = rows
+        .filter((row) => row.enabled && (row.source === 'tier' || row.source === 'addon'))
+        .map((row) => row.entity_id);
+      const coveringPlans = await readCoveringPlans(db, type, planCovered, feature);
+      for (const entityId of planCovered) {
+        const loss = personLevelLoss(coveringPlans.get(entityId) ?? [], tier);
+        if (!loss.lost) continue;
         affected += 1;
-        graceDays = Math.max(graceDays ?? 0, grace);
+        graceDays = Math.max(graceDays ?? 0, loss.graceDays);
       }
     }
     return serviceOk({ affected, graceDays });

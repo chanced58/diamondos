@@ -165,7 +165,7 @@ export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element 
             Remove {pending.label} from {TIER_LABELS[pending.tier]}?
           </p>
           <p className="text-sm text-gray-700 mt-1">
-            Up to {pending.affected} customers on {TIER_LABELS[pending.tier]} lose it.
+            {pending.affected} {pending.affected === 1 ? 'customer loses' : 'customers lose'} it.
           </p>
           {pending.graceDays ? (
             <p className="text-sm text-gray-700 mt-1">

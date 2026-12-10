@@ -46,7 +46,7 @@ describe('PlanMatrix', () => {
     render(<PlanMatrix matrix={matrix()} />);
     fireEvent.click(cell('Starter', 'Spray charts'));
     expect(await screen.findByText(/Remove Spray charts from Starter\?/)).toBeTruthy();
-    expect(screen.getByText(/Up to 7 customers on Starter lose it\./)).toBeTruthy();
+    expect(screen.getByText(/7 customers lose it\./)).toBeTruthy();
     expect(setTier).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
@@ -59,6 +59,7 @@ describe('PlanMatrix', () => {
     preview.mockResolvedValue({ ok: true, data: { affected: 1, graceDays: null } });
     render(<PlanMatrix matrix={matrix()} />);
     fireEvent.click(cell('Starter', 'Spray charts'));
+    expect(await screen.findByText(/1 customer loses it\./)).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(setTier).not.toHaveBeenCalled();
     expect(cell('Starter', 'Spray charts').checked).toBe(true);
