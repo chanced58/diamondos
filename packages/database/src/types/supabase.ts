@@ -7453,6 +7453,21 @@ export type Database = {
         Returns: Json
       }
       server_time: { Args: never; Returns: string }
+      admin_search_entities: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_query: string
+          p_types?: string[] | null
+        }
+        Returns: {
+          entity_id: string
+          entity_type: string
+          name: string
+          subtitle: string | null
+          total_count: number
+        }[]
+      }
       entity_override_chain: {
         Args: { p_entity_id: string; p_entity_type: string }
         Returns: {
