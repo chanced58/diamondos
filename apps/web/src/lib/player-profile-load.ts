@@ -2,6 +2,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listHighlights, listPhotos } from '@baseball/database';
 import type { PlayerHighlightVideo, PlayerProfile, PlayerProfilePhoto } from '@baseball/shared';
+import { reportError } from '@/lib/errors/report-error';
 import { getPlayerPro, type PlayerProStatus } from '@/lib/player-pro';
 
 export interface RecruitingProfileForEditor {
@@ -29,7 +30,7 @@ async function loadName(db: SupabaseClient, userId: string): Promise<{ firstName
   return { firstName: row?.first_name?.trim() ?? '', lastName: row?.last_name?.trim() ?? '' };
 }
 
-async function loadLastEditedBy(db: SupabaseClient, ownerUserId: string): Promise<RecruitingProfileForEditor['lastEditedBy']> {
+async function readLastEditedBy(db: SupabaseClient, ownerUserId: string): Promise<RecruitingProfileForEditor['lastEditedBy']> {
   const { data, error } = await db
     .from('player_profiles')
     .select('updated_by, updated_at')
@@ -42,6 +43,16 @@ async function loadLastEditedBy(db: SupabaseClient, ownerUserId: string): Promis
   const editor = await loadName(db, row.updated_by);
   const name = [editor.firstName, editor.lastName].filter(Boolean).join(' ');
   return { name: name || FALLBACK_EDITOR_NAME, at: row.updated_at };
+}
+
+/** The "Last edited by" line is a nicety: a failed read is reported and leaves it out, never the page. */
+async function loadLastEditedBy(db: SupabaseClient, ownerUserId: string): Promise<RecruitingProfileForEditor['lastEditedBy']> {
+  try {
+    return await readLastEditedBy(db, ownerUserId);
+  } catch (error) {
+    reportError('player-profile.load', error, { userId: ownerUserId, details: { what: 'last editor' } });
+    return null;
+  }
 }
 
 /**

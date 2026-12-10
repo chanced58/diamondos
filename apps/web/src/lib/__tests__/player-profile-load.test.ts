@@ -6,6 +6,8 @@ const PARENT = '33333333-3333-4333-8333-333333333333';
 
 const mockGetPlayerPro = jest.fn();
 jest.mock('@/lib/player-pro', () => ({ getPlayerPro: (...args: unknown[]) => mockGetPlayerPro(...args) }));
+const mockReportError = jest.fn();
+jest.mock('@/lib/errors/report-error', () => ({ reportError: (...args: unknown[]) => mockReportError(...args) }));
 
 const PROFILE = { userId: OWNER, handle: 'marcus' };
 
@@ -27,6 +29,7 @@ function setup(updatedBy: string | null) {
 }
 
 beforeEach(() => {
+  mockReportError.mockReset();
   mockGetPlayerPro.mockReset();
   mockGetPlayerPro.mockResolvedValue({ isPro: true, source: 'own', sourceName: null, graceUntil: null, profile: PROFILE });
 });
@@ -54,6 +57,33 @@ describe('loadRecruitingProfileForEditor', () => {
 
   it('should show no last editor when none was recorded', async () => {
     expect((await loadRecruitingProfileForEditor(setup(null).db, OWNER)).lastEditedBy).toBeNull();
+  });
+
+  it('should still load the page without a last editor when that read fails, and report it', async () => {
+    const { db } = fakeDb({
+      'user_profiles.select': names,
+      'player_profiles.select': { error: { message: 'timeout' } },
+      'player_highlight_videos.select': { data: [] },
+      'player_profile_photos.select': { data: [] },
+    });
+    const result = await loadRecruitingProfileForEditor(db, OWNER);
+    expect(result).toMatchObject({ profile: PROFILE, firstName: 'Marcus', lastEditedBy: null });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'player-profile.load',
+      expect.any(Error),
+      expect.objectContaining({ userId: OWNER }),
+    );
+  });
+
+  it('should still load the page when the last editor\'s name can\'t be read', async () => {
+    const { db } = fakeDb({
+      'user_profiles.select': (call) => (call.filters.id === PARENT ? { error: { message: 'timeout' } } : names(call)),
+      'player_profiles.select': { data: { updated_by: PARENT, updated_at: '2026-12-09T15:00:00Z' } },
+      'player_highlight_videos.select': { data: [] },
+      'player_profile_photos.select': { data: [] },
+    });
+    expect((await loadRecruitingProfileForEditor(db, OWNER)).lastEditedBy).toBeNull();
+    expect(mockReportError).toHaveBeenCalledWith('player-profile.load', expect.any(Error), expect.objectContaining({ userId: OWNER }));
   });
 
   it('should skip the media reads when there is no profile yet', async () => {
