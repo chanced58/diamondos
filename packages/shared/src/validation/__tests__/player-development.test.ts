@@ -1,4 +1,4 @@
-import { createNoteSchema, createSeasonGoalSchema } from '../player-development';
+import { createNoteSchema, createPersonalGoalSchema, createSeasonGoalSchema, updatePersonalGoalSchema } from '../player-development';
 
 const ids = {
   teamId: '11111111-1111-4111-8111-111111111111',
@@ -49,5 +49,20 @@ describe('createSeasonGoalSchema', () => {
   it('accepts a stat with a target, or neither', () => {
     expect(createSeasonGoalSchema.safeParse({ ...base, metric: 'obp', targetValue: 0.4 }).success).toBe(true);
     expect(createSeasonGoalSchema.safeParse(base).success).toBe(true);
+  });
+});
+
+describe('personal goal target dates', () => {
+  const base = { playerUserId: '44444444-4444-4444-8444-444444444444', title: 'Run faster' };
+  const update = { ...base, goalId, expectedUpdatedAt: '2026-12-01T00:00:00Z' };
+
+  it.each(['2026-02-30', '2027-02-29', '2027-13-45'])('should refuse the impossible date %s', (targetDate) => {
+    expect(createPersonalGoalSchema.safeParse({ ...base, targetDate }).success).toBe(false);
+    expect(updatePersonalGoalSchema.safeParse({ ...update, targetDate }).success).toBe(false);
+  });
+
+  it.each(['2028-02-29', '2026-12-31'])('should accept the real date %s', (targetDate) => {
+    expect(createPersonalGoalSchema.safeParse({ ...base, targetDate }).success).toBe(true);
+    expect(updatePersonalGoalSchema.safeParse({ ...update, targetDate }).success).toBe(true);
   });
 });

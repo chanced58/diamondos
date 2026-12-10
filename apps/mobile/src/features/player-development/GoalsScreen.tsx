@@ -19,6 +19,7 @@ import { describeApiError } from '../../lib/api-client';
 import { useKeyboardAppearance, useScrollIndicatorStyle, useThemeColors } from '../../theme/ThemeScope';
 import { ChoiceChips } from '../practices/ChoiceChips';
 import { useDevelopment, useDevelopmentMutations, useNotes, type NoteSection } from './development-api';
+import { parseGoalTarget } from './goal-target';
 
 type Segment = 'goals' | 'shared' | 'coach';
 
@@ -534,7 +535,7 @@ function GoalForm({
 
   const submit = () => {
     if (title.trim() === '') return setError('Give the goal a title.');
-    const targetValue = metric === null || target.trim() === '' ? null : Number(target);
+    const targetValue = parseGoalTarget(metric, target);
     if (season && (metric === null) !== (targetValue === null)) return setError('A stat goal needs both a stat and a target.');
     if (targetValue !== null && !Number.isFinite(targetValue)) return setError('The target must be a number.');
     if (!season && targetDate.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(targetDate.trim())) return setError('Use the date format YYYY-MM-DD.');
