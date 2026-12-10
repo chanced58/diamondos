@@ -100,3 +100,22 @@ describe('GoalsScreen notes', () => {
     expect(screen.getByText(/Coach Kim/)).toBeTruthy();
   });
 });
+
+describe('GoalsScreen season goal form', () => {
+  it('should ask for a percent stat target in percent', () => {
+    show(development());
+    fireEvent.press(screen.getByText('Add a season goal'));
+    fireEvent.press(screen.getByText('Strikeout rate'));
+
+    expect(screen.getByText(/Target \(%\)/)).toBeTruthy();
+  });
+
+  it('should ask for any other stat target without a percent sign', () => {
+    show(development());
+    fireEvent.press(screen.getByText('Add a season goal'));
+    fireEvent.press(screen.getByText('On-base percentage'));
+
+    expect(screen.getByText(/^Target/)).toBeTruthy();
+    expect(screen.queryByText(/Target \(%\)/)).toBeNull();
+  });
+});

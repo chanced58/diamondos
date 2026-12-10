@@ -19,7 +19,7 @@ import { describeApiError } from '../../lib/api-client';
 import { useKeyboardAppearance, useScrollIndicatorStyle, useThemeColors } from '../../theme/ThemeScope';
 import { ChoiceChips } from '../practices/ChoiceChips';
 import { useDevelopment, useDevelopmentMutations, useNotes, type NoteSection } from './development-api';
-import { parseGoalTarget } from './goal-target';
+import { goalTargetText, isPercentMetric, parseGoalTarget } from './goal-target';
 
 type Segment = 'goals' | 'shared' | 'coach';
 
@@ -528,7 +528,7 @@ function GoalForm({
   const [details, setDetails] = useState(goal?.details ?? '');
   const [category, setCategory] = useState<GoalCategory>(seasonGoal?.category ?? 'hitting');
   const [metric, setMetric] = useState<GoalMetricKey | null>(seasonGoal?.metric ?? null);
-  const [target, setTarget] = useState(seasonGoal?.targetValue != null ? String(seasonGoal.targetValue) : '');
+  const [target, setTarget] = useState(goalTargetText(seasonGoal?.metric ?? null, seasonGoal?.targetValue ?? null));
   const [targetDate, setTargetDate] = useState(personalGoal?.targetDate ?? '');
   const [status, setStatus] = useState<GoalStatus>(goal?.status ?? 'active');
   const [error, setError] = useState<string | null>(null);
@@ -597,7 +597,7 @@ function GoalForm({
             />
           </FormField>
           {metric && (
-            <FormField label="Target" required>
+            <FormField label={isPercentMetric(metric) ? 'Target (%)' : 'Target'} required>
               <TextInput
                 accessibilityLabel="Target value"
                 className={inputClass}
