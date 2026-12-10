@@ -7,11 +7,13 @@ jest.mock('expo-router', () => ({ useNavigation: () => ({ addListener: () => () 
 
 const mockUseDevelopment = jest.fn();
 const mutation = () => ({ mutate: jest.fn(), isPending: false });
+const mockCreateNote = jest.fn();
 jest.mock('../development-api', () => ({
   ...jest.requireActual('../development-api'),
   useDevelopment: (...args: unknown[]) => mockUseDevelopment(...args),
   useNotes: () => ({ data: undefined, hasNextPage: false, fetchNextPage: jest.fn(), isFetchingNextPage: false }),
-  useDevelopmentMutations: () => new Proxy({}, { get: () => mutation() }),
+  useDevelopmentMutations: () =>
+    new Proxy({}, { get: (_target, name) => (name === 'createNote' ? { mutate: mockCreateNote, isPending: false } : mutation()) }),
 }));
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -139,5 +141,28 @@ describe('GoalsScreen hidden personal goals', () => {
     expect(screen.getByText('Personal goals')).toBeTruthy();
     expect(screen.getByText('Run a 6.8 sixty')).toBeTruthy();
     expect(screen.getByText('Show personal goals to coaches')).toBeTruthy();
+  });
+});
+
+describe('GoalsScreen note drafts', () => {
+  it('should not carry a coach-note draft into the Player section', () => {
+    show(development({ coachNotes: emptyPage, can: { addSeasonGoal: true, addSharedNote: true, isCoach: true } }));
+    fireEvent.press(screen.getByRole('tab', { name: 'Coach notes' }));
+    fireEvent.changeText(screen.getByLabelText('New note'), 'Private: benching him Friday.');
+    fireEvent.press(screen.getByRole('tab', { name: 'Player section' }));
+
+    expect(screen.getByLabelText('New note').props.value).toBe('');
+    mockCreateNote.mockClear();
+    fireEvent.press(screen.getByText('Add note'));
+    for (const [input] of mockCreateNote.mock.calls) expect(input.body).not.toContain('benching');
+  });
+
+  it('should keep each section its own draft', () => {
+    show(development({ coachNotes: emptyPage, can: { addSeasonGoal: true, addSharedNote: true, isCoach: true } }));
+    fireEvent.press(screen.getByRole('tab', { name: 'Player section' }));
+    fireEvent.changeText(screen.getByLabelText('New note'), 'Great hustle.');
+    fireEvent.press(screen.getByRole('tab', { name: 'Coach notes' }));
+
+    expect(screen.getByLabelText('New note').props.value).toBe('');
   });
 });

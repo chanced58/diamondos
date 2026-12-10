@@ -80,7 +80,9 @@ export function GoalsScreen({ teamId, playerId }: { teamId: string | null; playe
         {activeSegment === 'goals' ? (
           <GoalsTab teamId={teamId} playerId={playerId} data={data} onSeason={setSeasonId} onEdit={setEditing} />
         ) : (
+          // Keyed by section: each thread gets its own composer, so a coach-only draft never carries into the shared one.
           <NotesTab
+            key={activeSegment}
             teamId={teamId}
             playerId={playerId}
             data={data}
