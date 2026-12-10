@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FEATURE_CATALOG, Feature } from '@baseball/shared';
 import type { PlanMatrix as PlanMatrixData } from '@/lib/services/plan-features/plan-matrix';
 import { PlanMatrix } from '../PlanMatrix';
@@ -9,7 +9,8 @@ jest.mock('../actions', () => ({
   setTierFeatureAction: jest.fn(),
   previewTierFeatureRemovalAction: jest.fn(),
 }));
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
+const refresh = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 const setTier = setTierFeatureAction as jest.Mock;
 const preview = previewTierFeatureRemovalAction as jest.Mock;
@@ -115,5 +116,49 @@ describe('PlanMatrix', () => {
     );
     expect(screen.getByText('Ada Admin')).toBeTruthy();
     expect(screen.getByText('Added Spray charts to Starter')).toBeTruthy();
+  });
+
+  it('should show a refreshed matrix with another cell changed', () => {
+    const { rerender } = render(<PlanMatrix matrix={matrix()} />);
+    expect(cell('Free', 'Spray charts').checked).toBe(false);
+    rerender(
+      <PlanMatrix
+        matrix={matrix({ tiers: { free: [Feature.SPRAY_CHARTS], starter: [Feature.SPRAY_CHARTS], pro: [Feature.SPRAY_CHARTS] } })}
+      />,
+    );
+    expect(cell('Free', 'Spray charts').checked).toBe(true);
+    expect(cell('Pro', 'Player Pro').checked).toBe(false);
+  });
+
+  it('should hold every cell while a save is out and take no second request', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    setTier.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    render(<PlanMatrix matrix={matrix()} />);
+    fireEvent.click(cell('Free', 'Spray charts'));
+    await waitFor(() => expect(cell('Starter', 'Spray charts').disabled).toBe(true));
+    fireEvent.click(cell('Starter', 'Spray charts'));
+    expect(preview).not.toHaveBeenCalled();
+
+    await act(async () => finish({ ok: true, data: { changed: true } }));
+    expect(cell('Starter', 'Spray charts').disabled).toBe(false);
+    expect(cell('Free', 'Spray charts').checked).toBe(true);
+  });
+
+  it('should show an error on the cell and reload when the save throws', async () => {
+    setTier.mockRejectedValueOnce(new Error('network'));
+    render(<PlanMatrix matrix={matrix()} />);
+    fireEvent.click(cell('Free', 'Spray charts'));
+    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(refresh).toHaveBeenCalled();
+    expect(cell('Free', 'Spray charts').checked).toBe(false);
+    expect(cell('Free', 'Spray charts').disabled).toBe(false);
+  });
+
+  it('should show an error on the cell when the removal preview throws', async () => {
+    preview.mockRejectedValueOnce(new Error('network'));
+    render(<PlanMatrix matrix={matrix()} />);
+    fireEvent.click(cell('Starter', 'Spray charts'));
+    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

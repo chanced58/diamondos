@@ -169,6 +169,23 @@ async function describeHits(db: SupabaseClient, hits: readonly SearchHit[]): Pro
   });
 }
 
+async function readSearchPage(
+  db: SupabaseClient,
+  query: string,
+  types: string[],
+  limit: number,
+  offset: number,
+): Promise<SearchHit[]> {
+  const { data, error } = await db.rpc('admin_search_entities', {
+    p_query: query,
+    p_types: types,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  if (error) throw error;
+  return (data ?? []) as SearchHit[];
+}
+
 /** One page (25) of matches for the query, with the number of matches in all. */
 export async function searchCustomers(
   db: SupabaseClient,
@@ -183,16 +200,11 @@ export async function searchCustomers(
   const input = parsed.data;
 
   try {
-    const { data, error } = await db.rpc('admin_search_entities', {
-      p_query: input.query,
-      p_types: input.types,
-      p_limit: SEARCH_PAGE_SIZE,
-      p_offset: input.page * SEARCH_PAGE_SIZE,
-    });
-    if (error) throw error;
-    const hits = (data ?? []) as SearchHit[];
-    // A page past the end has no rows, so no total either: read it as none.
-    const total = hits.length > 0 ? Number(hits[0].total_count) : 0;
+    const hits = await readSearchPage(db, input.query, input.types, SEARCH_PAGE_SIZE, input.page * SEARCH_PAGE_SIZE);
+    // Every row carries the count of all matches, so a page past the end, having
+    // no rows, reads the count from the first match instead.
+    const countRow = hits[0] ?? (input.page > 0 ? (await readSearchPage(db, input.query, input.types, 1, 0))[0] : undefined);
+    const total = countRow ? Number(countRow.total_count) : 0;
     const rows = await describeHits(db, hits);
     return serviceOk({ rows, total, page: input.page, pageSize: SEARCH_PAGE_SIZE });
   } catch (error) {

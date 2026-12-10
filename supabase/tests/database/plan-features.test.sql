@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(59);
+SELECT plan(61);
 
 -- Plan features (20261221000000): the feature catalog, the tier → feature
 -- map, per-entity overrides, the resolver and the audited write functions.
@@ -230,6 +230,19 @@ SELECT is((SELECT count(*)::int FROM public.plan_feature_audit
            WHERE action = 'override_cleared' AND entity_id = 'fa400000-0000-4000-8000-000000000001'
              AND feature = 'direct_messages' AND note = 'Resolved' AND actor = 'fa100000-0000-4000-8000-000000000001'), 1,
   'clearing is audited');
+
+-- Every write is its own version, even inside one transaction.
+CREATE TEMP TABLE first_version AS
+  SELECT updated_at FROM public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', true,
+    NULL, 'fa100000-0000-4000-8000-000000000001');
+SELECT pg_temp.force('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', false);
+SELECT isnt((SELECT updated_at FROM public.feature_overrides
+             WHERE entity_type = 'team' AND entity_id = 'fa400000-0000-4000-8000-000000000001' AND feature = 'direct_messages'),
+  (SELECT updated_at FROM first_version), 'a change in the same transaction gets a new version');
+SELECT is(pg_temp.error_hint($$
+  SELECT public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', true, NULL,
+    'fa100000-0000-4000-8000-000000000001', (SELECT updated_at FROM first_version))$$),
+  'override_changed', 'so an edit from the earlier version is refused');
 
 -- 9. Tier cells: audited only when they change.
 SELECT is(public.set_tier_feature('pro', 'direct_messages', false, 'fa100000-0000-4000-8000-000000000001'), true, 'removing a feature changes the tier');

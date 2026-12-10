@@ -27,9 +27,14 @@ describe('canShowLeagueNav', () => {
   it('keeps league links for a team with league management in a league without it', () => {
     expect(canShowLeagueNav(withLeague, without)).toBe(true);
   });
+  it('lets either set grant it when the other is empty', () => {
+    expect(canShowLeagueNav(new Set(), withLeague)).toBe(true);
+    expect(canShowLeagueNav(withLeague, new Set())).toBe(true);
+  });
   it('hides them when neither has league management', () => {
     expect(canShowLeagueNav(without, new Set())).toBe(false);
     expect(canShowLeagueNav(undefined, undefined)).toBe(false);
+    expect(canShowLeagueNav(new Set(), new Set())).toBe(false);
   });
 });
 

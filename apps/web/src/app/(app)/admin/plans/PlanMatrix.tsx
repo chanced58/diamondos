@@ -1,7 +1,7 @@
 'use client';
 
 import type { JSX } from 'react';
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Feature } from '@baseball/shared';
 import type { AuditEntry, PlanMatrix as PlanMatrixData } from '@/lib/services/plan-features/plan-matrix';
@@ -65,16 +65,33 @@ function describeAudit(entry: AuditEntry): string {
   }
 }
 
+const LOST_RESPONSE_MESSAGE = 'Could not reach the server. The latest is loading; check this box before trying again.';
+
+/** A key that changes whenever the server's tier map does. */
+const tiersVersion = (tiers: Record<Tier, Feature[]>): string =>
+  JSON.stringify(TIERS.map((tier) => [...tiers[tier.key]].sort()));
+
 /** The Plans & features matrix: a checkbox per feature and tier, saved as it is clicked. */
 export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element {
   const router = useRouter();
   const [tiers, setTiers] = useState<Record<Tier, Feature[]>>(matrix.tiers);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<PendingRemoval | null>(null);
-  const [busy, startTransition] = useTransition();
+  // The cell whose request (a save or a removal preview) is out; one at a time.
+  const [inFlight, setInFlight] = useState<string | null>(null);
+  const [seenVersion, setSeenVersion] = useState(tiersVersion(matrix.tiers));
+
+  // A refresh brought another tier map (another admin, or a save whose response was lost):
+  // take it once no request or confirmation is open.
+  const incomingVersion = tiersVersion(matrix.tiers);
+  if (inFlight === null && pending === null && incomingVersion !== seenVersion) {
+    setSeenVersion(incomingVersion);
+    setTiers(matrix.tiers);
+  }
 
   const warnings = warningTitles(tiers);
   const categories = [...new Set(matrix.features.map((entry) => entry.category))];
+  const busy = inFlight !== null;
 
   function setError(key: string, message: string | null): void {
     setErrors((current) => {
@@ -85,45 +102,59 @@ export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element 
     });
   }
 
-  async function save(tier: Tier, feature: Feature, included: boolean): Promise<void> {
-    const key = cellKey(tier, feature);
+  /** Runs one cell's request, holding every cell until it ends, thrown requests included. */
+  async function runRequest(key: string, request: () => Promise<void>): Promise<void> {
     setError(key, null);
-    const result = await setTierFeatureAction({ tier, feature, included });
-    if (!result.ok) {
-      setError(key, result.error);
-      return;
+    setInFlight(key);
+    try {
+      await request();
+    } catch {
+      // The save may have committed before its response was lost: reload before a retry.
+      setError(key, LOST_RESPONSE_MESSAGE);
+      router.refresh();
+    } finally {
+      setInFlight(null);
     }
-    setTiers((current) => ({
-      ...current,
-      [tier]: included ? [...current[tier], feature] : current[tier].filter((existing) => existing !== feature),
-    }));
-    router.refresh();
   }
 
-  async function startRemoval(tier: Tier, feature: Feature, label: string): Promise<void> {
+  function save(tier: Tier, feature: Feature, included: boolean): Promise<void> {
     const key = cellKey(tier, feature);
-    setError(key, null);
-    const result = await previewTierFeatureRemovalAction({ tier, feature });
-    if (!result.ok) {
-      setError(key, result.error);
-      return;
-    }
-    setPending({ tier, feature, label, ...result.data });
+    return runRequest(key, async () => {
+      const result = await setTierFeatureAction({ tier, feature, included });
+      if (!result.ok) {
+        setError(key, result.error);
+        return;
+      }
+      setTiers((current) => ({
+        ...current,
+        [tier]: included ? [...current[tier], feature] : current[tier].filter((existing) => existing !== feature),
+      }));
+      router.refresh();
+    });
+  }
+
+  function startRemoval(tier: Tier, feature: Feature, label: string): Promise<void> {
+    const key = cellKey(tier, feature);
+    return runRequest(key, async () => {
+      const result = await previewTierFeatureRemovalAction({ tier, feature });
+      if (!result.ok) {
+        setError(key, result.error);
+        return;
+      }
+      setPending({ tier, feature, label, ...result.data });
+    });
   }
 
   function toggle(tier: Tier, feature: Feature, label: string, included: boolean): void {
-    startTransition(() => {
-      void (included ? startRemoval(tier, feature, label) : save(tier, feature, true));
-    });
+    if (busy || pending) return;
+    void (included ? startRemoval(tier, feature, label) : save(tier, feature, true));
   }
 
   function confirmRemoval(): void {
-    if (!pending) return;
+    if (!pending || busy) return;
     const { tier, feature } = pending;
     setPending(null);
-    startTransition(() => {
-      void save(tier, feature, false);
-    });
+    void save(tier, feature, false);
   }
 
   return (

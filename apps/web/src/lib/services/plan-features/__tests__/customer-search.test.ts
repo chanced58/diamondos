@@ -46,13 +46,25 @@ describe('searchCustomers', () => {
     ]);
   });
 
-  it('should ask for the requested page and types, and read a page past the end as no matches', async () => {
+  it('should ask for the requested page and types, and read a page past the end with no matches as none', async () => {
     const { db, rpcCalls } = planDb({ 'user_profiles.select': profiles(), 'rpc.admin_search_entities': { data: [] } });
 
     const result = await searchCustomers(db, ACTOR, { query: 'hawks', types: ['team'], page: 3 });
 
     expect(result).toEqual({ ok: true, data: { rows: [], total: 0, page: 3, pageSize: 25 } });
     expect(rpcCalls('admin_search_entities')[0]).toMatchObject({ p_types: ['team'], p_offset: 75 });
+  });
+
+  it('should keep the count of all matches on a page past the end', async () => {
+    const { db, rpcCalls } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.admin_search_entities': [{ data: [] }, { data: [hit('team', TEAM_ID, 'Hawks', null, 30)] }],
+    });
+
+    const result = await searchCustomers(db, ACTOR, { query: 'hawks', types: ['team'], page: 3 });
+
+    expect(result).toEqual({ ok: true, data: { rows: [], total: 30, page: 3, pageSize: 25 } });
+    expect(rpcCalls('admin_search_entities')[1]).toMatchObject({ p_types: ['team'], p_limit: 1, p_offset: 0 });
   });
 
   it('should refuse a query under two characters', async () => {

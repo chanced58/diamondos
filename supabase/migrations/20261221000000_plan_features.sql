@@ -487,6 +487,25 @@ begin
       using errcode = 'P0002', hint = 'override_entity_not_found';
   end if;
 
+  -- Hold the entity row until this write commits, so a delete at the same
+  -- moment either goes first (and the write is refused here) or waits and then
+  -- takes the saved override along (the delete triggers below). A user is held
+  -- through their profile, which their deletion cascades to.
+  case p_entity_type
+    when 'team' then perform 1 from public.teams t where t.id = p_entity_id for key share;
+    when 'league' then perform 1 from public.leagues l where l.id = p_entity_id for key share;
+    when 'organization' then perform 1 from public.organizations o where o.id = p_entity_id for key share;
+    else
+      perform 1 from public.user_profiles up where up.id = p_entity_id for key share;
+      if not found then
+        perform 1 from auth.users u where u.id = p_entity_id;
+      end if;
+  end case;
+  if not found then
+    raise exception 'No % with id %.', p_entity_type, p_entity_id
+      using errcode = 'P0002', hint = 'override_entity_not_found';
+  end if;
+
   if p_entity_type = 'player' and v_scope <> 'user' then
     raise exception 'A player can only get person-level features.'
       using errcode = '22023', hint = 'feature_not_user_scoped';
@@ -526,13 +545,15 @@ begin
     return;
   end if;
 
-  insert into public.feature_overrides as o (entity_type, entity_id, feature, enabled, note, set_by)
-  values (p_entity_type, p_entity_id, p_feature, p_enabled, v_note, p_actor)
+  -- clock_timestamp(), not now(): each write gets its own version even when
+  -- several land in one transaction (a set after a clear included).
+  insert into public.feature_overrides as o (entity_type, entity_id, feature, enabled, note, set_by, updated_at)
+  values (p_entity_type, p_entity_id, p_feature, p_enabled, v_note, p_actor, clock_timestamp())
   on conflict (entity_type, entity_id, feature) do update
     set enabled    = excluded.enabled,
         note       = excluded.note,
         set_by     = excluded.set_by,
-        updated_at = now()
+        updated_at = excluded.updated_at
   returning o.* into v_saved;
 
   insert into public.plan_feature_audit (actor, action, entity_type, entity_id, feature, enabled, note)

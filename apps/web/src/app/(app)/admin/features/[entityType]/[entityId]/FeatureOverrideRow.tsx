@@ -1,7 +1,7 @@
 'use client';
 
 import type { JSX } from 'react';
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Feature } from '@baseball/shared';
 import { setFeatureOverrideAction } from '../../actions';
@@ -74,6 +74,14 @@ function describeSource(row: FeatureOverrideRowData, tierLabel: string | null, e
   }
 }
 
+/** A key that changes whenever the server's override for the row does. */
+function overrideVersion(override: FeatureOverrideRowData['override']): string {
+  return override ? `${override.state}|${override.updatedAt}` : 'none';
+}
+
+const LOST_RESPONSE_MESSAGE =
+  'Could not reach the server, so the save may or may not have gone through. The latest is loading; check it before saving again.';
+
 /** One feature of an entity: its state and why, and a control to force it on or off. */
 export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Props): JSX.Element {
   const router = useRouter();
@@ -82,42 +90,65 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
   const [state, setState] = useState<OverrideState>(savedState);
   const [note, setNote] = useState(savedOverride?.note ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
+  const [seenVersion, setSeenVersion] = useState(overrideVersion(row.override));
 
-  const changed = state !== savedState || (state !== 'follow' && note !== (savedOverride?.note ?? ''));
+  const isDraftOf = (override: FeatureOverrideRowData['override']): boolean => {
+    const overrideState: OverrideState = override?.state ?? 'follow';
+    return state === overrideState && (state === 'follow' || note === (override?.note ?? ''));
+  };
+  const changed = !isDraftOf(savedOverride);
 
-  function save(): void {
+  // A refresh brought a different override (another admin, or a save whose response was lost).
+  // A clean row, or one whose draft is exactly what the server now holds, takes it as its
+  // baseline; a row with an unsaved draft keeps the draft and the version it was drafted
+  // against, so its save is refused as stale instead of overwriting the newer change.
+  const incomingVersion = overrideVersion(row.override);
+  if (!pending && incomingVersion !== seenVersion) {
+    setSeenVersion(incomingVersion);
+    if (!changed || isDraftOf(row.override)) {
+      setSavedOverride(row.override);
+      setState(row.override?.state ?? 'follow');
+      setNote(row.override?.note ?? '');
+    }
+  }
+
+  async function save(): Promise<void> {
     setError(null);
-    startTransition(() => {
-      void (async () => {
-        const result = await setFeatureOverrideAction({
-          entityType,
-          entityId,
-          feature: row.feature,
-          state,
-          note: state === 'follow' ? undefined : note,
-          ...(savedOverride ? { expectedUpdatedAt: savedOverride.updatedAt } : {}),
-        });
-        if (!result.ok) {
-          setError(result.error);
-          return;
-        }
-        // The service returns no version only when the override was cleared (follow).
-        const updatedAt = result.data.updatedAt;
-        if (state !== 'follow' && !updatedAt) {
-          setError('Saved, but the new version was not returned. Reload the page before editing again.');
-          router.refresh();
-          return;
-        }
-        setSavedOverride(
-          state === 'follow' || !updatedAt
-            ? null
-            : { state, note: note || null, setByName: savedOverride?.setByName ?? null, updatedAt },
-        );
-        if (state === 'follow') setNote('');
+    setPending(true);
+    try {
+      const result = await setFeatureOverrideAction({
+        entityType,
+        entityId,
+        feature: row.feature,
+        state,
+        note: state === 'follow' ? undefined : note,
+        ...(savedOverride ? { expectedUpdatedAt: savedOverride.updatedAt } : {}),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      // The service returns no version only when the override was cleared (follow).
+      const updatedAt = result.data.updatedAt;
+      if (state !== 'follow' && !updatedAt) {
+        setError('Saved, but the new version was not returned. Reload the page before editing again.');
         router.refresh();
-      })();
-    });
+        return;
+      }
+      setSavedOverride(
+        state === 'follow' || !updatedAt
+          ? null
+          : { state, note: note || null, setByName: savedOverride?.setByName ?? null, updatedAt },
+      );
+      if (state === 'follow') setNote('');
+      router.refresh();
+    } catch {
+      setError(LOST_RESPONSE_MESSAGE);
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
   }
 
   const sourceText = describeSource({ ...row, override: savedOverride ?? row.override }, tierLabel, entityType);
@@ -164,7 +195,7 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
         )}
         <button
           type="button"
-          onClick={save}
+          onClick={() => void save()}
           disabled={pending || !changed}
           className="bg-brand-700 text-white text-sm font-semibold px-3 py-1.5 rounded-lg hover:bg-brand-800 disabled:opacity-50 transition-colors"
         >
