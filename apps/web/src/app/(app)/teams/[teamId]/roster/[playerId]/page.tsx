@@ -20,6 +20,8 @@ import {
 import type { PitchingStats, BattingStats, GameEvent } from '@baseball/shared';
 import { EditPlayerForm, DeactivatePlayerForm, ReactivatePlayerForm } from './EditPlayerForm';
 import { DrillRecommendations } from './DrillRecommendations';
+import { GoalsAndNotes } from '@/components/player-development/GoalsAndNotes';
+import { loadPlayerDevelopment } from '@/lib/services/player-development/load-development';
 import { RELEVANT_EVENT_TYPES } from '../../../../compliance/constants';
 import { buildLineupsByGameId } from '@/lib/stats/lineups';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
@@ -78,6 +80,9 @@ export default async function PlayerPage({
 
   if (!playerResult.data) notFound();
   const player = playerResult.data;
+
+  // Goals & notes decides its own access (and the coach-only section) from the viewer's team role.
+  const development = await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId });
 
   const isCoach = access.isCoach;
 
@@ -446,6 +451,10 @@ export default async function PlayerPage({
       {/* ── Tier 7 F4 — AI drill recommendations (coaches only) ────────── */}
       {isCoach && player.is_active && (
         <DrillRecommendations teamId={params.teamId} playerId={params.playerId} />
+      )}
+
+      {development.ok && (
+        <GoalsAndNotes initial={development.data} teamId={params.teamId} playerId={params.playerId} />
       )}
 
       {/* ── Per-category note history ──────────────────────────────────── */}
