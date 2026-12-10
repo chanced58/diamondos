@@ -75,8 +75,60 @@ describe('setFeatureOverride', () => {
         p_note: 'Abuse report 12/2',
         p_actor: ACTOR,
         p_expected_updated_at: '2026-12-02T09:00:00.654321+00:00',
+        p_expect_absent: false,
       },
     ]);
+  });
+
+  it('should pass on that the editor showed no override', async () => {
+    const { db, rpcCalls } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.set_feature_override': { data: [{ id: 'override-1', updated_at: UPDATED_AT }] },
+    });
+
+    const result = await setFeatureOverride(db, ACTOR, {
+      entityType: 'team',
+      entityId: TEAM_ID,
+      feature: Feature.DIRECT_MESSAGES,
+      state: 'on',
+      expectAbsent: true,
+    });
+
+    expect(result).toEqual({ ok: true, data: { updatedAt: UPDATED_AT } });
+    expect(rpcCalls('set_feature_override')[0]).toMatchObject({ p_expected_updated_at: null, p_expect_absent: true });
+  });
+
+  it('should answer conflict when another admin added the first override meanwhile', async () => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'rpc.set_feature_override': { error: { code: 'P0001', hint: 'override_changed', message: 'This override changed' } },
+    });
+
+    const result = await setFeatureOverride(db, ACTOR, {
+      entityType: 'team',
+      entityId: TEAM_ID,
+      feature: Feature.DIRECT_MESSAGES,
+      state: 'off',
+      expectAbsent: true,
+    });
+
+    expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
+  });
+
+  it('should refuse input that names both a version and no override', async () => {
+    const { db, rpcCalls } = planDb({ 'user_profiles.select': profiles() });
+
+    const result = await setFeatureOverride(db, ACTOR, {
+      entityType: 'team',
+      entityId: TEAM_ID,
+      feature: Feature.DIRECT_MESSAGES,
+      state: 'off',
+      expectAbsent: true,
+      expectedUpdatedAt: UPDATED_AT,
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(rpcCalls('set_feature_override')).toEqual([]);
   });
 
   it('should refuse a feature the app does not check yet without writing', async () => {

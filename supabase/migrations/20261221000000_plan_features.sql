@@ -495,8 +495,11 @@ grant execute on function public.set_tier_feature(public.subscription_tier, text
 -- Sets (p_enabled true / false) or clears (null) one entity's override of one
 -- feature. A player takes only user-scoped features. p_expected_updated_at,
 -- when given, is the updated_at the editor showed: the write is refused when
--- the override changed or was removed since. Returns the override's id and
--- updated_at (both null once cleared). A set that changes nothing writes nothing.
+-- the override changed or was removed since. p_expect_absent says the editor
+-- showed no override: the write is refused when one exists by now (another
+-- admin added it). Both checks run under the per-entity, per-feature lock.
+-- Returns the override's id and updated_at (both null once cleared). A set
+-- that changes nothing writes nothing.
 create or replace function public.set_feature_override(
   p_entity_type          text,
   p_entity_id            uuid,
@@ -504,7 +507,8 @@ create or replace function public.set_feature_override(
   p_enabled              boolean,
   p_note                 text,
   p_actor                uuid,
-  p_expected_updated_at  timestamptz default null
+  p_expected_updated_at  timestamptz default null,
+  p_expect_absent        boolean default false
 )
 returns table (id uuid, updated_at timestamptz)
 language plpgsql
@@ -521,6 +525,11 @@ begin
   select f.scope into v_scope from public.plan_features f where f.key = p_feature;
   if v_scope is null then
     raise exception 'Unknown feature %.', p_feature using errcode = '22023', hint = 'unknown_feature';
+  end if;
+
+  if coalesce(p_expect_absent, false) and p_expected_updated_at is not null then
+    raise exception 'Send either the version shown or that no override was shown, not both.'
+      using errcode = '22023';
   end if;
 
   if not exists (
@@ -571,6 +580,11 @@ begin
       using errcode = 'P0001', hint = 'override_changed';
   end if;
 
+  if coalesce(p_expect_absent, false) and v_existing.id is not null then
+    raise exception 'This override changed since it was opened.'
+      using errcode = 'P0001', hint = 'override_changed';
+  end if;
+
   if p_enabled is null then
     if v_existing.id is not null then
       delete from public.feature_overrides o where o.id = v_existing.id;
@@ -606,11 +620,11 @@ begin
 end;
 $$;
 
-comment on function public.set_feature_override(text, uuid, text, boolean, text, uuid, timestamptz) is
-  'Force on / force off (p_enabled) or clear (null) one feature for one entity, audited. HINTs: unknown_feature, override_entity_not_found, feature_not_user_scoped, override_changed. Service role only.';
+comment on function public.set_feature_override(text, uuid, text, boolean, text, uuid, timestamptz, boolean) is
+  'Force on / force off (p_enabled) or clear (null) one feature for one entity, audited; p_expected_updated_at / p_expect_absent refuse a stale edit. HINTs: unknown_feature, override_entity_not_found, feature_not_user_scoped, override_changed. Service role only.';
 
-revoke execute on function public.set_feature_override(text, uuid, text, boolean, text, uuid, timestamptz) from public, anon, authenticated;
-grant execute on function public.set_feature_override(text, uuid, text, boolean, text, uuid, timestamptz) to service_role;
+revoke execute on function public.set_feature_override(text, uuid, text, boolean, text, uuid, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function public.set_feature_override(text, uuid, text, boolean, text, uuid, timestamptz, boolean) to service_role;
 
 -- 9) A deleted entity takes its overrides along -----------------------------------
 create or replace function private.delete_entity_feature_overrides()

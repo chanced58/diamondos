@@ -7549,6 +7549,7 @@ export type Database = {
           p_enabled: boolean | null
           p_entity_id: string
           p_entity_type: string
+          p_expect_absent?: boolean
           p_expected_updated_at?: string | null
           p_feature: string
           p_note: string | null

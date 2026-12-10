@@ -29,6 +29,20 @@ describe('plan feature schemas', () => {
     ).toBe(false);
   });
 
+  it('should accept an edit that saw no override', () => {
+    expect(setFeatureOverrideInputSchema.parse({ ...override, expectAbsent: true }).expectAbsent).toBe(true);
+  });
+
+  it('should reject an edit that names both a version and no override', () => {
+    expect(
+      setFeatureOverrideInputSchema.safeParse({
+        ...override,
+        expectAbsent: true,
+        expectedUpdatedAt: '2026-12-10T10:00:00.123456+00:00',
+      }).success,
+    ).toBe(false);
+  });
+
   it('should reject enterprise as a tier cell', () => {
     expect(
       setTierFeatureInputSchema.safeParse({ tier: 'enterprise', feature: 'spray_charts', included: true })

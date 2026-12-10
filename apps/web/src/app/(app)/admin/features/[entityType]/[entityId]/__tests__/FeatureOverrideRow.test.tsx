@@ -101,12 +101,14 @@ describe('FeatureOverrideRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
     expect(setOverride.mock.calls[0][0]).not.toHaveProperty('expectedUpdatedAt');
+    expect(setOverride.mock.calls[0][0]).toMatchObject({ expectAbsent: true });
 
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true));
     fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(2));
     expect(setOverride.mock.calls[1][0]).toMatchObject({ state: 'on', expectedUpdatedAt: FIRST });
+    expect(setOverride.mock.calls[1][0]).not.toHaveProperty('expectAbsent');
   });
 
   it('should clear the version once the override follows the plan', async () => {
@@ -120,6 +122,40 @@ describe('FeatureOverrideRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(2));
     expect(setOverride.mock.calls[1][0]).not.toHaveProperty('expectedUpdatedAt');
+    expect(setOverride.mock.calls[1][0]).toMatchObject({ expectAbsent: true });
+  });
+
+  it('should send that it showed no override when a draft started from following the plan', async () => {
+    renderRow(row());
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(setOverride).toHaveBeenCalledWith({
+        entityType: 'team',
+        entityId: 't1',
+        feature: Feature.PRACTICE_PLANNING,
+        state: 'on',
+        note: '',
+        expectAbsent: true,
+      }),
+    );
+  });
+
+  it('should keep "no override" as the version when a refresh brings another admin\'s first override over a draft', async () => {
+    const { rerender } = renderRow(row());
+    fireEvent.change(screen.getByLabelText('Practice planning override'), { target: { value: 'off' } });
+    rerender(
+      <FeatureOverrideRow
+        entityType="team"
+        entityId="t1"
+        tierLabel="Starter"
+        row={row({ source: 'override', override: { state: 'on', note: null, setByName: 'Bo', updatedAt: UPDATED_AT } })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
+    expect(setOverride.mock.calls[0][0]).toMatchObject({ state: 'off', expectAbsent: true });
+    expect(setOverride.mock.calls[0][0]).not.toHaveProperty('expectedUpdatedAt');
   });
 
   it('should show a feature the app does not check yet without letting it change', () => {

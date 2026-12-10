@@ -24,7 +24,13 @@ export const setFeatureOverrideInputSchema = entityRefSchema.extend({
     .max(500)
     .optional()
     .transform((value) => (value ? value : undefined)),
+  /** The override's version the editor showed. */
   expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
+  /** The editor showed no override: refuse the write if one exists by now. */
+  expectAbsent: z.boolean().optional(),
+}).refine((input) => !(input.expectAbsent && input.expectedUpdatedAt), {
+  message: 'Send either the version shown or that no override was shown, not both.',
+  path: ['expectAbsent'],
 });
 
 export const searchCustomersInputSchema = z.object({

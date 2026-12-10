@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(64);
+SELECT plan(67);
 
 -- Plan features (20261221000000): the feature catalog, the tier → feature
 -- map, per-entity overrides, the resolver and the audited write functions.
@@ -253,6 +253,19 @@ SELECT is(pg_temp.error_hint($$
   SELECT public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', true, NULL,
     'fa100000-0000-4000-8000-000000000001', (SELECT updated_at FROM first_version))$$),
   'override_changed', 'so an edit from the earlier version is refused');
+
+-- An editor that showed no override is refused once another admin added one.
+SELECT is(pg_temp.error_hint($$
+  SELECT public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'direct_messages', true, NULL,
+    'fa100000-0000-4000-8000-000000000001', NULL, true)$$),
+  'override_changed', 'a first override is refused when one was added meanwhile');
+SELECT isnt((SELECT updated_at FROM public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'parent_access',
+             true, NULL, 'fa100000-0000-4000-8000-000000000001', NULL, true)),
+  NULL, 'a first override is saved when there is none');
+SELECT throws_ok(
+  $$SELECT * FROM public.set_feature_override('team', 'fa400000-0000-4000-8000-000000000001', 'parent_access', false, NULL,
+    'fa100000-0000-4000-8000-000000000001', now(), true)$$,
+  '22023', NULL, 'a version and "no override shown" at once are refused');
 
 -- 9. Tier cells: audited only when they change.
 SELECT is(public.set_tier_feature('pro', 'direct_messages', false, 'fa100000-0000-4000-8000-000000000001'), true, 'removing a feature changes the tier');

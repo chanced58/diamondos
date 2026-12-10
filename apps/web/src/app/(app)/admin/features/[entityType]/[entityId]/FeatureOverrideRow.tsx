@@ -125,7 +125,9 @@ export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Pro
         feature: row.feature,
         state,
         note: state === 'follow' ? undefined : note,
-        ...(savedOverride ? { expectedUpdatedAt: savedOverride.updatedAt } : {}),
+        // The version the draft started from, or that it started from no override,
+        // so a change another admin saved meanwhile is refused instead of overwritten.
+        ...(savedOverride ? { expectedUpdatedAt: savedOverride.updatedAt } : { expectAbsent: true }),
       });
       if (!result.ok) {
         setError(result.error);

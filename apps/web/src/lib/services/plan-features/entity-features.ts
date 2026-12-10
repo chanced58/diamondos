@@ -462,8 +462,9 @@ function overrideRefusal(error: unknown): ServiceResult<never> | null {
 /**
  * Force a feature on or off for one entity, or (`follow`) clear the override
  * so the plan decides. `expectedUpdatedAt` is the override's version the
- * editor showed; a changed or removed override answers conflict. Returns the
- * override's new version, null once cleared.
+ * editor showed, `expectAbsent` that it showed none; a changed, removed or
+ * newly added override answers conflict. A feature the app doesn't check yet
+ * is refused (`invalid`). Returns the override's new version, null once cleared.
  */
 export async function setFeatureOverride(
   db: SupabaseClient,
@@ -486,6 +487,7 @@ export async function setFeatureOverride(
     p_note: input.note ?? null,
     p_actor: actorUserId,
     p_expected_updated_at: input.expectedUpdatedAt ?? null,
+    p_expect_absent: input.expectAbsent ?? false,
   });
   if (error) {
     const refused = overrideRefusal(error);
