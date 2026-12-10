@@ -219,25 +219,31 @@ export async function upsertProfile(
   userId: string,
   update: PlayerProfileUpdate & { handle?: string },
 ): Promise<PlayerProfile> {
-  // Check once whether a row already exists — on new profiles the caller must
-  // provide a handle (INSERT without one violates NOT NULL); on existing rows
-  // a partial update is allowed.
-  const { data: existing } = await client
+  // An existing row gets a scoped UPDATE, so a partial write (the publish toggle, the photo) needs
+  // no handle: an INSERT … ON CONFLICT would fail the NOT NULL handle check before the conflict.
+  // Only a new profile is inserted, and it must come with a handle.
+  const { data: existing, error: existingError } = await client
     .from('player_profiles')
     .select('user_id')
     .eq('user_id', userId)
     .maybeSingle();
+  if (existingError) throw existingError;
 
-  if (!existing && !update.handle) {
-    throw new Error('Handle is required to create a profile');
+  if (existing) {
+    const { data, error } = await client
+      .from('player_profiles')
+      .update(toRow(update))
+      .eq('user_id', userId)
+      .select(PROFILE_COLUMNS)
+      .single();
+    if (error) throw error;
+    return mapProfile(data as ProfileRow);
   }
 
-  const payload = { ...toRow(update), user_id: userId } as Record<string, unknown>;
-  if (!existing) payload.handle = update.handle;
-
+  if (!update.handle) throw new Error('Handle is required to create a profile');
   const { data, error } = await client
     .from('player_profiles')
-    .upsert(payload, { onConflict: 'user_id' })
+    .insert({ ...toRow(update), user_id: userId, handle: update.handle })
     .select(PROFILE_COLUMNS)
     .single();
   if (error) throw error;

@@ -84,7 +84,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
   mockDb = fakeDb({
     'player_profiles.select': [{ data: { user_id: OWNER } }],
-    'player_profiles.upsert': { data: PROFILE_ROW },
+    'player_profiles.update': { data: PROFILE_ROW },
     'player_profiles.insert': {},
     'player_highlight_videos.insert': { data: { id: HIGHLIGHT } },
     'player_highlight_videos.delete': {},
@@ -105,15 +105,20 @@ describe('a linked parent editing a child’s profile', () => {
   it('should write the owner’s row with updated_by set to the parent', async () => {
     expect(await updateProfileAction(form({ ownerUserId: OWNER, headline: 'SS · 2027' }))).toEqual({ ok: true });
     expect(mockCanEdit).toHaveBeenCalledWith(expect.anything(), PARENT, OWNER);
-    const [upsert] = callsOn('player_profiles', 'upsert');
-    expect(upsert.payload).toMatchObject({ user_id: OWNER, updated_by: PARENT, headline: 'SS · 2027' });
+    const [update] = callsOn('player_profiles', 'update');
+    expect(update.filters).toEqual({ user_id: OWNER });
+    expect(update.payload).toMatchObject({ updated_by: PARENT, headline: 'SS · 2027' });
   });
 
   it('should check Pro on the owner and store the photo under the owner’s folder', async () => {
     expect(await uploadProfilePhotoAction(form({ ownerUserId: OWNER, photo: png() }))).toEqual({ ok: true });
     expect(mockGetPlayerPro).toHaveBeenCalledWith(OWNER);
     expect(mockStorage.upload.mock.calls[0][0]).toBe(`${OWNER}/profile.png`);
-    expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({ user_id: OWNER, updated_by: PARENT });
+    const [update] = callsOn('player_profiles', 'update');
+    expect(update.filters).toEqual({ user_id: OWNER });
+    expect(update.payload).toMatchObject({ updated_by: PARENT, profile_photo_url: expect.stringContaining('x.png') });
+    expect(update.payload).not.toHaveProperty('handle');
+    expect(callsOn('player_profiles', 'upsert')).toHaveLength(0);
   });
 
   it('should not create the owner’s profile through a profile update', async () => {
@@ -121,7 +126,8 @@ describe('a linked parent editing a child’s profile', () => {
     expect(await updateProfileAction(form({ ownerUserId: OWNER, handle: 'marcus', headline: 'SS' }))).toEqual({
       error: 'Create the profile first.',
     });
-    expect(callsOn('player_profiles', 'upsert')).toHaveLength(0);
+    expect(callsOn('player_profiles', 'update')).toHaveLength(0);
+    expect(callsOn('player_profiles', 'insert')).toHaveLength(0);
     expect(callsOn('player_profiles', 'select')[0].filters).toEqual({ user_id: OWNER });
   });
 
@@ -134,11 +140,11 @@ describe('a linked parent editing a child’s profile', () => {
   it('should check Pro on the owner when publishing and record the parent as the editor', async () => {
     expect(await togglePublicAction(true, OWNER)).toEqual({ ok: true });
     expect(mockGetPlayerPro).toHaveBeenCalledWith(OWNER);
-    expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({
-      user_id: OWNER,
-      updated_by: PARENT,
-      visibility: 'public',
-    });
+    const [update] = callsOn('player_profiles', 'update');
+    expect(update.filters).toEqual({ user_id: OWNER });
+    expect(update.payload).toMatchObject({ updated_by: PARENT, visibility: 'public', is_public: true });
+    expect(update.payload).not.toHaveProperty('handle');
+    expect(callsOn('player_profiles', 'upsert')).toHaveLength(0);
   });
 
   it('should add a highlight to the owner after checking the owner’s Pro', async () => {
@@ -183,7 +189,7 @@ describe('a user who may not edit the profile', () => {
 
   it('should refuse a profile update and write nothing', async () => {
     expect(await updateProfileAction(form({ ownerUserId: OWNER, headline: 'x' }))).toEqual(CANNOT_EDIT);
-    expect(callsOn('player_profiles', 'upsert')).toHaveLength(0);
+    expect(callsOn('player_profiles', 'update')).toHaveLength(0);
     expect(mockGetPlayerPro).not.toHaveBeenCalled();
   });
 
@@ -217,29 +223,44 @@ describe('the player editing their own profile (no ownerUserId)', () => {
   it('should write the signed-in user’s row as before, recording them as the editor', async () => {
     mockDb = fakeDb({
       'player_profiles.select': { data: { user_id: SELF } },
-      'player_profiles.upsert': { data: { ...PROFILE_ROW, user_id: SELF } },
+      'player_profiles.update': { data: { ...PROFILE_ROW, user_id: SELF } },
     });
     expect(await updateProfileAction(form({ headline: 'CF' }))).toEqual({ ok: true });
-    expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({ user_id: SELF, updated_by: SELF, headline: 'CF' });
+    const [update] = callsOn('player_profiles', 'update');
+    expect(update.filters).toEqual({ user_id: SELF });
+    expect(update.payload).toMatchObject({ updated_by: SELF, headline: 'CF' });
   });
 
   it('should still let the player create their own profile through a profile update, as before', async () => {
     mockDb = fakeDb({
       'player_profiles.select': { data: null },
-      'player_profiles.upsert': { data: { ...PROFILE_ROW, user_id: SELF } },
+      'player_profiles.insert': { data: { ...PROFILE_ROW, user_id: SELF } },
     });
     expect(await updateProfileAction(form({ handle: 'marcus', headline: 'CF' }))).toEqual({ ok: true });
-    expect(callsOn('player_profiles', 'upsert')[0].payload).toMatchObject({ user_id: SELF, handle: 'marcus' });
+    expect(callsOn('player_profiles', 'insert')[0].payload).toMatchObject({ user_id: SELF, handle: 'marcus' });
   });
 
   it('should check Pro on the signed-in user and use their folder', async () => {
     mockDb = fakeDb({
       'player_profiles.select': { data: { user_id: SELF } },
-      'player_profiles.upsert': { data: { ...PROFILE_ROW, user_id: SELF } },
+      'player_profiles.update': { data: { ...PROFILE_ROW, user_id: SELF } },
     });
     expect(await uploadProfilePhotoAction(form({ photo: png() }))).toEqual({ ok: true });
+    expect(callsOn('player_profiles', 'update')[0].filters).toEqual({ user_id: SELF });
     expect(mockGetPlayerPro).toHaveBeenCalledWith(SELF);
     expect(mockStorage.upload.mock.calls[0][0]).toBe(`${SELF}/profile.png`);
+  });
+
+  it('should publish their existing profile with an update that needs no handle', async () => {
+    mockDb = fakeDb({
+      'player_profiles.select': { data: { user_id: SELF } },
+      'player_profiles.update': { data: { ...PROFILE_ROW, user_id: SELF } },
+    });
+    expect(await togglePublicAction(true)).toEqual({ ok: true });
+    const [update] = callsOn('player_profiles', 'update');
+    expect(update.filters).toEqual({ user_id: SELF });
+    expect(update.payload).toMatchObject({ visibility: 'public', updated_by: SELF });
+    expect(update.payload).not.toHaveProperty('handle');
   });
 
   it('should scope deletes to the signed-in user', async () => {
