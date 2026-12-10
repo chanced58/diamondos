@@ -1,0 +1,252 @@
+'use client';
+
+import type { JSX } from 'react';
+import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import type { Feature } from '@baseball/shared';
+import type { AuditEntry, PlanMatrix as PlanMatrixData } from '@/lib/services/plan-features/plan-matrix';
+import { previewTierFeatureRemovalAction, setTierFeatureAction } from './actions';
+
+type Tier = 'free' | 'starter' | 'pro';
+
+const TIERS: ReadonlyArray<{ key: Tier; label: string }> = [
+  { key: 'free', label: 'Free' },
+  { key: 'starter', label: 'Starter' },
+  { key: 'pro', label: 'Pro' },
+];
+const TIER_LABELS: Record<Tier, string> = { free: 'Free', starter: 'Starter', pro: 'Pro' };
+const CATEGORY_LABELS: Record<string, string> = {
+  scoring: 'Scoring',
+  stats: 'Stats',
+  roster: 'Roster',
+  communication: 'Communication',
+  compliance: 'Compliance',
+  league: 'League',
+  player: 'Player',
+};
+const TH = 'px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide';
+
+interface PendingRemoval {
+  tier: Tier;
+  feature: Feature;
+  label: string;
+  affected: number;
+  graceDays: number | null;
+}
+
+const cellKey = (tier: Tier, feature: string): string => `${tier}:${feature}`;
+
+/** Each feature a lower tier has and a higher tier lacks, keyed by the higher tier's cell. */
+function warningTitles(tiers: Record<Tier, Feature[]>): Map<string, string> {
+  const titles = new Map<string, string>();
+  TIERS.forEach((lower, index) => {
+    for (const feature of tiers[lower.key]) {
+      for (const higher of TIERS.slice(index + 1)) {
+        if (tiers[higher.key].includes(feature)) continue;
+        titles.set(cellKey(higher.key, feature), `Included in ${lower.label} but not in ${higher.label}`);
+      }
+    }
+  });
+  return titles;
+}
+
+function describeAudit(entry: AuditEntry): string {
+  const tier = entry.tier ? TIER_LABELS[entry.tier] : '';
+  const target = entry.entityName ?? entry.entityType ?? 'an entity';
+  switch (entry.action) {
+    case 'tier_feature_added':
+      return `Added ${entry.featureLabel} to ${tier}`;
+    case 'tier_feature_removed':
+      return `Removed ${entry.featureLabel} from ${tier}`;
+    case 'override_set':
+      return `Turned ${entry.featureLabel} ${entry.enabled ? 'on' : 'off'} for ${target}`;
+    case 'override_cleared':
+      return `Cleared the ${entry.featureLabel} override for ${target}`;
+  }
+}
+
+/** The Plans & features matrix: a checkbox per feature and tier, saved as it is clicked. */
+export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element {
+  const router = useRouter();
+  const [tiers, setTiers] = useState<Record<Tier, Feature[]>>(matrix.tiers);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<PendingRemoval | null>(null);
+  const [busy, startTransition] = useTransition();
+
+  const warnings = warningTitles(tiers);
+  const categories = [...new Set(matrix.features.map((entry) => entry.category))];
+
+  function setError(key: string, message: string | null): void {
+    setErrors((current) => {
+      const next = { ...current };
+      if (message) next[key] = message;
+      else delete next[key];
+      return next;
+    });
+  }
+
+  async function save(tier: Tier, feature: Feature, included: boolean): Promise<void> {
+    const key = cellKey(tier, feature);
+    setError(key, null);
+    const result = await setTierFeatureAction({ tier, feature, included });
+    if (!result.ok) {
+      setError(key, result.error);
+      return;
+    }
+    setTiers((current) => ({
+      ...current,
+      [tier]: included ? [...current[tier], feature] : current[tier].filter((existing) => existing !== feature),
+    }));
+    router.refresh();
+  }
+
+  async function startRemoval(tier: Tier, feature: Feature, label: string): Promise<void> {
+    const key = cellKey(tier, feature);
+    setError(key, null);
+    const result = await previewTierFeatureRemovalAction({ tier, feature });
+    if (!result.ok) {
+      setError(key, result.error);
+      return;
+    }
+    setPending({ tier, feature, label, ...result.data });
+  }
+
+  function toggle(tier: Tier, feature: Feature, label: string, included: boolean): void {
+    startTransition(() => {
+      void (included ? startRemoval(tier, feature, label) : save(tier, feature, true));
+    });
+  }
+
+  function confirmRemoval(): void {
+    if (!pending) return;
+    const { tier, feature } = pending;
+    setPending(null);
+    startTransition(() => {
+      void save(tier, feature, false);
+    });
+  }
+
+  return (
+    <div>
+      {pending && (
+        <div role="alertdialog" aria-label="Confirm removal" className="mb-6 bg-white border border-red-200 rounded-xl p-5">
+          <p className="font-semibold text-gray-900">
+            Remove {pending.label} from {TIER_LABELS[pending.tier]}?
+          </p>
+          <p className="text-sm text-gray-700 mt-1">
+            Up to {pending.affected} customers on {TIER_LABELS[pending.tier]} lose it.
+          </p>
+          {pending.graceDays ? (
+            <p className="text-sm text-gray-700 mt-1">
+              Their players keep Player Pro for up to {pending.graceDays} days of grace.
+            </p>
+          ) : null}
+          <div className="flex gap-2 mt-4">
+            <button
+              type="button"
+              onClick={confirmRemoval}
+              className="bg-red-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-red-700 transition-colors"
+            >
+              Remove
+            </button>
+            <button
+              type="button"
+              onClick={() => setPending(null)}
+              className="bg-white border border-gray-300 text-gray-700 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-gray-200 text-left">
+              <th className={TH}>Feature</th>
+              {TIERS.map((tier) => (
+                <th key={tier.key} className={`${TH} text-center`}>
+                  {tier.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {categories.map((category) => (
+            <tbody key={category} className="border-b border-gray-100 last:border-0">
+              <tr className="bg-gray-50">
+                <th colSpan={TIERS.length + 1} className="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                  {CATEGORY_LABELS[category] ?? category}
+                </th>
+              </tr>
+              {matrix.features
+                .filter((entry) => entry.category === category)
+                .map((entry) => (
+                  <tr key={entry.key} className="border-t border-gray-100 align-top">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-gray-900">{entry.label}</p>
+                      <p className="text-xs text-gray-500">{entry.description}</p>
+                    </td>
+                    {TIERS.map((tier) => {
+                      const key = cellKey(tier.key, entry.key);
+                      const included = tiers[tier.key].includes(entry.key);
+                      const warning = warnings.get(key);
+                      return (
+                        <td key={tier.key} className="px-4 py-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`${entry.label} on ${tier.label}`}
+                              checked={included}
+                              disabled={busy || pending !== null}
+                              onChange={() => toggle(tier.key, entry.key, entry.label, included)}
+                              className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                            />
+                            {warning && (
+                              <span title={warning} role="img" aria-label={warning} className="text-amber-600">
+                                ⚠
+                              </span>
+                            )}
+                          </div>
+                          {errors[key] && <p className="text-xs text-red-600 mt-1">{errors[key]}</p>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mt-10 mb-3">Recent changes</h2>
+      {matrix.audit.length === 0 ? (
+        <p className="text-gray-400 text-sm">No changes yet.</p>
+      ) : (
+        <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 text-left">
+                <th className={TH}>When</th>
+                <th className={TH}>Who</th>
+                <th className={TH}>What</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matrix.audit.map((entry) => (
+                <tr key={entry.id} className="border-t border-gray-100">
+                  <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{new Date(entry.occurredAt).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-gray-700">{entry.actorName ?? 'Unknown'}</td>
+                  <td className="px-4 py-3 text-gray-900">
+                    {describeAudit(entry)}
+                    {entry.note && <span className="block text-xs text-gray-500">{entry.note}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
