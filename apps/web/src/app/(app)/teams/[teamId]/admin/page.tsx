@@ -148,7 +148,7 @@ export default async function TeamAdminPage({
         </div>
       </section>
 
-      {/* Team Branding — Pro tier only */}
+      {/* Team Branding — only when the team's features include Custom branding */}
       <section>
         <h2 className="text-lg font-semibold text-gray-900 mb-3">Team Branding</h2>
         {teamFeatures.has(Feature.CUSTOM_BRANDING) ? (
@@ -160,7 +160,7 @@ export default async function TeamAdminPage({
           />
         ) : (
           <div className="bg-white border border-gray-200 rounded-xl px-5 py-8 text-center">
-            <p className="text-gray-500 text-sm">Custom team branding is available on the Pro plan.</p>
+            <p className="text-gray-500 text-sm">Custom team branding isn't included in this team's plan.</p>
             <p className="text-xs text-gray-400 mt-1">Contact your platform admin to upgrade.</p>
           </div>
         )}

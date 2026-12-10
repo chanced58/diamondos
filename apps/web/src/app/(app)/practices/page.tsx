@@ -35,7 +35,7 @@ export default async function PracticesPage(): Promise<JSX.Element | null> {
       <div className="p-8">
         <h1 className="text-2xl font-bold text-gray-900 mb-2">Practices</h1>
         <div className="bg-white rounded-xl border border-gray-200 px-6 py-12 text-center">
-          <p className="text-gray-500 mb-2">Practice planning is available on the Starter plan and above.</p>
+          <p className="text-gray-500 mb-2">Practice planning isn't included in this team's plan.</p>
           <p className="text-sm text-gray-400">Contact your platform admin to upgrade your team subscription.</p>
         </div>
       </div>

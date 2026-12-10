@@ -72,7 +72,7 @@ export default function PracticesIndex() {
         {header}
         <TeamSwitcher />
         {notOnPlan ? (
-          <EmptyState title="Practice planning" message="Practice planning is available on the Starter plan and above." />
+          <EmptyState title="Practice planning" message="Practice planning isn't included in this team's plan." />
         ) : (
           <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />
         )}
