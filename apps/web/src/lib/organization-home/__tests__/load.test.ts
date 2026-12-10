@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SubscriptionTier } from '@baseball/shared';
+import { SubscriptionTier, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { loadOrganizationHomeData } from '../load';
 
-jest.mock('@/lib/league-tier', () => ({ resolveLeagueTier: jest.fn(), resolveOrganizationTier: jest.fn() }));
+jest.mock('@/lib/features/effective-features', () => ({ loadLeagueFeatures: jest.fn(), loadOrganizationFeatures: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
-const { resolveOrganizationTier } = jest.requireMock('@/lib/league-tier') as { resolveOrganizationTier: jest.Mock };
+const { loadOrganizationFeatures } = jest.requireMock('@/lib/features/effective-features') as { loadOrganizationFeatures: jest.Mock };
 
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
 const NOW = new Date('2027-05-01T12:00:00.000Z');
@@ -73,7 +73,7 @@ const announcement = (id: string, flagged: boolean, endsAt: string | null = null
 });
 
 beforeEach(() => {
-  resolveOrganizationTier.mockReset().mockResolvedValue(SubscriptionTier.PRO);
+  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
 });
 
 describe('loadOrganizationHomeData', () => {
@@ -99,7 +99,7 @@ describe('loadOrganizationHomeData', () => {
   });
 
   it('should show no items when the organization plan lacks league management, but still the leagues', async () => {
-    resolveOrganizationTier.mockResolvedValue(SubscriptionTier.STARTER);
+    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
     const db = fakeDb({
       organizations: [organization()],
       leagues: [league('adult', 'Adult')],

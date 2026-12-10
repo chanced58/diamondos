@@ -4,14 +4,13 @@ import {
   channelIdInputSchema,
   createTeamChannelInputSchema,
   dmCandidatesInputSchema,
-  hasFeature,
   isCoachRole,
   messageIdInputSchema,
   startDirectMessageInputSchema,
   type ChannelDetailResponse,
   type DmCandidatesResponse,
 } from '@baseball/shared';
-import { resolveTeamTier } from '@/lib/team-tier';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 
@@ -172,7 +171,7 @@ export async function createTeamChannel(
   const viewer = await resolveGameViewer(db, actorUserId, teamId);
   if (!viewer) return serviceError('not_found', 'Team not found.');
   if (!viewer.isCoach) return serviceError('forbidden', 'Only coaches can create channels.');
-  if (channelType === 'topic' && !hasFeature(await resolveTeamTier(db, teamId), Feature.TOPIC_CHANNELS)) {
+  if (channelType === 'topic' && !(await loadTeamFeatures(db, teamId)).has(Feature.TOPIC_CHANNELS)) {
     return serviceError('forbidden', "Topic channels aren't on this team's plan.");
   }
 
@@ -325,7 +324,7 @@ async function authorizeDirectMessages(db: SupabaseClient, actorUserId: string, 
   const viewer = await resolveGameViewer(db, actorUserId, teamId);
   if (!viewer) return serviceError('not_found', 'Team not found.');
   if (!viewer.role) return serviceError('forbidden', 'Direct messages are between members of the team.');
-  if (!hasFeature(await resolveTeamTier(db, teamId), Feature.DIRECT_MESSAGES)) {
+  if (!(await loadTeamFeatures(db, teamId)).has(Feature.DIRECT_MESSAGES)) {
     return serviceError('forbidden', "Direct messages aren't on this team's plan.");
   }
   return serviceOk(null);

@@ -1,12 +1,13 @@
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { deleteLeagueSponsorAd, moveLeagueSponsorAd, saveLeagueSponsorAd } from '../league-sponsor-ads';
 import { promotionFakeDb, type Row } from './promotion-fake-db';
 
 jest.mock('../authorize', () => ({ authorizeLeagueStaff: jest.fn() }));
-jest.mock('@/lib/league-tier', () => ({ resolveLeagueTier: jest.fn() }));
+jest.mock('@/lib/features/effective-features', () => ({ loadLeagueFeatures: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const { authorizeLeagueStaff } = jest.requireMock('../authorize') as { authorizeLeagueStaff: jest.Mock };
-const { resolveLeagueTier } = jest.requireMock('@/lib/league-tier') as { resolveLeagueTier: jest.Mock };
+const { loadLeagueFeatures } = jest.requireMock('@/lib/features/effective-features') as { loadLeagueFeatures: jest.Mock };
 
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
 const PHOTO = `${LEAGUE_ID}/ads/0b6c7c8e-1d2f-4a3b-9c4d-5e6f7a8b9c0d.png`;
@@ -31,7 +32,7 @@ const row = (n: number, overrides: Row = {}): Row => ({
 
 beforeEach(() => {
   authorizeLeagueStaff.mockReset().mockResolvedValue({ ok: true, data: { league: { id: LEAGUE_ID, name: 'L' }, role: 'league_admin', isLeagueAdmin: true } });
-  resolveLeagueTier.mockReset().mockResolvedValue('pro');
+  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
 });
 
 describe('saveLeagueSponsorAd', () => {

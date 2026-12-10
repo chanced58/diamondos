@@ -14,7 +14,7 @@ import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
 import { PATHNAME_HEADER } from '@/lib/request-path';
 import { pickSidebarLeague, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
-import { resolveLeagueTier } from '@/lib/league-tier';
+import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
 import { getTeamTier } from '@/lib/team-tier';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
@@ -140,8 +140,8 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
 
   // The shown league's plan, the leagues the user can switch between, and
   // their organizations. Each read is non-fatal.
-  let leagueTier: Awaited<ReturnType<typeof resolveLeagueTier>> | undefined;
-  if (league && db) leagueTier = await resolveLeagueTier(db, league.id);
+  const teamFeatures = activeTeam ? [...(await getTeamFeatures(activeTeam.id))] : undefined;
+  const leagueFeatures = league && db ? [...(await loadLeagueFeatures(db, league.id))] : undefined;
   const leagueOptions = staffSeats.map((seat) => ({
     id: seat.id,
     name: seat.name,
@@ -220,7 +220,8 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         leagueName={league?.name}
         leagueSlug={league?.slug ?? undefined}
         subscriptionTier={subscriptionTier ?? undefined}
-        leagueTier={leagueTier}
+        teamFeatures={teamFeatures}
+        leagueFeatures={leagueFeatures}
         leagueOptions={leagueOptions}
         organizations={organizations}
         hasPlayerProfile={showMyProfile}

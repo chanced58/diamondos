@@ -1,4 +1,4 @@
-import { SubscriptionTier, channelDetailResponseSchema, dmCandidatesResponseSchema } from '@baseball/shared';
+import { SubscriptionTier, channelDetailResponseSchema, dmCandidatesResponseSchema, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import {
   createTeamChannel,
   deleteChannel,
@@ -9,8 +9,10 @@ import {
 } from '../team-messaging';
 import { fakeDb } from '../../__tests__/fake-db';
 
-const mockResolveTeamTier = jest.fn();
-jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args) }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const CHANNEL = '22222222-2222-4222-8222-222222222222';
@@ -21,7 +23,7 @@ const role = (r: string) => ({ data: { role: r } });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
 });
 
 describe('loadChannel', () => {
@@ -124,7 +126,7 @@ describe('createTeamChannel', () => {
   });
 
   it('should refuse a topic channel on a plan without them, and non-coaches', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     const coach = fakeDb({ 'team_members.select': role('head_coach') });
     expect(await createTeamChannel(coach.db, 'coach-1', { teamId: TEAM, channelType: 'topic', name: 'Hitting' })).toMatchObject({
       ok: false, code: 'forbidden', error: "Topic channels aren't on this team's plan.",
@@ -189,12 +191,12 @@ describe('direct messages', () => {
   });
 
   it('should refuse DMs on a plan without them, to people off the team, and to yourself', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     expect(await startDirectMessage(fakeDb({ 'team_members.select': role('parent') }).db, 'me', { teamId: TEAM, targetUserId: OTHER })).toMatchObject({
       ok: false, code: 'forbidden',
     });
 
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const offTeam = fakeDb({ 'team_members.select': [role('parent'), { data: null }] });
     expect(await startDirectMessage(offTeam.db, 'me', { teamId: TEAM, targetUserId: OTHER })).toMatchObject({ ok: false, code: 'not_found' });
 

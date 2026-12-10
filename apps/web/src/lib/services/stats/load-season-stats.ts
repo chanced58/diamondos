@@ -2,13 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLeagueForTeam } from '@baseball/database';
 import {
   Feature,
-  hasFeature,
   seasonStatsInputSchema,
   type OpponentBattingRow,
   type SeasonStatsResponse,
 } from '@baseball/shared';
 import { loadTeamSeasonStats } from '@/lib/stats/load-season-stats';
-import { resolveTeamTier } from '@/lib/team-tier';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 import { finiteOrNull, toBattingRow, toPitchingRow } from './wire';
@@ -31,14 +30,14 @@ export async function loadSeasonStats(
   if (!viewer) return serviceError('not_found', 'Team not found.');
 
   try {
-    const [subscriptionTier, league] = await Promise.all([
-      resolveTeamTier(db, teamId),
+    const [teamFeatures, league] = await Promise.all([
+      loadTeamFeatures(db, teamId),
       getLeagueForTeam(db as never, teamId),
     ]);
     const features = {
-      advancedBatting: hasFeature(subscriptionTier, Feature.ADVANCED_BATTING_STATS),
-      advancedPitching: hasFeature(subscriptionTier, Feature.ADVANCED_PITCHING_STATS),
-      opponents: hasFeature(subscriptionTier, Feature.OPPONENT_TRACKING),
+      advancedBatting: teamFeatures.has(Feature.ADVANCED_BATTING_STATS),
+      advancedPitching: teamFeatures.has(Feature.ADVANCED_PITCHING_STATS),
+      opponents: teamFeatures.has(Feature.OPPONENT_TRACKING),
     };
 
     const stats = await loadTeamSeasonStats(db, teamId, {

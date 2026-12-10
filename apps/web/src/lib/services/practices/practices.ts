@@ -5,13 +5,12 @@ import {
   createPracticeInputSchema,
   formatDate,
   formatTime,
-  hasFeature,
   practicesListInputSchema,
   type PracticesListResponse,
 } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { resolveGameTimeZone } from '@/lib/games/game-time-zone';
-import { resolveTeamTier } from '@/lib/team-tier';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 import { failed, loadPracticeRow } from './practice-lookup';
@@ -33,9 +32,12 @@ export async function listPractices(
   if (!parsed.success) return invalidInput(parsed.error);
   const { teamId } = parsed.data;
 
-  const [viewer, tier] = await Promise.all([resolveGameViewer(db, actorUserId, teamId), resolveTeamTier(db, teamId)]);
+  const [viewer, teamFeatures] = await Promise.all([
+    resolveGameViewer(db, actorUserId, teamId),
+    loadTeamFeatures(db, teamId),
+  ]);
   if (!viewer) return serviceError('not_found', 'Team not found.');
-  if (!hasFeature(tier, Feature.PRACTICE_PLANNING)) {
+  if (!teamFeatures.has(Feature.PRACTICE_PLANNING)) {
     return serviceError('forbidden', "Practice planning isn't on this team's plan.");
   }
 

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Feature, hasFeature } from '@baseball/shared';
-import { resolveTeamTier } from '@/lib/team-tier';
+import { Feature } from '@baseball/shared';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { serviceError, type ServiceResult } from '../result';
 
 /**
@@ -41,8 +41,8 @@ export async function loadPracticeRow(
  * Practices area, which AI-drafted and prep practices belong to.
  */
 export async function requirePracticePlanning(db: SupabaseClient, teamId: string): Promise<ServiceResult<never> | null> {
-  const tier = await resolveTeamTier(db, teamId);
-  return hasFeature(tier, Feature.PRACTICE_PLANNING) ? null : serviceError('forbidden', "Practice planning isn't on this team's plan.");
+  const features = await loadTeamFeatures(db, teamId);
+  return features.has(Feature.PRACTICE_PLANNING) ? null : serviceError('forbidden', "Practice planning isn't on this team's plan.");
 }
 
 /** Logs the error with its context and returns the generic `failed` result, keeping database detail off the client. */

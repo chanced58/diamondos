@@ -1,10 +1,12 @@
-import { PracticeBlockType, SubscriptionTier, drillDetailResponseSchema, drillsListResponseSchema } from '@baseball/shared';
+import { PracticeBlockType, SubscriptionTier, drillDetailResponseSchema, drillsListResponseSchema, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { createTeamDrill, deleteTeamDrill, listTeamDrills, loadDrill, updateTeamDrill } from '../drills';
 import { planPractice } from '../plan-practice';
 import { fakeDb } from '../../__tests__/fake-db';
 
-const mockResolveTeamTier = jest.fn();
-jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args) }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 const mockListDrills = jest.fn();
 const mockGetDrill = jest.fn();
 const mockCreateDrill = jest.fn();
@@ -45,7 +47,7 @@ const form = { name: 'Soft toss', skillCategories: ['hitting'], description: '' 
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
 });
 
 describe('listTeamDrills', () => {
@@ -64,7 +66,7 @@ describe('listTeamDrills', () => {
   });
 
   it('should refuse a team without practice planning and an outsider', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     expect(await listTeamDrills(fakeDb({ 'team_members.select': member('head_coach') }).db, 'c', { teamId: TEAM })).toMatchObject({ ok: false, code: 'forbidden' });
     expect(await listTeamDrills(fakeDb({ 'team_members.select': { data: null } }).db, 'x', { teamId: TEAM })).toMatchObject({ ok: false, code: 'not_found' });
     expect(mockListDrills).not.toHaveBeenCalled();
@@ -180,7 +182,7 @@ describe('planPractice', () => {
 
   it('should refuse a parent, a team without practice planning, and a date more than a year away', async () => {
     expect(await planPractice(fakeDb({ 'team_members.select': member('parent') }).db, 'p', { teamId: TEAM, scheduledAt: scheduledAt() })).toMatchObject({ ok: false, code: 'forbidden' });
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     expect(await planPractice(fakeDb({ 'team_members.select': member('head_coach') }).db, 'c', { teamId: TEAM, scheduledAt: scheduledAt() })).toMatchObject({ ok: false, code: 'forbidden' });
     const farAway = new Date(Date.now() + 400 * 86_400_000).toISOString();
     expect(await planPractice(fakeDb().db, 'c', { teamId: TEAM, scheduledAt: farAway })).toMatchObject({ ok: false, code: 'invalid' });

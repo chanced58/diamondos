@@ -1,4 +1,4 @@
-import { seasonStatsResponseSchema, SubscriptionTier } from '@baseball/shared';
+import { seasonStatsResponseSchema, SubscriptionTier, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { loadSeasonStats } from '../load-season-stats';
 import { fakeDb } from '../../__tests__/fake-db';
 import type { TeamSeasonStats } from '@/lib/stats/load-season-stats';
@@ -7,9 +7,9 @@ const mockLoadTeamSeasonStats = jest.fn();
 jest.mock('@/lib/stats/load-season-stats', () => ({
   loadTeamSeasonStats: (...args: unknown[]) => mockLoadTeamSeasonStats(...args),
 }));
-const mockResolveTeamTier = jest.fn();
-jest.mock('@/lib/team-tier', () => ({
-  resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args),
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
 }));
 const mockGetLeagueForTeam = jest.fn();
 jest.mock('@baseball/database', () => ({
@@ -63,7 +63,7 @@ const member = (role: string) => ({ 'team_members.select': { data: { role } } })
 beforeEach(() => {
   jest.clearAllMocks();
   mockLoadTeamSeasonStats.mockResolvedValue(stats);
-  mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   mockGetLeagueForTeam.mockResolvedValue(null);
 });
 
@@ -101,7 +101,7 @@ describe('loadSeasonStats', () => {
   });
 
   it('should leave out opponents on a plan without opponent tracking', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.STARTER);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
     const { db } = fakeDb(member('head_coach'));
     const result = await loadSeasonStats(db, 'coach-1', { teamId: TEAM });
     if (!result.ok) throw new Error(result.error);

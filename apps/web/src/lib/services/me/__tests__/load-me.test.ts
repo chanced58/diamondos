@@ -6,14 +6,18 @@ import {
   SubscriptionTier,
   meResponseSchema,
 } from '@baseball/shared';
-import { featuresForTier, loadMe } from '../load-me';
+import { loadMe } from '../load-me';
 
 const mockResolveTeamTier = jest.fn();
+const mockLoadFeatures = jest.fn();
 const mockHeal = jest.fn();
 const mockEnsureChannels = jest.fn();
 
 jest.mock('@/lib/team-tier', () => ({
   resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args),
+}));
+jest.mock('@/lib/features/effective-features', () => ({
+  loadFeatures: (...args: unknown[]) => mockLoadFeatures(...args),
 }));
 jest.mock('@/lib/membership-self-heal', () => ({
   healMissingTeamMembership: (...args: unknown[]) => mockHeal(...args),
@@ -51,6 +55,7 @@ const USER = { id: 'user-1', email: 'coach@example.com' };
 beforeEach(() => {
   jest.clearAllMocks();
   mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+  mockLoadFeatures.mockResolvedValue(new Map());
 });
 
 describe('loadMe', () => {
@@ -58,6 +63,7 @@ describe('loadMe', () => {
     mockResolveTeamTier.mockImplementation(async (_db: unknown, teamId: string) =>
       teamId === 'team-a' ? SubscriptionTier.PRO : SubscriptionTier.FREE,
     );
+    mockLoadFeatures.mockResolvedValue(new Map([['team-a', new Set([Feature.LEAGUE_MANAGEMENT])]]));
     const { db } = fakeDb({
       team_members: [{
         data: [
@@ -79,7 +85,7 @@ describe('loadMe', () => {
       {
         teamId: 'team-a', teamName: 'Huskies', organization: 'North HS', role: 'head_coach',
         playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO,
-        features: featuresForTier(SubscriptionTier.PRO),
+        features: [Feature.LEAGUE_MANAGEMENT],
       },
       {
         teamId: 'team-b', teamName: 'Summer Classic', organization: null, role: 'player',
@@ -174,18 +180,23 @@ describe('loadMe', () => {
     expect(mockHeal).toHaveBeenCalledWith(db, USER);
   });
 
+  it('should send a team the features an override grants beyond its tier', async () => {
+    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.STARTER);
+    mockLoadFeatures.mockResolvedValue(new Map([['team-a', new Set([Feature.OPPONENT_TRACKING])]]));
+    const { db } = fakeDb({
+      team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
+    });
+
+    const me = await loadMe(db, USER);
+
+    expect(mockLoadFeatures).toHaveBeenCalledWith(db, 'team', ['team-a']);
+    expect(me.memberships[0].tier).toBe(SubscriptionTier.STARTER);
+    expect(me.memberships[0].features).toContain(Feature.OPPONENT_TRACKING);
+  });
+
   it('should throw when memberships cannot be read', async () => {
     const { db } = fakeDb({ team_members: [{ data: null, error: { message: 'boom' } }] });
 
     await expect(loadMe(db, USER)).rejects.toThrow('team_members read failed');
-  });
-});
-
-describe('featuresForTier', () => {
-  it('should grant nothing on free and every pro feature on pro', () => {
-    expect(featuresForTier(SubscriptionTier.FREE)).toEqual([]);
-    expect(featuresForTier(SubscriptionTier.STARTER)).toContain(Feature.DIRECT_MESSAGES);
-    expect(featuresForTier(SubscriptionTier.STARTER)).not.toContain(Feature.LEAGUE_MANAGEMENT);
-    expect(featuresForTier(SubscriptionTier.PRO)).toContain(Feature.LEAGUE_MANAGEMENT);
   });
 });

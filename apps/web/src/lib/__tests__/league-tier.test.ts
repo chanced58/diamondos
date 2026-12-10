@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SubscriptionTier } from '@baseball/shared';
+import { Feature, SubscriptionTier } from '@baseball/shared';
 import { canShowLeagueNav, resolveLeagueTier, resolveOrganizationTier } from '../league-tier';
 
 const LEAGUE_ID = '00000000-0000-0000-0000-000000000001';
@@ -19,14 +19,16 @@ const throwingDb = {
 } as unknown as SupabaseClient;
 
 describe('canShowLeagueNav', () => {
-  it('shows league links for league staff with no team when the league is on Pro', () => {
-    expect(canShowLeagueNav(undefined, SubscriptionTier.PRO)).toBe(true);
+  const withLeague: ReadonlySet<Feature> = new Set([Feature.LEAGUE_MANAGEMENT]);
+  const without: ReadonlySet<Feature> = new Set([Feature.DIRECT_MESSAGES]);
+  it('shows league links for league staff with no team when the league has league management', () => {
+    expect(canShowLeagueNav(undefined, withLeague)).toBe(true);
   });
-  it('keeps league links for a Pro team in a league with no plan', () => {
-    expect(canShowLeagueNav(SubscriptionTier.PRO, SubscriptionTier.FREE)).toBe(true);
+  it('keeps league links for a team with league management in a league without it', () => {
+    expect(canShowLeagueNav(withLeague, without)).toBe(true);
   });
-  it('hides them when neither plan has league management', () => {
-    expect(canShowLeagueNav(SubscriptionTier.STARTER, SubscriptionTier.FREE)).toBe(false);
+  it('hides them when neither has league management', () => {
+    expect(canShowLeagueNav(without, new Set())).toBe(false);
     expect(canShowLeagueNav(undefined, undefined)).toBe(false);
   });
 });

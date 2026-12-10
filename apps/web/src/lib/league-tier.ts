@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSubscriptionForLeague, getSubscriptionForOrganization } from '@baseball/database';
-import { Feature, SubscriptionTier, hasFeature, higherTier, type PlanTier } from '@baseball/shared';
+import { Feature, SubscriptionTier, higherTier, type PlanTier } from '@baseball/shared';
 import { toTier } from '@/lib/team-tier';
 
 /**
@@ -58,13 +58,13 @@ export async function resolveOrganizationTier(db: SupabaseClient, organizationId
   return toTier(tier);
 }
 
-/** League links show when either the team's or the league's plan includes league management. */
+/** League links show when either the team's or the league's effective features include league management. */
 export function canShowLeagueNav(
-  teamTier: SubscriptionTier | undefined,
-  leagueTier: SubscriptionTier | undefined,
+  teamFeatures: ReadonlySet<Feature> | undefined,
+  leagueFeatures: ReadonlySet<Feature> | undefined,
 ): boolean {
   return (
-    (teamTier !== undefined && hasFeature(teamTier, Feature.LEAGUE_MANAGEMENT)) ||
-    (leagueTier !== undefined && hasFeature(leagueTier, Feature.LEAGUE_MANAGEMENT))
+    teamFeatures?.has(Feature.LEAGUE_MANAGEMENT) === true ||
+    leagueFeatures?.has(Feature.LEAGUE_MANAGEMENT) === true
   );
 }
