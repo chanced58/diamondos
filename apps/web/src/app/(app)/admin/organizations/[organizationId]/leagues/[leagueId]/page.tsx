@@ -89,7 +89,10 @@ export default async function PlatformAdminLeaguePage({
         ]}
       />
       <h1 className="text-2xl font-bold text-gray-900 mb-1">{league.name}</h1>
-      <p className="text-gray-500 mb-6">{[description, stateCode].filter(Boolean).join(' · ') || 'League administration'}</p>
+      <p className="text-gray-500 mb-1">{[description, stateCode].filter(Boolean).join(' · ') || 'League administration'}</p>
+      <Link href={`/admin/features/league/${league.id}`} className="inline-block text-sm text-brand-700 hover:underline mb-6">
+        Features
+      </Link>
 
       <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Plan</h2>
       <div className="bg-white border border-gray-200 rounded-xl p-5 mb-8 space-y-2">

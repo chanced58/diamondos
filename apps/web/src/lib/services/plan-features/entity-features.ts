@@ -56,6 +56,8 @@ export interface EntityFeatureRow {
   source: string;
   /** The deciding override's owner or the plan's owner. */
   sourceName: string | null;
+  /** What the deciding override or plan belongs to: `team`, `league`, `organization`. */
+  sourceEntityType: string | null;
   /** This entity's own override, if it has one. */
   override: {
     state: 'on' | 'off';
@@ -407,6 +409,7 @@ export async function loadEntityFeatures(
             enabled: row.enabled,
             source: row.source,
             sourceName: row.source_name,
+            sourceEntityType: row.source_entity_type,
             override: override
               ? {
                   state: override.enabled ? 'on' : 'off',

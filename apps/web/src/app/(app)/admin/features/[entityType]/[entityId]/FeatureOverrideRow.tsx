@@ -1,0 +1,160 @@
+'use client';
+
+import type { JSX } from 'react';
+import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import type { Feature } from '@baseball/shared';
+import { setFeatureOverrideAction } from '../../actions';
+
+type OverrideState = 'follow' | 'on' | 'off';
+
+export interface FeatureOverrideRowData {
+  feature: Feature;
+  label: string;
+  description: string;
+  enabled: boolean;
+  /** `tier`, `addon`, `override`, `inherited_override` or `none`. */
+  source: string;
+  sourceName: string | null;
+  sourceEntityType: string | null;
+  override: {
+    state: 'on' | 'off';
+    note: string | null;
+    setByName: string | null;
+    /** Exactly as Postgres sent it; sent back untouched as the version being edited. */
+    updatedAt: string;
+  } | null;
+}
+
+interface Props {
+  entityType: string;
+  entityId: string;
+  /** The entity's plan tier, for "from Starter tier"; null when it has no plan (a player). */
+  tierLabel: string | null;
+  row: FeatureOverrideRowData;
+}
+
+const STATE_LABELS: Record<OverrideState, string> = { follow: 'Follow plan', on: 'Force on', off: 'Force off' };
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString();
+}
+
+function describeSource(row: FeatureOverrideRowData, tierLabel: string | null): string {
+  const forced = row.enabled ? 'Force on' : 'Force off';
+  switch (row.source) {
+    case 'tier':
+      return tierLabel ? `from ${tierLabel} tier` : 'from the plan';
+    case 'addon':
+      return `Player Pro add-on on ${row.sourceName ?? 'a plan'}`;
+    case 'override': {
+      const parts = [`${forced} here`];
+      if (row.override?.note) parts.push(`“${row.override.note}”`);
+      const who = [row.override?.setByName, row.override ? formatDate(row.override.updatedAt) : '']
+        .filter(Boolean)
+        .join(', ');
+      if (who) parts.push(who);
+      return parts.join(' · ');
+    }
+    case 'inherited_override':
+      return `${forced} inherited from ${row.sourceEntityType ?? 'a parent'} ${row.sourceName ?? ''}`.trim();
+    default:
+      return tierLabel ? `Not in ${tierLabel}` : 'Not in the plan';
+  }
+}
+
+/** One feature of an entity: its state and why, and a control to force it on or off. */
+export function FeatureOverrideRow({ entityType, entityId, tierLabel, row }: Props): JSX.Element {
+  const router = useRouter();
+  const [savedOverride, setSavedOverride] = useState(row.override);
+  const savedState: OverrideState = savedOverride?.state ?? 'follow';
+  const [state, setState] = useState<OverrideState>(savedState);
+  const [note, setNote] = useState(savedOverride?.note ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const changed = state !== savedState || (state !== 'follow' && note !== (savedOverride?.note ?? ''));
+
+  function save(): void {
+    setError(null);
+    startTransition(() => {
+      void (async () => {
+        const result = await setFeatureOverrideAction({
+          entityType,
+          entityId,
+          feature: row.feature,
+          state,
+          note: state === 'follow' ? undefined : note,
+          ...(savedOverride ? { expectedUpdatedAt: savedOverride.updatedAt } : {}),
+        });
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        const updatedAt = result.data.updatedAt;
+        setSavedOverride(
+          state === 'follow' || !updatedAt
+            ? null
+            : { state, note: note || null, setByName: savedOverride?.setByName ?? null, updatedAt },
+        );
+        if (state === 'follow') setNote('');
+        router.refresh();
+      })();
+    });
+  }
+
+  const sourceText = describeSource({ ...row, override: savedOverride ?? row.override }, tierLabel);
+
+  return (
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-2 px-4 py-3 border-t border-gray-100 first:border-0">
+      <div className="min-w-[14rem] flex-1">
+        <p className="font-medium text-gray-900">
+          {row.label}{' '}
+          <span className={row.enabled ? 'text-green-700' : 'text-red-600'}>{row.enabled ? '✓ on' : '✗ off'}</span>
+        </p>
+        <p className="text-xs text-gray-500">{sourceText}</p>
+        {error && (
+          <p role="alert" className="text-xs text-red-600 mt-1">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label={`${row.label} override`}
+          value={state}
+          disabled={pending}
+          onChange={(event) => setState(event.target.value as OverrideState)}
+          className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-900"
+        >
+          {(Object.keys(STATE_LABELS) as OverrideState[]).map((key) => (
+            <option key={key} value={key}>
+              {STATE_LABELS[key]}
+            </option>
+          ))}
+        </select>
+        {state !== 'follow' && (
+          <input
+            type="text"
+            aria-label={`${row.label} note`}
+            placeholder="Note (optional)"
+            maxLength={500}
+            value={note}
+            disabled={pending}
+            onChange={(event) => setNote(event.target.value)}
+            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-56 bg-white text-gray-900"
+          />
+        )}
+        <button
+          type="button"
+          onClick={save}
+          disabled={pending || !changed}
+          className="bg-brand-700 text-white text-sm font-semibold px-3 py-1.5 rounded-lg hover:bg-brand-800 disabled:opacity-50 transition-colors"
+        >
+          {pending ? '…' : 'Save'}
+        </button>
+      </div>
+    </div>
+  );
+}

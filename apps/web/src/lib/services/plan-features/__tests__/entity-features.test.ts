@@ -225,6 +225,7 @@ describe('loadEntityFeatures', () => {
       enabled: false,
       source: 'override',
       sourceName: 'Riverside Hawks 14U',
+      sourceEntityType: 'team',
       override: { state: 'off', note: 'Abuse report 12/2', setByName: 'Chance Admin', updatedAt: UPDATED_AT },
     });
     expect(result.data.features[1]).toMatchObject({ enabled: true, source: 'tier', sourceName: 'Metro Youth League', override: null });

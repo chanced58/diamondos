@@ -104,6 +104,9 @@ export function PlayerAdminRow({ row }: { row: PlayerAdminRowData }): JSX.Elemen
         >
           {isPending ? '…' : optimisticPro ? 'Deactivate' : 'Activate Pro'}
         </button>
+        <Link href={`/admin/features/player/${row.userId}`} className="block text-xs text-brand-700 hover:underline mt-1">
+          Features
+        </Link>
         {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
       </td>
     </tr>
