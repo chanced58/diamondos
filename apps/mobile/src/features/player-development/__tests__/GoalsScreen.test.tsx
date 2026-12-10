@@ -119,3 +119,25 @@ describe('GoalsScreen season goal form', () => {
     expect(screen.queryByText(/Target \(%\)/)).toBeNull();
   });
 });
+
+describe('GoalsScreen hidden personal goals', () => {
+  const personalGoal = {
+    id: id(7), title: 'Run a 6.8 sixty', details: null, targetDate: null, status: 'active' as const,
+    updatedAt: '2027-03-01T15:00:00.000Z', canEdit: true,
+  };
+
+  it('should show nothing of personal goals to a team the player hid them from', () => {
+    show(development({ personalGoals: { state: 'hidden', goals: [], canAdd: false, canHide: false, hidden: true } }));
+
+    expect(screen.queryByText('Personal goals')).toBeNull();
+    expect(screen.queryByText(/hidden/i)).toBeNull();
+  });
+
+  it('should still list the player their hidden goals, with the switch to show them', () => {
+    show(development({ personalGoals: { state: 'hidden', goals: [personalGoal], canAdd: true, canHide: true, hidden: true } }));
+
+    expect(screen.getByText('Personal goals')).toBeTruthy();
+    expect(screen.getByText('Run a 6.8 sixty')).toBeTruthy();
+    expect(screen.getByText('Show personal goals to coaches')).toBeTruthy();
+  });
+});

@@ -118,6 +118,8 @@ function GoalsTab({
     ]);
 
   const personal = data.personalGoals;
+  // Hidden from this team: nothing shows, except to the player, who still sees and can show them.
+  const showPersonal = !(personal.state === 'hidden' && !personal.canHide);
   return (
     <View>
       <SectionHeader title="Season goals" />
@@ -160,37 +162,39 @@ function GoalsTab({
         </View>
       )}
 
-      <SectionHeader title="Personal goals" />
-      {personal.state === 'no_login' && (
-        <Text className="text-sm text-gray-500">Personal goals appear once {data.player.firstName} accepts their invitation.</Text>
-      )}
-      {personal.state === 'hidden' && <Text className="text-sm text-gray-500">Personal goals are hidden from the coaches of this team.</Text>}
-      {personal.state === 'shown' && (
+      {showPersonal && (
         <>
-          {personal.goals.length === 0 && <Text className="text-sm text-gray-500 mb-3">No personal goals yet.</Text>}
-          {personal.goals.map((goal) => (
-            <PersonalGoalCard
-              key={goal.id}
-              goal={goal}
-              onActions={() =>
-                itemActions(goal.title, goal.canEdit, goal.canEdit, () => onEdit({ kind: 'personal', goal }), () =>
-                  confirmDelete(goal.title, () => mutations.deletePersonalGoal.mutate(goal.id, { onError: fail('Couldn’t delete the goal') })),
-                )
-              }
-            />
-          ))}
-          {personal.canAdd && <Button label="Add a personal goal" variant="secondary" onPress={() => onEdit({ kind: 'personal', goal: null })} />}
+          <SectionHeader title="Personal goals" />
+          {personal.state === 'no_login' ? (
+            <Text className="text-sm text-gray-500">Personal goals appear once {data.player.firstName} accepts their invitation.</Text>
+          ) : (
+            <>
+              {personal.goals.length === 0 && <Text className="text-sm text-gray-500 mb-3">No personal goals yet.</Text>}
+              {personal.goals.map((goal) => (
+                <PersonalGoalCard
+                  key={goal.id}
+                  goal={goal}
+                  onActions={() =>
+                    itemActions(goal.title, goal.canEdit, goal.canEdit, () => onEdit({ kind: 'personal', goal }), () =>
+                      confirmDelete(goal.title, () => mutations.deletePersonalGoal.mutate(goal.id, { onError: fail('Couldn’t delete the goal') })),
+                    )
+                  }
+                />
+              ))}
+              {personal.canAdd && <Button label="Add a personal goal" variant="secondary" onPress={() => onEdit({ kind: 'personal', goal: null })} />}
+            </>
+          )}
+          {personal.canHide && personal.state !== 'no_login' && (
+            <View className="mt-3">
+              <Button
+                label={personal.hidden ? 'Show personal goals to coaches' : 'Hide personal goals from coaches'}
+                variant="ghost"
+                loading={mutations.setPersonalGoalsHidden.isPending}
+                onPress={() => mutations.setPersonalGoalsHidden.mutate(!personal.hidden, { onError: fail('Couldn’t change who sees them') })}
+              />
+            </View>
+          )}
         </>
-      )}
-      {personal.canHide && personal.state !== 'no_login' && (
-        <View className="mt-3">
-          <Button
-            label={personal.hidden ? 'Show personal goals to coaches' : 'Hide personal goals from coaches'}
-            variant="ghost"
-            loading={mutations.setPersonalGoalsHidden.isPending}
-            onPress={() => mutations.setPersonalGoalsHidden.mutate(!personal.hidden, { onError: fail('Couldn’t change who sees them') })}
-          />
-        </View>
       )}
     </View>
   );
