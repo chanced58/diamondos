@@ -3,7 +3,7 @@
 import type { JSX } from 'react';
 import { useId, useState } from 'react';
 import { GOAL_CATEGORIES, GOAL_STAT_METRICS, type GoalCategory, type GoalMetricKey } from '@baseball/shared';
-import { BUTTON, FIELD, PRIMARY_BUTTON } from './ui';
+import { BUTTON, FIELD, GENERIC_ERROR, PRIMARY_BUTTON } from './ui';
 
 export interface GoalFormValues {
   title: string;
@@ -54,16 +54,21 @@ export function GoalForm({ mode, initial, onSubmit, onCancel }: Props): JSX.Elem
       targetValue = metricOf(metric)?.format === 'pct' ? typed / 100 : typed;
     }
     setSaving(true);
-    const message = await onSubmit({
-      title: title.trim(),
-      details: details.trim() === '' ? null : details,
-      category,
-      metric: mode === 'season' && metric ? metric : null,
-      targetValue,
-      targetDate: mode === 'personal' && targetDate ? targetDate : null,
-    });
-    setSaving(false);
-    if (message) setError(message);
+    try {
+      const message = await onSubmit({
+        title: title.trim(),
+        details: details.trim() === '' ? null : details,
+        category,
+        metric: mode === 'season' && metric ? metric : null,
+        targetValue,
+        targetDate: mode === 'personal' && targetDate ? targetDate : null,
+      });
+      if (message) setError(message);
+    } catch {
+      setError(GENERIC_ERROR);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (

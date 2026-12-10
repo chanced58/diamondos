@@ -19,7 +19,14 @@ const metricSchema = z.enum(metricKeys);
 const statusSchema = z.enum(GOAL_STATUSES);
 const titleSchema = z.string().trim().min(1, 'Give the goal a title.').max(120);
 const detailsSchema = z.string().max(1000).nullable();
-const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.');
+const dateOnlySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.')
+  .refine((value) => {
+    const [year, month, day] = value.split('-').map(Number) as [number, number, number];
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }, 'Use YYYY-MM-DD.');
 
 const noteBodySchema = z
   .string()

@@ -12,7 +12,7 @@ import {
 } from '@/app/(app)/teams/[teamId]/roster/[playerId]/development-actions';
 import { GoalForm, type GoalFormValues } from './GoalForm';
 import { useUndo } from './use-undo';
-import { CARD, LINK_BUTTON, PRIMARY_BUTTON, STATUS_LABELS, attempt } from './ui';
+import { CARD, LINK_BUTTON, PRIMARY_BUTTON, STATUS_LABELS, GENERIC_ERROR, attempt } from './ui';
 
 export interface AccountTeam {
   teamId: string;
@@ -72,10 +72,15 @@ export function PersonalGoalsCard({ firstName, playerUserId, scope, data, teams,
   async function run(action: () => Promise<string | null>): Promise<string | null> {
     setBusy(true);
     setError(null);
-    const message = await action();
-    if (!message) await onChanged();
-    setBusy(false);
-    return message;
+    try {
+      const message = await action();
+      if (!message) await onChanged();
+      return message;
+    } catch {
+      return GENERIC_ERROR;
+    } finally {
+      setBusy(false);
+    }
   }
 
   const create = (values: GoalFormValues) =>

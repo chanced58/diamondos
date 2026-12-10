@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { GENERIC_ERROR } from './ui';
 
 export const UNDO_WINDOW_MS = 6000;
 
@@ -35,8 +36,12 @@ export function useUndo() {
     if (!offer) return;
     const { restore } = offer;
     clear();
-    const message = await restore();
-    if (message) setError(message);
+    try {
+      const message = await restore();
+      if (message) setError(message);
+    } catch {
+      setError(GENERIC_ERROR);
+    }
   }, [offer, clear]);
 
   const notice: JSX.Element | null = offer ? (
