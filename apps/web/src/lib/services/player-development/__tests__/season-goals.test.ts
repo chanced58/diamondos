@@ -1,4 +1,5 @@
 import { createSeasonGoal, deleteSeasonGoal, moveSeasonGoal, updateSeasonGoal } from '../season-goals';
+import { STALE_EDIT_MESSAGE } from '../messages';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
 const mockLoadAccess = jest.fn();
@@ -168,6 +169,14 @@ describe('updateSeasonGoal', () => {
     expect(updates(calls)).toHaveLength(0);
   });
 
+  it('uses the shared stale-edit message', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const { db } = setup({ 'player_season_goals.select': { data: goalRow({ updated_at: '2026-12-02T10:00:00+00:00' }) } });
+    const result = await updateSeasonGoal(db, ACTOR, { ...updateInput, title: 'x' });
+    expect(STALE_EDIT_MESSAGE).toBe('This changed since you opened it. Reload and try again.');
+    expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
+  });
+
   it('answers conflict when the guarded update matches no row', async () => {
     mockLoadAccess.mockResolvedValue(coach());
     const { db } = setup({
@@ -268,5 +277,40 @@ describe('moveSeasonGoal', () => {
     mockLoadAccess.mockResolvedValue(player());
     const { db } = setup({ 'player_season_goals.select': { data: goalRow() } });
     expect(await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'down' })).toMatchObject({ ok: false, code: 'forbidden' });
+  });
+
+  it('moves the last goal up over gaps', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const rows = [
+      { id: 'a', sort_order: 3, created_at: '2026-12-01T09:00:00+00:00' },
+      { id: 'c', sort_order: 4, created_at: '2026-12-01T09:01:00+00:00' },
+      { id: GOAL, sort_order: 5, created_at: '2026-12-01T09:02:00+00:00' },
+    ];
+    const { db, calls } = setup({
+      'player_season_goals.select': (call: FakeCall) => ({ data: call.filters.id ? goalRow() : rows }),
+    });
+    await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'up' });
+    const final = new Map(rows.map((r) => [r.id, r.sort_order]));
+    for (const u of updates(calls)) final.set(u.filters.id as string, (u.payload as { sort_order: number }).sort_order);
+    expect([...final.entries()].sort((x, y) => x[1] - y[1]).map(([id]) => id)).toEqual(['a', GOAL, 'c']);
+    expect([...final.values()].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('renumbers tied sort_orders into distinct positions', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    const rows = [
+      { id: 'a', sort_order: 0, created_at: '2026-12-01T09:00:00+00:00' },
+      { id: GOAL, sort_order: 0, created_at: '2026-12-01T09:01:00+00:00' },
+      { id: 'c', sort_order: 0, created_at: '2026-12-01T09:02:00+00:00' },
+    ];
+    const { db, calls } = setup({
+      'player_season_goals.select': (call: FakeCall) => ({ data: call.filters.id ? goalRow() : rows }),
+    });
+    await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'down' });
+    const final = new Map(rows.map((r) => [r.id, r.sort_order]));
+    for (const u of updates(calls)) final.set(u.filters.id as string, (u.payload as { sort_order: number }).sort_order);
+    expect(final.get('a')).toBe(0);
+    expect(final.get('c')).toBe(1);
+    expect(final.get(GOAL)).toBe(2);
   });
 });

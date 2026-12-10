@@ -8,6 +8,7 @@ import {
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { STALE_EDIT_MESSAGE } from './messages';
 import { loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
 
 type GoalResult = ServiceResult<{ goalId: string }>;
@@ -137,7 +138,7 @@ export async function updateSeasonGoal(db: SupabaseClient, actorUserId: string, 
   const { goal } = loaded;
 
   if (Date.parse(goal.updated_at) !== Date.parse(expectedUpdatedAt)) {
-    return serviceError('conflict', 'This goal changed. Reload and try again.');
+    return serviceError('conflict', STALE_EDIT_MESSAGE);
   }
 
   // Merge the patch over the stored row, then hold "metric set <=> target set" on the result.
@@ -171,7 +172,7 @@ export async function updateSeasonGoal(db: SupabaseClient, actorUserId: string, 
       .select('id')
       .maybeSingle();
     if (error) return failed(scope, actorUserId, error, 'update');
-    if (!updated) return serviceError('conflict', 'This goal changed. Reload and try again.');
+    if (!updated) return serviceError('conflict', STALE_EDIT_MESSAGE);
   }
   return serviceOk({ goalId });
 }
@@ -209,21 +210,19 @@ export async function moveSeasonGoal(db: SupabaseClient, actorUserId: string, in
     .order('id', { ascending: true });
   if (error) return failed(scope, actorUserId, error, 'sibling lookup');
 
-  const ordered = (data ?? []) as Array<{ id: string }>;
+  const ordered = (data ?? []) as Array<{ id: string; sort_order: number }>;
   const index = ordered.findIndex((row) => row.id === goalId);
   const neighborIndex = direction === 'up' ? index - 1 : index + 1;
   if (index < 0 || neighborIndex < 0 || neighborIndex >= ordered.length) return serviceOk({ goalId });
 
-  // Write positions, not the stored values, so goals that share a sort_order still swap.
-  const swaps = [
-    { id: goalId, sort_order: neighborIndex },
-    { id: ordered[neighborIndex].id, sort_order: index },
-  ];
-  for (const swap of swaps) {
+  // Renumber every sibling 0..n-1 in the new order (gaps and ties are normal), writing only rows that change.
+  [ordered[index], ordered[neighborIndex]] = [ordered[neighborIndex], ordered[index]];
+  for (const [position, row] of ordered.entries()) {
+    if (row.sort_order === position) continue;
     const { error: updateError } = await db
       .from('player_season_goals')
-      .update({ sort_order: swap.sort_order })
-      .eq('id', swap.id);
+      .update({ sort_order: position })
+      .eq('id', row.id);
     if (updateError) return failed(scope, actorUserId, updateError, 'move');
   }
   return serviceOk({ goalId });
