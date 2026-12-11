@@ -206,14 +206,15 @@ export async function loadOrganizationRegistrationAdmin(
 
 /**
  * Creates a period or edits one (with `periodId` and the `expectedUpdatedAt`
- * it was opened at). A period never deletes a league row, because a league
- * row holds families' registrations: a dropped league is set not offered.
+ * it was opened at), with its league rows, in one database transaction
+ * (`save_registration_period`). A league row is never deleted, because it holds
+ * families' registrations: a dropped league is set not offered.
  */
 export async function saveRegistrationPeriod(
   db: SupabaseClient,
   actorUserId: string,
   input: unknown,
-): Promise<ServiceResult<{ periodId: string }>> {
+): Promise<ServiceResult<{ periodId: string; updatedAt: string }>> {
   const parsed = registrationPeriodInputSchema.safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error);
   const v = parsed.data;
@@ -231,90 +232,27 @@ export async function saveRegistrationPeriod(
     return serviceError('invalid', "A registration period can only offer this organization's leagues.");
   }
 
-  const fields = {
-    season_name: v.seasonName,
-    opens_at: v.opensAt,
-    closes_at: v.closesAt,
-    time_zone: v.timeZone,
-    age_as_of: v.ageAsOf,
-    intro_text: v.introText,
-    waiver_text: v.waiverText,
-    contact_email: v.contactEmail,
-    contact_phone: v.contactPhone ?? null,
-  };
-
-  let periodId: string;
-  if (v.periodId) {
-    const { period, error } = await readPeriod(db, v.periodId);
-    if (error) return dbFailure(error, { ...ctx, step: 'read-period' });
-    if (!period || period.organization_id !== v.organizationId) return serviceError('not_found', 'Registration period not found.');
-    if (v.expectedUpdatedAt === undefined || period.updated_at !== v.expectedUpdatedAt) {
-      return serviceError('conflict', STALE_EDIT_MESSAGE);
-    }
-    const { data, error: updateError } = await db
-      .from('registration_periods')
-      .update(fields)
-      .eq('id', v.periodId)
-      .eq('updated_at', v.expectedUpdatedAt)
-      .select('id');
-    if (updateError) return dbFailure(updateError, { ...ctx, step: 'update-period' });
-    if (!data || (data as unknown[]).length === 0) return serviceError('conflict', STALE_EDIT_MESSAGE);
-    periodId = v.periodId;
-  } else {
-    const { data, error } = await db
-      .from('registration_periods')
-      .insert({ ...fields, organization_id: v.organizationId, created_by: actorUserId })
-      .select('id')
-      .single();
-    if (error) return dbFailure(error, { ...ctx, step: 'insert-period' });
-    periodId = (data as { id: string }).id;
-  }
-
-  const leagueResult = await writePeriodLeagues(db, periodId, v.leagues, { ...ctx, periodId });
-  if (!leagueResult.ok) return leagueResult;
-  return serviceOk({ periodId });
-}
-
-async function writePeriodLeagues(
-  db: SupabaseClient,
-  periodId: string,
-  leagues: { leagueId: string; isOffered: boolean }[],
-  ctx: Record<string, unknown>,
-): Promise<ServiceResult<true>> {
-  const { data, error } = await db
-    .from('registration_period_leagues')
-    .select('id, league_id, is_offered, sort_order')
-    .eq('period_id', periodId);
-  if (error) return dbFailure(error, { ...ctx, step: 'read-period-leagues' });
-  const existing = new Map(
-    ((data ?? []) as { id: string; league_id: string; is_offered: boolean; sort_order: number }[]).map((r) => [r.league_id, r]),
-  );
-
-  const wanted = new Set(leagues.map((l) => l.leagueId));
-  for (const [index, league] of leagues.entries()) {
-    const row = existing.get(league.leagueId);
-    if (!row) {
-      const { error: insertError } = await db.from('registration_period_leagues').insert({
-        period_id: periodId,
-        league_id: league.leagueId,
-        is_offered: league.isOffered,
-        sort_order: index,
-      });
-      if (insertError) return dbFailure(insertError, { ...ctx, step: 'insert-period-league', leagueId: league.leagueId });
-    } else if (row.is_offered !== league.isOffered || row.sort_order !== index) {
-      const { error: updateError } = await db
-        .from('registration_period_leagues')
-        .update({ is_offered: league.isOffered, sort_order: index })
-        .eq('id', row.id);
-      if (updateError) return dbFailure(updateError, { ...ctx, step: 'update-period-league', leagueId: league.leagueId });
-    }
-  }
-  for (const [leagueId, row] of existing) {
-    if (wanted.has(leagueId) || !row.is_offered) continue;
-    const { error: offError } = await db.from('registration_period_leagues').update({ is_offered: false }).eq('id', row.id);
-    if (offError) return dbFailure(offError, { ...ctx, step: 'withdraw-period-league', leagueId });
-  }
-  return serviceOk(true);
+  const { data, error } = await db.rpc('save_registration_period', {
+    p_period_id: v.periodId ?? null,
+    p_organization_id: v.organizationId,
+    p_period: {
+      seasonName: v.seasonName,
+      opensAt: v.opensAt,
+      closesAt: v.closesAt,
+      timeZone: v.timeZone,
+      ageAsOf: v.ageAsOf,
+      introText: v.introText,
+      waiverText: v.waiverText,
+      contactEmail: v.contactEmail,
+      contactPhone: v.contactPhone ?? null,
+    },
+    p_leagues: v.leagues.map((l) => ({ leagueId: l.leagueId, isOffered: l.isOffered })),
+    p_expected_updated_at: v.periodId ? (v.expectedUpdatedAt ?? null) : null,
+    p_actor: actorUserId,
+  });
+  if (error) return dbFailure(error, { ...ctx, step: 'save-period' });
+  const saved = data as { periodId: string; updatedAt: string };
+  return serviceOk({ periodId: saved.periodId, updatedAt: saved.updatedAt });
 }
 
 /** Publishes, archives or returns a period to draft; one period is published per organization at a time. */

@@ -77,38 +77,36 @@ describe('authorization', () => {
 });
 
 describe('saveRegistrationPeriod', () => {
-  it('creates a period and one league row per league', async () => {
-    const fake = awardFakeDb(tables());
+  const rpcOk = () => ({ data: { periodId: PERIOD, updatedAt: STAMP }, error: null });
+
+  it('creates through one rpc with the leagues in order', async () => {
+    const fake = awardFakeDb(tables(), { rpc: rpcOk });
     const result = await saveRegistrationPeriod(fake.db, 'u', { ...base, leagues: [{ leagueId: L1, isOffered: true }, { leagueId: L2, isOffered: false }] });
-    expect(result.ok).toBe(true);
-    expect(fake.tables.registration_periods).toHaveLength(2);
-    expect(fake.tables.registration_period_leagues.map((r) => [r.league_id, r.is_offered])).toEqual([
-      [L1, true],
-      [L2, false],
-    ]);
+    expect(result).toEqual({ ok: true, data: { periodId: PERIOD, updatedAt: STAMP } });
+    expect(fake.rpcCalls).toHaveLength(1);
+    const [name, args] = fake.rpcCalls[0];
+    expect(name).toBe('save_registration_period');
+    expect(args).toMatchObject({ p_period_id: null, p_organization_id: ORG, p_expected_updated_at: null, p_actor: 'u' });
+    expect(args.p_leagues).toEqual([{ leagueId: L1, isOffered: true }, { leagueId: L2, isOffered: false }]);
+    expect(fake.tables.registration_periods).toHaveLength(1);
   });
 
-  it('refuses a stale edit with the stale message', async () => {
-    const fake = awardFakeDb(tables());
+  it('passes the exact stamp through on an edit', async () => {
+    const fake = awardFakeDb(tables(), { rpc: rpcOk });
+    await saveRegistrationPeriod(fake.db, 'u', { ...base, periodId: PERIOD, expectedUpdatedAt: STAMP });
+    expect(fake.rpcCalls[0][1]).toMatchObject({ p_period_id: PERIOD, p_expected_updated_at: STAMP });
+  });
+
+  it('answers the stale message when the function refuses the stamp', async () => {
+    const fake = awardFakeDb(tables(), {
+      rpc: () => ({ data: null, error: { code: 'P0001', message: 'x', hint: 'registration_changed' } }),
+    });
     const result = await saveRegistrationPeriod(fake.db, 'u', { ...base, periodId: PERIOD, expectedUpdatedAt: 'old' });
     expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
   });
 
-  it('edits with the exact stamp and sets a dropped league not offered, never deleting it', async () => {
-    const t = tables();
-    t.registration_period_leagues = [
-      { id: 'pl1', period_id: PERIOD, league_id: L1, is_offered: true, sort_order: 0 },
-      { id: 'pl2', period_id: PERIOD, league_id: L2, is_offered: true, sort_order: 1 },
-    ];
-    const fake = awardFakeDb(t);
-    const result = await saveRegistrationPeriod(fake.db, 'u', { ...base, periodId: PERIOD, expectedUpdatedAt: STAMP });
-    expect(result).toEqual({ ok: true, data: { periodId: PERIOD } });
-    expect(fake.tables.registration_period_leagues).toHaveLength(2);
-    expect(fake.tables.registration_period_leagues.find((r) => r.league_id === L2)?.is_offered).toBe(false);
-  });
-
-  it('refuses a league of another organization and duplicate leagues', async () => {
-    const fake = awardFakeDb(tables());
+  it('refuses a league of another organization and duplicate leagues before the rpc', async () => {
+    const fake = awardFakeDb(tables(), { rpc: rpcOk });
     expect(await saveRegistrationPeriod(fake.db, 'u', { ...base, leagues: [{ leagueId: OTHER, isOffered: true }] })).toMatchObject({
       ok: false,
       code: 'invalid',
@@ -116,6 +114,7 @@ describe('saveRegistrationPeriod', () => {
     expect(
       await saveRegistrationPeriod(fake.db, 'u', { ...base, leagues: [{ leagueId: L1, isOffered: true }, { leagueId: L1, isOffered: false }] }),
     ).toMatchObject({ ok: false, code: 'invalid' });
+    expect(fake.rpcCalls).toHaveLength(0);
   });
 });
 

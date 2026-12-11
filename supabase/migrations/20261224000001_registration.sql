@@ -545,3 +545,99 @@ revoke all on function public.replace_registration_questions(uuid, jsonb) from p
 grant execute on function public.replace_registration_questions(uuid, jsonb) to service_role;
 
 revoke all on function public.guard_registration_period_league() from public, anon, authenticated;
+
+-- 8) Save a period --------------------------------------------------------------------
+-- Creates or edits a registration period and its league rows in one transaction.
+-- Lock order: the period row, then its league rows. The expected stamp is compared
+-- as a timestamptz (microsecond exact). League rows are never deleted (they hold
+-- families' registrations): a league left out is set not offered.
+create or replace function public.save_registration_period(
+  p_period_id uuid,
+  p_organization_id uuid,
+  p_period jsonb,
+  p_leagues jsonb,
+  p_expected_updated_at text,
+  p_actor uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_period_id uuid;
+  v_existing public.registration_periods%rowtype;
+  v_league_ids uuid[];
+  v_updated_at timestamptz;
+begin
+  if p_leagues is null or jsonb_typeof(p_leagues) <> 'array' then
+    raise exception 'Leagues must be a list.'
+      using errcode = '22023', hint = 'invalid_registration_input';
+  end if;
+
+  select coalesce(array_agg((l ->> 'leagueId')::uuid), '{}') into v_league_ids
+    from jsonb_array_elements(p_leagues) as l;
+  if exists (
+    select 1 from unnest(v_league_ids) as id
+     where not exists (
+       select 1 from public.leagues where leagues.id = id and leagues.organization_id = p_organization_id)
+  ) then
+    raise exception 'A registration period can only offer leagues of its own organization.'
+      using errcode = 'P0001', hint = 'registration_league_not_in_organization';
+  end if;
+
+  if p_period_id is null then
+    insert into public.registration_periods (
+      organization_id, season_name, opens_at, closes_at, time_zone, age_as_of,
+      intro_text, waiver_text, contact_email, contact_phone, created_by)
+    values (
+      p_organization_id, p_period ->> 'seasonName', (p_period ->> 'opensAt')::timestamptz,
+      (p_period ->> 'closesAt')::timestamptz, p_period ->> 'timeZone', (p_period ->> 'ageAsOf')::date,
+      nullif(p_period ->> 'introText', ''), p_period ->> 'waiverText', p_period ->> 'contactEmail',
+      nullif(p_period ->> 'contactPhone', ''), p_actor)
+    returning id into v_period_id;
+  else
+    select * into v_existing from public.registration_periods where id = p_period_id for update;
+    if not found
+       or v_existing.organization_id <> p_organization_id
+       or p_expected_updated_at is null
+       or v_existing.updated_at is distinct from p_expected_updated_at::timestamptz then
+      raise exception 'This changed since you opened it.'
+        using errcode = 'P0001', hint = 'registration_changed';
+    end if;
+    update public.registration_periods set
+      season_name = p_period ->> 'seasonName',
+      opens_at = (p_period ->> 'opensAt')::timestamptz,
+      closes_at = (p_period ->> 'closesAt')::timestamptz,
+      time_zone = p_period ->> 'timeZone',
+      age_as_of = (p_period ->> 'ageAsOf')::date,
+      intro_text = nullif(p_period ->> 'introText', ''),
+      waiver_text = p_period ->> 'waiverText',
+      contact_email = p_period ->> 'contactEmail',
+      contact_phone = nullif(p_period ->> 'contactPhone', '')
+     where id = p_period_id;
+    v_period_id := p_period_id;
+  end if;
+
+  insert into public.registration_period_leagues (period_id, league_id, is_offered, sort_order)
+  select v_period_id, (e.l ->> 'leagueId')::uuid, coalesce((e.l ->> 'isOffered')::boolean, true), (e.ord - 1)::integer
+    from jsonb_array_elements(p_leagues) with ordinality as e(l, ord)
+  on conflict (period_id, league_id) do update
+    set is_offered = excluded.is_offered, sort_order = excluded.sort_order;
+
+  update public.registration_period_leagues
+     set is_offered = false
+   where period_id = v_period_id and is_offered and not (league_id = any (v_league_ids));
+
+  select updated_at into v_updated_at from public.registration_periods where id = v_period_id;
+  return jsonb_build_object('periodId', v_period_id, 'updatedAt', to_jsonb(v_updated_at));
+end;
+$$;
+
+comment on function public.save_registration_period(uuid, uuid, jsonb, jsonb, text, uuid) is
+  'Creates (p_period_id null) or edits a registration period and upserts its league rows in one transaction. '
+  'A stale p_expected_updated_at is refused (P0001 HINT registration_changed); a league outside the organization '
+  'too (HINT registration_league_not_in_organization). Leagues left out are set not offered, never deleted. Service role only.';
+
+revoke all on function public.save_registration_period(uuid, uuid, jsonb, jsonb, text, uuid) from public, anon, authenticated;
+grant execute on function public.save_registration_period(uuid, uuid, jsonb, jsonb, text, uuid) to service_role;

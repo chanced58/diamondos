@@ -7719,6 +7719,17 @@ export type Database = {
           can_post: boolean
         }[]
       }
+      save_registration_period: {
+        Args: {
+          p_actor: string
+          p_expected_updated_at: string
+          p_leagues: Json
+          p_organization_id: string
+          p_period: Json
+          p_period_id: string
+        }
+        Returns: Json
+      }
       replace_registration_questions: {
         Args: { p_period_id: string; p_questions: Json }
         Returns: undefined

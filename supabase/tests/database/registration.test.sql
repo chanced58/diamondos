@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(50);
+SELECT plan(57);
 
 -- Rec league registration (20261224000001): the tables' guards, submit_registration
 -- and replace_registration_questions.
@@ -352,6 +352,54 @@ SELECT is(
 SELECT is(
   (SELECT count(*)::int FROM public.registration_questions WHERE period_id = 'ab400000-0000-4000-8000-000000000001'),
   1, 'a refused replace leaves the questions as they were');
+
+-- ── save_registration_period ────────────────────────────────────────────────
+CREATE TEMP TABLE saved (label text PRIMARY KEY, result jsonb);
+CREATE FUNCTION pg_temp.period_json(p_season text)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('seasonName', p_season, 'opensAt', '2027-02-01T00:00:00Z', 'closesAt', '2027-03-01T00:00:00Z',
+    'timeZone', 'America/Chicago', 'ageAsOf', '2027-04-30', 'introText', NULL, 'waiverText', 'Waiver',
+    'contactEmail', 'a@example.test', 'contactPhone', NULL)
+$$;
+
+INSERT INTO saved SELECT 'create', public.save_registration_period(NULL, 'ab200000-0000-4000-8000-000000000001',
+  pg_temp.period_json('Created'),
+  '[{"leagueId":"ab300000-0000-4000-8000-000000000002","isOffered":true},{"leagueId":"ab300000-0000-4000-8000-000000000003","isOffered":true}]'::jsonb,
+  NULL, 'ab100000-0000-4000-8000-000000000002');
+SELECT ok((SELECT (result ->> 'periodId')::uuid FROM saved WHERE label = 'create') IN
+  (SELECT id FROM public.registration_periods WHERE season_name = 'Created'), 'creating a period returns its id');
+SELECT is(
+  (SELECT count(*)::int FROM public.registration_period_leagues WHERE period_id = (SELECT (result ->> 'periodId')::uuid FROM saved WHERE label = 'create')),
+  2, 'creating a period writes a row per league');
+
+SELECT is(
+  pg_temp.error_of($$ SELECT public.save_registration_period('ab400000-0000-4000-8000-000000000002',
+    'ab200000-0000-4000-8000-000000000001', pg_temp.period_json('Stale'), '[]'::jsonb,
+    '2000-01-01T00:00:00+00:00', 'ab100000-0000-4000-8000-000000000002') $$),
+  'P0001 registration_changed', 'a stale stamp is refused');
+SELECT is(
+  (SELECT season_name FROM public.registration_periods WHERE id = 'ab400000-0000-4000-8000-000000000002'),
+  'Fall 2027', 'a refused edit changes nothing');
+
+SELECT is(
+  pg_temp.error_of($$ SELECT public.save_registration_period(NULL, 'ab200000-0000-4000-8000-000000000001',
+    pg_temp.period_json('Leftover'),
+    '[{"leagueId":"ab300000-0000-4000-8000-000000000004","isOffered":true}]'::jsonb,
+    NULL, 'ab100000-0000-4000-8000-000000000002') $$),
+  'P0001 registration_league_not_in_organization', 'a league of another organization is refused');
+SELECT is(
+  (SELECT count(*)::int FROM public.registration_periods WHERE season_name = 'Leftover'),
+  0, 'a refused create leaves no period');
+
+INSERT INTO saved SELECT 'edit', public.save_registration_period((SELECT (result ->> 'periodId')::uuid FROM saved WHERE label = 'create'),
+  'ab200000-0000-4000-8000-000000000001', pg_temp.period_json('Created'),
+  '[{"leagueId":"ab300000-0000-4000-8000-000000000002","isOffered":true}]'::jsonb,
+  (SELECT result ->> 'updatedAt' FROM saved WHERE label = 'create'), 'ab100000-0000-4000-8000-000000000002');
+SELECT ok(
+  (SELECT is_offered = false FROM public.registration_period_leagues
+    WHERE period_id = (SELECT (result ->> 'periodId')::uuid FROM saved WHERE label = 'create')
+      AND league_id = 'ab300000-0000-4000-8000-000000000003'),
+  'a league left out of an edit is kept, set not offered');
 
 -- ── A league that moved to another organization ─────────────────────────────
 UPDATE public.leagues SET organization_id = 'ab200000-0000-4000-8000-000000000002'
