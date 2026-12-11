@@ -60,6 +60,7 @@ const ROWS: CatalogRow[] = [
   [Feature.MAXPREPS_EXPORT, 'MaxPreps export', 'compliance', 'Export game data for MaxPreps.'],
   [Feature.CUSTOM_BRANDING, 'Custom branding', 'roster', 'Use the team or organization logo and colors.'],
   [Feature.LEAGUE_MANAGEMENT, 'League management', 'league', 'Run a league: teams, schedules, standings and promotions.'],
+  [Feature.CUSTOM_REGISTRATION_FORM, 'Custom registration form', 'league', 'Add your own questions to the registration form.'],
   [Feature.PLAYER_PRO, 'Player Pro', 'player', "A player's recruiting profile, highlights and photo gallery."],
 ];
 
