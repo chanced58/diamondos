@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(45);
+SELECT plan(50);
 
 -- Rec league registration (20261224000001): the tables' guards, submit_registration
 -- and replace_registration_questions.
@@ -40,11 +40,13 @@ AS $$
     'answers', '[{"questionId":"q1","label":"Shirt size","value":"M"}]'::jsonb)
 $$;
 
--- Users: 1 creator. Email-provider signups pass enforce_invite_only_signup.
+-- Users: 1 creator, 2 league admin of A1, 3 league manager of A1.
+-- Email-provider signups pass enforce_invite_only_signup.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
-VALUES ('ab100000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
-        'registration-1@example.test', 'authenticated', 'authenticated',
-        '{"provider":"email","providers":["email"]}'::jsonb, now(), now())
+SELECT ('ab100000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000',
+       'registration-' || n || '@example.test', 'authenticated', 'authenticated',
+       '{"provider":"email","providers":["email"]}'::jsonb, now(), now()
+FROM generate_series(1, 3) AS n
 ON CONFLICT (id) DO NOTHING;
 
 -- Organizations A and B; leagues A1, A2, A3 in A and B1 in B.
@@ -60,6 +62,10 @@ INSERT INTO public.leagues (id, name, slug, created_by, organization_id) VALUES
    'ab100000-0000-4000-8000-000000000001', 'ab200000-0000-4000-8000-000000000001'),
   ('ab300000-0000-4000-8000-000000000004', 'Registration B1', 'registration-b1-test',
    'ab100000-0000-4000-8000-000000000001', 'ab200000-0000-4000-8000-000000000002');
+
+INSERT INTO public.league_staff (league_id, user_id, role) VALUES
+  ('ab300000-0000-4000-8000-000000000001', 'ab100000-0000-4000-8000-000000000002', 'league_admin'),
+  ('ab300000-0000-4000-8000-000000000001', 'ab100000-0000-4000-8000-000000000003', 'league_manager');
 
 -- Periods: PA (A, published, open), PD (A, draft, open window), PB (B, published, opens tomorrow).
 INSERT INTO public.registration_periods
@@ -98,6 +104,8 @@ SELECT throws_ok(
        '{}'::jsonb, '[]'::jsonb) $$,
   '42501', NULL, 'signed-in users cannot call submit_registration');
 RESET ROLE;
+-- The rest runs as the service role would: no signed-in user.
+SELECT set_config('request.jwt.claim.sub', '', true);
 
 SELECT ok(NOT has_table_privilege('anon', 'public.registration_periods', 'SELECT'),
   'anonymous visitors cannot read registration periods');
@@ -128,6 +136,26 @@ SELECT is(
   '23514', 'a league''s age range starts at 3');
 SELECT has_trigger('public', 'registrations', 'trg_registrations_touch_updated_at',
   'registrations keep updated_at current');
+
+-- RLS lets any league staff update leagues; only admins change the age range.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'ab100000-0000-4000-8000-000000000003', true);
+SELECT throws_ok(
+  $$ UPDATE public.leagues SET registration_age_min = 9, registration_age_max = 10
+      WHERE id = 'ab300000-0000-4000-8000-000000000001' $$,
+  'P0001', 'Only league admins change a league''s registration ages.',
+  'a league manager cannot change the registration ages');
+SELECT set_config('request.jwt.claim.sub', 'ab100000-0000-4000-8000-000000000002', true);
+SELECT lives_ok(
+  $$ UPDATE public.leagues SET registration_age_min = 9, registration_age_max = 10
+      WHERE id = 'ab300000-0000-4000-8000-000000000001' $$,
+  'a league admin can change the registration ages');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '', true);
+SELECT is(
+  (SELECT registration_age_min || '-' || registration_age_max FROM public.leagues
+    WHERE id = 'ab300000-0000-4000-8000-000000000001'),
+  '9-10', 'the league admin''s age range was saved');
 
 -- ── Closed periods ──────────────────────────────────────────────────────────
 SELECT is(
@@ -224,6 +252,11 @@ SELECT is((SELECT r ->> 'submissionId' FROM retry_submit), (SELECT r ->> 'submis
 SELECT is((SELECT r -> 'registrations' FROM retry_submit), (SELECT r -> 'registrations' FROM first_submit),
   'a duplicate returns the stored registrations in order');
 SELECT is(
+  pg_temp.error_of($$ SELECT public.submit_registration('ab400000-0000-4000-8000-000000000003',
+    'ab700000-0000-4000-8000-000000000001', 'ip-a', pg_temp.contact(),
+    jsonb_build_array(pg_temp.player('ab500000-0000-4000-8000-000000000005', 'Zed'))) $$),
+  '22023 invalid_registration_input', 'a key already used on another period is refused');
+SELECT is(
   (SELECT count(*)::int FROM public.registrations r
      JOIN public.registration_submissions s ON s.id = r.submission_id
     WHERE s.period_id = 'ab400000-0000-4000-8000-000000000001'),
@@ -319,6 +352,14 @@ SELECT is(
 SELECT is(
   (SELECT count(*)::int FROM public.registration_questions WHERE period_id = 'ab400000-0000-4000-8000-000000000001'),
   1, 'a refused replace leaves the questions as they were');
+
+-- ── A league that moved to another organization ─────────────────────────────
+UPDATE public.leagues SET organization_id = 'ab200000-0000-4000-8000-000000000002'
+ WHERE id = 'ab300000-0000-4000-8000-000000000001';
+SELECT is(
+  pg_temp.error_of($$ SELECT public.submit_registration('ab400000-0000-4000-8000-000000000001', gen_random_uuid(),
+    NULL, pg_temp.contact(), jsonb_build_array(pg_temp.player('ab500000-0000-4000-8000-000000000001', 'Moe'))) $$),
+  'P0001 registration_league_not_offered', 'a league moved to another organization is no longer offered');
 
 SELECT * FROM finish();
 ROLLBACK;

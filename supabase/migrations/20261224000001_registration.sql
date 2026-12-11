@@ -37,6 +37,41 @@ comment on column public.leagues.registration_age_min is
 comment on column public.leagues.registration_age_max is
   'Oldest age (whole years on the registration period''s age_as_of date) the league registers; null = no maximum.';
 
+-- Only league admins (organization admins hold a league_admin seat), platform
+-- admins and the service role change the age range: RLS lets any league staff
+-- update `leagues`.
+create or replace function public.guard_league_registration_age_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller uuid := auth.uid();
+begin
+  if new.registration_age_min is not distinct from old.registration_age_min
+     and new.registration_age_max is not distinct from old.registration_age_max then
+    return new;
+  end if;
+  if v_caller is null
+     or public.is_platform_admin()
+     or public.get_league_role(new.id, v_caller) = 'league_admin' then
+    return new;
+  end if;
+  raise exception 'Only league admins change a league''s registration ages.'
+    using errcode = 'P0001', hint = 'registration_age_change_not_allowed';
+end;
+$$;
+
+comment on function public.guard_league_registration_age_update() is
+  'Trigger function: only league admins, platform admins and the service role change a league''s registration ages.';
+
+create trigger leagues_guard_registration_age_update
+  before update of registration_age_min, registration_age_max on public.leagues
+  for each row execute function public.guard_league_registration_age_update();
+
+revoke execute on function public.guard_league_registration_age_update() from public, anon, authenticated;
+
 -- 2) Periods -----------------------------------------------------------------------
 create table public.registration_periods (
   id               uuid primary key default gen_random_uuid(),
@@ -269,6 +304,7 @@ set search_path = public
 as $$
 declare
   v_existing_id uuid;
+  v_existing_period_id uuid;
   v_period public.registration_periods%rowtype;
   v_recent integer;
   v_player jsonb;
@@ -283,9 +319,14 @@ declare
   v_registrations jsonb := '[]'::jsonb;
 begin
   -- 1) A retry of a stored submit gets the stored answer, even once the period closed.
-  select id into v_existing_id
+  --    A key is only ever a retry within its own period.
+  select id, period_id into v_existing_id, v_existing_period_id
     from public.registration_submissions where idempotency_key = p_idempotency_key;
   if found then
+    if v_existing_period_id is distinct from p_period_id then
+      raise exception 'This submission key was already used for another registration.'
+        using errcode = '22023', hint = 'invalid_registration_input';
+    end if;
     return private.registration_submission_result(v_existing_id, true);
   end if;
 
@@ -345,8 +386,10 @@ begin
       using errcode = '22023', hint = 'invalid_registration_input';
   end if;
 
-  -- 5) Every chosen league offered in this period. FOR UPDATE, in id order: two submits
-  --    into one league count its registrations one after the other, so capacity holds.
+  -- 5) Every chosen league offered in this period, and still in its organization (a
+  --    league moved to another organization is not offered). FOR UPDATE, in id order:
+  --    two submits into one league count its registrations one after the other, so
+  --    capacity holds.
   select array_agg(distinct (value ->> 'periodLeagueId')::uuid) into v_period_league_ids
     from jsonb_array_elements(p_players);
   perform 1
@@ -355,8 +398,12 @@ begin
     order by id
     for update;
   select count(*)::integer into v_offered
-    from public.registration_period_leagues
-   where id = any (v_period_league_ids) and period_id = p_period_id and is_offered;
+    from public.registration_period_leagues pl
+    join public.leagues l on l.id = pl.league_id
+   where pl.id = any (v_period_league_ids)
+     and pl.period_id = p_period_id
+     and pl.is_offered
+     and l.organization_id = v_period.organization_id;
   if v_offered <> cardinality(v_period_league_ids) then
     raise exception 'A chosen league isn''t offered in this registration.'
       using errcode = 'P0001', hint = 'registration_league_not_offered';
@@ -380,8 +427,12 @@ begin
 
   if v_submission_id is null then
     -- The same submit committed while this one waited: answer as a retry.
-    select id into v_existing_id
+    select id, period_id into v_existing_id, v_existing_period_id
       from public.registration_submissions where idempotency_key = p_idempotency_key;
+    if v_existing_period_id is distinct from p_period_id then
+      raise exception 'This submission key was already used for another registration.'
+        using errcode = '22023', hint = 'invalid_registration_input';
+    end if;
     return private.registration_submission_result(v_existing_id, true);
   end if;
 
@@ -432,8 +483,8 @@ comment on function public.submit_registration(uuid, uuid, text, jsonb, jsonb) i
   'Stores a public registration form submit and one registration per player, waitlisting past a league''s '
   'capacity. A repeated idempotency key returns the stored answer with duplicate true. Refuses a closed period '
   '(HINT registration_closed), 10+ submits an hour from one ip_hash (registration_rate_limited), other than one '
-  'to six players (22023 invalid_registration_input) and a league not offered in the period '
-  '(registration_league_not_offered). Service role only.';
+  'to six players or a key already used on another period (22023 invalid_registration_input) and a league '
+  'not offered in the period or no longer in its organization (registration_league_not_offered). Service role only.';
 
 revoke all on function public.submit_registration(uuid, uuid, text, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.submit_registration(uuid, uuid, text, jsonb, jsonb) to service_role;
