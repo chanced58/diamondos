@@ -314,6 +314,9 @@ export default async function RosterPage({ params }: { params: { teamId: string 
     hasCoachAccess ||
     role === 'scorekeeper' ||
     role === 'staff';
+  // Every viewer of the Actions column (coaches, staff, scorekeepers, platform admins) may open an
+  // active player's Goals & notes, so only the team's plan decides the Notes link.
+  const hasDevelopment = teamFeatures.has(Feature.PLAYER_DEVELOPMENT);
   const canInviteStaff = isPlatformAdmin || role === 'head_coach' || role === 'assistant_coach' || role === 'athletic_director';
 
   // Fetch user profiles separately to avoid PostgREST join issues
@@ -627,6 +630,9 @@ export default async function RosterPage({ params }: { params: { teamId: string 
                             teamId={params.teamId}
                             playerId={player.id}
                             playerName={`${player.first_name} ${player.last_name}`}
+                            notesHref={
+                              hasDevelopment ? `/goals/${player.id}?teamId=${params.teamId}` : undefined
+                            }
                           />
                         </td>
                       )}
