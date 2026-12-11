@@ -51,9 +51,11 @@ async function run<T>(service: Service<T>, input: unknown, changedPages: string[
   return result;
 }
 
-/** The roster player page a team-scoped write was made on, when the input names one. */
+/** The pages a team-scoped write shows on, when the input names them: the Goals & notes page and the roster player page. */
 function rosterPage(input: PageScope): string[] {
-  return input.teamId && input.playerId ? [`/teams/${input.teamId}/roster/${input.playerId}`] : [];
+  return input.teamId && input.playerId
+    ? [`/goals/${input.playerId}`, `/teams/${input.teamId}/roster/${input.playerId}`]
+    : [];
 }
 
 /** A personal goal shows on the player's goals page and on the roster page it was written from. */
