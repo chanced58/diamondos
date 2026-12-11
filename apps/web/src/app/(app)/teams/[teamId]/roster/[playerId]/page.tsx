@@ -25,7 +25,6 @@ import { EditPlayerForm, DeactivatePlayerForm, ReactivatePlayerForm } from './Ed
 import { DrillRecommendations } from './DrillRecommendations';
 import { PlayerInviteCard } from './PlayerInviteCard';
 import { INVITE_NOT_SENT_PARAM } from './invite-notice';
-import { GoalsAndNotes } from '@/components/player-development/GoalsAndNotes';
 import { loadPlayerDevelopment } from '@/lib/services/player-development/load-development';
 import { personalGoalsPlanRefusal } from '@/lib/services/player-development/authorize';
 import { RELEVANT_EVENT_TYPES } from '../../../../compliance/constants';
@@ -520,7 +519,18 @@ export default async function PlayerPage({
       )}
 
       {development?.ok && (
-        <GoalsAndNotes initial={development.data} teamId={params.teamId} playerId={params.playerId} />
+        <section className="mb-8">
+          <Link
+            href={`/goals/${params.playerId}`}
+            className="flex items-center justify-between bg-white border border-gray-200 rounded-xl px-5 py-4 hover:border-gray-300 transition-colors"
+          >
+            <span>
+              <span className="block text-base font-semibold text-gray-900">Goals &amp; notes</span>
+              <span className="block text-sm text-gray-500">Season goals, personal goals and notes</span>
+            </span>
+            <span className="text-sm font-medium text-brand-700">Open →</span>
+          </Link>
+        </section>
       )}
 
       {/* ── Per-category note history ──────────────────────────────────── */}
