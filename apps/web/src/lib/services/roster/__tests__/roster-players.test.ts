@@ -39,6 +39,7 @@ const row = (extra = {}) => ({
   phone: null,
   is_active: true,
   disabled_at: null,
+  user_id: null,
   ...extra,
 });
 const fields = (extra = {}) => ({ firstName: 'Sam', lastName: 'Lee', jerseyNumber: 7, primaryPosition: 'shortstop', ...extra });
@@ -174,6 +175,40 @@ describe('updateRosterPlayer', () => {
     const { db, calls } = fakeDb({ 'players.select': { data: row() }, 'players.update': { error: { message: 'boom' } } });
     expect(await updateRosterPlayer(db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ jerseyNumber: 12 }) })).toMatchObject({ code: 'failed' });
     expect(writes(calls, 'player_team_memberships').map((c) => c.payload)).toEqual([{ jersey_number: 12 }, { jersey_number: 7 }]);
+  });
+
+  it('should invite a player with no account when the edit gives them a new email', async () => {
+    mockInvitePlayerToApp.mockResolvedValue({ ok: true, data: { outcome: 'invited' } });
+    const { db } = fakeDb({ 'players.select': { data: row({ email: null }) } });
+    const result = await updateRosterPlayer(db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ email: ' New@Example.com ' }) });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER, invited: true } });
+    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, 'new@example.com', true);
+  });
+
+  it('should report an invite that failed on edit without failing the edit', async () => {
+    mockInvitePlayerToApp.mockResolvedValue({ ok: false, code: 'failed', error: 'boom' });
+    const { db } = fakeDb({ 'players.select': { data: row() } });
+    const result = await updateRosterPlayer(db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ email: 'other@example.com' }) });
+    expect(result).toEqual({ ok: true, data: { playerId: PLAYER, invited: false } });
+  });
+
+  it('should not invite on edit when the email is unchanged, removed, or the player has an account', async () => {
+    const unchanged = fakeDb({ 'players.select': { data: row({ email: 'Sam@Example.com' }) } });
+    expect(await updateRosterPlayer(unchanged.db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ email: 'sam@example.com' }) })).toEqual({
+      ok: true,
+      data: { playerId: PLAYER },
+    });
+    const removed = fakeDb({ 'players.select': { data: row() } });
+    await updateRosterPlayer(removed.db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields() });
+    const claimed = fakeDb({ 'players.select': { data: row({ user_id: 'acct-1' }) } });
+    await updateRosterPlayer(claimed.db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ email: 'new@example.com' }) });
+    expect(mockInvitePlayerToApp).not.toHaveBeenCalled();
+  });
+
+  it('should not invite when the edit fails', async () => {
+    const { db } = fakeDb({ 'players.select': { data: row({ email: null }) }, 'players.update': { error: { message: 'boom' } } });
+    await updateRosterPlayer(db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ email: 'new@example.com' }) });
+    expect(mockInvitePlayerToApp).not.toHaveBeenCalled();
   });
 
   it('should refuse to edit a player who is not on the team or is disabled', async () => {

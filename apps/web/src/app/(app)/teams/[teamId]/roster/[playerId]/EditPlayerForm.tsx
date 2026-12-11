@@ -114,6 +114,9 @@ export function EditPlayerForm({ player, teamId }: { player: Player; teamId: str
             placeholder="player@example.com"
             autoComplete="email"
           />
+          <p className="text-xs text-gray-400 mt-1">
+            A new email invites the player to view their stats and schedule.
+          </p>
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>

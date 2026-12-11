@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Alert, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState } from '@baseball/ui';
@@ -22,9 +22,12 @@ export default function EditPlayerScreen() {
 
   const update = useMutation({
     mutationFn: (fields: RosterPlayerFields) => updateRosterPlayer(teamId as string, playerId, fields),
-    onSuccess: () => {
+    onSuccess: (result, fields) => {
       void queryClient.invalidateQueries({ queryKey: rosterPlayerQueryKey(teamId ?? '', playerId) });
       void triggerSync();
+      if (result.invited === false && fields.email) {
+        Alert.alert('Player saved', `We couldn't email an invite to ${fields.email}. You can invite them again from Team members.`);
+      }
     },
   });
 
@@ -75,6 +78,7 @@ export default function EditPlayerScreen() {
         submitLabel="Save changes"
         saving={update.isPending}
         saveError={update.isError ? describeApiError(update.error) : null}
+        emailHint="A new email invites the player to join the team."
         saved={saved}
         onSubmit={(fields) => update.mutate(fields)}
       />

@@ -11,6 +11,7 @@ import {
   type RosterPlayerFields,
   type RosterPlayerResponse,
   type RosterPlayerWriteResponse,
+  type UpdateRosterPlayerResponse,
 } from '@baseball/shared';
 import { getPlayerAccess, getRosterAccess, type RosterAccess } from '@/lib/roster-access';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -30,7 +31,7 @@ import { invitePlayerToApp } from '../members/team-invitations';
 
 const UNIQUE_VIOLATION = '23505';
 const PLAYER_COLUMNS =
-  'id, team_id, first_name, last_name, jersey_number, primary_position, secondary_positions, bats, throws, graduation_year, email, phone, is_active, disabled_at';
+  'id, team_id, first_name, last_name, jersey_number, primary_position, secondary_positions, bats, throws, graduation_year, email, phone, is_active, disabled_at, user_id';
 
 type PlayerRow = {
   id: string;
@@ -47,6 +48,7 @@ type PlayerRow = {
   phone: string | null;
   is_active: boolean;
   disabled_at: string | null;
+  user_id: string | null;
 };
 
 type DbError = { code?: string; message: string };
@@ -190,12 +192,16 @@ async function invitePlayer(
   return result.ok;
 }
 
-/** Replaces every editable field of an active player, keeping the active membership's jersey in step. */
+/**
+ * Replaces every editable field of an active player, keeping the active
+ * membership's jersey in step. A new email on a player with no account also
+ * invites them, as adding them with one does (best effort: the edit stands).
+ */
 export async function updateRosterPlayer(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<RosterPlayerWriteResponse>> {
+): Promise<ServiceResult<UpdateRosterPlayerResponse>> {
   const parsed = updateRosterPlayerInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const { teamId, playerId, ...fields } = parsed.data;
@@ -224,7 +230,16 @@ export async function updateRosterPlayer(
     if (revert.error) console.error(`[roster] updateRosterPlayer revert failed player=${playerId}:`, revert.error);
     return failed('updateRosterPlayer', teamId, playerId, actorUserId, error);
   }
-  return serviceOk({ playerId });
+
+  if (!inviteDueOnEdit(current as PlayerRow, fields.email)) return serviceOk({ playerId });
+  const invited = await invitePlayer(db, actorUserId, teamId, playerId, fields, isHeadCoachOrAdRole(authorized.data.role));
+  return serviceOk({ playerId, invited });
+}
+
+/** An edit invites a player who has no account when it gives them an email they didn't have. */
+function inviteDueOnEdit(current: PlayerRow, nextEmail: string | null): boolean {
+  if (!nextEmail || current.user_id) return false;
+  return nextEmail !== (current.email?.trim().toLowerCase() || null);
 }
 
 async function setActiveMembershipJersey(
