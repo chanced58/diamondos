@@ -34,7 +34,7 @@ export function RosterRowActions({ teamId, playerId, playerName, notesHref }: Pr
   const [error, formAction] = useFormState(removePlayerAction, null);
 
   return (
-    <div className="flex items-center justify-end gap-3">
+    <div className="flex items-center justify-end gap-3 whitespace-nowrap">
       {notesHref && (
         <>
           <Link

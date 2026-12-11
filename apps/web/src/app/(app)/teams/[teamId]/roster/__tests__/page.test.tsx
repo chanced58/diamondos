@@ -103,3 +103,21 @@ it('should heal the viewer\'s own invitation and then show the minimal roster wi
   const profileReads = mockFake.current.calls.filter((call) => call.table === 'user_profiles' && call.op === 'select');
   expect(profileReads.map((call) => call.filters.email)).toEqual([['jake_m@example.com']]);
 });
+
+it('should let the players table scroll sideways so the row actions stay reachable', async () => {
+  mockFake.current = fakeDb({
+    'players.select': {
+      data: [{
+        id: 'p1', first_name: 'Ada', last_name: 'Lovelace', jersey_number: 2, primary_position: null,
+        bats: null, throws: null, graduation_year: null, email: null, user_id: null,
+      }],
+    },
+  });
+  mockAccess.mockResolvedValue({ canView: true, canManage: true, role: 'head_coach' });
+
+  render((await RosterPage({ params: { teamId: TEAM } }))!);
+
+  const wrapper = screen.getByRole('table').parentElement!;
+  expect(wrapper.className).toContain('overflow-x-auto');
+  expect(wrapper.className).not.toContain('overflow-hidden');
+});
