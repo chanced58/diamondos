@@ -91,6 +91,9 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
       : []),
     ...inserts.beforeAdmin,
     ...(showsTeamAdmin(input) ? [link(teamAdminHref(input), 'Admin', 'gear')] : []),
+    // Platform admins get Platform Admin instead of Admin; this keeps the
+    // shown team's settings one click away.
+    ...(input.isPlatformAdmin && teamId ? [link(`/teams/${teamId}/admin`, 'Team Admin', 'gear')] : []),
   ];
 }
 

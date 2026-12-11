@@ -165,6 +165,18 @@ export default async function TeamAdminPage({
           </div>
         )}
       </section>
+
+      {/* The sidebar's Admin opens this page, so the team list's create action lives here too. */}
+      {!isPlatformAdmin && (
+        <div className="mt-10">
+          <Link
+            href="/admin/create-team"
+            className="inline-block bg-brand-700 text-white font-semibold px-5 py-2.5 rounded-lg hover:bg-brand-800 transition-colors"
+          >
+            Create another team
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
