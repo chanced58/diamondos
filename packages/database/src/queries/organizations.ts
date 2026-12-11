@@ -32,17 +32,31 @@ export async function getOrganizationBySlug(
 export async function getOrganizationsForUser(
   client: AnyClient,
   userId: string,
-): Promise<Array<{ id: string; name: string; slug: string }>> {
+): Promise<
+  Array<{ id: string; name: string; slug: string; logo_url: string | null; auto_created: boolean }>
+> {
   const { data, error } = await client
     .from('organization_staff')
-    .select('organizations(id, name, slug)')
+    .select('organizations(id, name, slug, logo_url, auto_created)')
     .eq('user_id', userId)
     .eq('is_active', true);
   if (error) throw error;
-  const orgs: Array<{ id: string; name: string; slug: string }> = [];
+  const orgs: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    logo_url: string | null;
+    auto_created: boolean;
+  }> = [];
   for (const row of (data ?? []) as any[]) {
     const org = Array.isArray(row.organizations) ? row.organizations[0] : row.organizations;
-    if (org) orgs.push({ id: org.id, name: org.name, slug: org.slug });
+    if (org) orgs.push({
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      logo_url: org.logo_url ?? null,
+      auto_created: org.auto_created === true,
+    });
   }
   return orgs.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }

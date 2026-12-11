@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLeagueSeatsForUser } from '@baseball/database';
-import type { LeagueSummary } from '@baseball/database';
 import { getActiveLeague } from '@/lib/active-league';
 import { getActiveTeam } from '@/lib/active-team';
 import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from './active-league-cookie';
+import { pickAdminSeat, pickLeagueSeat } from './league-seat-picker';
 
 type LeagueSeat = Awaited<ReturnType<typeof getLeagueSeatsForUser>>[number];
 
@@ -13,60 +13,6 @@ export interface AdminLeague {
   name: string;
   isLeagueAdmin: boolean;
   seat: LeagueSeat;
-}
-
-export interface LeagueSeatHints {
-  requestedLeagueId?: string | null;
-  rememberedLeagueId?: string | null;
-  activeTeamLeagueId?: string | null;
-}
-
-/**
- * Pure: which seat a page works on. Tries the requested league (`?leagueId=`),
- * the remembered one (`active-league-id` cookie), the active team's league,
- * then the first seat. A hint that matches none of the user's seats — a stale
- * cookie, someone else's league id — is skipped, never an error.
- */
-export function pickLeagueSeat(seats: LeagueSeat[], hints: LeagueSeatHints): LeagueSeat | null {
-  const candidates = [hints.requestedLeagueId, hints.rememberedLeagueId, hints.activeTeamLeagueId];
-  for (const leagueId of candidates) {
-    if (!leagueId) continue;
-    const match = seats.find((seat) => seat.id === leagueId);
-    if (match) return match;
-  }
-  return seats[0] ?? null;
-}
-
-/**
- * Pure: like `pickLeagueSeat`, for admin-only pages. When nothing explicitly
- * requested the picked league and it is a manager seat, falls back to the
- * user's first admin seat (seat order). An explicit `?leagueId=` is kept even
- * for a manager seat, so the page refuses it rather than switching leagues.
- */
-export function pickAdminSeat(seats: LeagueSeat[], hints: LeagueSeatHints): LeagueSeat | null {
-  const picked = pickLeagueSeat(seats, hints);
-  if (!picked || picked.role === 'league_admin') return picked;
-  if (hints.requestedLeagueId && picked.id === hints.requestedLeagueId) return picked;
-  return seats.find((seat) => seat.role === 'league_admin') ?? picked;
-}
-
-/**
- * Pure: the league the app sidebar shows (and the switcher marks current).
- * The remembered seat (`active-league-id` cookie, only when the user still
- * holds it), then the active team's league, then the first seat. A seat that
- * is not set up yet is kept, so switching to it never hides the switcher;
- * League Admin sends it to the setup wizard. Null with no seat and no team
- * league.
- */
-export function pickSidebarLeague(input: {
-  seats: LeagueSeat[];
-  rememberedLeagueId: string | null | undefined;
-  teamLeague: LeagueSummary | null;
-}): LeagueSummary | null {
-  const remembered = input.rememberedLeagueId
-    ? input.seats.find((seat) => seat.id === input.rememberedLeagueId)
-    : undefined;
-  return remembered ?? input.teamLeague ?? input.seats[0] ?? null;
 }
 
 const SETUP_PATH = '/league/setup';

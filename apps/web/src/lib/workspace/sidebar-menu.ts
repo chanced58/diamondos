@@ -1,0 +1,206 @@
+import { Feature } from '@baseball/shared';
+import { canShowLeagueNav } from '@/lib/league-tier';
+import type { Workspace } from './resolve-workspace';
+
+export type MenuIcon = 'dash' | 'sched' | 'prac' | 'stats' | 'msg' | 'admin' | 'team' | 'plus' | 'gear';
+
+export type MenuItem =
+  | { type: 'link'; href: string; label: string; icon: MenuIcon; external?: boolean; badge?: string }
+  | { type: 'switch'; key: string; label: string; icon: MenuIcon; target: { kind: 'league'; id: string } }
+  | { type: 'heading'; label: string }
+  | { type: 'divider' };
+
+export interface SidebarMenuInput {
+  workspace: Workspace | null;
+  /** The user has an active team (member or entered). */
+  hasTeam: boolean;
+  teamId: string | null;
+  /** The active team's league. */
+  teamLeague: { id: string; name: string; slug: string | null } | null;
+  teamFeatures: Feature[] | undefined;
+  /** The shown league's features in league context, else the team league's. */
+  leagueFeatures: Feature[] | undefined;
+  leagueSchedulesGames: boolean;
+  /** Organization context only: the organization's leagues. */
+  organizationLeagues: Array<{ id: string; name: string }>;
+  /**
+   * The leagues the user holds a seat in. The organization menu lists only
+   * these, since switching to any other league is refused.
+   */
+  heldLeagueIds: string[];
+  isPlatformAdmin: boolean;
+  showTraining: boolean;
+  isCertified: boolean;
+  hasPlayerProfile: boolean;
+  childProfiles: Array<{ userId: string; firstName: string }>;
+  /**
+   * The user has fewer than two workspaces (no selector). In a team
+   * workspace, or with none, they keep today's single list.
+   */
+  singleWorkspace: boolean;
+}
+
+function link(
+  href: string,
+  label: string,
+  icon: MenuIcon,
+  extra: { external?: boolean; badge?: string } = {},
+): MenuItem {
+  return { type: 'link', href, label, icon, ...extra };
+}
+
+/** Items today's single list puts inside the team items. */
+interface TeamMenuInserts {
+  afterStats: MenuItem[];
+  beforeAdmin: MenuItem[];
+}
+
+const NO_INSERTS: TeamMenuInserts = { afterStats: [], beforeAdmin: [] };
+
+function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS): MenuItem[] {
+  const { teamId, teamLeague, teamFeatures, leagueFeatures } = input;
+  const canLeague = canShowLeagueNav(
+    teamFeatures ? new Set(teamFeatures) : undefined,
+    leagueFeatures ? new Set(leagueFeatures) : undefined,
+  );
+  const showLeague = teamLeague !== null && canLeague;
+  return [
+    link('/dashboard', 'Dashboard', 'dash'),
+    link('/games', 'Schedule', 'sched'),
+    ...(teamFeatures?.includes(Feature.PRACTICE_PLANNING) ? [link('/practices', 'Practices', 'prac')] : []),
+    link('/compliance', 'Stats', 'stats'),
+    ...inserts.afterStats,
+    link('/messages', 'Messages', 'msg'),
+    link('/tournaments', 'Tournaments', 'admin'),
+    link(teamId ? `/teams/${teamId}/admin` : '/teams', 'Roster', 'team'),
+    // /league is the team's league page; it sends a user with no team away.
+    ...(showLeague && teamId ? [link('/league', teamLeague.name || 'League', 'admin')] : []),
+    ...(showLeague && teamLeague.slug
+      ? [link(`/l/${teamLeague.slug}`, 'League Home', 'stats', { external: true })]
+      : []),
+    ...inserts.beforeAdmin,
+    ...(input.isPlatformAdmin ? [] : [link('/admin', 'Admin', 'gear')]),
+  ];
+}
+
+function leagueMenu(
+  input: SidebarMenuInput,
+  workspace: Extract<Workspace, { kind: 'league' }>,
+): MenuItem[] {
+  const { league, automaticOrganization } = workspace;
+  // Only the shown league's plan: a paid team in another league unlocks nothing here.
+  const canLeague = input.leagueFeatures?.includes(Feature.LEAGUE_MANAGEMENT) === true;
+  const isAdmin = league.role === 'league_admin';
+  const at = (path: string): string => `${path}?leagueId=${league.id}`;
+  return [
+    link(at('/league/admin'), 'League Admin', 'admin'),
+    link(at('/league/admin/players'), 'League Players', 'team'),
+    ...(isAdmin && canLeague && input.leagueSchedulesGames
+      ? [
+          link(at('/league/admin/games'), 'League Games', 'admin'),
+          link(at('/league/admin/fields'), 'Fields', 'admin'),
+          link(at('/league/admin/schedule'), 'Schedule Builder', 'admin'),
+        ]
+      : []),
+    ...(isAdmin && canLeague ? [link(at('/league/admin/announcements'), 'Announcements & sponsors', 'msg')] : []),
+    ...(isAdmin ? [link(at('/league/admin/awards'), 'Awards', 'stats')] : []),
+    ...(isAdmin && canLeague ? [link(at('/league/admin/import'), 'Import Data', 'plus')] : []),
+    ...(canLeague && league.slug
+      ? [link(`/l/${league.slug}`, 'League Home', 'stats', { external: true })]
+      : []),
+    ...(automaticOrganization
+      ? [link(`/organization/${automaticOrganization.slug}`, 'Organization', 'admin')]
+      : []),
+  ];
+}
+
+const LEAGUES_HEADING: MenuItem = { type: 'heading', label: 'Leagues' };
+
+function organizationMenu(
+  input: SidebarMenuInput,
+  workspace: Extract<Workspace, { kind: 'organization' }>,
+): MenuItem[] {
+  const slug = workspace.organization.slug;
+  const held = new Set(input.heldLeagueIds);
+  const leagues = input.organizationLeagues.filter((league) => held.has(league.id));
+  return [
+    link(`/organization/${slug}`, 'Overview', 'dash'),
+    link(`/organization/${slug}/home`, 'Home page', 'stats'),
+    link(`/o/${slug}`, 'Public page', 'stats', { external: true }),
+    ...(leagues.length > 0 ? [LEAGUES_HEADING] : []),
+    ...leagues.map(
+      (league): MenuItem => ({
+        type: 'switch',
+        key: `league:${league.id}`,
+        label: league.name,
+        icon: 'admin',
+        target: { kind: 'league', id: league.id },
+      }),
+    ),
+  ];
+}
+
+/** What a user with no team still reaches from a league or organization menu. */
+function teamlessExtras(input: SidebarMenuInput): MenuItem[] {
+  if (input.hasTeam) return [];
+  return [
+    link('/messages', 'Messages', 'msg'),
+    link('/tournaments', 'Tournaments', 'admin'),
+    ...(input.isPlatformAdmin ? [] : [link('/admin', 'Admin', 'gear')]),
+  ];
+}
+
+function trainingItems(input: SidebarMenuInput): MenuItem[] {
+  return input.showTraining
+    ? [link('/training', 'Training', 'dash', input.isCertified ? {} : { badge: '!' })]
+    : [];
+}
+
+function profileItems(input: SidebarMenuInput): MenuItem[] {
+  return [
+    ...(input.hasPlayerProfile ? [link('/players/me', 'My Profile', 'team')] : []),
+    ...input.childProfiles.map((child) =>
+      link(`/players/profile/${child.userId}`, `Recruiting: ${child.firstName}`, 'team'),
+    ),
+  ];
+}
+
+const APPEARANCE = link('/settings/appearance', 'Appearance', 'gear');
+const PLATFORM_ADMIN = link('/admin', 'Platform Admin', 'gear');
+const DIVIDER: MenuItem = { type: 'divider' };
+
+function alwaysMenu(input: SidebarMenuInput): MenuItem[] {
+  return [
+    ...trainingItems(input),
+    ...profileItems(input),
+    ...(input.isPlatformAdmin ? [PLATFORM_ADMIN] : []),
+    APPEARANCE,
+  ];
+}
+
+/**
+ * Today's sidebar, one list: Training after Stats, the profile items before
+ * Admin, and a divider only before Platform Admin.
+ */
+function singleTeamMenu(input: SidebarMenuInput): MenuItem[] {
+  return [
+    ...teamMenu(input, { afterStats: trainingItems(input), beforeAdmin: profileItems(input) }),
+    ...(input.isPlatformAdmin ? [DIVIDER, PLATFORM_ADMIN] : []),
+    APPEARANCE,
+  ];
+}
+
+export function buildSidebarMenu(input: SidebarMenuInput): { context: MenuItem[]; always: MenuItem[] } {
+  const { workspace } = input;
+  let context: MenuItem[];
+  if (workspace?.kind === 'league') {
+    context = [...leagueMenu(input, workspace), ...teamlessExtras(input)];
+  } else if (workspace?.kind === 'organization') {
+    context = [...organizationMenu(input, workspace), ...teamlessExtras(input)];
+  } else if (input.singleWorkspace) {
+    return { context: singleTeamMenu(input), always: [] };
+  } else {
+    context = teamMenu(input);
+  }
+  return { context, always: alwaysMenu(input) };
+}

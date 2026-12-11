@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
+import { ACTIVE_LEAGUE_COOKIE } from '@/lib/workspace/workspace-cookie';
 
-/** Remembers which of their leagues a multi-league staff member is working on. */
-export const ACTIVE_LEAGUE_COOKIE = 'active-league-id';
+export { ACTIVE_LEAGUE_COOKIE };
 
 /**
  * The league id the user last chose, or null. Only a hint: callers must check

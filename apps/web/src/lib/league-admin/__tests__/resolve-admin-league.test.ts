@@ -1,5 +1,6 @@
 import type { LeagueSeat } from '@baseball/database';
-import { leagueStaffLanding, pickAdminSeat, pickLeagueSeat, pickSidebarLeague, shouldRedirectToSetup } from '../resolve-admin-league';
+import { pickAdminSeat, pickLeagueSeat } from '../league-seat-picker';
+import { leagueStaffLanding, shouldRedirectToSetup } from '../resolve-admin-league';
 
 function seat(id: string, overrides: Partial<LeagueSeat> = {}): LeagueSeat {
   return {
@@ -114,41 +115,6 @@ describe('pickAdminSeat', () => {
 
   it('returns the manager seat when the user admins no league', () => {
     expect(pickAdminSeat([MANAGER], {})).toBe(MANAGER);
-  });
-});
-
-describe('pickSidebarLeague', () => {
-  const TEAM_LEAGUE = seat('team-league');
-
-  it('uses the remembered seat over the team\'s league', () => {
-    expect(pickSidebarLeague({ seats: [A, B], rememberedLeagueId: B.id, teamLeague: A })?.id).toBe(B.id);
-  });
-
-  it('ignores a remembered league the user has no seat in', () => {
-    expect(
-      pickSidebarLeague({ seats: [A, B], rememberedLeagueId: 'someone-elses', teamLeague: TEAM_LEAGUE })?.id,
-    ).toBe(TEAM_LEAGUE.id);
-  });
-
-  it("falls back to the team's league, then the first seat", () => {
-    expect(pickSidebarLeague({ seats: [A, B], rememberedLeagueId: null, teamLeague: TEAM_LEAGUE })?.id).toBe(
-      TEAM_LEAGUE.id,
-    );
-    expect(pickSidebarLeague({ seats: [A, B], rememberedLeagueId: null, teamLeague: null })?.id).toBe(A.id);
-  });
-
-  it('keeps a seat that is not set up', () => {
-    expect(pickSidebarLeague({ seats: [A, UNSET], rememberedLeagueId: UNSET.id, teamLeague: null })?.id).toBe(
-      UNSET.id,
-    );
-    expect(pickSidebarLeague({ seats: [UNSET], rememberedLeagueId: null, teamLeague: null })?.id).toBe(UNSET.id);
-  });
-
-  it('team-only member gets the team league', () => {
-    expect(pickSidebarLeague({ seats: [], rememberedLeagueId: A.id, teamLeague: TEAM_LEAGUE })?.id).toBe(
-      TEAM_LEAGUE.id,
-    );
-    expect(pickSidebarLeague({ seats: [], rememberedLeagueId: null, teamLeague: null })).toBeNull();
   });
 });
 

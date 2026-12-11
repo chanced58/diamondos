@@ -1,23 +1,56 @@
 import type { JSX } from 'react';
 import { redirect } from 'next/navigation';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { getTeamsForUser, getLeagueSeatsForUser, getOrganizationsForUser } from '@baseball/database';
+import {
+  getTeamsForUser,
+  getLeagueSeatsForUser,
+  getLeaguesForOrganization,
+  getOrganizationsForUser,
+} from '@baseball/database';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ReactNode } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 import { resolveActiveTeam, type ActiveTeam } from '@/lib/active-team';
 import { sidebarRoleLabel } from '@/lib/active-team-choice';
 import { getActiveLeague } from '@/lib/active-league';
-import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from '@/lib/league-admin/active-league-cookie';
-import { PATHNAME_HEADER } from '@/lib/request-path';
-import { pickSidebarLeague, shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
+import { LEAGUE_ID_HEADER, PATHNAME_HEADER } from '@/lib/request-path';
+import { shouldRedirectToSetup } from '@/lib/league-admin/resolve-admin-league';
+import { ACTIVE_WORKSPACE_COOKIE, parseWorkspaceCookie } from '@/lib/workspace/workspace-cookie';
+import {
+  contextKindForPath,
+  isAdminOnlyLeaguePath,
+  organizationSlugForPath,
+} from '@/lib/workspace/workspace-paths';
+import {
+  buildWorkspaceOptions,
+  resolveWorkspace,
+  workspaceCount,
+  type WorkspaceOrganization,
+  type WorkspaceTeam,
+} from '@/lib/workspace/resolve-workspace';
+import { buildSidebarMenu } from '@/lib/workspace/sidebar-menu';
 import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
 import { listEditableChildProfiles, type EditableChildProfile } from '@/lib/player-profile-access';
+
+function toWorkspaceTeam(team: ActiveTeam): WorkspaceTeam {
+  return { id: team.id, name: team.name, subtitle: team.organization ?? null, logoUrl: team.logo_url ?? null };
+}
+
+/** Whether the league schedules its own games; false (logged) when the read fails. */
+async function readSchedulesGames(db: SupabaseClient, leagueId: string, userId: string): Promise<boolean> {
+  const { data, error } = await db.from('leagues').select('schedules_games').eq('id', leagueId).maybeSingle();
+  if (error) {
+    console.error(`[app-layout] schedules_games lookup failed user=${userId} league=${leagueId}:`, error.message);
+    return false;
+  }
+  return data?.schedules_games === true;
+}
 
 export default async function AppLayout({ children }: { children: ReactNode }): Promise<JSX.Element> {
   const supabase = createServerClient();
@@ -107,10 +140,11 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   // Redirect to setup wizard if a sole league hasn't completed setup — not
   // from the wizard itself (the middleware forwards the path), or it loops.
   // Note: redirect() must be OUTSIDE try/catch — it throws a NEXT_REDIRECT error.
+  const currentPath = headers().get(PATHNAME_HEADER);
   const setupRedirect = shouldRedirectToSetup({
     hasActiveTeam: !!activeTeam,
     seats: staffSeats,
-    currentPath: headers().get(PATHNAME_HEADER),
+    currentPath,
   });
   if (setupRedirect) {
     redirect(setupRedirect);
@@ -125,47 +159,73 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   activeTeam = resolvedTeam?.team ?? activeTeam;
   const activeTeamRole = resolvedTeam ? resolvedTeam.role : null;
 
-  // The sidebar's league — one choice that the links, plan, access and the
-  // switcher all follow: the remembered seat (the switcher's cookie), else the
-  // active team's league, else the first seat. A seat not set up yet stays
-  // picked; League Admin sends it to the wizard.
-  const teamLeague = activeTeam ? await getActiveLeague(activeTeam.id) : null;
-  const league = pickSidebarLeague({
-    seats: staffSeats,
-    rememberedLeagueId: readActiveLeagueId(),
-    teamLeague,
-  });
-
-  // The shown league's plan, the leagues the user can switch between, and
-  // their organizations. Each read is non-fatal.
-  const teamFeatures = activeTeam ? [...(await getTeamFeatures(activeTeam.id))] : undefined;
-  const leagueFeatures = league && db ? [...(await loadLeagueFeatures(db, league.id))] : undefined;
-  const leagueOptions = staffSeats.map((seat) => ({
-    id: seat.id,
-    name: seat.name,
-    organizationName: seat.organization_name,
-  }));
-  let organizations: Array<{ name: string; slug: string }> = [];
+  // The organizations the user admins. Non-fatal: a failed read leaves them out.
+  let organizations: WorkspaceOrganization[] = [];
   if (!isPlatformAdmin && db) {
     try {
       organizations = (await getOrganizationsForUser(db, user.id)).map((org) => ({
+        id: org.id,
         name: org.name,
         slug: org.slug,
+        logoUrl: org.logo_url,
+        autoCreated: org.auto_created,
       }));
     } catch (err) {
       console.error(`[app-layout] organizations lookup failed user=${user.id}:`, err);
     }
   }
 
-  // Check if user is a league admin (for sidebar nav)
-  const leagueAccess = league ? await getLeagueAccess(league.id, user.id) : null;
+  // The workspace the sidebar shows: the page's own team, league or
+  // organization, else the remembered one (see resolveWorkspace). A healed or
+  // entered team is not among `teams`, so it is added to the choices.
+  const teamLeague = activeTeam ? await getActiveLeague(activeTeam.id) : null;
+  const memberTeams = (teams ?? []).flatMap((membership) =>
+    membership.teams ? [toWorkspaceTeam(membership.teams)] : [],
+  );
+  const activeWorkspaceTeam = activeTeam ? toWorkspaceTeam(activeTeam) : null;
+  const workspaceTeams =
+    activeWorkspaceTeam && !memberTeams.some((team) => team.id === activeWorkspaceTeam.id)
+      ? [...memberTeams, activeWorkspaceTeam]
+      : memberTeams;
+  const workspace = resolveWorkspace({
+    pathKind: currentPath ? contextKindForPath(currentPath, { isPlatformAdmin }) : null,
+    pathOrganizationSlug: currentPath ? organizationSlugForPath(currentPath) : null,
+    requestedLeagueId: headers().get(LEAGUE_ID_HEADER),
+    adminOnlyLeaguePage: currentPath ? isAdminOnlyLeaguePath(currentPath) : false,
+    remembered: parseWorkspaceCookie(cookies().get(ACTIVE_WORKSPACE_COOKIE)?.value),
+    rememberedLeagueId: readActiveLeagueId(),
+    activeTeam: activeWorkspaceTeam,
+    activeTeamLeagueId: teamLeague?.id ?? null,
+    seats: staffSeats,
+    organizations,
+  });
+  const workspaceOptions = buildWorkspaceOptions(workspaceTeams, staffSeats, organizations);
+  const shownSeat = workspace?.kind === 'league' ? workspace.league : null;
 
+  // The plan of the league the menu is about: the shown league in a league
+  // workspace, else the team's league. Admin items follow the seat's role.
+  const menuLeagueId = shownSeat?.id ?? teamLeague?.id ?? null;
+  const teamFeatures = activeTeam ? [...(await getTeamFeatures(activeTeam.id))] : undefined;
+  const leagueFeatures = menuLeagueId && db ? [...(await loadLeagueFeatures(db, menuLeagueId))] : undefined;
   const leagueSchedulesGames =
-    leagueAccess?.isLeagueAdmin && league && db
-      ? (
-          await db.from('leagues').select('schedules_games').eq('id', league.id).maybeSingle()
-        ).data?.schedules_games === true
-      : false;
+    shownSeat?.role === 'league_admin' && db ? await readSchedulesGames(db, shownSeat.id, user.id) : false;
+
+  // The organization menu lists the organization's leagues. Non-fatal.
+  let organizationLeagues: Array<{ id: string; name: string }> = [];
+  if (workspace?.kind === 'organization' && db) {
+    const organizationId = workspace.organization.id;
+    try {
+      organizationLeagues = (await getLeaguesForOrganization(db, organizationId)).map((league) => ({
+        id: league.id,
+        name: league.name,
+      }));
+    } catch (err) {
+      console.error(
+        `[app-layout] organization leagues lookup failed user=${user.id} org=${organizationId}:`,
+        err,
+      );
+    }
+  }
 
   // Training entry-point gating + Certified badge state
   const [showTraining, trainingProgress] = await Promise.all([
@@ -201,34 +261,46 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     teamRole: activeTeamRole,
     isPlatformAdmin,
     isOrganizationAdmin: organizations.length > 0,
-    leagueRole: staffSeats.find((seat) => seat.id === league?.id)?.role ?? staffSeats[0]?.role ?? null,
+    leagueRole:
+      (shownSeat ?? staffSeats.find((seat) => seat.id === teamLeague?.id))?.role ?? staffSeats[0]?.role ?? null,
   });
+
+  const menu = buildSidebarMenu({
+    workspace,
+    hasTeam: !!activeTeam,
+    teamId: activeTeam?.id ?? null,
+    teamLeague: teamLeague ? { id: teamLeague.id, name: teamLeague.name, slug: teamLeague.slug } : null,
+    teamFeatures,
+    leagueFeatures,
+    leagueSchedulesGames,
+    organizationLeagues,
+    heldLeagueIds: staffSeats.map((seat) => seat.id),
+    isPlatformAdmin,
+    showTraining,
+    isCertified: trainingProgress.isCertified,
+    hasPlayerProfile: showMyProfile,
+    childProfiles,
+    singleWorkspace: workspaceCount(workspaceOptions) < 2,
+  });
+  const automaticOrganizations = organizations
+    .filter((org) => org.autoCreated)
+    .map((org) => ({ id: org.id, slug: org.slug }));
 
   return (
     <div className="app">
       <Sidebar
         teamName={activeTeam?.name}
-        teamOrg={activeTeam?.organization ?? undefined}
         teamId={activeTeam?.id}
-        logoUrl={activeTeam?.logo_url ?? undefined}
         primaryColor={activeTeam?.primary_color ?? undefined}
         secondaryColor={activeTeam?.secondary_color ?? undefined}
         isPlatformAdmin={isPlatformAdmin}
-        leagueId={league?.id}
-        leagueName={league?.name}
-        leagueSlug={league?.slug ?? undefined}
-        teamFeatures={teamFeatures}
-        leagueFeatures={leagueFeatures}
-        leagueOptions={leagueOptions}
-        organizations={organizations}
-        hasPlayerProfile={showMyProfile}
-        childProfiles={childProfiles}
-        isLeagueAdmin={leagueAccess?.isLeagueAdmin ?? false}
-        leagueSchedulesGames={leagueSchedulesGames}
+        workspace={workspace}
+        workspaceOptions={workspaceOptions}
+        menu={menu}
+        automaticOrganizations={automaticOrganizations}
         userName={userName}
         userRole={userRole}
         userInitials={userInitials}
-        showTraining={showTraining}
         isCertified={trainingProgress.isCertified}
       />
       <main className="main">
