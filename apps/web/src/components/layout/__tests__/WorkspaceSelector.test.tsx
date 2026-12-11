@@ -90,6 +90,18 @@ describe('WorkspaceSelector markup', () => {
     expect(markup).toContain('lions.png');
   });
 
+  it("should keep today's Coach dashboard sub-line for a sole team with no subtitle", () => {
+    const markup = renderToStaticMarkup(
+      <WorkspaceSelector
+        workspace={{ kind: 'team', team: tigers }}
+        options={{ teams: [tigers], organizations: [], leagueGroups: [] }}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />,
+    );
+    expect(markup).toMatch(/class="sb-team-sub">Coach dashboard</);
+  });
+
   it('should render the fallback name with no workspace', () => {
     const markup = renderToStaticMarkup(
       <WorkspaceSelector
@@ -241,6 +253,18 @@ describe('WorkspaceSelector behavior', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Lions/ }));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it('should keep the error off the collapsed rail, in the button title and for screen readers only', async () => {
+    mockSwitch.mockResolvedValue({ ok: false });
+    renderSelector({ collapsed: true });
+    const button = screen.getByRole('button');
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Tigers/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Could not switch to that workspace.');
+    expect(alert.className).toBe('sr-only');
+    expect(button.getAttribute('title')).toBe('Could not switch to that workspace.');
   });
 
   it('should show only the logo button when collapsed', () => {

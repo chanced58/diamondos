@@ -48,13 +48,14 @@ interface MenuSection {
 
 const NO_WORKSPACE_SUB = 'Coach dashboard';
 
-function displayFor(workspace: Workspace | null, fallbackName: string): Display {
+/** `hasChoice` false: a sole team keeps today's brand block, sub-line included. */
+function displayFor(workspace: Workspace | null, fallbackName: string, hasChoice: boolean): Display {
   if (!workspace) return { name: fallbackName, sub: NO_WORKSPACE_SUB, logoUrl: null, logoAlt: '' };
   switch (workspace.kind) {
     case 'team':
       return {
         name: workspace.team.name,
-        sub: workspace.team.subtitle || 'Team',
+        sub: workspace.team.subtitle || (hasChoice ? 'Team' : NO_WORKSPACE_SUB),
         logoUrl: workspace.team.logoUrl,
         logoAlt: 'Team logo',
       };
@@ -159,7 +160,6 @@ export function WorkspaceSelector({
   collapsed,
   fallbackName,
 }: WorkspaceSelectorProps): JSX.Element {
-  const display = displayFor(workspace, fallbackName);
   const { switchTo, pending, error } = useWorkspaceSwitch();
   const [open, setOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -170,6 +170,7 @@ export function WorkspaceSelector({
   const menuId = useId();
   const currentKey = workspace ? workspaceKey(workspace) : null;
   const hasChoice = workspaceCount(options) >= 2;
+  const display = displayFor(workspace, fallbackName, hasChoice);
 
   const close = useCallback((returnFocus: boolean): void => {
     setOpen(false);
@@ -291,7 +292,7 @@ export function WorkspaceSelector({
         aria-controls={open ? menuId : undefined}
         aria-busy={pending || undefined}
         aria-label={collapsed ? `Switch workspace (current: ${display.name})` : undefined}
-        title={collapsed ? display.name : undefined}
+        title={collapsed ? (error ?? display.name) : undefined}
         onClick={() => (open ? close(false) : openMenu(0))}
         onKeyDown={onButtonKeyDown}
         className="flex w-full min-w-0 items-center gap-[10px] rounded-[10px] border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
@@ -307,8 +308,9 @@ export function WorkspaceSelector({
           </>
         )}
       </button>
+      {/* The collapsed 64px rail has no room for it: the button's title carries it there. */}
       {error && (
-        <p role="alert" className="mt-1 text-xs text-red-300">
+        <p role="alert" className={collapsed ? 'sr-only' : 'mt-1 text-xs text-red-300'}>
           {error}
         </p>
       )}
