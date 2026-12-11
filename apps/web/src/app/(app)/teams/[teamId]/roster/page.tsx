@@ -24,6 +24,8 @@ import { RosterRowActions } from './RosterRowActions';
 import { StaffSection } from './StaffSection';
 import { ParentSection } from './ParentSection';
 import { DisabledPlayersSection } from './DisabledPlayersSection';
+import { MinimalRoster } from './MinimalRoster';
+import { loadMinimalRoster } from '@/lib/roster/minimal-roster';
 import { RELEVANT_EVENT_TYPES } from '../../../compliance/constants';
 import { buildLineupsByGameId } from '@/lib/stats/lineups';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
@@ -195,6 +197,17 @@ export default async function RosterPage({ params }: { params: { teamId: string 
   // Self-heal: promote pending invitations AND fix accepted invitations
   // that are missing their team_members rows
   for (const id of await healPendingInvitations(db, params.teamId, healableInvites ?? [])) promotedIds.add(id);
+
+  // Players, parents and other members who don't see every player get the
+  // minimal roster: teammates and coach names, with no contact details read.
+  if (!seesEveryPlayer(rosterAccess)) {
+    const [roster, { data: activeSeason }] = await Promise.all([
+      loadMinimalRoster(db, params.teamId, user.id),
+      db.from('seasons').select('name').eq('team_id', params.teamId).eq('is_active', true).maybeSingle(),
+    ]);
+    const seasonName = (activeSeason?.name as string | undefined) ?? null;
+    return <MinimalRoster teamId={params.teamId} seasonName={seasonName} roster={roster} />;
+  }
 
   // Now fetch the rest of the data (team_members will include newly healed members)
   const [playersResult, disabledPlayersResult, seasonResult, membershipResult, staffMembersResult, parentMembersResult] = await Promise.all([
