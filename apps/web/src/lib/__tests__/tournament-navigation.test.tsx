@@ -14,6 +14,7 @@ it('shows tournament navigation to every team member', () => {
     workspace,
     hasTeam: true,
     coachesAnyTeam: true,
+    coachesActiveTeam: true,
     teamId: 'team-1',
     teamLeague: null,
     teamFeatures: [],

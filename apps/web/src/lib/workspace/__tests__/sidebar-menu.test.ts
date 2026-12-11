@@ -23,6 +23,7 @@ function input(over: Partial<Input> = {}): Input {
     workspace: teamWs,
     hasTeam: true,
     coachesAnyTeam: true,
+    coachesActiveTeam: true,
     teamId: 't1',
     teamLeague: null,
     teamFeatures: [],
@@ -50,19 +51,32 @@ describe('buildSidebarMenu', () => {
   it("should give a team workspace today's team items and no league admin items", () => {
     const { context } = buildSidebarMenu(input());
     expect(hrefs(context)).toEqual([
-      '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/admin', '/admin',
+      '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/roster', '/teams/t1/admin',
     ]);
     expect(hrefs(context).some((h) => h.includes('/league/admin'))).toBe(false);
   });
 
   it('should leave Admin out for a member who coaches no team', () => {
-    expect(hrefs(buildSidebarMenu(input({ coachesAnyTeam: false })).context)).not.toContain('/admin');
-    const single = buildSidebarMenu(input({ coachesAnyTeam: false, singleWorkspace: true }));
-    expect(hrefs(single.context)).not.toContain('/admin');
+    const noCoach = { coachesAnyTeam: false, coachesActiveTeam: false };
+    expect(labels(buildSidebarMenu(input(noCoach)).context)).not.toContain('Admin');
+    const single = buildSidebarMenu(input({ ...noCoach, singleWorkspace: true }));
+    expect(labels(single.context)).not.toContain('Admin');
   });
 
-  it('should show Admin to a coach of any team, even with a team they play on active', () => {
-    expect(hrefs(buildSidebarMenu(input({ coachesAnyTeam: true })).context)).toContain('/admin');
+  it('should send Roster to the team roster, not Team Admin', () => {
+    const roster = buildSidebarMenu(input()).context.find((i) => i.type === 'link' && i.label === 'Roster');
+    expect(roster).toMatchObject({ href: '/teams/t1/roster' });
+  });
+
+  it("should send Admin to the active team's Team Admin page for a coach of that team", () => {
+    const admin = buildSidebarMenu(input()).context.find((i) => i.type === 'link' && i.label === 'Admin');
+    expect(admin).toMatchObject({ href: '/teams/t1/admin' });
+  });
+
+  it('should show Admin as the team list to a coach of another team, with a team they play on active', () => {
+    const { context } = buildSidebarMenu(input({ coachesAnyTeam: true, coachesActiveTeam: false }));
+    expect(hrefs(context)).toContain('/admin');
+    expect(hrefs(context)).not.toContain('/teams/t1/admin');
   });
 
   it('should show Admin to a user with no team, who creates one there', () => {
@@ -301,12 +315,12 @@ describe('buildSidebarMenu', () => {
         '/training',
         '/messages',
         '/tournaments',
-        '/teams/t1/admin',
+        '/teams/t1/roster',
         '/league',
         '/l/msbl',
         '/players/me',
         '/players/profile/u9',
-        '/admin',
+        '/teams/t1/admin',
         '/settings/appearance',
       ]);
       expect(menu.always).toEqual([]);
@@ -315,7 +329,7 @@ describe('buildSidebarMenu', () => {
     it("should keep today's divider before Platform Admin for a platform admin", () => {
       const menu = buildSidebarMenu(input({ singleWorkspace: true, isPlatformAdmin: true }));
       expect(kinds(menu.context)).toEqual([
-        '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/admin',
+        '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/roster',
         'divider', '/admin', '/settings/appearance',
       ]);
       expect(menu.always).toEqual([]);
