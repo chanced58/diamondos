@@ -49,12 +49,29 @@ describe('saveLead', () => {
     expect(calls.filter((c) => c.op === 'update')).toHaveLength(0);
   });
 
-  it('should update a repeat contact-page lead and notify again', async () => {
-    const { db, calls } = fakeDb({ 'leads.insert': { error: { code: '23505', message: 'duplicate' } } });
-    expect(await saveLead(db, input({ plan: 'starter' }))).toEqual({ ok: true, data: { duplicate: true, notify: true } });
-    const update = calls.find((c) => c.op === 'update');
-    expect(update).toMatchObject({ filters: { email: 'pat@example.com' }, payload: { plan_interest: 'starter' } });
-    expect((update?.payload as { updated_at: string }).updated_at).toEqual(expect.any(String));
+  it('should store a repeat contact-page submission as a follow-up, leaving the lead details alone', async () => {
+    const { db, calls } = fakeDb({
+      'leads.insert': { error: { code: '23505', message: 'duplicate' } },
+      'leads.select': { data: { id: 'lead-1' } },
+    });
+    expect(await saveLead(db, input({ plan: 'starter', message: 'More teams now' }))).toEqual({ ok: true, data: { duplicate: true, notify: true } });
+    expect(calls.find((c) => c.table === 'lead_inquiries')).toMatchObject({
+      op: 'insert',
+      payload: { lead_id: 'lead-1', contact_name: 'Pat Coach', organization: 'Central HS', plan_interest: 'starter', message: 'More teams now' },
+    });
+    const update = calls.find((c) => c.table === 'leads' && c.op === 'update');
+    expect(update).toMatchObject({ filters: { id: 'lead-1' } });
+    expect(Object.keys(update?.payload as object)).toEqual(['updated_at']);
+  });
+
+  it('should report a failed follow-up write without touching the lead', async () => {
+    const { db, calls } = fakeDb({
+      'leads.insert': { error: { code: '23505', message: 'duplicate' } },
+      'leads.select': { data: { id: 'lead-1' } },
+      'lead_inquiries.insert': { error: { message: 'boom' } },
+    });
+    expect(await saveLead(db, input({ plan: 'pro' }))).toMatchObject({ ok: false });
+    expect(calls.some((c) => c.table === 'leads' && c.op === 'update')).toBe(false);
   });
 
   it('should report a failed write', async () => {

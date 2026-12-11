@@ -13,9 +13,12 @@ export type SaveLeadResult = { ok: true; data: SavedLead } | { ok: false; error:
 const UNIQUE_VIOLATION = '23505';
 
 /**
- * Stores a lead. A first submission inserts it; a repeat from the same email
- * is a duplicate, and when it comes from /contact (it names a plan or leaves a
- * message) it updates the lead and is worth telling sales about again.
+ * Stores a lead. A first submission inserts it. A repeat from the same email
+ * is a duplicate: the email isn't verified, so it never changes the lead's
+ * saved details. From the home form it is dropped; from /contact (it names a
+ * plan or leaves a message) it is stored as a follow-up in `lead_inquiries`,
+ * moves the lead's `updated_at` (its latest activity) and is worth telling
+ * sales about again.
  */
 export async function saveLead(db: SupabaseClient, input: LeadInput): Promise<SaveLeadResult> {
   const fields = {
@@ -33,11 +36,16 @@ export async function saveLead(db: SupabaseClient, input: LeadInput): Promise<Sa
   const fromContactPage = Boolean(input.plan || input.message);
   if (!fromContactPage) return { ok: true, data: { duplicate: true, notify: false } };
 
-  const { error: updateError } = await db
-    .from('leads')
-    .update({ ...fields, updated_at: new Date().toISOString() })
-    .eq('email', input.email);
-  if (updateError) return { ok: false, error: updateError };
+  const { data: lead, error: leadError } = await db.from('leads').select('id').eq('email', input.email).maybeSingle();
+  if (leadError) return { ok: false, error: leadError };
+  if (!lead) return { ok: false, error: new Error(`lead for a duplicate email was not found`) };
+  const leadId = (lead as { id: string }).id;
+
+  const { error: inquiryError } = await db.from('lead_inquiries').insert({ lead_id: leadId, ...fields });
+  if (inquiryError) return { ok: false, error: inquiryError };
+
+  const { error: touchError } = await db.from('leads').update({ updated_at: new Date().toISOString() }).eq('id', leadId);
+  if (touchError) return { ok: false, error: touchError };
   return { ok: true, data: { duplicate: true, notify: true } };
 }
 

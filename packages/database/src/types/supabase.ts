@@ -1595,6 +1595,47 @@ export type Database = {
         }
         Relationships: []
       }
+      lead_inquiries: {
+        Row: {
+          contact_name: string | null
+          created_at: string
+          id: string
+          lead_id: string
+          message: string | null
+          organization: string | null
+          plan_interest: string | null
+          state: string | null
+        }
+        Insert: {
+          contact_name?: string | null
+          created_at?: string
+          id?: string
+          lead_id: string
+          message?: string | null
+          organization?: string | null
+          plan_interest?: string | null
+          state?: string | null
+        }
+        Update: {
+          contact_name?: string | null
+          created_at?: string
+          id?: string
+          lead_id?: string
+          message?: string | null
+          organization?: string | null
+          plan_interest?: string | null
+          state?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_inquiries_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       leads: {
         Row: {
           coaching_staff: string | null

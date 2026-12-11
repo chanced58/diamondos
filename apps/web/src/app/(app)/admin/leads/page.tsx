@@ -5,13 +5,22 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { LEAD_PLAN_INTERESTS, LEAD_PLAN_LABELS, parseLeadPlan } from '@/lib/leads/lead-input';
-import { LEADS_PAGE_SIZE, listLeads } from '@/lib/services/leads/list-leads';
+import { LEADS_PAGE_SIZE, listLeads, type LeadFollowUp, type LeadRow } from '@/lib/services/leads/list-leads';
 
 export const metadata: Metadata = { title: 'Leads — Platform Admin' };
 export const dynamic = 'force-dynamic';
 
 function formatDate(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
+}
+
+/** Names the sender of a follow-up when it doesn't match the lead (the email isn't verified). */
+function followUpSender(lead: LeadRow, followUp: LeadFollowUp): string {
+  const differs =
+    (followUp.name && followUp.name !== lead.name) ||
+    (followUp.organization && followUp.organization !== lead.organization);
+  if (!differs) return '';
+  return ` · from ${followUp.name ?? '—'}${followUp.organization ? `, ${followUp.organization}` : ''}`;
 }
 
 export default async function LeadsPage({ searchParams }: { searchParams: { plan?: string | string[] } }): Promise<JSX.Element> {
@@ -28,7 +37,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: { plan
     <div className="p-8 max-w-6xl">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">Leads</h1>
       <p className="text-gray-500 mb-6">
-        People who asked about DiamondOS on the home page or the contact page, most recent first (up to {LEADS_PAGE_SIZE}).
+        People who asked about DiamondOS on the home page or the contact page, most recent activity first (up to {LEADS_PAGE_SIZE}). A repeat contact-page submission shows as a follow-up and never changes the lead's details.
       </p>
 
       <div className="flex flex-wrap gap-2 mb-6 text-sm">
@@ -74,7 +83,28 @@ export default async function LeadsPage({ searchParams }: { searchParams: { plan
                     {lead.state && <span className="text-gray-400"> · {lead.state}</span>}
                   </td>
                   <td className="px-4 py-3 text-gray-700">{lead.planInterest ? LEAD_PLAN_LABELS[lead.planInterest] : '—'}</td>
-                  <td className="px-4 py-3 text-gray-700 whitespace-pre-wrap max-w-md">{lead.message ?? ''}</td>
+                  <td className="px-4 py-3 text-gray-700 max-w-md">
+                    <div className="whitespace-pre-wrap">{lead.message ?? ''}</div>
+                    {lead.followUps.length > 0 && (
+                      <ul className="mt-3 space-y-2 border-l-2 border-gray-200 pl-3">
+                        {lead.followUps.map((followUp) => (
+                          <li key={followUp.id}>
+                            <div className="text-xs text-gray-500">
+                              Follow-up {formatDate(followUp.createdAt)}
+                              {followUp.planInterest && ` · ${LEAD_PLAN_LABELS[followUp.planInterest]}`}
+                              {followUpSender(lead, followUp)}
+                            </div>
+                            {followUp.message && <div className="whitespace-pre-wrap">{followUp.message}</div>}
+                          </li>
+                        ))}
+                        {lead.followUpCount > lead.followUps.length && (
+                          <li className="text-xs text-gray-400">
+                            and {lead.followUpCount - lead.followUps.length} earlier
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                     {formatDate(lead.updatedAt)}
                     {lead.updatedAt.slice(0, 10) !== lead.createdAt.slice(0, 10) && (
