@@ -1,5 +1,11 @@
 import { Feature } from '@baseball/shared';
-import { canActForPlayerLogin, developmentPlanRefusal, loadDevelopmentAccess, personalGoalsPlanRefusal } from '../authorize';
+import {
+  canActForPlayerLogin,
+  developmentPlanRefusal,
+  loadDevelopmentAccess,
+  loginsWithPersonalGoals,
+  personalGoalsPlanRefusal,
+} from '../authorize';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
 const mockGetPlayerAccess = jest.fn();
@@ -274,15 +280,15 @@ describe('personalGoalsPlanRefusal', () => {
   const refusal = { ok: false, code: 'forbidden', error: "Goals & notes aren't on any of this player's team plans." };
   const login = (memberships: Array<{ team_id: string }>) =>
     fakeDb({
-      'players.select': { data: [{ id: PLAYER }] },
-      'player_team_memberships.select': { data: memberships },
+      'players.select': { data: [{ id: PLAYER, user_id: PLAYER_LOGIN }] },
+      'player_team_memberships.select': { data: memberships.map((m) => ({ player_id: PLAYER, ...m })) },
     });
 
   it('passes when one of the login’s active teams has goals and notes', async () => {
     teamsWithDevelopment(OTHER_TEAM);
     const { db, calls } = login([{ team_id: TEAM }, { team_id: OTHER_TEAM }]);
     expect(await personalGoalsPlanRefusal(db, PLAYER_LOGIN)).toBeNull();
-    expect(calls.find((c) => c.table === 'players')?.filters).toEqual({ user_id: PLAYER_LOGIN, is_active: true });
+    expect(calls.find((c) => c.table === 'players')?.filters).toEqual({ user_id: [PLAYER_LOGIN], is_active: true });
     expect(calls.find((c) => c.table === 'player_team_memberships')?.filters).toEqual({ player_id: [PLAYER], is_active: true });
     expect(mockLoadFeatures).toHaveBeenCalledWith(db, 'team', [TEAM, OTHER_TEAM]);
   });
@@ -298,5 +304,40 @@ describe('personalGoalsPlanRefusal', () => {
     const { db } = login([]);
     expect(await personalGoalsPlanRefusal(db, PLAYER_LOGIN)).toEqual(refusal);
     expect(mockLoadFeatures).not.toHaveBeenCalled();
+  });
+});
+
+describe('loginsWithPersonalGoals', () => {
+  const OTHER_TEAM = '66666666-6666-4666-8666-666666666666';
+  const OTHER_LOGIN = '77777777-7777-4777-8777-777777777777';
+  const OTHER_PLAYER = '88888888-8888-4888-8888-888888888888';
+
+  it('keeps only the logins with goals and notes on one of their own teams, in one batch of reads', async () => {
+    teamsWithDevelopment(OTHER_TEAM);
+    const { db, calls } = fakeDb({
+      'players.select': {
+        data: [
+          { id: PLAYER, user_id: PLAYER_LOGIN },
+          { id: OTHER_PLAYER, user_id: OTHER_LOGIN },
+        ],
+      },
+      'player_team_memberships.select': {
+        data: [
+          { player_id: PLAYER, team_id: TEAM },
+          { player_id: PLAYER, team_id: OTHER_TEAM },
+          { player_id: OTHER_PLAYER, team_id: TEAM },
+        ],
+      },
+    });
+    expect(await loginsWithPersonalGoals(db, [PLAYER_LOGIN, OTHER_LOGIN, PLAYER_LOGIN])).toEqual(new Set([PLAYER_LOGIN]));
+    expect(calls.filter((c) => c.table === 'players')).toHaveLength(1);
+    expect(calls.find((c) => c.table === 'players')?.filters).toEqual({ user_id: [PLAYER_LOGIN, OTHER_LOGIN], is_active: true });
+    expect(mockLoadFeatures).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing for no logins', async () => {
+    const { db, calls } = fakeDb({});
+    expect(await loginsWithPersonalGoals(db, [])).toEqual(new Set());
+    expect(calls).toHaveLength(0);
   });
 });

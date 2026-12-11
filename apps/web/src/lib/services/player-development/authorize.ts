@@ -231,20 +231,53 @@ export function developmentPlanRefusal(db: SupabaseClient, teamId: string): Prom
 
 export const PERSONAL_GOALS_PLAN_MESSAGE = "Goals & notes aren't on any of this player's team plans.";
 
-/** Teams where an active player record of the login has an active roster membership (the personal goals page's teams). */
-async function loadLoginTeamIds(db: SupabaseClient, playerUserId: string): Promise<string[]> {
-  const { data: players, error } = await db.from('players').select('id').eq('user_id', playerUserId).eq('is_active', true);
+/**
+ * Each login's teams: those where an active player record of the login has an active roster membership (the
+ * personal goals page's teams). Logins on no active roster are left out.
+ */
+async function loadLoginTeamIds(db: SupabaseClient, playerUserIds: string[]): Promise<Map<string, string[]>> {
+  const { data: players, error } = await db
+    .from('players')
+    .select('id, user_id')
+    .in('user_id', playerUserIds)
+    .eq('is_active', true);
   if (error) fail('player rows lookup', error);
-  const playerIds = ((players ?? []) as Array<{ id: string }>).map((player) => player.id);
-  if (playerIds.length === 0) return [];
+  const loginByPlayer = new Map(((players ?? []) as Array<{ id: string; user_id: string }>).map((player) => [player.id, player.user_id]));
+  if (loginByPlayer.size === 0) return new Map();
 
   const { data: memberships, error: membershipError } = await db
     .from('player_team_memberships')
-    .select('team_id')
-    .in('player_id', playerIds)
+    .select('player_id, team_id')
+    .in('player_id', [...loginByPlayer.keys()])
     .eq('is_active', true);
   if (membershipError) fail('membership lookup', membershipError);
-  return [...new Set(((memberships ?? []) as Array<{ team_id: string }>).map((m) => m.team_id))];
+  const teamsByLogin = new Map<string, Set<string>>();
+  for (const membership of (memberships ?? []) as Array<{ player_id: string; team_id: string }>) {
+    const login = loginByPlayer.get(membership.player_id);
+    if (!login) continue;
+    teamsByLogin.set(login, (teamsByLogin.get(login) ?? new Set()).add(membership.team_id));
+  }
+  return new Map([...teamsByLogin].map(([login, teams]) => [login, [...teams]]));
+}
+
+/**
+ * The logins among `playerUserIds` whose personal goals are on a plan: goals and notes (`player_development`)
+ * on the plan of at least one of the login's active teams. The one definition behind `personalGoalsPlanRefusal`
+ * and the app's personal-goals entries. Says nothing about who may act for a login (`canActForPlayerLogin`).
+ */
+export async function loginsWithPersonalGoals(db: SupabaseClient, playerUserIds: string[]): Promise<Set<string>> {
+  const logins = [...new Set(playerUserIds)];
+  if (logins.length === 0) return new Set();
+  const teamsByLogin = await loadLoginTeamIds(db, logins);
+  const teamIds = [...new Set([...teamsByLogin.values()].flat())];
+  if (teamIds.length === 0) return new Set();
+
+  const features = await loadFeatures(db, 'team', teamIds);
+  return new Set(
+    [...teamsByLogin]
+      .filter(([, teams]) => teams.some((teamId) => features.get(teamId)?.has(Feature.PLAYER_DEVELOPMENT)))
+      .map(([login]) => login),
+  );
 }
 
 /**
@@ -256,10 +289,6 @@ export async function personalGoalsPlanRefusal(
   db: SupabaseClient,
   playerUserId: string,
 ): Promise<ServiceResult<never> | null> {
-  const teamIds = await loadLoginTeamIds(db, playerUserId);
-  if (teamIds.length > 0) {
-    const features = await loadFeatures(db, 'team', teamIds);
-    if (teamIds.some((teamId) => features.get(teamId)?.has(Feature.PLAYER_DEVELOPMENT))) return null;
-  }
+  if ((await loginsWithPersonalGoals(db, [playerUserId])).has(playerUserId)) return null;
   return serviceError('forbidden', PERSONAL_GOALS_PLAN_MESSAGE);
 }

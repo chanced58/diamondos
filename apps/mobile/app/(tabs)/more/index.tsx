@@ -31,7 +31,8 @@ export default function MoreScreen() {
   const hasWeb = webUrl('/') !== null;
   const { themePreference } = useThemePreference();
   // Hidden while loading or on error: a coach with no player of their own has no goals to open.
-  const offersGoals = (useDevelopmentPlayers().data?.length ?? 0) > 0;
+  const developmentEntries = useDevelopmentPlayers().data;
+  const offersGoals = (developmentEntries?.players.length ?? 0) + (developmentEntries?.personalGoalsOnly.length ?? 0) > 0;
 
   return (
     <ScrollView className="flex-1 bg-gray-50" contentContainerStyle={{ padding: 16, paddingTop: 0 }}>

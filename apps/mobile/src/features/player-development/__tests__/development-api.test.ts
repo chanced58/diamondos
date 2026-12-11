@@ -15,6 +15,7 @@ import {
   updatePersonalGoal,
   updateSeasonGoal,
 } from '../development-api';
+import { developmentPlayersResponseSchema, personalGoalsListResponseSchema } from '@baseball/shared';
 import type { ApiClient } from '../../../lib/api-client';
 
 jest.mock('../../../lib/supabase', () => ({ getSupabaseClient: jest.fn() }));
@@ -47,11 +48,40 @@ describe('development-api reads', () => {
   });
 
   it('should read personal goals and the players a login can open', async () => {
-    client.get.mockResolvedValueOnce({}).mockResolvedValueOnce({ players: [] });
+    client.get.mockResolvedValueOnce({}).mockResolvedValueOnce({ players: [], personalGoalsOnly: [] });
     await fetchPersonalGoals('u1', client);
-    expect(await fetchDevelopmentPlayers(client)).toEqual([]);
+    expect(await fetchDevelopmentPlayers(client)).toEqual({ players: [], personalGoalsOnly: [] });
     expect(client.get.mock.calls[0][0]).toBe('/players/u1/personal-goals');
     expect(client.get.mock.calls[1][0]).toBe('/me/development-players');
+  });
+
+  it('should treat a web deploy without personalGoalsOnly as offering none', async () => {
+    client.get.mockResolvedValueOnce({ players: [] });
+    expect(await fetchDevelopmentPlayers(client)).toEqual({ players: [], personalGoalsOnly: [] });
+  });
+
+  it('should parse the personal goals list the route sends', () => {
+    const body = {
+      goals: [
+        {
+          id: '00000000-0000-4000-8000-000000000001', title: 'Read', details: null, targetDate: null,
+          status: 'active', updatedAt: '2027-03-01T15:00:00.000Z', canEdit: true,
+        },
+      ],
+      teams: [{ teamId: '00000000-0000-4000-8000-000000000002', teamName: 'Varsity', hidden: false }],
+      canHide: true,
+    };
+    expect(personalGoalsListResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it('should let an app that predates personalGoalsOnly still parse the new response', () => {
+    // An older app's schema had only `players`; zod strips the unknown key instead of failing.
+    const olderSchema = developmentPlayersResponseSchema.omit({ personalGoalsOnly: true });
+    const body = {
+      players: [],
+      personalGoalsOnly: [{ userId: '00000000-0000-4000-8000-000000000003', firstName: 'Amy', lastName: 'Kid', relation: 'child' }],
+    };
+    expect(olderSchema.parse(body)).toEqual({ players: [] });
   });
 });
 
