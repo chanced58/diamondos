@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { Feature } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { UsersPageClient } from './UsersPageClient';
 
 export const metadata: Metadata = { title: 'Users & Invitations' };
@@ -165,6 +167,8 @@ export default async function TeamUsersPage({
     });
   }
 
+  const teamFeatures = await getTeamFeatures(params.teamId);
+
   return (
     <div className="p-8 max-w-4xl">
       <div className="flex items-center gap-3 mb-1">
@@ -179,6 +183,7 @@ export default async function TeamUsersPage({
 
       <UsersPageClient
         teamId={params.teamId}
+        canLinkParents={teamFeatures.has(Feature.PARENT_ACCESS)}
         members={members}
         players={players}
         pendingInvitations={pendingInvitations}

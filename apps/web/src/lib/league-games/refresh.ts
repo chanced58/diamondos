@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Feature,
   isFinishedBook,
   selectResultSource,
   type ReconciliationOverride,
@@ -9,6 +10,7 @@ import {
 import { runReconciliationForGame } from '@/lib/dual-scorekeeper/reconcile';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { sendPush } from '@/lib/notifications/send-push';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { reportError } from '@/lib/errors/report-error';
 
 /**
@@ -260,7 +262,10 @@ async function applyResult(
   await writeResult(db, leagueGame.id, [home, away], runs, source.kind === 'manual' ? 'manual' : 'paired');
 }
 
-/** Step 4: tell the coaches and scorekeepers of both teams that the two books disagree. */
+/**
+ * Step 4: tell the coaches and scorekeepers of both teams that the two books
+ * disagree, by push for each team whose plan has push notifications.
+ */
 async function notifyMismatch(db: SupabaseClient, leagueGame: LeagueGameRow): Promise<void> {
   const teamIds = [leagueGame.home_team_id, leagueGame.away_team_id];
   const [teams, members] = await Promise.all([
@@ -286,6 +291,8 @@ async function notifyMismatch(db: SupabaseClient, leagueGame: LeagueGameRow): Pr
   ];
   for (const { teamId, gameId } of sides) {
     if (!gameId) continue;
+    // A team without push notifications on its plan still sees the banners, just no push.
+    if (!(await loadTeamFeatures(db, teamId)).has(Feature.PUSH_NOTIFICATIONS)) continue;
     const userIds = [...new Set(memberRows.filter((row) => row.team_id === teamId).map((row) => row.user_id))];
     await sendPush(db, {
       userIds,

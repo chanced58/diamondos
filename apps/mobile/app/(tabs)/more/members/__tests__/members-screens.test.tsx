@@ -14,7 +14,11 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ addListener: () => () => undefined, dispatch: jest.fn() }),
 }));
 const mockRole = jest.fn();
-jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => mockRole() }));
+const mockUseCan = jest.fn((_capability: string) => true);
+jest.mock('../../../../../src/providers/RoleProvider', () => ({
+  useRole: () => mockRole(),
+  useCan: (capability: string) => mockUseCan(capability),
+}));
 jest.mock('../../../../../src/features/teams/TeamSwitcher', () => ({ TeamSwitcher: () => null }));
 const mockUseMembers = jest.fn();
 const mockApi = {
@@ -81,6 +85,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, isCoach: true, role: 'head_coach' }, loading: false });
   mockUseMembers.mockReturnValue({ data: members });
+  mockUseCan.mockImplementation(() => true);
 });
 
 describe('MembersScreen', () => {
@@ -106,6 +111,14 @@ describe('MembersScreen', () => {
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/more/members/invite-parent');
     fireEvent.press(screen.getByText('sam@example.com'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/more/members/invite-player', params: { playerId: CHILD } });
+  });
+
+  it('should not offer a parent invite when the team’s plan has parent access turned off', () => {
+    mockUseCan.mockImplementation((capability: string) => capability !== 'parent_access');
+    renderWithQuery(<MembersScreen />);
+    fireEvent.press(screen.getByLabelText('Invite someone'));
+    expect(screen.getByText('Invite staff')).toBeTruthy();
+    expect(screen.queryByText('Invite a parent')).toBeNull();
   });
 
   it('should resend or cancel a pending invitation', async () => {
@@ -155,6 +168,18 @@ describe('MemberScreen', () => {
     await waitFor(() => expect(mockApi.link).toHaveBeenCalledWith(TEAM, 'parent', OTHER_CHILD));
     fireEvent.press(screen.getByText('Sam Lee'));
     await waitFor(() => expect(mockApi.unlink).toHaveBeenCalledWith(TEAM, 'parent', CHILD));
+  });
+
+  it('should only unlink children when the team’s plan has parent access turned off', async () => {
+    mockUseCan.mockImplementation((capability: string) => capability !== 'parent_access');
+    mockParams.mockReturnValue({ memberId: 'm-parent' });
+    mockApi.unlink.mockResolvedValue({ ok: true });
+    renderWithQuery(<MemberScreen />);
+
+    expect(screen.queryByText('Bo Diaz')).toBeNull();
+    fireEvent.press(screen.getByText('Sam Lee'));
+    await waitFor(() => expect(mockApi.unlink).toHaveBeenCalledWith(TEAM, 'parent', CHILD));
+    expect(mockApi.link).not.toHaveBeenCalled();
   });
 
   it('should leave a head coach alone, and offer no leadership roles, for an assistant', () => {

@@ -57,6 +57,22 @@ describe('loadChannel', () => {
     expect(read.payload).toHaveProperty('last_read_at');
   });
 
+  it('should hide an announcement channel when the team’s plan lacks announcements', async () => {
+    const announcement = {
+      'channel_members.select': { data: { can_post: true } },
+      'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: 'announcement', name: 'Announcements', description: null, channel_members: [] } },
+      'team_members.select': [role('head_coach'), { data: [] }],
+    };
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
+    const free = fakeDb(announcement);
+    expect(await loadChannel(free.db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'not_found' });
+    expect(free.calls.some((c) => c.op === 'update')).toBe(false);
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(free.db, TEAM);
+
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    expect(await loadChannel(fakeDb(announcement).db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: true });
+  });
+
   it('should hide a channel from someone who is not in it', async () => {
     const { db } = fakeDb({ 'channel_members.select': { data: null } });
     expect(await loadChannel(db, 'stranger', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'not_found' });
@@ -135,6 +151,17 @@ describe('createTeamChannel', () => {
     expect(await createTeamChannel(parent.db, 'parent-1', { teamId: TEAM, channelType: 'announcement', name: 'X' })).toMatchObject({
       ok: false, code: 'forbidden',
     });
+  });
+
+  it('should refuse an announcement channel on a plan without team announcements', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
+    const { db, calls } = fakeDb({ 'team_members.select': role('head_coach') });
+    expect(await createTeamChannel(db, 'coach-1', { teamId: TEAM, channelType: 'announcement', name: 'News' })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Team announcements.",
+    });
+    expect(calls.some((c) => c.op === 'insert')).toBe(false);
   });
 
   it("should not leave a channel nobody can see when members can't be added", async () => {

@@ -17,6 +17,7 @@ jest.mock('@/lib/roster-access', () => ({
   seesEveryPlayer: () => true,
 }));
 jest.mock('@/lib/user-access', () => ({ getUserAccess: async () => ({ isCoach: false, isPlatformAdmin: false }) }));
+jest.mock('@/lib/features/effective-features', () => ({ getTeamFeatures: async () => new Set() }));
 jest.mock('../RosterRowActions', () => ({ RosterRowActions: () => null }));
 jest.mock('../StaffSection', () => ({ StaffSection: () => null }));
 jest.mock('../ParentSection', () => ({ ParentSection: () => null }));

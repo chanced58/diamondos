@@ -1,5 +1,12 @@
+import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier } from '@baseball/shared';
 import { cancelInvitation, inviteParent, invitePlayer, inviteStaff, resendInvitation } from '../team-invitations';
+import { STAFF_LIMIT_MESSAGE } from '../staff-limit';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
+
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const mockAddToTeamChannels = jest.fn();
 jest.mock('@/lib/team-channels', () => ({ addToTeamChannels: (...args: unknown[]) => mockAddToTeamChannels(...args) }));
@@ -40,6 +47,7 @@ const writes = (calls: FakeCall[], table: string) => calls.filter((c) => c.table
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   process.env.APP_URL = 'https://app.example.com';
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -133,7 +141,72 @@ describe('inviteStaff', () => {
   });
 });
 
+describe('the Free staff limit', () => {
+  const FREE = DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier];
+  // Two coaches on the team and one pending staff invitation: three staff.
+  const atLimit = (pending: unknown = null): Results => ({
+    'team_members.select': (call) =>
+      call.filters.user_id ? { data: null } : { data: [{ user_id: 'c1', role: 'head_coach' }, { user_id: 'c2', role: 'assistant_coach' }] },
+    'team_invitations.select': (call) =>
+      call.filters.status === 'pending' ? { data: [{ email: 'waiting@example.com', role: 'staff' }] } : { data: pending },
+    // The coaches' emails (to count a member with a pending invitation once), else the invitee's profile.
+    'user_profiles.select': (call) =>
+      Array.isArray(call.filters.id) ? { data: [] } : { data: { is_platform_admin: false, email: null } },
+  });
+
+  beforeEach(() => mockLoadTeamFeatures.mockResolvedValue(FREE));
+
+  it('should refuse a new staff invitation, or a staff member recorded by name, at the limit', async () => {
+    const invited = setup(atLimit());
+    expect(await inviteStaff(invited.db, ACTOR, { teamId: TEAM, email: 'new@example.com', role: 'assistant_coach' })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: STAFF_LIMIT_MESSAGE,
+    });
+    expect(invited.calls.filter((c) => c.op !== 'select')).toHaveLength(0);
+    expect(invited.inviteUserByEmail).not.toHaveBeenCalled();
+
+    const recorded = setup(atLimit());
+    expect(await inviteStaff(recorded.db, ACTOR, { teamId: TEAM, role: 'scorekeeper', firstName: 'Al' })).toMatchObject({ code: 'conflict' });
+    expect(recorded.calls.filter((c) => c.op !== 'select')).toHaveLength(0);
+
+    const existing = setup(atLimit(), { existing: true });
+    expect(await inviteStaff(existing.db, ACTOR, { teamId: TEAM, email: 'pat@example.com', role: 'staff' })).toMatchObject({ code: 'conflict' });
+    expect(writes(existing.calls, 'team_members')).toHaveLength(0);
+  });
+
+  it('should re-send a pending staff invitation without counting it again', async () => {
+    const { db, inviteUserByEmail } = setup(atLimit({ role: 'staff', status: 'pending' }));
+    expect(await inviteStaff(db, ACTOR, { teamId: TEAM, email: 'waiting@example.com', role: 'staff' })).toEqual({ ok: true, data: { outcome: 'invited' } });
+    expect(inviteUserByEmail).toHaveBeenCalled();
+  });
+
+  it('should not count staff on a plan with unlimited staff', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(new Set([Feature.UNLIMITED_STAFF]));
+    const { db } = setup(atLimit());
+    expect(await inviteStaff(db, ACTOR, { teamId: TEAM, email: 'new@example.com', role: 'staff' })).toMatchObject({ ok: true });
+  });
+
+  it('should leave parent invitations out of the limit', async () => {
+    const { db } = setup({ ...atLimit(), 'players.select': { data: [{ id: CHILD }] } });
+    expect(await inviteParent(db, ACTOR, { teamId: TEAM, email: 'pat@example.com', playerIds: [CHILD] })).toMatchObject({ ok: true });
+  });
+});
+
 describe('inviteParent', () => {
+  it('should refuse, and write nothing, when the team’s plan has parent access turned off', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(new Set());
+    const { db, calls, inviteUserByEmail } = setup({ 'players.select': { data: [{ id: CHILD }] } });
+    expect(await inviteParent(db, ACTOR, { teamId: TEAM, email: 'pat@example.com', playerIds: [CHILD] })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Parent access.",
+    });
+    expect(await inviteParent(db, ACTOR, { teamId: TEAM, firstName: 'Pat' })).toMatchObject({ code: 'forbidden' });
+    expect(calls.filter((c) => c.op !== 'select')).toHaveLength(0);
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
   it('should need the children with an email, and take them only from this team’s roster', async () => {
     const { db } = setup({ 'players.select': { data: [{ id: CHILD }] } });
     expect(await inviteParent(db, ACTOR, { teamId: TEAM, email: 'pat@example.com', playerIds: [] })).toMatchObject({ code: 'invalid' });

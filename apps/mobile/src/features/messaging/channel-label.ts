@@ -85,17 +85,19 @@ export function resolveChannelLabel(input: ResolveChannelLabelInput): string {
 
 /**
  * The channels the team's plan shows, as the web sidebar decides: topic
- * channels need topic channels on the plan, DMs need direct messages;
- * announcements always show. Plan unknown (offline, nothing cached) hides
- * both, failing closed like every other capability.
+ * channels need topic channels on the plan, DMs need direct messages and
+ * announcement channels team announcements (the channel is kept, with its
+ * posts, for an upgrade). Plan unknown (offline, nothing cached) hides all
+ * three, failing closed like every other capability.
  */
 export function visibleChannels<T extends { channelType: string }>(
   channels: readonly T[],
-  plan: { canTopics: boolean; canDms: boolean },
+  plan: { canTopics: boolean; canDms: boolean; canAnnouncements: boolean },
 ): T[] {
   return channels.filter((channel) => {
     if (channel.channelType === 'topic') return plan.canTopics;
     if (channel.channelType === 'direct') return plan.canDms;
+    if (channel.channelType === 'announcement') return plan.canAnnouncements;
     return true;
   });
 }

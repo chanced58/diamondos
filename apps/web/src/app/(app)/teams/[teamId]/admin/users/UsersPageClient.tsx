@@ -334,6 +334,7 @@ export function UsersPageClient({
   parentLinks,
   roleLabels,
   currentUserId,
+  canLinkParents = true,
 }: {
   teamId: string;
   members: Member[];
@@ -343,6 +344,8 @@ export function UsersPageClient({
   parentLinks: ParentLink[];
   roleLabels: Record<string, string>;
   currentUserId: string;
+  /** False when the team's plan lacks parent access: linking more children is hidden, unlinking stays. */
+  canLinkParents?: boolean;
 }): JSX.Element | null {
   return (
     <div className="space-y-10">
@@ -586,12 +589,14 @@ export function UsersPageClient({
                               playerName={l.playerName}
                             />
                           ))}
-                          <LinkPlayerForm
-                            parentUserId={parent.userId}
-                            teamId={teamId}
-                            players={players}
-                            linkedPlayerIds={linkedIds}
-                          />
+                          {canLinkParents && (
+                            <LinkPlayerForm
+                              parentUserId={parent.userId}
+                              teamId={teamId}
+                              players={players}
+                              linkedPlayerIds={linkedIds}
+                            />
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">

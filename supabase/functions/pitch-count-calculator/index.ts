@@ -188,6 +188,30 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  // The alerts are push notifications, so a team without push_notifications
+  // gets none (the count above is still written).
+  const pushEnabled = await teamHasFeature(
+    supabase as unknown as FeatureClient,
+    game.team_id,
+    'push_notifications',
+    (error) =>
+      reportEdgeError(supabase, 'edge.pitch-count', error, {
+        step: 'resolve_features',
+        gameId,
+        teamId: game.team_id,
+      }),
+  );
+
+  if (!pushEnabled) {
+    return new Response(
+      JSON.stringify({ pitchCount, feature: 'push_notifications', alertsSkipped: true }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      },
+    );
+  }
+
   // 5. Resolve compliance rule: per-player override → DOB auto-match → season default.
   //    Tier 8 F1 replaces the season-only lookup so travel / mixed-age rosters work.
   const { data: ruleIdResult, error: ruleError } = await supabase.rpc(

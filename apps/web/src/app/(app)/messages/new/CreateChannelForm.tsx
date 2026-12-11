@@ -23,7 +23,15 @@ const inputClass =
 const selectClass =
   'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent';
 
-export function CreateChannelForm({ teamId }: { teamId: string }): JSX.Element | null {
+export function CreateChannelForm({
+  teamId,
+  allowTopic,
+  allowAnnouncement,
+}: {
+  teamId: string;
+  allowTopic: boolean;
+  allowAnnouncement: boolean;
+}): JSX.Element | null {
   const [error, formAction] = useFormState(createChannelAction, null);
 
   return (
@@ -34,13 +42,17 @@ export function CreateChannelForm({ teamId }: { teamId: string }): JSX.Element |
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Channel type
         </label>
-        <select name="channelType" className={selectClass} defaultValue="topic">
-          <option value="topic">
-            # Topic — open discussion, everyone can post
-          </option>
-          <option value="announcement">
-            📢 Announcement — coaches post, team reads
-          </option>
+        <select name="channelType" className={selectClass} defaultValue={allowTopic ? 'topic' : 'announcement'}>
+          {allowTopic && (
+            <option value="topic">
+              # Topic — open discussion, everyone can post
+            </option>
+          )}
+          {allowAnnouncement && (
+            <option value="announcement">
+              📢 Announcement — coaches post, team reads
+            </option>
+          )}
         </select>
       </div>
 

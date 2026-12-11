@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
-import { isCoachRole, sendMessageSchema } from '@baseball/shared';
+import { Feature, isCoachRole, sendMessageSchema } from '@baseball/shared';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
+import { planRefusalMessage } from '@/lib/services/plan-gate';
 
 export async function postAnnouncementAction(
   _prevState: string | null | undefined,
@@ -42,6 +44,10 @@ export async function postAnnouncementAction(
 
   if (!membership || !isCoachRole(membership.role)) {
     return 'Only coaches can post announcements.';
+  }
+
+  if (!(await loadTeamFeatures(db, teamId)).has(Feature.ANNOUNCEMENT_CHANNELS)) {
+    return planRefusalMessage(Feature.ANNOUNCEMENT_CHANNELS);
   }
 
   // Resolve and validate target channel

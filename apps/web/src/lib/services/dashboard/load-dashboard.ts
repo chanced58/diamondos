@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   COACH_ROLES,
+  Feature,
   dashboardInputSchema,
   deriveGameState,
   filterResetAndReverted,
@@ -19,6 +20,7 @@ import {
 import { getLeagueForTeam, getLeagueTeamIds } from '@baseball/database';
 import { countUnsettledConflicts } from '@/lib/dual-scorekeeper/unsettled';
 import { fetchGameEventLog } from '@/lib/games/fetch-game-event-log';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 
@@ -274,8 +276,14 @@ async function loadRecentGames(
   });
 }
 
-/** The latest posts in the team's announcement channels, with who posted them. */
+/**
+ * The latest posts in the team's announcement channels, with who posted them.
+ * None, and no channel to post in, for a team whose plan lacks announcements
+ * (the channel and its posts are kept for an upgrade).
+ */
 async function loadAnnouncements(db: SupabaseClient, teamId: string): Promise<{ items: DashboardAnnouncement[]; firstChannelId: string | null }> {
+  if (!(await loadTeamFeatures(db, teamId)).has(Feature.ANNOUNCEMENT_CHANNELS)) return { items: [], firstChannelId: null };
+
   const { data: channels, error } = await db.from('channels').select('id, name').eq('team_id', teamId).eq('channel_type', 'announcement');
   if (error) throw error;
   const channelRows = (channels ?? []) as Array<{ id: string; name: string | null }>;

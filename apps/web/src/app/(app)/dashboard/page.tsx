@@ -13,7 +13,9 @@ import {
   isPlatformAdmin,
   platformAdminLanding,
 } from '@/lib/auth/platform-admin-landing';
-import { formatInTimeZone, formatTime, type DashboardUpcomingItem } from '@baseball/shared';
+import { Feature, formatInTimeZone, formatTime, type DashboardUpcomingItem } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
+import { planRefusalMessage } from '@/lib/services/plan-gate';
 import { NewAnnouncementForm } from '../messages/NewAnnouncementForm';
 import type { Database } from '@baseball/database';
 import { loadDashboard } from '@/lib/services/dashboard/load-dashboard';
@@ -135,7 +137,12 @@ export default async function DashboardPage({
   const dashboard = result.data;
   const league = dashboard.league;
   const isLeagueView = dashboard.view === 'league';
-  const liveCards = await loadLiveCardData(db, dashboard.liveGames.map((g) => g.id));
+  const [liveCards, teamFeatures] = await Promise.all([
+    loadLiveCardData(db, dashboard.liveGames.map((g) => g.id)),
+    getTeamFeatures(activeTeam.id),
+  ]);
+  // Without announcements the loader sends none and no channel to post in; say why.
+  const hasAnnouncements = teamFeatures.has(Feature.ANNOUNCEMENT_CHANNELS);
   const liveTeamNames = Object.fromEntries(dashboard.liveGames.map((g) => [g.id, g.teamName]));
 
   const upcomingItems: UpcomingItem[] = dashboard.upcoming.map((item) => ({ ...item, href: upcomingHref(item) }));
@@ -325,7 +332,7 @@ export default async function DashboardPage({
           </div>
           {announcements.length === 0 ? (
             <p style={{ padding: '18px 20px', color: 'var(--app-fg-muted)', fontSize: 14 }}>
-              No recent announcements.
+              {hasAnnouncements ? 'No recent announcements.' : planRefusalMessage(Feature.ANNOUNCEMENT_CHANNELS)}
             </p>
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

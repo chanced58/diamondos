@@ -1,5 +1,12 @@
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { linkParent, loadTeamMembers, removeMember, unlinkParent, updateMemberRole } from '../team-members';
+import { STAFF_LIMIT_MESSAGE } from '../staff-limit';
 import { fakeDb, type FakeCall } from '../../__tests__/fake-db';
+
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const mockCancelInvitations = jest.fn();
 jest.mock('@/lib/membership-self-heal', () => ({
@@ -28,7 +35,10 @@ function team(role: string | null, extra: Record<string, unknown> = {}) {
 }
 const writes = (calls: FakeCall[], table: string) => calls.filter((c) => c.table === table && c.op !== 'select');
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+});
 
 describe('authorization', () => {
   it('should refuse team members who don’t manage it, and hide the team from strangers', async () => {
@@ -116,6 +126,30 @@ describe('updateMemberRole and removeMember', () => {
     expect(await updateMemberRole(ad.db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'assistant_coach' })).toMatchObject({ ok: true });
   });
 
+  it('should hold a Free team at three staff when a player or parent is made staff', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
+    // The member being changed (read by id), then the staff count (the whole team).
+    const roster = (memberRole: string) => (call: FakeCall) =>
+      call.filters.id
+        ? { data: { id: MEMBER, role: memberRole, user_id: 'u2' } }
+        : { data: [{ user_id: 'c1', role: 'head_coach' }, { user_id: 'c2', role: 'assistant_coach' }, { user_id: 'c3', role: 'staff' }] };
+    const extra = (memberRole: string) => ({ 'team_members.select': roster(memberRole), 'team_invitations.select': { data: [] } });
+
+    const parent = team('head_coach', extra('parent'));
+    expect(await updateMemberRole(parent.db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'scorekeeper' })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: STAFF_LIMIT_MESSAGE,
+    });
+    expect(writes(parent.calls, 'team_members')).toHaveLength(0);
+
+    // Staff changing roles, or staff made a parent, keep the count where it is.
+    const staff = team('head_coach', extra('staff'));
+    expect(await updateMemberRole(staff.db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'scorekeeper' })).toMatchObject({ ok: true });
+    expect(await updateMemberRole(staff.db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'parent' })).toMatchObject({ ok: true });
+    expect(staff.calls.some((c) => c.table === 'team_invitations')).toBe(false);
+  });
+
   it('should say not found for a member of another team', async () => {
     const { db } = team('head_coach', { 'team_members.select': { data: null } });
     expect(await removeMember(db, ACTOR, { teamId: TEAM, memberId: MEMBER })).toMatchObject({ code: 'not_found' });
@@ -138,6 +172,17 @@ describe('linkParent and unlinkParent', () => {
     expect(await linkParent(db, ACTOR, { teamId: TEAM, parentUserId: PARENT, playerId: CHILD })).toMatchObject({ ok: true });
     expect(calls.find((c) => c.table === 'team_members' && c.filters.user_id === PARENT)?.filters).toMatchObject({ team_id: TEAM, role: 'parent', is_active: true });
     expect(writes(calls, 'parent_player_links')[0].payload).toEqual({ parent_user_id: PARENT, player_id: CHILD });
+  });
+
+  it('should not link a parent when the team’s plan has parent access turned off, but still unlink', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(new Set());
+    const { db, calls } = team('head_coach', {
+      'team_members.select': { data: { id: 'm-parent' } },
+      'players.select': { data: { id: CHILD } },
+    });
+    expect(await linkParent(db, ACTOR, { teamId: TEAM, parentUserId: PARENT, playerId: CHILD })).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(writes(calls, 'parent_player_links')).toHaveLength(0);
+    expect(await unlinkParent(db, ACTOR, { teamId: TEAM, parentUserId: PARENT, playerId: CHILD })).toMatchObject({ ok: true });
   });
 
   it('should not link across teams', async () => {

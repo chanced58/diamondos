@@ -10,11 +10,17 @@
  * push is queued. If this function crashes after insert but before invoke, a
  * single notification is lost; we never send duplicates on retry. That tradeoff
  * is intentional — duplicate spam is worse than a rare silent miss.
+ *
+ * A team whose plan lacks `push_notifications` gets no reminder. Its practices
+ * are skipped without a `practice_notifications_sent` row: nothing was sent,
+ * so nothing repeats, and a team that upgrades before the practice still gets
+ * its reminder on the next tick.
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { internalHeaders, requireInternal } from '../_shared/require-internal.ts';
 import { reportEdgeError } from '../_shared/report-error.ts';
+import { teamHasFeature, type FeatureClient } from '../_shared/resolve-features.ts';
 
 const COACH_ROLES = ['head_coach', 'assistant_coach', 'athletic_director'];
 const WINDOW_DAYS = 7;
@@ -64,6 +70,20 @@ Deno.serve(async (req: Request) => {
   const nowMs = Date.now();
   let practicesProcessed = 0;
   let pushesAttempted = 0;
+  let practicesSkippedByPlan = 0;
+
+  // One feature lookup per team per run, however many of its practices are due.
+  const pushByTeam = new Map<string, Promise<boolean>>();
+  const teamHasPush = (teamId: string): Promise<boolean> => {
+    let lookup = pushByTeam.get(teamId);
+    if (!lookup) {
+      lookup = teamHasFeature(supabase as unknown as FeatureClient, teamId, 'push_notifications', (error) =>
+        reportEdgeError(supabase, 'edge.practice-dispatch', error, { step: 'resolve_features', teamId }),
+      );
+      pushByTeam.set(teamId, lookup);
+    }
+    return lookup;
+  };
 
   for (const pr of (candidates ?? []) as unknown as PracticeCandidate[]) {
     const team = Array.isArray(pr.teams) ? pr.teams[0] ?? null : pr.teams;
@@ -72,6 +92,11 @@ Deno.serve(async (req: Request) => {
 
     const fireAtMs = new Date(pr.scheduled_at).getTime() - lead * 60_000;
     if (fireAtMs > nowMs) continue;
+
+    if (!(await teamHasPush(pr.team_id))) {
+      practicesSkippedByPlan += 1;
+      continue;
+    }
 
     practicesProcessed += 1;
 
@@ -161,7 +186,7 @@ Deno.serve(async (req: Request) => {
   }
 
   return new Response(
-    JSON.stringify({ ok: true, practicesProcessed, pushesAttempted }),
+    JSON.stringify({ ok: true, practicesProcessed, pushesAttempted, practicesSkippedByPlan }),
     { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   );
 });

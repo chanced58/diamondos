@@ -106,8 +106,9 @@ const ChannelListEnhanced = withObservables(['teamId'], ({ teamId }: { teamId: s
   const { user } = useAuth();
   const canTopics = useCan(Feature.TOPIC_CHANNELS);
   const canDms = useCan(Feature.DIRECT_MESSAGES);
+  const canAnnouncements = useCan(Feature.ANNOUNCEMENT_CHANNELS);
   const league = useLeagueChannels(props.teamId);
-  const channelsWithMessages: ChannelWithMessages[] = visibleChannels(props.channels, { canTopics, canDms }).map((channel) => ({
+  const channelsWithMessages: ChannelWithMessages[] = visibleChannels(props.channels, { canTopics, canDms, canAnnouncements }).map((channel) => ({
     channel,
     messages: props.messages.filter((m) => m.channelRemoteId === channel.remoteId),
   }));
@@ -125,10 +126,14 @@ export default function MessagesScreen() {
   const { activeTeam, loading } = useRole();
   const isCoach = useCan('team.coach');
   const canDms = useCan(Feature.DIRECT_MESSAGES);
+  // New channel offers a topic or an announcement channel; with neither on the plan, nothing to create.
+  const canTopics = useCan(Feature.TOPIC_CHANNELS);
+  const canAnnouncements = useCan(Feature.ANNOUNCEMENT_CHANNELS);
+  const canCreateChannel = canTopics || canAnnouncements;
   const [choosing, setChoosing] = useState(false);
 
   const actions = [
-    ...(isCoach ? [{ key: 'channel', label: 'New channel', onPress: () => router.push('/(tabs)/messages/new') }] : []),
+    ...(isCoach && canCreateChannel ? [{ key: 'channel', label: 'New channel', onPress: () => router.push('/(tabs)/messages/new') }] : []),
     ...(canDms ? [{ key: 'dm', label: 'New direct message', onPress: () => router.push('/(tabs)/messages/new-dm') }] : []),
   ];
 

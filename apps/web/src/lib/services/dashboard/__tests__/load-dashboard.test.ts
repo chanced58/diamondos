@@ -1,4 +1,4 @@
-import { dashboardResponseSchema } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, SubscriptionTier, dashboardResponseSchema } from '@baseball/shared';
 import { loadDashboard } from '../load-dashboard';
 import { fakeDb, type FakeCall } from '../../__tests__/fake-db';
 
@@ -10,6 +10,10 @@ jest.mock('@baseball/database', () => ({
 }));
 const mockEventLog = jest.fn();
 jest.mock('@/lib/games/fetch-game-event-log', () => ({ fetchGameEventLog: (...args: unknown[]) => mockEventLog(...args) }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 const mockDerive = jest.fn();
 jest.mock('@baseball/shared', () => ({
   ...jest.requireActual('@baseball/shared'),
@@ -63,6 +67,7 @@ function dashboardDb(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockLeagueForTeam.mockResolvedValue(null);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
   mockEventLog.mockResolvedValue({ data: [], error: null });
   mockDerive.mockReturnValue({ homeScore: 4, awayScore: 1, inning: 5, isTopOfInning: false, outs: 2 });
 });
@@ -92,6 +97,17 @@ describe('loadDashboard', () => {
     const { db } = dashboardDb({ 'team_members.select': { data: { role: 'assistant_coach' } } });
     const result = await loadDashboard(db, 'coach', { teamId: TEAM });
     expect(result).toMatchObject({ ok: true, data: { announcementChannelId: 'ann' } });
+  });
+
+  it('should show no announcements and no channel to post in for a team without them on its plan', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
+    const { db, calls } = dashboardDb({ 'team_members.select': { data: { role: 'head_coach' } } });
+    const result = await loadDashboard(db, 'coach', { teamId: TEAM });
+    if (!result.ok) throw new Error(result.error);
+
+    expect(dashboardResponseSchema.parse(result.data)).toMatchObject({ announcements: [], announcementChannelId: null });
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(db, TEAM);
+    expect(calls.some((c) => c.table === 'messages')).toBe(false);
   });
 
   it("should widen games to the league's teams in the league view", async () => {

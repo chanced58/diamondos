@@ -85,6 +85,7 @@ export function ParentSection({
   pendingInvitations,
   players,
   canInvite,
+  canAddParents = true,
 }: {
   teamId: string;
   parents: ParentRow[];
@@ -92,6 +93,8 @@ export function ParentSection({
   pendingInvitations: PendingInvitation[];
   players: Player[];
   canInvite: boolean;
+  /** False when the team's plan lacks parent access: no new parents, but existing ones can still be edited and removed. */
+  canAddParents?: boolean;
 }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [result, action] = useFormState(inviteParentAction, null);
@@ -161,7 +164,7 @@ export function ParentSection({
             {parents.length + pendingInvitations.length}
           </span>
         </div>
-        {canInvite && (
+        {canInvite && canAddParents && (
           <button
             onClick={() => setOpen((o) => !o)}
             className="text-xs text-brand-700 hover:underline font-medium"
@@ -186,7 +189,7 @@ export function ParentSection({
         ) : null;
       })()}
 
-      {open && (
+      {open && canAddParents && (
         <div className="mb-4 bg-gray-50 border border-gray-200 rounded-xl p-5">
           <p className="text-sm font-semibold text-gray-800 mb-4">Add Parent</p>
           <form action={action} className="space-y-4">

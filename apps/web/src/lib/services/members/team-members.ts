@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Feature,
   memberIdInputSchema,
   parentLinkInputSchema,
   teamMembersInputSchema,
@@ -10,6 +11,8 @@ import {
 import { cancelTeamInvitationsForUser } from '@/lib/membership-self-heal';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeMemberManager, refuseLeadershipChange } from './authorize';
+import { isStaffRole, refuseStaffOverLimit } from './staff-limit';
+import { requireTeamFeature } from '../plan-gate';
 
 /**
  * A team's members (the web team admin Users page), shared by its actions and
@@ -191,6 +194,11 @@ export async function updateMemberRole(
   if (!member.ok) return member;
   const refused = refuseLeadershipChange(authorized.data.canManageLeadership, member.data.role, role);
   if (refused) return refused;
+  // A player or parent made staff takes a seat; staff changing roles keep theirs.
+  if (!isStaffRole(member.data.role) && isStaffRole(role)) {
+    const overLimit = await refuseStaffOverLimit(db, teamId);
+    if (overLimit) return overLimit;
+  }
 
   const { error } = await db.from('team_members').update({ role }).eq('id', memberId).eq('team_id', teamId);
   if (error) return failed('updateMemberRole', teamId, actorUserId, error);
@@ -254,6 +262,8 @@ export async function linkParent(db: SupabaseClient, actorUserId: string, rawInp
 
   const authorized = await authorizeMemberManager(db, actorUserId, teamId);
   if (!authorized.ok) return authorized;
+  const planRefused = await requireTeamFeature(db, teamId, Feature.PARENT_ACCESS);
+  if (planRefused) return planRefused;
   const allowed = await authorizeParentLink(db, actorUserId, teamId, parentUserId, playerId);
   if (!allowed.ok) return allowed;
 

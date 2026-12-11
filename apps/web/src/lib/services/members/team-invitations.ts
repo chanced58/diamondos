@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Feature,
   invitationIdInputSchema,
   inviteParentInputSchema,
   invitePlayerInputSchema,
@@ -12,6 +13,8 @@ import { addToTeamChannels } from '@/lib/team-channels';
 import { resolveAppOrigin } from '@/lib/auth/app-url';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeMemberManager, refuseLeadershipChange } from './authorize';
+import { refuseStaffOverLimit } from './staff-limit';
+import { requireTeamFeature } from '../plan-gate';
 
 /**
  * A team's invitations (the roster's Invite staff and Invite parent forms and
@@ -218,12 +221,21 @@ export async function inviteStaff(db: SupabaseClient, actorUserId: string, rawIn
   if (refused) return refused;
 
   const row = { team_id: teamId, role, first_name: firstName, last_name: lastName, phone, jersey_number: jerseyNumber, invited_by: actorUserId };
-  if (!email) return recordPlaceholder(db, actorUserId, row);
+  if (!email) {
+    const overLimit = await refuseStaffOverLimit(db, teamId);
+    if (overLimit) return overLimit;
+    return recordPlaceholder(db, actorUserId, row);
+  }
   const overwrite = await refuseInvitationOverwrite(db, actorUserId, teamId, email, role, authorized.data.canManageLeadership);
   if (overwrite) return overwrite;
 
   const account = await findAccount(db, email);
   if (!account.ok) return failed('inviteStaff', teamId, actorUserId, account.error);
+
+  // Re-sending to an address with a pending staff invitation, or re-adding
+  // someone already active as staff, takes no new seat.
+  const overLimit = await refuseStaffOverLimit(db, teamId, { email, userId: account.data?.id ?? null });
+  if (overLimit) return overLimit;
 
   if (account.data) {
     const { data: target, error: targetError } = await db
@@ -263,6 +275,8 @@ export async function inviteParent(db: SupabaseClient, actorUserId: string, rawI
 
   const authorized = await authorizeMemberManager(db, actorUserId, teamId);
   if (!authorized.ok) return authorized;
+  const planRefused = await requireTeamFeature(db, teamId, Feature.PARENT_ACCESS);
+  if (planRefused) return planRefused;
 
   if (playerIds.length > 0) {
     const { data: players, error } = await db
