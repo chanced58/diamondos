@@ -27,6 +27,7 @@ function row(id: string, firstName: string, status: string, paid: boolean) {
     waitlisted: false,
     paid,
     paidMarkedAt: null,
+    paidMarkedByName: null,
     firstName,
     lastName: 'Núñez',
     dateOfBirth: '2016-04-02',
@@ -90,6 +91,18 @@ describe('GET /league/admin/registration/export', () => {
     const text = new TextDecoder().decode(bytes.slice(3));
     expect(text).toContain('José,Núñez');
     expect(mockLoad).toHaveBeenCalledWith(expect.anything(), 'u1', { leagueId: LEAGUE, periodId: PERIOD });
+  });
+
+  it('reports a failed league read and still sends the file, named "league"', async () => {
+    mockLeagueRead.mockResolvedValue({ data: null, error: { message: 'boom' } });
+    const response = await GET(request(`leagueId=${LEAGUE}&periodId=${PERIOD}`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Disposition')).toBe('attachment; filename="registrations-league-spring-2027.csv"');
+    expect(jest.requireMock('@/lib/errors/report-error').reportError).toHaveBeenCalledWith(
+      'registration.review',
+      { message: 'boom' },
+      { details: { leagueId: LEAGUE, step: 'export-slug' } },
+    );
   });
 
   it('keeps only the rows the filters on screen show', async () => {

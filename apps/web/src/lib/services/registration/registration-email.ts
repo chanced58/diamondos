@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { escapeHtml } from '@/lib/email/escape-html';
+import { feeLabel, formatFee } from '@/lib/registration/registration-fee';
 
 export interface RegistrationConfirmationInput {
   to: string;
@@ -15,13 +16,9 @@ export interface RegistrationConfirmationInput {
   }[];
 }
 
-export function formatFee(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
 function statusLine(player: RegistrationConfirmationInput['players'][number]): string {
   if (player.waitlisted) return 'Waitlist: the league is full, and the organization will contact you if a spot opens.';
-  return player.feeCents === null ? 'Fee: to be announced' : `Fee: ${formatFee(player.feeCents)}`;
+  return player.feeCents !== null && player.feeCents > 0 ? `Fee: ${feeLabel(player.feeCents)}` : feeLabel(player.feeCents);
 }
 
 /**
@@ -34,7 +31,7 @@ export async function sendRegistrationConfirmation(input: RegistrationConfirmati
     return;
   }
   const total = input.players.reduce((sum, p) => sum + (p.waitlisted ? 0 : (p.feeCents ?? 0)), 0);
-  const hasFees = input.players.some((p) => !p.waitlisted && p.feeCents !== null);
+  const hasFees = total > 0;
   const instructions = [...new Set(input.players.filter((p) => !p.waitlisted && p.paymentInstructions).map((p) => p.paymentInstructions as string))];
   const intro = `Thanks for registering with ${input.organizationName} for ${input.seasonName}. Your registration was received; the organization will confirm placement.`;
 

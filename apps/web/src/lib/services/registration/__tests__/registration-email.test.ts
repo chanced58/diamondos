@@ -51,6 +51,20 @@ describe('sendRegistrationConfirmation', () => {
     expect(sent.text).not.toContain('$90.00');
   });
 
+  it('words a fee not set and a $0 fee as the form does, with no total due', async () => {
+    await sendRegistrationConfirmation({
+      ...base,
+      players: [
+        { playerName: 'Sam Lee', leagueName: 'Minors', feeCents: null, paymentInstructions: null, waitlisted: false },
+        { playerName: 'Al Lee', leagueName: 'Majors', feeCents: 0, paymentInstructions: null, waitlisted: false },
+      ],
+    });
+    const sent = send.mock.calls[0][0];
+    expect(sent.text).toMatch(/Sam Lee[^\n]*\n\s+Fee to be announced/);
+    expect(sent.text).toMatch(/Al Lee[^\n]*\n\s+No fee/);
+    expect(sent.text).not.toContain('Total due');
+  });
+
   it('throws when the send fails', async () => {
     send.mockResolvedValue({ error: { message: 'nope' } });
     await expect(sendRegistrationConfirmation(base)).rejects.toThrow('nope');

@@ -42,7 +42,7 @@ export function RegistrationSetupClient({
   return (
     <div className="space-y-4">
       <RegistrationPeriodEditor
-        key={period?.id ?? 'new'}
+        key={`${organizationId}:${period?.id ?? 'new'}`}
         organizationId={organizationId}
         leagues={leagues}
         period={period}

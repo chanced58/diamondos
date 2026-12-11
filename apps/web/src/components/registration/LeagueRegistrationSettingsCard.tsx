@@ -89,6 +89,8 @@ export function LeagueRegistrationSettingsCard({
         feeCents: feeCents.value,
         paymentInstructions: instructions.trim() === '' ? null : instructions.trim(),
         capacity: cap.value,
+        // The row as this form opened it: a save by someone else since answers the stale-edit message.
+        expectedUpdatedAt: settings.updatedAt,
       });
       if (message) {
         setError(message);

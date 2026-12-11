@@ -17,6 +17,7 @@ function row(over: Partial<RegistrationRow> = {}): RegistrationRow {
     waitlisted: false,
     paid: false,
     paidMarkedAt: null,
+    paidMarkedByName: null,
     firstName: 'Jane',
     lastName: 'Doe',
     dateOfBirth: '2016-04-02',
@@ -175,6 +176,16 @@ describe('RegistrationQueue', () => {
     );
   });
 
+  it('should keep an open reject panel and its note when payment is marked', async () => {
+    const acts = renderQueue([row()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Reject Jane Doe' }));
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Too old' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Paid: Jane Doe' }));
+    await waitFor(() => expect(acts.setPaid).toHaveBeenCalled());
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect((screen.getByLabelText('Note (optional)') as HTMLTextAreaElement).value).toBe('Too old');
+  });
+
   it('should show badges for a possible duplicate and a waitlisted row', () => {
     renderQueue([row({ possibleDuplicate: true, waitlisted: true })]);
     expect(screen.getByText('Possible duplicate')).toBeTruthy();
@@ -198,6 +209,13 @@ describe('RegistrationQueue', () => {
     expect(screen.queryByRole('button', { name: 'Delete Ann Doe' })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.getByRole('link', { name: 'Export CSV' })).toBeTruthy();
+  });
+
+  it('should say who marked a registration paid and when', () => {
+    renderQueue([row({ paid: true, paidMarkedByName: 'Dana Admin', paidMarkedAt: '2026-12-05T18:00:00Z' })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Jane Doe' }));
+    const drawer = screen.getByRole('dialog', { name: 'Registration: Jane Doe' });
+    expect(within(drawer).getByText(/^Yes, marked by Dana Admin on /)).toBeTruthy();
   });
 
   it('should open the detail drawer with contacts and answers', () => {

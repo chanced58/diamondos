@@ -1,10 +1,19 @@
 /** @jest-environment jsdom */
+import { TextDecoder as NodeTextDecoder, TextEncoder as NodeTextEncoder } from 'node:util';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PublicRegistrationForm } from '@/lib/services/registration/public-registration';
 import { RegistrationForm } from '../RegistrationForm';
 
 const KEY = '11111111-1111-4111-8111-111111111111';
-Object.defineProperty(globalThis, 'crypto', { value: { randomUUID: () => KEY }, configurable: true });
+const SECOND_KEY = '11111111-1111-4111-8111-111111111112';
+const THIRD_KEY = '11111111-1111-4111-8111-111111111113';
+const randomUUID = jest.fn();
+// The digest of any text: 32 bytes of 0xab, so the hex is 'ab' x 32.
+const digest = jest.fn(async (_algorithm: string, _data: Uint8Array) => new Uint8Array(32).fill(0xab).buffer);
+Object.defineProperty(globalThis, 'crypto', { value: { randomUUID, subtle: { digest } }, configurable: true });
+if (typeof globalThis.TextEncoder === 'undefined') {
+  Object.defineProperty(globalThis, 'TextEncoder', { value: NodeTextEncoder, configurable: true });
+}
 
 const PERIOD = {
   id: '22222222-2222-4222-8222-222222222222',
@@ -60,7 +69,19 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
+  randomUUID.mockReset();
+  randomUUID.mockReturnValueOnce(KEY).mockReturnValueOnce(SECOND_KEY).mockReturnValueOnce(THIRD_KEY);
 });
+
+const registered = {
+  ok: true,
+  status: 200,
+  json: async () => ({
+    submissionId: 's',
+    duplicate: false,
+    registrations: [{ id: 'r', leagueName: 'Minors', playerName: 'Kid Lee', feeCents: 7500, waitlisted: false }],
+  }),
+};
 
 const submit = () => fireEvent.submit(screen.getByRole('button', { name: 'Submit registration' }).closest('form')!);
 
@@ -78,6 +99,12 @@ describe('RegistrationForm', () => {
     fillPlayer(1, '2000-01-01');
     expect(screen.getByText('No league fits this birthdate. Contact rec@example.com.')).toBeTruthy();
     expect(screen.queryByLabelText('Player 1 league')).toBeNull();
+  });
+
+  it('adds the contact phone to the no-fit message when the organization gave one', () => {
+    render(<RegistrationForm form={makeForm({ period: { ...PERIOD, contactPhone: '555-0100' } })} />);
+    fillPlayer(1, '2000-01-01');
+    expect(screen.getByText('No league fits this birthdate. Contact rec@example.com or 555-0100.')).toBeTruthy();
   });
 
   it('labels waitlist-only leagues and asks a league question only after the league is chosen', () => {
@@ -114,14 +141,7 @@ describe('RegistrationForm', () => {
   });
 
   it('reuses the idempotency key when retrying after a network error', async () => {
-    fetchMock.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        submissionId: 's',
-        duplicate: false,
-        registrations: [{ id: 'r', leagueName: 'Minors', playerName: 'Kid Lee', feeCents: 7500, waitlisted: false }],
-      }),
-    });
+    fetchMock.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(registered);
     render(<RegistrationForm form={makeForm()} />);
     fillBasics();
     fillPlayer(1, '2018-01-01');
@@ -138,8 +158,53 @@ describe('RegistrationForm', () => {
     expect(bodies[0].waiverAccepted).toBe(true);
   });
 
+  it('reuses the key after a server failure and uses a new one after a refusal', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'Something went wrong.', code: 'failed' }) })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: 'Check the form.', code: 'invalid' }) })
+      .mockResolvedValueOnce(registered);
+    render(<RegistrationForm form={makeForm()} />);
+    fillBasics();
+    fillPlayer(1, '2018-01-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I am the parent/ }));
+    submit();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Something went wrong.'));
+    submit();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Check the form.'));
+    submit();
+    await screen.findByText(/You're registered for Spring 2027/);
+    const keys = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body as string).idempotencyKey);
+    expect(keys).toEqual([KEY, KEY, SECOND_KEY]);
+  });
+
+  it('sends the SHA-256 of the waiver it shows', async () => {
+    fetchMock.mockResolvedValueOnce(registered);
+    render(<RegistrationForm form={makeForm()} />);
+    fillBasics();
+    fillPlayer(1, '2018-01-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I am the parent/ }));
+    submit();
+    await screen.findByText(/You're registered for Spring 2027/);
+    expect(digest).toHaveBeenCalledWith('SHA-256', expect.anything());
+    expect(new NodeTextDecoder().decode(digest.mock.calls[0][1])).toBe('Waiver text');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).waiverSha256).toBe('ab'.repeat(32));
+  });
+
+  it('shows the contact on the confirmation and moves focus to its heading', async () => {
+    fetchMock.mockResolvedValueOnce(registered);
+    render(<RegistrationForm form={makeForm({ period: { ...PERIOD, contactPhone: '555-0100' } })} />);
+    fillBasics();
+    fillPlayer(1, '2018-01-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I am the parent/ }));
+    submit();
+    const heading = await screen.findByRole('heading', { name: /You're registered for Spring 2027/ });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(screen.getByRole('link', { name: 'rec@example.com' }).getAttribute('href')).toBe('mailto:rec@example.com');
+    expect(screen.getByRole('link', { name: '555-0100' }).getAttribute('href')).toBe('tel:555-0100');
+  });
+
   it('shows a 409 response error in the alert', async () => {
-    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'Registration is closed.', code: 'conflict' }) });
+    fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'Registration is closed.', code: 'conflict' }) });
     render(<RegistrationForm form={makeForm()} />);
     fillBasics();
     fillPlayer(1, '2018-01-01');

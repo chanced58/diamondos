@@ -1,7 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import { createServerClient } from '@/lib/supabase/server';
-import { resolveVisibility } from '@/lib/league-home/load';
 import {
   findLeagueForRegistration,
   loadRegisterForm,
@@ -15,15 +13,13 @@ export const metadata: Metadata = { title: 'Register' };
 /**
  * Registration reached from a league. A league in a real organization sends
  * the visitor to the organization's form; one in an automatic organization
- * renders it here.
+ * renders it here. The league's visibility doesn't apply: families register
+ * without an account, and the form shows nothing of the league but its name
+ * and the registration itself.
  */
 export default async function LeagueRegisterPage({ params }: { params: { slug: string } }): Promise<JSX.Element> {
-  const auth = createServerClient();
-  const {
-    data: { user },
-  } = await auth.auth.getUser();
   const league = await findLeagueForRegistration(params.slug);
-  if (!league || resolveVisibility(league.visibility, !!user) === 'blocked' || !league.organizationId) notFound();
+  if (!league || !league.organizationId) notFound();
 
   const form = await loadRegisterForm(league.organizationId);
   if (!form) notFound();

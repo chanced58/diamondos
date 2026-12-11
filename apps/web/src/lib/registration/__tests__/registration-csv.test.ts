@@ -8,6 +8,7 @@ const row = (over: Partial<RegistrationRow> = {}): RegistrationRow => ({
   waitlisted: false,
   paid: true,
   paidMarkedAt: null,
+  paidMarkedByName: null,
   firstName: 'Ann',
   lastName: 'Lee',
   dateOfBirth: '2016-05-01',
@@ -74,6 +75,17 @@ describe('registrationsCsv', () => {
 
   it('leaves an unanswered question blank', () => {
     expect(registrationsCsv([row()], [q('a', 'X')]).split('\n')[1].endsWith('2027-01-01T00:00:00Z,')).toBe(true);
+  });
+
+  it.each([' =1+1', '\t=1+1', '\tplain', '  @cmd'])('prefixes %j, a formula after whitespace or a leading tab, with an apostrophe', (value) => {
+    const csv = registrationsCsv([row({ answers: [{ questionId: 'a', label: 'X', value }] })], [q('a', 'X')]);
+    expect(csv.split('\n')[1].endsWith(`,'${value}`)).toBe(true);
+  });
+
+  it('keeps a quoted formula answer as literal text, apostrophe inside the quotes', () => {
+    const value = '=HYPERLINK("https://example.com","Open")';
+    const csv = registrationsCsv([row({ answers: [{ questionId: 'a', label: 'X', value }] })], [q('a', 'X')]);
+    expect(csv.split('\n')[1].endsWith(`,"'=HYPERLINK(""https://example.com"",""Open"")"`)).toBe(true);
   });
 
   it.each(['=1+1', '+1', '-1', '@cmd'])('prefixes %s with an apostrophe', (value) => {

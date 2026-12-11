@@ -6,16 +6,17 @@ import { loadLeagueRegistrationAdmin } from '@/lib/services/registration/registr
 import { registrationsCsv } from '@/lib/registration/registration-csv';
 import { filterRegistrations, parseRegistrationFilters } from '@/lib/registration/registration-filters';
 import { serviceError } from '@/lib/services/result';
+import { reportError } from '@/lib/errors/report-error';
 
 export const dynamic = 'force-dynamic';
 
 /** Excel reads a CSV as UTF-8 only with a byte order mark, so accented names stay right. */
-const UTF8_BOM = '﻿';
+const UTF8_BOM = '\uFEFF';
 
 function fileNamePart(value: string, fallback: string): string {
   const cleaned = value
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
@@ -45,7 +46,9 @@ export async function GET(request: Request) {
   if (!result.ok) return serviceResponse(result);
   const view = result.data;
 
-  const { data: league } = await db.from('leagues').select('slug').eq('id', leagueId).maybeSingle();
+  const { data: league, error: leagueError } = await db.from('leagues').select('slug').eq('id', leagueId).maybeSingle();
+  // The slug only names the file: a failed read is reported and the file is named "league".
+  if (leagueError) reportError('registration.review', leagueError, { details: { leagueId, step: 'export-slug' } });
   const slug = fileNamePart((league as { slug: string | null } | null)?.slug ?? '', 'league');
   const season = fileNamePart(view.periods.find((p) => p.id === view.periodId)?.seasonName ?? '', 'season');
 

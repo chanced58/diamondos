@@ -5,11 +5,24 @@ import { noStoreFetch } from '@/lib/api/bearer-auth';
 import { readJsonBody, serviceResponse } from '@/lib/api/service-response';
 import { submitRegistration } from '@/lib/services/registration/public-registration';
 
+/**
+ * The caller's address as the edge saw it: Cloudflare's cf-connecting-ip, then
+ * true-client-ip, then the first X-Forwarded-For entry (a client can prepend to
+ * that one, so it is last); null when none is sent.
+ */
+function clientIp(headers: Headers): string | null {
+  return (
+    headers.get('cf-connecting-ip')?.trim() ||
+    headers.get('true-client-ip')?.trim() ||
+    headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    null
+  );
+}
+
 /** HMAC of the caller's address, so the database can rate limit without storing it. */
 function hashClientIp(request: NextRequest): string | null {
   const secret = process.env.INTERNAL_JOB_SECRET;
-  // Cloudflare sets true-client-ip; a client can prepend to X-Forwarded-For, so it is the fallback.
-  const ip = request.headers.get('true-client-ip')?.trim() || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const ip = clientIp(request.headers);
   if (!secret || !ip) return null;
   return createHmac('sha256', secret).update(ip).digest('hex');
 }

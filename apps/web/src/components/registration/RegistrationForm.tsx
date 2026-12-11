@@ -82,6 +82,23 @@ function TextField({
   );
 }
 
+/** Hex SHA-256 of the waiver text as shown; null where the browser can't hash (the server then takes its own). */
+async function waiverHash(text: string): Promise<string | null> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof TextEncoder === 'undefined') return null;
+  try {
+    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null;
+  }
+}
+
+/** "Contact rec@example.com or 555-0100." when the organization gave a phone. */
+function contactText(email: string, phone: string | null): string {
+  return phone ? `${email} or ${phone}` : email;
+}
+
 /** The league the player is placed in: their pick when it fits, else the only fit. */
 function effectiveLeagueId(player: PlayerDraft, fitting: FormLeague[]): string {
   if (fitting.some((l) => l.leagueId === player.chosenLeagueId)) return player.chosenLeagueId;
@@ -168,8 +185,11 @@ function QuestionInput({
 
 export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
   const { period } = form;
-  // One key per mount, reused on every retry, so a resubmit returns the first result.
-  const idempotencyKey = useRef<string>(crypto.randomUUID());
+  // Kept across a network error or a server failure (the first submit may have been stored, and a
+  // retry returns its result); replaced after a refusal, which stored nothing, so the corrected
+  // form isn't answered with an earlier result.
+  const idempotencyKey = useRef('');
+  if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID();
   const nextKey = useRef(1);
   const [parent, setParent] = useState({ firstName: '', lastName: '', email: '', phone: '' });
   const [emergency, setEmergency] = useState({ name: '', phone: '' });
@@ -181,7 +201,15 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
   const [result, setResult] = useState<SubmittedRegistration | null>(null);
 
   if (result) {
-    return <RegistrationConfirmation result={result} seasonName={period.seasonName} leagues={form.leagues} />;
+    return (
+      <RegistrationConfirmation
+        result={result}
+        seasonName={period.seasonName}
+        leagues={form.leagues}
+        contactEmail={period.contactEmail}
+        contactPhone={period.contactPhone}
+      />
+    );
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -201,6 +229,7 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
 
   const chosen = players.map(chosenFor);
   const totalCents = chosen.reduce((sum, league) => sum + (league && !league.waitlistOnly ? (league.feeCents ?? 0) : 0), 0);
+  const feeToBeAnnounced = chosen.some((league) => !!league && !league.waitlistOnly && league.feeCents === null);
   const paymentInstructions = Array.from(
     new Set(
       chosen
@@ -239,6 +268,7 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
 
     setSubmitting(true);
     try {
+      const waiverSha256 = await waiverHash(period.waiverText);
       const response = await fetch('/api/registrations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -249,11 +279,14 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
           emergency,
           players: playerBodies,
           waiverAccepted,
+          ...(waiverSha256 ? { waiverSha256 } : {}),
           website,
         }),
       });
       const body = (await response.json().catch(() => null)) as (SubmittedRegistration & { error?: string }) | null;
       if (!response.ok || !body || !Array.isArray(body.registrations)) {
+        // A refusal (4xx) stored nothing: the next submit is a new one.
+        if (!response.ok && response.status < 500) idempotencyKey.current = crypto.randomUUID();
         setError(body?.error ?? 'Something went wrong. Please try again.');
         return;
       }
@@ -301,7 +334,9 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
             </div>
 
             {hasBirthdate && fitting.length === 0 ? (
-              <p className="text-sm text-app-fg-muted">No league fits this birthdate. Contact {period.contactEmail}.</p>
+              <p className="text-sm text-app-fg-muted">
+                No league fits this birthdate. Contact {contactText(period.contactEmail, period.contactPhone)}.
+              </p>
             ) : null}
             {fitting.length > 0 ? (
               <Field label={`Player ${number} league`}>
@@ -383,7 +418,7 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
         </ul>
         <p className="flex justify-between border-t border-gray-200 pt-2 text-sm font-semibold text-app-fg">
           <span>Total</span>
-          <span>{totalCents > 0 ? formatFee(totalCents) : 'No fee'}</span>
+          <span>{totalCents > 0 ? formatFee(totalCents) : feeLabel(feeToBeAnnounced ? null : 0)}</span>
         </p>
         {paymentInstructions.map((text) => (
           <p key={text} className="whitespace-pre-line text-sm text-app-fg-muted">

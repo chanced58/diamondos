@@ -126,7 +126,8 @@ export function RegistrationQueue({
     setError(null);
   }
 
-  async function run(action: () => Promise<string | null>): Promise<boolean> {
+  /** Runs a review action; a completed decision closes the open panel, a payment change leaves it (and its note) open. */
+  async function run(action: () => Promise<string | null>, { closePanel = true } = {}): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
@@ -135,7 +136,7 @@ export function RegistrationQueue({
         setError(message);
         return false;
       }
-      setPanel(null);
+      if (closePanel) setPanel(null);
       router.refresh();
       return true;
     } catch (err) {
@@ -173,7 +174,9 @@ export function RegistrationQueue({
   async function togglePaid(row: RegistrationRow, paid: boolean): Promise<void> {
     const key = `${row.id}:${row.updatedAt}`;
     setPaidShown((current) => ({ ...current, [key]: paid }));
-    const ok = await run(() => actions.setPaid({ registrationId: row.id, paid, expectedUpdatedAt: row.updatedAt }));
+    const ok = await run(() => actions.setPaid({ registrationId: row.id, paid, expectedUpdatedAt: row.updatedAt }), {
+      closePanel: false,
+    });
     if (!ok) {
       setPaidShown((current) => {
         const next = { ...current };

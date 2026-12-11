@@ -11,6 +11,13 @@ function answerText(value: RegistrationAnswer['value']): string {
   return value.trim() === '' ? '—' : value;
 }
 
+function paidText(row: RegistrationRow): string {
+  if (!row.paid) return 'No';
+  const by = row.paidMarkedByName ? ` by ${row.paidMarkedByName}` : '';
+  const when = row.paidMarkedAt ? ` on ${formatDate(row.paidMarkedAt)}` : '';
+  return by || when ? `Yes, marked${by}${when}` : 'Yes';
+}
+
 function Detail({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div className="grid grid-cols-3 gap-2 py-1 text-sm">
@@ -70,9 +77,7 @@ export function RegistrationDrawer({ row, onClose }: { row: RegistrationRow; onC
           <Detail label="Birthdate">{row.dateOfBirth}</Detail>
           <Detail label="Age">{row.age}</Detail>
           {row.gender ? <Detail label="Gender">{row.gender === 'female' ? 'Female' : 'Male'}</Detail> : null}
-          <Detail label="Paid">
-            {row.paid ? `Yes${row.paidMarkedAt ? `, marked ${formatDate(row.paidMarkedAt)}` : ''}` : 'No'}
-          </Detail>
+          <Detail label="Paid">{paidText(row)}</Detail>
           {row.waitlisted ? <Detail label="Waitlist">On the waitlist</Detail> : null}
           {row.adminNote ? <Detail label="Note">{row.adminNote}</Detail> : null}
         </Section>

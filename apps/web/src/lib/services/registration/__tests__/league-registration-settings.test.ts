@@ -65,7 +65,8 @@ describe('saveLeagueRegistrationSettings', () => {
 
   it('refuses a form without the stamp it opened', async () => {
     const fake = awardFakeDb(tables(), { rpc: saved });
-    const { expectedUpdatedAt: _omit, ...withoutStamp } = input;
+    const withoutStamp: Partial<typeof input> = { ...input };
+    delete withoutStamp.expectedUpdatedAt;
     expect(await saveLeagueRegistrationSettings(fake.db, 'u', withoutStamp)).toMatchObject({ ok: false, code: 'invalid' });
     expect(fake.rpcCalls).toHaveLength(0);
   });

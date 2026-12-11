@@ -19,9 +19,13 @@ const FIXED_HEADERS = [
   'Submitted',
 ];
 
-/** A value a spreadsheet would run as a formula is shown as text instead. */
+/**
+ * A value a spreadsheet would run as a formula is shown as text instead: one
+ * starting with = + - @, also after leading spaces, or with a tab or carriage
+ * return.
+ */
 function neutralizeFormula(value: string): string {
-  return /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /^(\s*[=+\-@]|[\t\r])/.test(value) ? `'${value}` : value;
 }
 
 function cell(value: string): string {

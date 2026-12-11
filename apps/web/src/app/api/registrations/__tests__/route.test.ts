@@ -29,16 +29,18 @@ describe('POST /api/registrations', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
-  it('prefers true-client-ip over X-Forwarded-For for the rate limit hash', async () => {
-    await POST(request('{}', { 'true-client-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' }));
-    const a = mockSubmit.mock.calls[0][2].ipHash;
-    await POST(request('{}', { 'true-client-ip': '1.1.1.1', 'x-forwarded-for': '8.8.8.8' }));
-    const b = mockSubmit.mock.calls[1][2].ipHash;
-    await POST(request('{}', { 'x-forwarded-for': '1.1.1.1' }));
-    const c = mockSubmit.mock.calls[2][2].ipHash;
-    expect(a).toMatch(/^[0-9a-f]{64}$/);
-    expect(b).toBe(a);
-    expect(c).toBe(a);
+  it('keys the rate limit on cf-connecting-ip, then true-client-ip, then the first X-Forwarded-For entry', async () => {
+    const hashOf = async (headers: Record<string, string>) => {
+      mockSubmit.mockClear();
+      await POST(request('{}', headers));
+      return mockSubmit.mock.calls[0][2].ipHash as string;
+    };
+    const address = await hashOf({ 'x-forwarded-for': '1.1.1.1' });
+    expect(address).toMatch(/^[0-9a-f]{64}$/);
+    expect(await hashOf({ 'cf-connecting-ip': '1.1.1.1', 'true-client-ip': '7.7.7.7', 'x-forwarded-for': '9.9.9.9' })).toBe(address);
+    expect(await hashOf({ 'true-client-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })).toBe(address);
+    expect(await hashOf({ 'cf-connecting-ip': ' ', 'true-client-ip': '1.1.1.1' })).toBe(address);
+    expect(await hashOf({ 'x-forwarded-for': '1.1.1.1, 8.8.8.8' })).toBe(address);
   });
 
   it('falls back to the first X-Forwarded-For entry and differs by address', async () => {
