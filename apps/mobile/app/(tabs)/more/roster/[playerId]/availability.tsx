@@ -3,8 +3,8 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, T
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, FormField, SectionHeader } from '@baseball/ui';
-import { partitionInjuryFlags, type InjuryCatalogEntry, type InjuryFlag } from '@baseball/shared';
-import { useRole } from '../../../../../src/providers/RoleProvider';
+import { Feature, partitionInjuryFlags, type InjuryCatalogEntry, type InjuryFlag } from '@baseball/shared';
+import { useCan, useRole } from '../../../../../src/providers/RoleProvider';
 import { ChoiceChips } from '../../../../../src/features/practices/ChoiceChips';
 import { DateTimeFields } from '../../../../../src/features/forms/DateTimeFields';
 import {
@@ -35,7 +35,8 @@ export default function AvailabilityScreen() {
   const { playerId = '' } = useLocalSearchParams<{ playerId: string }>();
   const { activeTeam } = useRole();
   const teamId = activeTeam?.teamId ?? null;
-  const query = usePlayerAvailability(teamId, playerId);
+  const onPlan = useCan(Feature.PLAYER_DOCUMENTS);
+  const query = usePlayerAvailability(onPlan ? teamId : null, playerId);
   const queryClient = useQueryClient();
   const today = localToday();
 
@@ -56,6 +57,14 @@ export default function AvailabilityScreen() {
   });
 
   const header = <Stack.Screen options={{ title: 'Availability' }} />;
+  if (teamId && !onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="Not on your plan" message="Player documents and availability aren't on this team's plan." />
+      </View>
+    );
+  }
   if (query.isPending && teamId) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">

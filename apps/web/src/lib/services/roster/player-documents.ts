@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Feature,
   PLAYER_DOCUMENT_MAX_BYTES,
   PLAYER_DOCUMENT_TYPES_HINT,
   detectDocumentContentType,
@@ -12,7 +13,8 @@ import {
   type PlayerDocumentWriteResponse,
   type PlayerDocumentsResponse,
 } from '@baseball/shared';
-import { authorizeManagedPlayer } from './authorize-player';
+import { authorizeManagedPlayer, type ManagedPlayer } from './authorize-player';
+import { requireTeamFeature } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
@@ -44,8 +46,17 @@ function failed<T>(action: string, playerId: string, actorUserId: string, error:
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
-const authorizePlayer = (db: SupabaseClient, actorUserId: string, teamId: string, playerId: string) =>
-  authorizeManagedPlayer(db, actorUserId, teamId, playerId, 'Only coaches can manage player documents.');
+/** The player, once the actor manages the roster and the team's plan includes documents and availability. */
+async function authorizePlayer(
+  db: SupabaseClient,
+  actorUserId: string,
+  teamId: string,
+  playerId: string,
+): Promise<ServiceResult<ManagedPlayer>> {
+  const player = await authorizeManagedPlayer(db, actorUserId, teamId, playerId, 'Only coaches can manage player documents.');
+  if (!player.ok) return player;
+  return (await requireTeamFeature(db, teamId, Feature.PLAYER_DOCUMENTS)) ?? player;
+}
 
 /** The types a team can upload: the system list and the team's own. `teamId` is a validated uuid. */
 function documentTypesQuery(db: SupabaseClient, teamId: string, columns: string) {

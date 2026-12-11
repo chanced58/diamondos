@@ -15,7 +15,7 @@ import {
   type PlayerNote,
   type SeasonGoal,
 } from '@baseball/shared';
-import { describeApiError } from '../../lib/api-client';
+import { describeApiError, isApiError } from '../../lib/api-client';
 import { useKeyboardAppearance, useScrollIndicatorStyle, useThemeColors } from '../../theme/ThemeScope';
 import { ChoiceChips } from '../practices/ChoiceChips';
 import { useDevelopment, useDevelopmentMutations, useNotes, type NoteSection } from './development-api';
@@ -63,7 +63,13 @@ export function GoalsScreen({ teamId, playerId }: { teamId: string | null; playe
       </View>
     );
   }
-  if (!query.data) return <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />;
+  if (!query.data) {
+    // Past the access check the only refusal is the plan: the team's plan lacks goals and notes.
+    if (isApiError(query.error) && query.error.kind === 'forbidden') {
+      return <EmptyState title="Not on your plan" message={describeApiError(query.error)} />;
+    }
+    return <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />;
+  }
 
   const data = query.data;
   const segments = [

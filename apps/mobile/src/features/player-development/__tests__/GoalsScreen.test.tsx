@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { PlayerDevelopment } from '@baseball/shared';
 import { GoalsScreen } from '../GoalsScreen';
+import { ApiError } from '../../../lib/api-client';
 
 jest.mock('../../../lib/supabase', () => ({ getSupabaseClient: jest.fn() }));
 jest.mock('expo-router', () => ({ useNavigation: () => ({ addListener: () => () => {} }) }));
@@ -164,5 +165,20 @@ describe('GoalsScreen note drafts', () => {
     fireEvent.press(screen.getByRole('tab', { name: 'Coach notes' }));
 
     expect(screen.getByLabelText('New note').props.value).toBe('');
+  });
+});
+
+describe('GoalsScreen plan refusal', () => {
+  it('should say goals and notes are not on the plan when the server refuses for the plan', () => {
+    mockUseDevelopment.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      error: new ApiError('forbidden', "This team's plan doesn't include Goals & notes.", { status: 403 }),
+      refetch: jest.fn(),
+    });
+    render(<GoalsScreen teamId="t1" playerId={id(1)} />);
+
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(screen.getByText("This team's plan doesn't include Goals & notes.")).toBeTruthy();
   });
 });

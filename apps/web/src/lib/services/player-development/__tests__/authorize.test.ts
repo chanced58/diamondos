@@ -1,4 +1,5 @@
-import { canActForPlayerLogin, loadDevelopmentAccess } from '../authorize';
+import { Feature } from '@baseball/shared';
+import { canActForPlayerLogin, developmentPlanRefusal, loadDevelopmentAccess, personalGoalsPlanRefusal } from '../authorize';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
 const mockGetPlayerAccess = jest.fn();
@@ -6,6 +7,17 @@ jest.mock('@/lib/roster-access', () => ({
   ...jest.requireActual('@/lib/roster-access'),
   getPlayerAccess: (...args: unknown[]) => mockGetPlayerAccess(...args),
 }));
+const mockLoadFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadFeatures: (...args: unknown[]) => mockLoadFeatures(...args),
+  loadTeamFeatures: async (_db: unknown, teamId: string) => (await mockLoadFeatures(_db, 'team', [teamId])).get(teamId) ?? new Set(),
+}));
+/** The teams in `withDevelopment` have goals and notes; every other team asked about has nothing. */
+function teamsWithDevelopment(...withDevelopment: string[]) {
+  mockLoadFeatures.mockImplementation(async (_db: unknown, _type: string, ids: string[]) =>
+    new Map(ids.map((id) => [id, new Set(withDevelopment.includes(id) ? [Feature.PLAYER_DEVELOPMENT] : [])])),
+  );
+}
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const PLAYER = '22222222-2222-4222-8222-222222222222';
@@ -31,7 +43,10 @@ function setup(overrides: Results = {}) {
 
 const load = (db: ReturnType<typeof setup>['db'], playerId = PLAYER) => loadDevelopmentAccess(db, TEAM, playerId, ACTOR);
 
-beforeEach(() => mockGetPlayerAccess.mockReset());
+beforeEach(() => {
+  mockGetPlayerAccess.mockReset();
+  mockLoadFeatures.mockReset();
+});
 
 describe('loadDevelopmentAccess', () => {
   it('gives a head coach isCoach and canDeleteAnyNote, with the actor name', async () => {
@@ -237,5 +252,51 @@ describe('canActForPlayerLogin', () => {
   it('refuses a stranger', async () => {
     const { db } = fakeDb({ 'parent_player_links.select': { data: [] } });
     expect((await canActForPlayerLogin(db, ACTOR, PLAYER_LOGIN)).allowed).toBe(false);
+  });
+});
+
+describe('developmentPlanRefusal', () => {
+  it('passes a team whose plan has goals and notes and refuses one without', async () => {
+    const { db } = fakeDb({});
+    teamsWithDevelopment(TEAM);
+    expect(await developmentPlanRefusal(db, TEAM)).toBeNull();
+    teamsWithDevelopment();
+    expect(await developmentPlanRefusal(db, TEAM)).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Goals & notes.",
+    });
+  });
+});
+
+describe('personalGoalsPlanRefusal', () => {
+  const OTHER_TEAM = '66666666-6666-4666-8666-666666666666';
+  const refusal = { ok: false, code: 'forbidden', error: "Goals & notes aren't on any of this player's team plans." };
+  const login = (memberships: Array<{ team_id: string }>) =>
+    fakeDb({
+      'players.select': { data: [{ id: PLAYER }] },
+      'player_team_memberships.select': { data: memberships },
+    });
+
+  it('passes when one of the login’s active teams has goals and notes', async () => {
+    teamsWithDevelopment(OTHER_TEAM);
+    const { db, calls } = login([{ team_id: TEAM }, { team_id: OTHER_TEAM }]);
+    expect(await personalGoalsPlanRefusal(db, PLAYER_LOGIN)).toBeNull();
+    expect(calls.find((c) => c.table === 'players')?.filters).toEqual({ user_id: PLAYER_LOGIN, is_active: true });
+    expect(calls.find((c) => c.table === 'player_team_memberships')?.filters).toEqual({ player_id: [PLAYER], is_active: true });
+    expect(mockLoadFeatures).toHaveBeenCalledWith(db, 'team', [TEAM, OTHER_TEAM]);
+  });
+
+  it('refuses when none of the login’s teams has it', async () => {
+    teamsWithDevelopment();
+    const { db } = login([{ team_id: TEAM }]);
+    expect(await personalGoalsPlanRefusal(db, PLAYER_LOGIN)).toEqual(refusal);
+  });
+
+  it('refuses a login on no active roster without reading plans', async () => {
+    teamsWithDevelopment(TEAM);
+    const { db } = login([]);
+    expect(await personalGoalsPlanRefusal(db, PLAYER_LOGIN)).toEqual(refusal);
+    expect(mockLoadFeatures).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getPlayerAccess } from '@/lib/roster-access';
 import { canEditRecruitingProfile } from '@/lib/player-profile-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
+  Feature,
   POSITION_ABBREVIATIONS,
   formatDate,
   derivePitchingStats,
@@ -58,7 +60,7 @@ export default async function PlayerPage({
   // Every read below uses the service role, so this is the only gate.
   if (!(await getPlayerAccess(db, params.teamId, params.playerId, user.id)).canView) notFound();
 
-  const [playerResult, notesResult, access] = await Promise.all([
+  const [playerResult, notesResult, access, teamFeatures] = await Promise.all([
     db
       .from('players')
       .select('*')
@@ -77,13 +79,20 @@ export default async function PlayerPage({
       .eq('player_id', params.playerId)
       .order('created_at', { ascending: false }),
     getUserAccess(params.teamId, user.id),
+    getTeamFeatures(params.teamId),
   ]);
 
   if (!playerResult.data) notFound();
   const player = playerResult.data;
 
+  // Plan features: goals & notes, and the documents and availability pages, are left out when the team's plan lacks them.
+  const hasDevelopment = teamFeatures.has(Feature.PLAYER_DEVELOPMENT);
+  const hasPlayerDocuments = teamFeatures.has(Feature.PLAYER_DOCUMENTS);
+
   // Goals & notes decides its own access (and the coach-only section) from the viewer's team role.
-  const development = await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId });
+  const development = hasDevelopment
+    ? await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId })
+    : null;
 
   const isCoach = access.isCoach;
 
@@ -261,9 +270,11 @@ export default async function PlayerPage({
               <Link href={`/players/profile/${parentProfileLogin}`} className="text-brand-700 hover:underline">
                 Recruiting page →
               </Link>
-              <Link href={`/players/profile/${parentProfileLogin}/goals`} className="text-brand-700 hover:underline">
-                Personal goals →
-              </Link>
+              {hasDevelopment && (
+                <Link href={`/players/profile/${parentProfileLogin}/goals`} className="text-brand-700 hover:underline">
+                  Personal goals →
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -475,7 +486,7 @@ export default async function PlayerPage({
         <DrillRecommendations teamId={params.teamId} playerId={params.playerId} />
       )}
 
-      {development.ok && (
+      {development?.ok && (
         <GoalsAndNotes initial={development.data} teamId={params.teamId} playerId={params.playerId} />
       )}
 
@@ -525,8 +536,8 @@ export default async function PlayerPage({
         )}
       </section>
 
-      {/* ── Availability & compliance (coaches only) ──────────────────── */}
-      {isCoach && (
+      {/* ── Availability & compliance (coaches only, on plans with player documents) ── */}
+      {isCoach && hasPlayerDocuments && (
         <section className="mb-6 grid grid-cols-1 md:grid-cols-2 gap-3">
           <Link
             href={`/teams/${params.teamId}/roster/${params.playerId}/availability`}

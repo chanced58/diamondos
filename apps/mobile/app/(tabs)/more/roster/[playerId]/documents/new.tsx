@@ -3,8 +3,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, Te
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, FormField } from '@baseball/ui';
-import { uploadPlayerDocumentInputSchema } from '@baseball/shared';
-import { useRole } from '../../../../../../src/providers/RoleProvider';
+import { Feature, uploadPlayerDocumentInputSchema } from '@baseball/shared';
+import { useCan, useRole } from '../../../../../../src/providers/RoleProvider';
 import { ChoiceChips } from '../../../../../../src/features/practices/ChoiceChips';
 import { OptionalDate } from '../../../../../../src/features/forms/OptionalDate';
 import {
@@ -42,7 +42,8 @@ export default function UploadPlayerDocumentScreen() {
   const { playerId = '' } = useLocalSearchParams<{ playerId: string }>();
   const { activeTeam } = useRole();
   const teamId = activeTeam?.teamId ?? null;
-  const query = usePlayerDocuments(teamId, playerId);
+  const onPlan = useCan(Feature.PLAYER_DOCUMENTS);
+  const query = usePlayerDocuments(onPlan ? teamId : null, playerId);
   const queryClient = useQueryClient();
   const today = localToday();
 
@@ -64,6 +65,14 @@ export default function UploadPlayerDocumentScreen() {
   });
 
   const header = <Stack.Screen options={{ title: 'Upload document' }} />;
+  if (teamId && !onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="Not on your plan" message="Player documents and availability aren't on this team's plan." />
+      </View>
+    );
+  }
   if (query.isPending && teamId) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">

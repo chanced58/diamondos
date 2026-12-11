@@ -13,7 +13,9 @@ import { fakeDb, type FakeCall, type FakeResult, type FakeResultFor } from '../.
 const mockCanAct = jest.fn();
 jest.mock('../authorize', () => ({
   canActForPlayerLogin: (...args: unknown[]) => mockCanAct(...args),
+  personalGoalsPlanRefusal: (...args: unknown[]) => mockPlanRefusal(...args),
 }));
+const mockPlanRefusal = jest.fn();
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
@@ -63,6 +65,7 @@ function setup(results: Record<string, FakeResult | FakeResult[] | FakeResultFor
 beforeEach(() => {
   mockCanAct.mockReset();
   mockReportError.mockReset();
+  mockPlanRefusal.mockReset().mockResolvedValue(null);
 });
 
 const createInput = { playerUserId: LOGIN, title: 'Run a 7.0 sixty' };
@@ -403,5 +406,31 @@ describe('setPersonalGoalsHidden', () => {
     const write = calls.find((c) => c.table === 'player_personal_goal_hidden_teams');
     expect(write?.op).toBe('delete');
     expect(write?.filters).toMatchObject({ user_id: LOGIN, team_id: TEAM_A });
+  });
+});
+
+describe('plan gate (goals & notes on one of the login’s teams)', () => {
+  const refusal = { ok: false, code: 'forbidden', error: "Goals & notes aren't on any of this player's team plans." } as const;
+
+  it('refuses every personal goal read and write when none of the login’s teams has goals and notes', async () => {
+    asPlayer();
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db, calls } = setup({ 'player_personal_goals.select': { data: goalRow() } });
+    expect(await listPersonalGoals(db, LOGIN, { playerUserId: LOGIN })).toEqual(refusal);
+    expect(await createPersonalGoal(db, LOGIN, createInput)).toEqual(refusal);
+    expect(await updatePersonalGoal(db, LOGIN, { ...updateInput, title: 'x' })).toEqual(refusal);
+    expect(await deletePersonalGoal(db, LOGIN, { playerUserId: LOGIN, goalId: GOAL })).toEqual(refusal);
+    expect(await restorePersonalGoal(db, LOGIN, { playerUserId: LOGIN, goalId: GOAL })).toEqual(refusal);
+    expect(await setPersonalGoalsHidden(db, LOGIN, { playerUserId: LOGIN, teamId: TEAM_A, hidden: true })).toEqual(refusal);
+    expect(mockPlanRefusal).toHaveBeenCalledWith(db, LOGIN);
+    expect(calls.filter((c) => c.table.startsWith('player_personal_goal'))).toHaveLength(0);
+  });
+
+  it('answers not_found to a stranger without checking the plans', async () => {
+    asOutsider();
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db } = setup();
+    expect(await listPersonalGoals(db, ACTOR, { playerUserId: LOGIN })).toMatchObject({ code: 'not_found' });
+    expect(mockPlanRefusal).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,15 @@
+import { Feature } from '@baseball/shared';
 import { addInjuryFlag, endInjuryFlag, loadPlayerAvailability } from '../injury-flags';
 import { fakeDb } from '../../__tests__/fake-db';
 
 const mockGetRosterAccess = jest.fn();
 jest.mock('@/lib/roster-access', () => ({
   getRosterAccess: (...args: unknown[]) => mockGetRosterAccess(...args),
+}));
+
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
 }));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -16,6 +22,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   mockGetRosterAccess.mockResolvedValue({ canView: true, canManage: true, role: 'head_coach' });
+  mockLoadTeamFeatures.mockResolvedValue(new Set([Feature.PLAYER_DOCUMENTS]));
 });
 
 describe('loadPlayerAvailability', () => {
@@ -50,6 +57,28 @@ describe('loadPlayerAvailability', () => {
   it('should say not found for a player on another team', async () => {
     const { db } = fakeDb({});
     expect(await loadPlayerAvailability(db, 'u1', { teamId: TEAM, playerId: PLAYER })).toMatchObject({ code: 'not_found' });
+  });
+
+  it('should refuse a roster manager whose team’s plan lacks documents and availability', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(new Set());
+    const { db, calls } = fakeDb({ 'players.select': player });
+    expect(await loadPlayerAvailability(db, 'u1', { teamId: TEAM, playerId: PLAYER })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Player documents & availability.",
+    });
+    expect(await addInjuryFlag(db, 'u1', flag())).toMatchObject({ code: 'forbidden' });
+    expect(await endInjuryFlag(db, 'u1', { teamId: TEAM, playerId: PLAYER, flagId: FLAG, endDate: '2026-10-05' })).toMatchObject({ code: 'forbidden' });
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(db, TEAM);
+    expect(calls.filter((c) => c.table !== 'players')).toHaveLength(0);
+  });
+
+  it('should not reveal the plan to someone who can’t see the roster', async () => {
+    mockGetRosterAccess.mockResolvedValueOnce({ canView: false, canManage: false, role: null });
+    mockLoadTeamFeatures.mockResolvedValue(new Set());
+    const { db } = fakeDb({ 'players.select': player });
+    expect(await loadPlayerAvailability(db, 'u1', { teamId: TEAM, playerId: PLAYER })).toMatchObject({ code: 'not_found' });
+    expect(mockLoadTeamFeatures).not.toHaveBeenCalled();
   });
 });
 

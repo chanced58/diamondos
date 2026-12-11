@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { DevelopmentPlayer } from '@baseball/shared';
+import { Feature, type DevelopmentPlayer } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
+import { loadFeatures } from '@/lib/features/effective-features';
 import { serviceError, serviceOk, type ServiceResult } from '../result';
 
 interface PlayerRow {
@@ -72,7 +73,8 @@ async function loadTeamNames(db: SupabaseClient, teamIds: string[]): Promise<Map
 /**
  * The players whose goals and notes the actor may open from the app's Development entry: their own active
  * roster rows (`self`) and each linked child's (`child`), on teams where the actor is an active member and
- * the row has an active membership. Sorted by team name, last name, first name.
+ * the row has an active membership, and whose plan includes goals and notes. Sorted by team name, last name,
+ * first name.
  */
 export async function listDevelopmentPlayers(
   db: SupabaseClient,
@@ -89,8 +91,13 @@ export async function listDevelopmentPlayers(
     if (candidates.length === 0) return serviceOk({ players: [] });
 
     const teamIds = [...new Set(candidates.map(({ row }) => row.team_id))];
-    const memberTeams = await loadActorTeamIds(db, actorUserId, teamIds);
-    const shown = candidates.filter(({ row }) => memberTeams.has(row.team_id));
+    const [memberTeams, features] = await Promise.all([
+      loadActorTeamIds(db, actorUserId, teamIds),
+      loadFeatures(db, 'team', teamIds),
+    ]);
+    const shown = candidates.filter(
+      ({ row }) => memberTeams.has(row.team_id) && features.get(row.team_id)?.has(Feature.PLAYER_DEVELOPMENT),
+    );
     if (shown.length === 0) return serviceOk({ players: [] });
 
     const names = await loadTeamNames(db, [...new Set(shown.map(({ row }) => row.team_id))]);

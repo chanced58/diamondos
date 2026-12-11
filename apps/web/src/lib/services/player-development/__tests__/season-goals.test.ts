@@ -6,7 +6,9 @@ import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db'
 const mockLoadAccess = jest.fn();
 jest.mock('../authorize', () => ({
   loadDevelopmentAccess: (...args: unknown[]) => mockLoadAccess(...args),
+  developmentPlanRefusal: (...args: unknown[]) => mockPlanRefusal(...args),
 }));
+const mockPlanRefusal = jest.fn();
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
@@ -70,6 +72,7 @@ const updates = (calls: ReturnType<typeof fakeDb>['calls']) =>
 beforeEach(() => {
   mockLoadAccess.mockReset();
   mockReportError.mockReset();
+  mockPlanRefusal.mockReset().mockResolvedValue(null);
 });
 
 describe('createSeasonGoal', () => {
@@ -446,5 +449,31 @@ describe('moveSeasonGoal', () => {
     expect(final.get('a')).toBe(0);
     expect(final.get('c')).toBe(1);
     expect(final.get(GOAL)).toBe(2);
+  });
+});
+
+describe('plan gate (goals & notes)', () => {
+  const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Goals & notes." } as const;
+
+  it('refuses a coach every season goal write when the team lacks goals and notes', async () => {
+    mockLoadAccess.mockResolvedValue(coach());
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db, calls } = setup({ 'player_season_goals.select': { data: goalRow() } });
+    expect(await createSeasonGoal(db, ACTOR, createInput)).toEqual(refusal);
+    expect(await updateSeasonGoal(db, ACTOR, { ...updateInput, title: 'x' })).toEqual(refusal);
+    expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toEqual(refusal);
+    expect(await restoreSeasonGoal(db, ACTOR, baseKeys)).toEqual(refusal);
+    expect(await moveSeasonGoal(db, ACTOR, { ...baseKeys, direction: 'up' })).toEqual(refusal);
+    expect(mockPlanRefusal).toHaveBeenCalledWith(db, TEAM);
+    expect(calls.filter((c) => c.table === 'player_season_goals' || c.table === 'seasons')).toHaveLength(0);
+  });
+
+  it('keeps not_found for a stranger without checking the plan', async () => {
+    mockLoadAccess.mockResolvedValue(access({ canView: false }));
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db } = setup();
+    expect(await createSeasonGoal(db, ACTOR, createInput)).toMatchObject({ code: 'not_found' });
+    expect(await deleteSeasonGoal(db, ACTOR, baseKeys)).toMatchObject({ code: 'not_found' });
+    expect(mockPlanRefusal).not.toHaveBeenCalled();
   });
 });

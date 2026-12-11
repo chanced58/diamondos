@@ -1,12 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Feature,
   addInjuryFlagInputSchema,
   endInjuryFlagInputSchema,
   rosterPlayerIdInputSchema,
   type InjuryFlagWriteResponse,
   type PlayerAvailabilityResponse,
 } from '@baseball/shared';
-import { authorizeManagedPlayer } from './authorize-player';
+import { authorizeManagedPlayer, type ManagedPlayer } from './authorize-player';
+import { requireTeamFeature } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
@@ -24,8 +26,17 @@ function failed<T>(action: string, playerId: string, actorUserId: string, error:
   return serviceError('failed', 'Something went wrong. Please try again.');
 }
 
-const authorizePlayer = (db: SupabaseClient, actorUserId: string, teamId: string, playerId: string) =>
-  authorizeManagedPlayer(db, actorUserId, teamId, playerId, 'Only coaches can manage player availability.');
+/** The player, once the actor manages the roster and the team's plan includes documents and availability. */
+async function authorizePlayer(
+  db: SupabaseClient,
+  actorUserId: string,
+  teamId: string,
+  playerId: string,
+): Promise<ServiceResult<ManagedPlayer>> {
+  const player = await authorizeManagedPlayer(db, actorUserId, teamId, playerId, 'Only coaches can manage player availability.');
+  if (!player.ok) return player;
+  return (await requireTeamFeature(db, teamId, Feature.PLAYER_DOCUMENTS)) ?? player;
+}
 
 /** The injuries a team can flag: the system list and the team's own. `teamId` is a validated uuid. */
 function catalogQuery(db: SupabaseClient, teamId: string, columns: string) {

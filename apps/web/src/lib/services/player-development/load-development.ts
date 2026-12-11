@@ -12,7 +12,7 @@ import {
 import { reportError } from '@/lib/errors/report-error';
 import { loadTeamSeasonStats } from '@/lib/stats/load-season-stats';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
-import { loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
+import { developmentPlanRefusal, loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
 import { readNotesPage } from './player-notes';
 import { mayChangeGoal } from './season-goals';
 
@@ -231,6 +231,8 @@ export async function loadPlayerDevelopment(
   try {
     const access = await loadDevelopmentAccess(db, teamId, playerId, actorUserId);
     if (!access.canView) return serviceError('not_found', 'Player not found.');
+    const planRefusal = await developmentPlanRefusal(db, teamId);
+    if (planRefusal) return planRefusal;
 
     const player = await loadPlayerName(db, teamId, playerId);
     if (!player) return serviceError('not_found', 'Player not found.');

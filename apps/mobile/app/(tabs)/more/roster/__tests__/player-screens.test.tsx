@@ -19,7 +19,11 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ addListener: () => () => undefined, dispatch: jest.fn() }),
 }));
 const mockRole = jest.fn();
-jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => mockRole() }));
+const mockCan = jest.fn();
+jest.mock('../../../../../src/providers/RoleProvider', () => ({
+  useRole: () => mockRole(),
+  useCan: (capability: string) => mockCan(capability),
+}));
 const mockTriggerSync = jest.fn();
 jest.mock('../../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ triggerSync: mockTriggerSync }) }));
 jest.mock('../../../../../src/lib/web-links', () => ({ webUrl: () => 'https://example.com/', openOnWeb: jest.fn() }));
@@ -85,6 +89,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockParams.mockReturnValue({ playerId: PLAYER });
   mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, isCoach: true, role: 'head_coach' }, loading: false });
+  mockCan.mockReturnValue(true);
   mockUsePlayer.mockReturnValue({ data: { player: player(), canManage: true } });
 });
 
@@ -109,6 +114,24 @@ describe('PlayerScreen', () => {
     pressAlertButton('Deactivate');
     await waitFor(() => expect(mockApi.deactivate).toHaveBeenCalledWith(TEAM, PLAYER));
     await waitFor(() => expect(mockTriggerSync).toHaveBeenCalled());
+  });
+
+  it('should leave out goals, availability and documents when the team’s plan lacks them', () => {
+    mockCan.mockReturnValue(false);
+    renderWithQuery(<PlayerScreen />);
+    expect(screen.getByText('Edit player')).toBeTruthy();
+    expect(screen.queryByText('Goals & notes')).toBeNull();
+    expect(screen.queryByText('Availability')).toBeNull();
+    expect(screen.queryByText('Documents')).toBeNull();
+    expect(mockCan).toHaveBeenCalledWith('player_development');
+    expect(mockCan).toHaveBeenCalledWith('player_documents');
+  });
+
+  it('should show goals and notes but not documents when only goals are on the plan', () => {
+    mockCan.mockImplementation((capability: string) => capability === 'player_development');
+    renderWithQuery(<PlayerScreen />);
+    expect(screen.getByText('Goals & notes')).toBeTruthy();
+    expect(screen.queryByText('Availability')).toBeNull();
   });
 
   it('should show a viewer who can’t manage the profile alone', () => {
@@ -244,6 +267,14 @@ describe('AvailabilityScreen', () => {
       { slug: 'shoulder', name: 'Shoulder soreness', bodyPart: 'upper_body', description: null },
     ],
   };
+
+  it('should say availability is not on the plan, without loading it', () => {
+    mockCan.mockReturnValue(false);
+    mockUseAvailability.mockReturnValue({ data: undefined, isPending: true });
+    renderWithQuery(<AvailabilityScreen />);
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(mockUseAvailability).toHaveBeenCalledWith(null, PLAYER);
+  });
 
   it('should list active and past flags and end an active one today', async () => {
     mockUseAvailability.mockReturnValue({ data: availability });

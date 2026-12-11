@@ -1,3 +1,4 @@
+import { Feature } from '@baseball/shared';
 import {
   authorizePlayerDocumentUpload,
   deletePlayerDocument,
@@ -10,6 +11,11 @@ import { fakeDb, type FakeResult } from '../../__tests__/fake-db';
 const mockGetRosterAccess = jest.fn();
 jest.mock('@/lib/roster-access', () => ({
   getRosterAccess: (...args: unknown[]) => mockGetRosterAccess(...args),
+}));
+
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
 }));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -43,6 +49,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   mockGetRosterAccess.mockResolvedValue({ canView: true, canManage: true, role: 'head_coach' });
+  mockLoadTeamFeatures.mockResolvedValue(new Set([Feature.PLAYER_DOCUMENTS]));
 });
 
 describe('loadPlayerDocuments', () => {
@@ -96,6 +103,21 @@ describe('authorizePlayerDocumentUpload', () => {
     mockGetRosterAccess.mockResolvedValueOnce({ canView: true, canManage: false, role: 'parent' });
     expect(await authorizePlayerDocumentUpload(db, 'u1', ids)).toMatchObject({ code: 'forbidden' });
     expect(await authorizePlayerDocumentUpload(db, 'u1', { teamId: 't1', playerId: PLAYER })).toMatchObject({ code: 'invalid' });
+  });
+
+  it('should refuse every document call for a team whose plan lacks documents, before touching files', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(new Set());
+    const { db, calls, bucketCalls } = withStorage({ 'players.select': player, 'player_documents.select': { data: { storage_path: 'path.pdf' } } });
+    const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Player documents & availability." };
+    expect(await authorizePlayerDocumentUpload(db, 'u1', ids)).toEqual(refusal);
+    expect(await loadPlayerDocuments(db, 'u1', ids)).toEqual(refusal);
+    const file = pdf();
+    expect(await uploadPlayerDocument(db, 'u1', fields(), file)).toEqual(refusal);
+    expect(file.read).not.toHaveBeenCalled();
+    expect(await deletePlayerDocument(db, 'u1', { ...ids, documentId: DOC })).toEqual(refusal);
+    expect(await playerDocumentUrl(db, 'u1', { ...ids, documentId: DOC })).toEqual(refusal);
+    expect(calls.filter((c) => c.table !== 'players')).toHaveLength(0);
+    expect(bucketCalls).toHaveLength(0);
   });
 });
 

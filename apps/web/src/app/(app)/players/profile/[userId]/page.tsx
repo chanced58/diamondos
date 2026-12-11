@@ -8,6 +8,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { canEditRecruitingProfile } from '@/lib/player-profile-access';
 import { loadRecruitingProfileForEditor } from '@/lib/player-profile-load';
 import { normalizePlayerHandle } from '@/lib/player-handle';
+import { personalGoalsPlanRefusal } from '@/lib/services/player-development/authorize';
 import { CreateProfileForm } from '../../me/CreateProfileForm';
 import { RecruitingProfileView } from '../../me/RecruitingProfileView';
 
@@ -35,13 +36,19 @@ export default async function ChildRecruitingProfilePage({
   const data = await loadRecruitingProfileForEditor(db, params.userId);
   const { profile, proStatus } = data;
   const firstName = data.firstName || 'Your player';
-  const goalsLink = (
+  // Personal goals need goals and notes on one of the child's team plans; the link is left out otherwise.
+  // A failed check keeps the link: the goals page answers for itself.
+  const goalsAllowed = (await personalGoalsPlanRefusal(db, params.userId).catch((err: unknown) => {
+    console.error(`[child-profile] goals plan check failed owner=${params.userId} viewer=${user.id}:`, err);
+    return null;
+  })) === null;
+  const goalsLink = goalsAllowed ? (
     <p className="text-xs mt-2">
       <Link href={`/players/profile/${params.userId}/goals`} className="text-brand-700 hover:underline">
         Personal goals →
       </Link>
     </p>
-  );
+  ) : null;
 
   if (!profile) {
     if (proStatus.isPro) {

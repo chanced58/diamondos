@@ -14,7 +14,11 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 const mockRole = jest.fn();
-jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => mockRole() }));
+const mockCan = jest.fn();
+jest.mock('../../../../../src/providers/RoleProvider', () => ({
+  useRole: () => mockRole(),
+  useCan: (capability: string) => mockCan(capability),
+}));
 jest.mock('../../../../../src/features/forms/DateTimeFields', () => ({ DateTimeFields: () => null }));
 jest.mock('../../../../../src/features/stats/season-stats-api', () => ({ localToday: () => '2027-03-10' }));
 const mockUseDocuments = jest.fn();
@@ -67,6 +71,7 @@ const pressAlertButton = (label: string) => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, isCoach: true, role: 'head_coach' }, loading: false });
+  mockCan.mockReturnValue(true);
   mockUseDocuments.mockReturnValue({ data: data([waiver, { ...waiver, id: 'd0', title: '2026 Waiver', isCurrent: false }]) });
 });
 
@@ -110,6 +115,21 @@ describe('PlayerDocumentsScreen', () => {
     mockUseDocuments.mockReturnValue({ data: undefined, error: new ApiError('forbidden', 'Only coaches can manage player documents.') });
     renderWithQuery(<DocumentsScreen />);
     expect(screen.getByText('Coaches only')).toBeTruthy();
+  });
+});
+
+describe('document screens without the plan feature', () => {
+  it('should say documents are not on the plan on the list and the upload screen, without loading them', () => {
+    mockCan.mockReturnValue(false);
+    mockUseDocuments.mockReturnValue({ data: undefined, isPending: true });
+    const { unmount } = renderWithQuery(<DocumentsScreen />);
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    unmount();
+
+    renderWithQuery(<UploadScreen />);
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(mockUseDocuments).toHaveBeenCalledWith(null, PLAYER);
+    expect(mockUseDocuments).not.toHaveBeenCalledWith(TEAM, PLAYER);
   });
 });
 

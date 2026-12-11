@@ -1,6 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isCoachRole, isHeadCoachOrAdRole } from '@baseball/shared';
+import { Feature, isCoachRole, isHeadCoachOrAdRole } from '@baseball/shared';
 import { getPlayerAccess, seesEveryPlayer } from '@/lib/roster-access';
+import { loadFeatures } from '@/lib/features/effective-features';
+import { requireTeamFeature } from '../plan-gate';
+import { serviceError, type ServiceResult } from '../result';
 
 /** What an actor may do with one player's goals and notes on one team. */
 export interface DevelopmentAccess {
@@ -215,4 +218,48 @@ export async function canActForPlayerLogin(
     .limit(1);
   if (membershipError) fail('team membership lookup', membershipError);
   return { allowed: ((memberships ?? []) as unknown[]).length > 0, isPlayer: false };
+}
+
+/**
+ * The plan refusal for a team whose plan lacks goals and notes, else null. Every team-scoped read and write
+ * calls it once the actor is known to have access (after the `not_found` answers, coach notes' included), so
+ * a stranger still learns nothing about the plan.
+ */
+export function developmentPlanRefusal(db: SupabaseClient, teamId: string): Promise<ServiceResult<never> | null> {
+  return requireTeamFeature(db, teamId, Feature.PLAYER_DEVELOPMENT);
+}
+
+export const PERSONAL_GOALS_PLAN_MESSAGE = "Goals & notes aren't on any of this player's team plans.";
+
+/** Teams where an active player record of the login has an active roster membership (the personal goals page's teams). */
+async function loadLoginTeamIds(db: SupabaseClient, playerUserId: string): Promise<string[]> {
+  const { data: players, error } = await db.from('players').select('id').eq('user_id', playerUserId).eq('is_active', true);
+  if (error) fail('player rows lookup', error);
+  const playerIds = ((players ?? []) as Array<{ id: string }>).map((player) => player.id);
+  if (playerIds.length === 0) return [];
+
+  const { data: memberships, error: membershipError } = await db
+    .from('player_team_memberships')
+    .select('team_id')
+    .in('player_id', playerIds)
+    .eq('is_active', true);
+  if (membershipError) fail('membership lookup', membershipError);
+  return [...new Set(((memberships ?? []) as Array<{ team_id: string }>).map((m) => m.team_id))];
+}
+
+/**
+ * Personal goals belong to a login, not a team, so they need goals and notes (`player_development`) on the
+ * plan of at least one of the login's active teams. Null when one has it, else the `forbidden` refusal. Call
+ * it once the actor may act for the login, so a stranger still learns nothing about the plans.
+ */
+export async function personalGoalsPlanRefusal(
+  db: SupabaseClient,
+  playerUserId: string,
+): Promise<ServiceResult<never> | null> {
+  const teamIds = await loadLoginTeamIds(db, playerUserId);
+  if (teamIds.length > 0) {
+    const features = await loadFeatures(db, 'team', teamIds);
+    if (teamIds.some((teamId) => features.get(teamId)?.has(Feature.PLAYER_DEVELOPMENT))) return null;
+  }
+  return serviceError('forbidden', PERSONAL_GOALS_PLAN_MESSAGE);
 }

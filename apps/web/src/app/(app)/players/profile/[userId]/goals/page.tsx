@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { createServerClient } from '@/lib/supabase/server';
 import { listPersonalGoals } from '@/lib/services/player-development/personal-goals';
 import { AccountGoals } from '../../../me/goals/AccountGoals';
+import { NotOnPlan } from '../../../me/goals/NotOnPlan';
 
 export const metadata: Metadata = { title: 'Personal goals' };
 
@@ -21,6 +22,8 @@ export default async function ChildGoalsPage({ params }: { params: { userId: str
   const result = await listPersonalGoals(db, user.id, { playerUserId: params.userId });
   if (!result.ok) {
     if (result.code === 'not_found' || result.code === 'invalid') notFound();
+    // Past the access check, the only refusal is the plan: none of the child's teams includes goals and notes.
+    if (result.code === 'forbidden') return <NotOnPlan />;
     return <p className="text-sm text-red-600">{result.error}</p>;
   }
 
