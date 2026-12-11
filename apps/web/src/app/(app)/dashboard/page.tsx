@@ -25,8 +25,8 @@ import { StatTile } from '@/components/ui/StatTile';
 import { Badge } from '@/components/ui/Badge';
 import { DiamondField } from '@/components/ui/DiamondField';
 import { LiveGameCard } from '@/components/dashboard/LiveGameCard';
-import { resolveGameViewer } from '@/lib/services/games/authorize';
-import { dashboardControls } from '@/lib/dashboard/dashboard-controls';
+import { authorizeLeagueGameScorer, resolveGameViewer } from '@/lib/services/games/authorize';
+import { dashboardControls, hasScorerSeat } from '@/lib/dashboard/dashboard-controls';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -144,7 +144,22 @@ export default async function DashboardPage({
     getTeamFeatures(activeTeam.id),
     resolveGameViewer(db, user.id, activeTeam.id),
   ]);
-  const { canScore, canSchedule } = dashboardControls(viewer);
+  // The Next up card may show another league team's game: its controls follow
+  // that game's team, and each one the page it opens.
+  const nextGameViewer = !dashboard.nextGame
+    ? null
+    : dashboard.nextGame.teamId === activeTeam.id
+      ? viewer
+      : await resolveGameViewer(db, user.id, dashboard.nextGame.teamId);
+  const leagueScorerOfNextGame =
+    !!dashboard.nextGame && !hasScorerSeat(nextGameViewer)
+      ? await authorizeLeagueGameScorer(db, user.id, dashboard.nextGame.id)
+      : false;
+  const { canStartScoring, canSetLineup, canSchedule } = dashboardControls({
+    activeTeamViewer: viewer,
+    nextGameViewer,
+    leagueScorerOfNextGame,
+  });
   // Without announcements the loader sends none and no channel to post in; say why.
   const hasAnnouncements = teamFeatures.has(Feature.ANNOUNCEMENT_CHANNELS);
   const liveTeamNames = Object.fromEntries(dashboard.liveGames.map((g) => [g.id, g.teamName]));
@@ -258,20 +273,24 @@ export default async function DashboardPage({
                   })}
                   {nextGame.venueName && ` · ${nextGame.venueName}`}
                 </div>
-                {canScore && (
+                {(canStartScoring || canSetLineup) && (
                   <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
-                    <Link href={`/games/${nextGame.id}`} className="btn btn-turf">Start scoring</Link>
-                    <Link
-                      href={`/games/${nextGame.id}/lineup`}
-                      className="btn btn-ghost"
-                      style={{
-                        color: 'white',
-                        borderColor: 'rgba(255,255,255,.2)',
-                        background: 'transparent',
-                      }}
-                    >
-                      Set lineup
-                    </Link>
+                    {canStartScoring && (
+                      <Link href={`/games/${nextGame.id}`} className="btn btn-turf">Start scoring</Link>
+                    )}
+                    {canSetLineup && (
+                      <Link
+                        href={`/games/${nextGame.id}/lineup`}
+                        className="btn btn-ghost"
+                        style={{
+                          color: 'white',
+                          borderColor: 'rgba(255,255,255,.2)',
+                          background: 'transparent',
+                        }}
+                      >
+                        Set lineup
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
