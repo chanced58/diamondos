@@ -67,12 +67,15 @@ describe('organizationSlugForPath', () => {
 });
 
 describe('isAdminOnlyLeaguePath', () => {
-  it('should treat announcements, awards and import as admin-only league pages', () => {
+  it('should treat announcements, awards, import and registration as admin-only league pages', () => {
     expect([...ADMIN_ONLY_LEAGUE_PATHS]).toEqual([
       '/league/admin/announcements',
       '/league/admin/awards',
       '/league/admin/import',
+      '/league/admin/registration',
     ]);
+    expect(isAdminOnlyLeaguePath('/league/admin/registration')).toBe(true);
+    expect(isAdminOnlyLeaguePath('/league/admin/registration/export')).toBe(true);
     expect(isAdminOnlyLeaguePath('/league/admin/announcements')).toBe(true);
     expect(isAdminOnlyLeaguePath('/league/admin/awards/')).toBe(true);
     expect(isAdminOnlyLeaguePath('/league/admin/import/x')).toBe(true);

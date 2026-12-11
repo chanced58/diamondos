@@ -45,7 +45,8 @@ export interface RegistrationPeriodView {
 export interface OrganizationRegistrationAdmin {
   organization: { id: string; name: string; slug: string; autoCreated: boolean };
   customFormAllowed: boolean;
-  leagues: { id: string; name: string }[];
+  /** The organization's leagues now, with the age range each league admin set. */
+  leagues: { id: string; name: string; ageMin: number | null; ageMax: number | null }[];
   periods: RegistrationPeriodView[];
 }
 
@@ -199,7 +200,12 @@ export async function loadOrganizationRegistrationAdmin(
   return serviceOk({
     organization: { id: org.id, name: org.name, slug: org.slug, autoCreated: org.auto_created },
     customFormAllowed: features.has(Feature.CUSTOM_REGISTRATION_FORM),
-    leagues: leagueRead.leagues.map((l) => ({ id: l.id, name: l.name })),
+    leagues: leagueRead.leagues.map((l) => ({
+      id: l.id,
+      name: l.name,
+      ageMin: l.registration_age_min,
+      ageMax: l.registration_age_max,
+    })),
     periods: views,
   });
 }

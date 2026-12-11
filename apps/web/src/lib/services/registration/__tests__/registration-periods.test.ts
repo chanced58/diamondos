@@ -74,6 +74,19 @@ describe('authorization', () => {
     expect(result.ok).toBe(true);
     expect(authorizeOrganizationAdmin).toHaveBeenCalledWith(db, 'u', ORG, { allowPlatformAdmin: true });
   });
+
+  it("lists the organization's leagues with their age ranges", async () => {
+    const { db } = awardFakeDb({ ...tables(), organizations: [{ id: ORG, name: 'Org', slug: 'org', auto_created: false }] });
+    const result = await loadOrganizationRegistrationAdmin(db, 'u', { organizationId: ORG });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.leagues).toHaveLength(2);
+    expect(result.data.leagues).toEqual(
+      expect.arrayContaining([
+        { id: L1, name: 'Minors', ageMin: 8, ageMax: 10 },
+        { id: L2, name: 'Majors', ageMin: null, ageMax: null },
+      ]),
+    );
+  });
 });
 
 describe('saveRegistrationPeriod', () => {

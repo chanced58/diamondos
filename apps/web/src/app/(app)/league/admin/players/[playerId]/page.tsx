@@ -6,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { publicPlayerPageHref } from './public-page-href';
 import { getPlayerTransfers } from '@baseball/database';
+import { loadRegistrationContactForPlayer } from '@/lib/services/registration/registration-review';
 import { TransferHistoryTimeline } from './TransferHistoryTimeline';
 
 export default async function PlayerDetailPage({
@@ -60,7 +61,13 @@ export default async function PlayerDetailPage({
   if (!playerRow) notFound();
   const player = playerRow as unknown as PlayerDetail;
 
-  const transfers = await getPlayerTransfers(db, params.playerId);
+  const [transfers, contactResult] = await Promise.all([
+    getPlayerTransfers(db, params.playerId),
+    // Admin page only: a registration's parent never shows on the public player page.
+    loadRegistrationContactForPlayer(db, user.id, { leagueId: staffLeague.id, playerId: params.playerId }),
+  ]);
+  // A failed read is reported by the service; the page still shows without the line.
+  const registrationContact = contactResult.ok ? contactResult.data : null;
   const currentTeam = Array.isArray(player.team) ? player.team[0] : player.team;
   // League admins undo combines from the player's public page; it needs the league's site slug.
   const publicPageHref = publicPlayerPageHref(staffLeague, params.playerId);
@@ -87,6 +94,15 @@ export default async function PlayerDetailPage({
           >
             Public player page
           </a>
+        )}
+        {registrationContact && (
+          <p className="mt-2 text-sm text-gray-700">
+            <span className="font-medium">Parent (from registration):</span> {registrationContact.parentName} ·{' '}
+            <a href={`mailto:${registrationContact.parentEmail}`} className="text-brand-700 hover:underline">
+              {registrationContact.parentEmail}
+            </a>{' '}
+            · {registrationContact.parentPhone}
+          </p>
         )}
       </header>
 
