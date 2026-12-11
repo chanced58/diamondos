@@ -26,13 +26,27 @@ type Props = {
   teamId: string;
   playerId: string;
   playerName: string;
+  /** The player's Goals & notes page; left out when the team's plan has no goals and notes. */
+  notesHref?: string;
 };
 
-export function RosterRowActions({ teamId, playerId, playerName }: Props): JSX.Element | null {
+export function RosterRowActions({ teamId, playerId, playerName, notesHref }: Props): JSX.Element | null {
   const [error, formAction] = useFormState(removePlayerAction, null);
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center justify-end gap-3 whitespace-nowrap">
+      {notesHref && (
+        <>
+          <Link
+            href={notesHref}
+            className="text-brand-700 hover:text-brand-800 transition-colors"
+            title="Goals & notes"
+          >
+            Notes
+          </Link>
+          <span className="text-gray-200">|</span>
+        </>
+      )}
       <Link
         href={`/teams/${teamId}/roster/${playerId}`}
         className="text-brand-700 hover:text-brand-800 transition-colors"
