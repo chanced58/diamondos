@@ -13,7 +13,7 @@ it('shows tournament navigation to every team member', () => {
   const menu = buildSidebarMenu({
     workspace,
     hasTeam: true,
-    teamRole: 'head_coach',
+    coachesAnyTeam: true,
     teamId: 'team-1',
     teamLeague: null,
     teamFeatures: [],

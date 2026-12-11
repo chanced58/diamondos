@@ -22,7 +22,7 @@ function input(over: Partial<Input> = {}): Input {
   return {
     workspace: teamWs,
     hasTeam: true,
-    teamRole: 'head_coach',
+    coachesAnyTeam: true,
     teamId: 't1',
     teamLeague: null,
     teamFeatures: [],
@@ -55,24 +55,19 @@ describe('buildSidebarMenu', () => {
     expect(hrefs(context).some((h) => h.includes('/league/admin'))).toBe(false);
   });
 
-  it('should leave Admin out for players, parents, scorekeepers and staff', () => {
-    for (const teamRole of ['player', 'parent', 'scorekeeper', 'staff']) {
-      const { context } = buildSidebarMenu(input({ teamRole }));
-      expect(hrefs(context)).not.toContain('/admin');
-      const single = buildSidebarMenu(input({ teamRole, singleWorkspace: true }));
-      expect(hrefs(single.context)).not.toContain('/admin');
-    }
+  it('should leave Admin out for a member who coaches no team', () => {
+    expect(hrefs(buildSidebarMenu(input({ coachesAnyTeam: false })).context)).not.toContain('/admin');
+    const single = buildSidebarMenu(input({ coachesAnyTeam: false, singleWorkspace: true }));
+    expect(hrefs(single.context)).not.toContain('/admin');
   });
 
-  it('should show Admin to assistant coaches and athletic directors', () => {
-    for (const teamRole of ['assistant_coach', 'athletic_director']) {
-      expect(hrefs(buildSidebarMenu(input({ teamRole })).context)).toContain('/admin');
-    }
+  it('should show Admin to a coach of any team, even with a team they play on active', () => {
+    expect(hrefs(buildSidebarMenu(input({ coachesAnyTeam: true })).context)).toContain('/admin');
   });
 
   it('should show Admin to a user with no team, who creates one there', () => {
     const { context } = buildSidebarMenu(
-      input({ workspace: null, hasTeam: false, teamId: null, teamRole: null, singleWorkspace: true }),
+      input({ workspace: null, hasTeam: false, teamId: null, coachesAnyTeam: false, singleWorkspace: true }),
     );
     expect(hrefs(context)).toContain('/admin');
   });
