@@ -107,6 +107,35 @@ describe('resolveWorkspace', () => {
     expect(resolveWorkspace({ ...base, activeTeam: null, seats: [] })).toEqual({ kind: 'organization', organization: boise });
   });
 
+  it('should fall back on a league page when the user holds no seat', () => {
+    expect(resolveWorkspace({ ...base, pathKind: 'league', requestedLeagueId: 'l1', seats: [] })).toEqual({
+      kind: 'team',
+      team,
+    });
+    const remembered = resolveWorkspace({
+      ...base,
+      pathKind: 'league',
+      seats: [],
+      activeTeam: null,
+      remembered: { kind: 'organization', slug: 'boise-mens' },
+    });
+    expect(remembered).toEqual({ kind: 'organization', organization: boise });
+  });
+
+  it('should resolve a remembered league through the remembered league id on a context-free page', () => {
+    const w = resolveWorkspace({ ...base, remembered: { kind: 'league' }, rememberedLeagueId: 'l2' });
+    expect(w).toEqual({ kind: 'league', league: msbl33, automaticOrganization: null });
+  });
+
+  it('should fall through a remembered team when the user has no active team', () => {
+    const w = resolveWorkspace({ ...base, activeTeam: null, remembered: { kind: 'team' } });
+    expect(w).toMatchObject({ kind: 'league', league: msbl18 });
+  });
+
+  it('should return null when the only organization is automatic and the user holds no seat', () => {
+    expect(resolveWorkspace({ ...base, activeTeam: null, seats: [], organizations: [solo] })).toBeNull();
+  });
+
   it('should return null for a user with no team, seat or organization', () => {
     expect(resolveWorkspace({ ...base, activeTeam: null, seats: [], organizations: [] })).toBeNull();
   });

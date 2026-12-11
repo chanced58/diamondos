@@ -89,11 +89,12 @@ function resolveRemembered(input: ResolveWorkspaceInput): Workspace | null {
     return input.activeTeam ? { kind: 'team', team: input.activeTeam } : null;
   }
   if (remembered.kind === 'league') {
+    if (seats.length === 0) return null;
     const seat = pickLeagueSeat(seats, {
       rememberedLeagueId: input.rememberedLeagueId,
       activeTeamLeagueId: input.activeTeamLeagueId,
     });
-    return seats.length > 0 && seat ? leagueWorkspace(seat, organizations) : null;
+    return seat ? leagueWorkspace(seat, organizations) : null;
   }
   const org = organizations.find((o) => o.slug === remembered.slug);
   return org ? organizationWorkspace(org, seats, organizations) : null;
@@ -119,14 +120,9 @@ export function resolveWorkspace(input: ResolveWorkspaceInput): Workspace | null
   });
   if (seat) return leagueWorkspace(seat, input.organizations);
 
+  // An automatic organization shows only through its league's seat, handled above.
   const realOrganization = input.organizations.find((org) => !org.autoCreated);
-  if (realOrganization) return { kind: 'organization', organization: realOrganization };
-
-  for (const org of input.organizations) {
-    const resolved = organizationWorkspace(org, input.seats, input.organizations);
-    if (resolved) return resolved;
-  }
-  return null;
+  return realOrganization ? { kind: 'organization', organization: realOrganization } : null;
 }
 
 function byNameThenId<T extends { name: string; id: string }>(a: T, b: T): number {
