@@ -7,6 +7,13 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import Link from 'next/link';
 import { ScorerLightScope } from './ScorerLightScope';
+import {
+  FULL_PLAN_TRACKING,
+  clampScoringConfig,
+  planTrackingNote,
+  type PlanTracking,
+  type ScoringConfig,
+} from './tracking-config';
 import { createBrowserClient } from '@/lib/supabase/client';
 import {
   applyPitchReverted,
@@ -485,12 +492,6 @@ function EndGameButton() {
 
 // ── Scoring config ─────────────────────────────────────────────────────────────
 
-type ScoringConfig = {
-  pitchType: boolean;
-  pitchLocation: boolean;
-  sprayChart: boolean;
-};
-
 const DEFAULT_CONFIG: ScoringConfig = {
   pitchType: true,
   pitchLocation: true,
@@ -576,6 +577,7 @@ function ScoringBoardContent({
   backHref,
   seasonSprayPoints,
   scoringConfig: initialScoringConfig,
+  planTracking = FULL_PLAN_TRACKING,
   leagueSettings,
 }: {
   game: GameRow;
@@ -596,6 +598,8 @@ function ScoringBoardContent({
   backHref?: string;
   seasonSprayPoints?: Record<string, SprayPt[]>;
   scoringConfig?: ScoringConfig;
+  /** What the game's team plan lets the scorer track; everything by default (the demos). */
+  planTracking?: PlanTracking;
   leagueSettings?: LeagueScoringSettings;
 }): JSX.Element {
   const settings = leagueSettings ?? defaultLeagueScoringSettings();
@@ -613,6 +617,10 @@ function ScoringBoardContent({
   const [localConfig, setLocalConfig] = useState<ScoringConfig>(
     initialScoringConfig ?? DEFAULT_CONFIG,
   );
+  // What is actually captured: the plan caps the coach's choice, so a game
+  // started before a downgrade (GAME_START says on) tracks only what the plan
+  // includes. Identical to localConfig when the plan includes everything.
+  const trackingConfig = clampScoringConfig(localConfig, planTracking);
   const [showSettings, setShowSettings] = useState(false);
 
   // Track in-play state (waiting for hit/out result after pitch lands in play)
@@ -703,6 +711,12 @@ function ScoringBoardContent({
   const [pitchType, setPitchType] = useState<string | null>(null);
   const [zoneLocation, setZoneLocation] = useState<number | null>(null);
   const [sprayPoint, setSprayPoint] = useState<{ x: number; y: number } | null>(null);
+  // Annotations a play records: none the team's plan lacks, even if a value
+  // was picked before the plan changed (never pitch type/location without
+  // `pitch_type_location`, never a spray point without `spray_charts`).
+  const recordedPitchType = planTracking.pitchTypeLocation ? pitchType : null;
+  const recordedZoneLocation = planTracking.pitchTypeLocation ? zoneLocation : null;
+  const recordedSprayPoint = planTracking.sprayCharts ? sprayPoint : null;
   // End game form error
   const [endGameError, endGameFormAction] = useFormState(endGameAction, null);
   // Shown when a game event fails to persist to Supabase
@@ -1362,8 +1376,8 @@ function ScoringBoardContent({
     }
 
     const extra: Record<string, unknown> = {};
-    if (pitchType) extra.pitchType = pitchType;
-    if (zoneLocation !== null) extra.zoneLocation = zoneLocation;
+    if (recordedPitchType) extra.pitchType = recordedPitchType;
+    if (recordedZoneLocation !== null) extra.zoneLocation = recordedZoneLocation;
     if (wildPitchPending) extra.isWildPitch = true;
     if (passedBallPending) extra.isPassedBall = true;
 
@@ -1398,13 +1412,13 @@ function ScoringBoardContent({
 
     // Capture annotation values before resetting
     const pitchExtra: Record<string, unknown> = {};
-    if (pitchType) pitchExtra.pitchType = pitchType;
-    if (zoneLocation !== null) pitchExtra.zoneLocation = zoneLocation;
+    if (recordedPitchType) pitchExtra.pitchType = recordedPitchType;
+    if (recordedZoneLocation !== null) pitchExtra.zoneLocation = recordedZoneLocation;
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = sprayPoint
-      ? { sprayX: sprayPoint.x, sprayY: sprayPoint.y }
+    const sprayExtra: Record<string, unknown> = recordedSprayPoint
+      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
       : {};
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
@@ -1560,13 +1574,13 @@ function ScoringBoardContent({
     const pitcherId = activePitcherId ?? undefined;
 
     const pitchExtra: Record<string, unknown> = {};
-    if (pitchType) pitchExtra.pitchType = pitchType;
-    if (zoneLocation !== null) pitchExtra.zoneLocation = zoneLocation;
+    if (recordedPitchType) pitchExtra.pitchType = recordedPitchType;
+    if (recordedZoneLocation !== null) pitchExtra.zoneLocation = recordedZoneLocation;
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = sprayPoint
-      ? { sprayX: sprayPoint.x, sprayY: sprayPoint.y }
+    const sprayExtra: Record<string, unknown> = recordedSprayPoint
+      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
       : {};
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
@@ -1595,13 +1609,13 @@ function ScoringBoardContent({
     const pitcherId = activePitcherId ?? undefined;
 
     const pitchExtra: Record<string, unknown> = {};
-    if (pitchType) pitchExtra.pitchType = pitchType;
-    if (zoneLocation !== null) pitchExtra.zoneLocation = zoneLocation;
+    if (recordedPitchType) pitchExtra.pitchType = recordedPitchType;
+    if (recordedZoneLocation !== null) pitchExtra.zoneLocation = recordedZoneLocation;
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = sprayPoint
-      ? { sprayX: sprayPoint.x, sprayY: sprayPoint.y }
+    const sprayExtra: Record<string, unknown> = recordedSprayPoint
+      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
       : {};
     const seqExtra: Record<string, unknown> = fieldingSequence.length > 0
       ? { fieldingSequence: [...fieldingSequence] }
@@ -1630,13 +1644,13 @@ function ScoringBoardContent({
     const pitcherId = activePitcherId ?? undefined;
 
     const pitchExtra: Record<string, unknown> = {};
-    if (pitchType) pitchExtra.pitchType = pitchType;
-    if (zoneLocation !== null) pitchExtra.zoneLocation = zoneLocation;
+    if (recordedPitchType) pitchExtra.pitchType = recordedPitchType;
+    if (recordedZoneLocation !== null) pitchExtra.zoneLocation = recordedZoneLocation;
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = sprayPoint
-      ? { sprayX: sprayPoint.x, sprayY: sprayPoint.y }
+    const sprayExtra: Record<string, unknown> = recordedSprayPoint
+      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
       : {};
 
     // Capture trajectory before resetAnnotations clears it
@@ -1699,8 +1713,8 @@ function ScoringBoardContent({
     const batterId = activeBatterId ?? undefined;
     const pitcherId = activePitcherId ?? undefined;
     const extra: Record<string, unknown> = {};
-    if (pitchType) extra.pitchType = pitchType;
-    if (zoneLocation !== null) extra.zoneLocation = zoneLocation;
+    if (recordedPitchType) extra.pitchType = recordedPitchType;
+    if (recordedZoneLocation !== null) extra.zoneLocation = recordedZoneLocation;
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'hit_by_pitch', ...extra });
     resetAnnotations();
     await recordEvent('hit_by_pitch', { batterId, pitcherId });
@@ -1989,11 +2003,11 @@ function ScoringBoardContent({
   // Pitch outcome buttons are enabled once all enabled annotations are filled in
   // The field location is required before an in-play result only while
   // spray-chart capture is on (a phone game can turn hit location off).
-  const sprayPointMissing = localConfig.sprayChart && !sprayPoint;
+  const sprayPointMissing = trackingConfig.sprayChart && !sprayPoint;
 
   const pitchAnnotationsReady =
-    (!localConfig.pitchType     || pitchType    !== null) &&
-    (!localConfig.pitchLocation || zoneLocation !== null);
+    (!trackingConfig.pitchType     || pitchType    !== null) &&
+    (!trackingConfig.pitchLocation || zoneLocation !== null);
 
   const vsAt = isHome ? 'vs' : '@';
   const usScore = isHome ? gameState.homeScore : gameState.awayScore;
@@ -2061,24 +2075,34 @@ function ScoringBoardContent({
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
               Scoring options
             </p>
-            <ConfigToggle
-              id="cfg-pitch-type"
-              checked={localConfig.pitchType}
-              onChange={(v) => setLocalConfig((c) => ({ ...c, pitchType: v }))}
-              label="Track pitch type"
-            />
-            <ConfigToggle
-              id="cfg-pitch-location"
-              checked={localConfig.pitchLocation}
-              onChange={(v) => setLocalConfig((c) => ({ ...c, pitchLocation: v }))}
-              label="Track pitch location"
-            />
-            <ConfigToggle
-              id="cfg-spray-chart"
-              checked={localConfig.sprayChart}
-              onChange={(v) => setLocalConfig((c) => ({ ...c, sprayChart: v }))}
-              label="Batter spray chart"
-            />
+            {/* Only what the team's plan includes can be turned on. */}
+            {planTracking.pitchTypeLocation && (
+              <>
+                <ConfigToggle
+                  id="cfg-pitch-type"
+                  checked={trackingConfig.pitchType}
+                  onChange={(v) => setLocalConfig((c) => ({ ...c, pitchType: v }))}
+                  label="Track pitch type"
+                />
+                <ConfigToggle
+                  id="cfg-pitch-location"
+                  checked={trackingConfig.pitchLocation}
+                  onChange={(v) => setLocalConfig((c) => ({ ...c, pitchLocation: v }))}
+                  label="Track pitch location"
+                />
+              </>
+            )}
+            {planTracking.sprayCharts && (
+              <ConfigToggle
+                id="cfg-spray-chart"
+                checked={trackingConfig.sprayChart}
+                onChange={(v) => setLocalConfig((c) => ({ ...c, sprayChart: v }))}
+                label="Batter spray chart"
+              />
+            )}
+            {planTrackingNote(planTracking) && (
+              <p className="text-xs text-gray-500">{planTrackingNote(planTracking)}</p>
+            )}
           </div>
         </div>
       )}
@@ -2395,19 +2419,19 @@ function ScoringBoardContent({
           <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
 
             {/* Pitch type + zone selectors — conditionally shown based on scoring config */}
-            {gameState.outs < 3 && (localConfig.pitchType || localConfig.pitchLocation || localConfig.sprayChart) && (
+            {gameState.outs < 3 && (trackingConfig.pitchType || trackingConfig.pitchLocation || trackingConfig.sprayChart) && (
               <div className="space-y-3 pb-3 border-b border-gray-100">
-                {localConfig.pitchType && (
+                {trackingConfig.pitchType && (
                   <PitchTypeSelector selected={pitchType} onSelect={setPitchType} />
                 )}
-                {(localConfig.pitchLocation || (localConfig.sprayChart && !isOpponentBatting && currentBatter)) && (
+                {(trackingConfig.pitchLocation || (trackingConfig.sprayChart && !isOpponentBatting && currentBatter)) && (
                   <div className="flex gap-3 items-start">
-                    {localConfig.pitchLocation && (
+                    {trackingConfig.pitchLocation && (
                       <div className="shrink-0">
                         <StrikeZoneGrid selected={zoneLocation} onSelect={setZoneLocation} />
                       </div>
                     )}
-                    {localConfig.sprayChart && !isOpponentBatting && currentBatter && (
+                    {trackingConfig.sprayChart && !isOpponentBatting && currentBatter && (
                       <button
                         onClick={() => setShowSprayChart((v) => !v)}
                         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
@@ -2441,7 +2465,7 @@ function ScoringBoardContent({
             ) : inPlayPending ? (
               <div className="space-y-3">
                 {/* Field spray chart — hidden during out-assignment step (already captured) */}
-                {!outAssignmentPending && localConfig.sprayChart && (
+                {!outAssignmentPending && trackingConfig.sprayChart && (
                   <SprayChartPicker value={sprayPoint} onChange={setSprayPoint} />
                 )}
 
@@ -2975,8 +2999,8 @@ function ScoringBoardContent({
                     <p className="text-xs text-gray-400 mt-2">
                       Select{' '}
                       {[
-                        localConfig.pitchType && !pitchType && 'pitch type',
-                        localConfig.pitchLocation && zoneLocation === null && 'location',
+                        trackingConfig.pitchType && !pitchType && 'pitch type',
+                        trackingConfig.pitchLocation && zoneLocation === null && 'location',
                       ]
                         .filter(Boolean)
                         .join(' and ')}{' '}
@@ -3836,7 +3860,7 @@ function ScoringBoardContent({
       </div>
 
       {/* ── Spray Chart Modal ─────────────────────────────────── */}
-      {showSprayChart && localConfig.sprayChart && !isOpponentBatting && currentBatter && (
+      {showSprayChart && trackingConfig.sprayChart && !isOpponentBatting && currentBatter && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
           onClick={() => setShowSprayChart(false)}

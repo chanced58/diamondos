@@ -18,8 +18,10 @@ jest.mock('../../../../../../src/features/practices/SummaryCard', () => ({
     return <Text>AI summary card</Text>;
   },
 }));
-const mockUseCan = jest.fn();
-jest.mock('../../../../../../src/providers/RoleProvider', () => ({ useCan: (capability: string) => mockUseCan(capability) }));
+const mockUseRole = jest.fn();
+jest.mock('../../../../../../src/providers/RoleProvider', () => ({ useRole: () => mockUseRole() }));
+const membership = (teamId: string, features: Feature[]) => ({ teamId, tier: 'pro', features });
+const AI_PLAN = [Feature.PRACTICE_PLANNING, Feature.AI_PRACTICE];
 
 const mockUsePractice = jest.fn();
 const mockCancel = jest.fn();
@@ -66,7 +68,7 @@ const coachView = base({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseCan.mockReturnValue(true);
+  mockUseRole.mockReturnValue({ memberships: [membership('t1', AI_PLAN)] });
 });
 
 describe('PracticeScreen', () => {
@@ -92,16 +94,39 @@ describe('PracticeScreen', () => {
     await waitFor(() => expect(screen.getByText('Logged: Line drive for Sam Lee')).toBeTruthy());
   });
 
-  it('should show coaches the AI summary only on a plan with AI practice tools', () => {
+  it('should show coaches the AI summary only when the practice team plan has practice planning and AI practice tools', () => {
     mockUsePractice.mockReturnValue(coachView);
     const first = renderWithQuery(<PracticeScreen />);
     expect(screen.getByText('AI summary card')).toBeTruthy();
     first.unmount();
 
-    mockUseCan.mockImplementation((capability: string) => capability !== Feature.AI_PRACTICE);
+    for (const features of [[Feature.PRACTICE_PLANNING], [Feature.AI_PRACTICE], []]) {
+      mockUseRole.mockReturnValue({ memberships: [membership('t1', features)] });
+      const view = renderWithQuery(<PracticeScreen />);
+      expect(screen.queryByText('AI summary card')).toBeNull();
+      expect(screen.queryByText('Summary')).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("should decide the AI summary by the practice's own team, not another team the user is on", () => {
+    mockUsePractice.mockReturnValue(coachView);
+    // The active team (listed first) has AI tools; the practice's team t1 doesn't.
+    mockUseRole.mockReturnValue({ memberships: [membership('t2', AI_PLAN), membership('t1', [])] });
+    const first = renderWithQuery(<PracticeScreen />);
+    expect(screen.queryByText('AI summary card')).toBeNull();
+    first.unmount();
+
+    // And the other way round: a practice of a team with AI tools shows it.
+    mockUseRole.mockReturnValue({ memberships: [membership('t2', []), membership('t1', AI_PLAN)] });
+    const second = renderWithQuery(<PracticeScreen />);
+    expect(screen.getByText('AI summary card')).toBeTruthy();
+    second.unmount();
+
+    // A practice of a team not on the device shows none.
+    mockUseRole.mockReturnValue({ memberships: [membership('t2', AI_PLAN)] });
     renderWithQuery(<PracticeScreen />);
     expect(screen.queryByText('AI summary card')).toBeNull();
-    expect(screen.queryByText('Summary')).toBeNull();
   });
 
   it('should save an edited plan', async () => {

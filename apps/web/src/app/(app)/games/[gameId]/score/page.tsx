@@ -7,7 +7,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getScoringSettingsForGame } from '@/lib/game-scoring-settings';
 import { authorizeLeagueGameScorer } from '@/lib/services/games/authorize';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { ScoringBoard } from './ScoringBoard';
+import { planTrackingFor, scoringConfigFromGameStart } from './tracking-config';
 
 export const metadata: Metadata = { title: 'Scoring' };
 
@@ -276,22 +278,22 @@ export default async function ScorePage({ params }: { params: { gameId: string }
 
   // ── Scoring config — read from the game_start event payload ─────────────────
   // Defaults to all-enabled for games started before this feature shipped.
-  // Games started on mobile carry `hitLocationEnabled` instead of
-  // `sprayChartEnabled` (same capture), so a web takeover inherits the
-  // phone's choice.
   const gameStartEvent = activeEvents.find((e) => e.event_type === 'game_start');
-  const gsp = (gameStartEvent?.payload ?? {}) as Record<string, unknown>;
-  const scoringConfig = {
-    pitchType:     gsp.pitchTypeEnabled     !== false,
-    pitchLocation: gsp.pitchLocationEnabled !== false,
-    sprayChart:    (gsp.sprayChartEnabled ?? gsp.hitLocationEnabled) !== false,
-  };
+  const scoringConfig = scoringConfigFromGameStart(
+    (gameStartEvent?.payload ?? {}) as Record<string, unknown>,
+  );
 
-  const leagueSettings = await getScoringSettingsForGame(db, {
-    teamId: game.team_id,
-    tournamentId: game.tournament_id,
-    scoringSettingsSnapshot: game.scoring_settings_snapshot,
-  });
+  // The game's team plan caps the tracking (pitch type & location, spray
+  // chart), whoever scores — league staff scoring the home row included — so
+  // a game started before a downgrade stops capturing what the plan lacks.
+  const [leagueSettings, teamFeatures] = await Promise.all([
+    getScoringSettingsForGame(db, {
+      teamId: game.team_id,
+      tournamentId: game.tournament_id,
+      scoringSettingsSnapshot: game.scoring_settings_snapshot,
+    }),
+    loadTeamFeatures(db, game.team_id),
+  ]);
 
   return (
     <ScoringBoard
@@ -313,6 +315,7 @@ export default async function ScorePage({ params }: { params: { gameId: string }
       backHref={isLeagueScorer ? '/league/admin/games' : undefined}
       seasonSprayPoints={seasonSprayPoints}
       scoringConfig={scoringConfig}
+      planTracking={planTrackingFor(teamFeatures)}
       leagueSettings={leagueSettings}
     />
   );

@@ -3,6 +3,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderWithQuery } from '../../../../src/__tests__/render-with-query';
 import type { Message } from '../../../../src/db/models/Message';
 import type { Channel } from '../../../../src/db/models/Channel';
+import { Feature } from '@baseball/shared';
+import { ApiError } from '../../../../src/lib/api-client';
 
 /**
  * Covers W9 — empty message channel renders blank void (w9-brief.md)
@@ -31,6 +33,8 @@ const mockUser = {
 const mockChannel = {
   id: 'local-channel-1',
   remoteId: 'channel-123',
+  teamId: 'team-1',
+  channelType: 'topic',
   name: 'General',
   canPost: true,
 } as unknown as Channel;
@@ -73,6 +77,11 @@ jest.mock('../../../../src/features/messaging/local-channel', () => ({
 const mockRequestSync = jest.fn();
 jest.mock('../../../../src/features/messaging/use-channel-realtime', () => ({
   useChannelRealtime: () => ({ requestSync: mockRequestSync }),
+}));
+
+let mockMemberships: { teamId: string; tier: string | null; features: string[] }[] = [];
+jest.mock('../../../../src/providers/RoleProvider', () => ({
+  useRole: () => ({ memberships: mockMemberships }),
 }));
 
 jest.mock('expo-crypto', () => ({
@@ -266,5 +275,83 @@ describe('MessageThread — managing messages', () => {
     await settle();
     fireEvent.press(screen.getByLabelText('Delete channel'));
     expect(mockDeleteChannel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MessageThread — channels the user may not open', () => {
+  const sent = { ...mockMessage, syncedAt: Date.now() } as unknown as Message;
+  const announcement = { ...mockChannel, channelType: 'announcement', name: 'Announcements' } as unknown as Channel;
+  const starterPlan = {
+    teamId: 'team-1',
+    tier: 'starter',
+    features: [Feature.ANNOUNCEMENT_CHANNELS, Feature.TOPIC_CHANNELS, Feature.DIRECT_MESSAGES],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMessages = [sent];
+    mockChannelData = mockChannel;
+    mockMemberships = [starterPlan];
+  });
+
+  it.each(['not_found', 'forbidden'] as const)(
+    'should hide a cached channel and its composer when the server answers %s',
+    (kind) => {
+      mockChannelData = announcement;
+      mockUseChannelDetail.mockReturnValue({ data: undefined, error: new ApiError(kind, 'No') });
+      renderScreen();
+      expect(screen.getByText('Channel unavailable')).toBeTruthy();
+      expect(screen.queryByText('Hello world')).toBeNull();
+      expect(screen.queryByLabelText('Send message')).toBeNull();
+      expect(screen.queryByLabelText('Delete channel')).toBeNull();
+    },
+  );
+
+  it.each([
+    ['announcement', 'announcement', Feature.ANNOUNCEMENT_CHANNELS],
+    ['topic', 'topic', Feature.TOPIC_CHANNELS],
+    ['direct', 'direct', Feature.DIRECT_MESSAGES],
+  ] as const)('should hide a %s channel the team plan known on the device excludes', (_label, channelType, feature) => {
+    mockChannelData = { ...mockChannel, channelType } as unknown as Channel;
+    mockMemberships = [{ ...starterPlan, features: starterPlan.features.filter((f) => f !== feature) }];
+    mockUseChannelDetail.mockReturnValue({ data: undefined, error: new ApiError('offline', 'Offline') });
+    renderScreen();
+    expect(screen.getByText('Channel unavailable')).toBeTruthy();
+    expect(screen.queryByLabelText('Send message')).toBeNull();
+  });
+
+  it.each(['offline', 'timeout'] as const)(
+    'should keep an entitled channel readable and postable when the detail fetch fails %s',
+    (kind) => {
+      mockUseChannelDetail.mockReturnValue({ data: undefined, error: new ApiError(kind, 'Unreachable') });
+      renderScreen();
+      expect(screen.queryByText('Channel unavailable')).toBeNull();
+      expect(screen.getByText('Hello world')).toBeTruthy();
+      expect(screen.getByLabelText('Send message')).toBeTruthy();
+    },
+  );
+
+  it('should keep the channel open while the team plan is unknown on the device', () => {
+    mockMemberships = [{ teamId: 'team-1', tier: null, features: [] }];
+    mockUseChannelDetail.mockReturnValue({ data: undefined, error: new ApiError('offline', 'Offline') });
+    renderScreen();
+    expect(screen.queryByText('Channel unavailable')).toBeNull();
+    expect(screen.getByLabelText('Send message')).toBeTruthy();
+  });
+
+  it("should trust the server's answer over an older plan on the device", () => {
+    mockMemberships = [{ ...starterPlan, features: [] }];
+    mockUseChannelDetail.mockReturnValue({
+      data: {
+        channel: { id: 'channel-123', teamId: 'team-1', channelType: 'topic', displayName: 'Pitchers', description: null },
+        canPost: true,
+        isCoach: false,
+        canDeleteChannel: false,
+        memberRoles: {},
+      },
+    });
+    renderScreen();
+    expect(screen.queryByText('Channel unavailable')).toBeNull();
+    expect(screen.getByLabelText('Send message')).toBeTruthy();
   });
 });
