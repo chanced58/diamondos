@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(59);
+SELECT plan(66);
 
 -- Rec league registration (20261224000001): the tables' guards, submit_registration
 -- and replace_registration_questions.
@@ -241,6 +241,17 @@ SELECT is(
   'pat@example.test/Em Contact/ip-a/0f0f/true',
   'the submission stores the contacts, the address hash and the waiver accepted');
 
+SELECT is(
+  (SELECT string_agg(r.first_name || ':' || r.ordinal, ',' ORDER BY r.ordinal)
+     FROM public.registrations r
+     JOIN public.registration_submissions s ON s.id = r.submission_id
+    WHERE s.idempotency_key = 'ab700000-0000-4000-8000-000000000001'),
+  'Ann:0,Ben:1', 'each registration stores its place in the family''s list');
+
+-- A replay answers in the order submitted, even when the clock put Ben first.
+UPDATE public.registrations SET created_at = created_at - interval '1 hour'
+ WHERE first_name = 'Ben' AND period_league_id = 'ab500000-0000-4000-8000-000000000001';
+
 -- ── The same submit again ───────────────────────────────────────────────────
 CREATE TEMP TABLE retry_submit AS
 SELECT public.submit_registration('ab400000-0000-4000-8000-000000000001', 'ab700000-0000-4000-8000-000000000001',
@@ -400,6 +411,44 @@ SELECT ok(
     WHERE period_id = (SELECT (result ->> 'periodId')::uuid FROM saved WHERE label = 'create')
       AND league_id = 'ab300000-0000-4000-8000-000000000003'),
   'a league left out of an edit is kept, set not offered');
+
+-- ── save_league_registration_settings ───────────────────────────────────────
+SELECT ok(NOT has_function_privilege('authenticated',
+    'public.save_league_registration_settings(uuid, uuid, jsonb, text, uuid)', 'EXECUTE'),
+  'signed-in users cannot save league registration settings');
+SELECT is(
+  pg_temp.error_of($$ SELECT public.save_league_registration_settings('ab300000-0000-4000-8000-000000000003',
+    'ab500000-0000-4000-8000-000000000003',
+    '{"ageMin":8,"ageMax":10,"feeCents":5000,"paymentInstructions":"Venmo","capacity":2}'::jsonb,
+    '2000-01-01T00:00:00+00:00', 'ab100000-0000-4000-8000-000000000002') $$),
+  'P0001 registration_changed', 'a stale settings stamp is refused');
+SELECT is(
+  (SELECT coalesce(registration_age_min::text, 'none') FROM public.leagues WHERE id = 'ab300000-0000-4000-8000-000000000003')
+    || '/' || (SELECT coalesce(fee_cents::text, 'none') || '/' || capacity FROM public.registration_period_leagues
+                WHERE id = 'ab500000-0000-4000-8000-000000000003'),
+  'none/none/1', 'a refused settings save changes neither the ages nor the fee and capacity');
+
+INSERT INTO saved SELECT 'settings', public.save_league_registration_settings('ab300000-0000-4000-8000-000000000003',
+  'ab500000-0000-4000-8000-000000000003',
+  '{"ageMin":8,"ageMax":10,"feeCents":5000,"paymentInstructions":"Venmo","capacity":2}'::jsonb,
+  (SELECT updated_at::text FROM public.registration_period_leagues WHERE id = 'ab500000-0000-4000-8000-000000000003'),
+  'ab100000-0000-4000-8000-000000000002');
+SELECT is(
+  (SELECT registration_age_min || '-' || registration_age_max FROM public.leagues WHERE id = 'ab300000-0000-4000-8000-000000000003')
+    || '/' || (SELECT fee_cents || '/' || payment_instructions || '/' || capacity FROM public.registration_period_leagues
+                WHERE id = 'ab500000-0000-4000-8000-000000000003'),
+  '8-10/5000/Venmo/2',
+  'a settings save writes the ages to the league and the fee, instructions and capacity to the period league');
+SELECT ok(
+  (SELECT (result ->> 'updatedAt')::timestamptz FROM saved WHERE label = 'settings')
+    = (SELECT updated_at FROM public.registration_period_leagues WHERE id = 'ab500000-0000-4000-8000-000000000003'),
+  'a settings save returns the period league''s new stamp');
+SELECT is(
+  pg_temp.error_of($$ SELECT public.save_league_registration_settings('ab300000-0000-4000-8000-000000000001',
+    'ab500000-0000-4000-8000-000000000003', '{"ageMin":null,"ageMax":null,"feeCents":null,"paymentInstructions":null,"capacity":null}'::jsonb,
+    (SELECT updated_at::text FROM public.registration_period_leagues WHERE id = 'ab500000-0000-4000-8000-000000000003'),
+    'ab100000-0000-4000-8000-000000000002') $$),
+  'P0001 registration_league_not_in_period', 'settings for a league the period row is not for are refused');
 
 -- ── A league that moved to another organization ─────────────────────────────
 UPDATE public.leagues SET organization_id = 'ab200000-0000-4000-8000-000000000002'

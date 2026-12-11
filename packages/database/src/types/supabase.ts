@@ -6249,6 +6249,7 @@ export type Database = {
           gender: string | null
           id: string
           last_name: string
+          ordinal: number
           paid: boolean
           paid_marked_at: string | null
           paid_marked_by: string | null
@@ -6270,6 +6271,7 @@ export type Database = {
           gender?: string | null
           id?: string
           last_name: string
+          ordinal?: number
           paid?: boolean
           paid_marked_at?: string | null
           paid_marked_by?: string | null
@@ -6291,6 +6293,7 @@ export type Database = {
           gender?: string | null
           id?: string
           last_name?: string
+          ordinal?: number
           paid?: boolean
           paid_marked_at?: string | null
           paid_marked_by?: string | null
@@ -7727,6 +7730,16 @@ export type Database = {
           p_organization_id: string
           p_period: Json
           p_period_id: string
+        }
+        Returns: Json
+      }
+      save_league_registration_settings: {
+        Args: {
+          p_actor: string
+          p_expected_updated_at: string
+          p_league_id: string
+          p_period_league_id: string
+          p_settings: Json
         }
         Returns: Json
       }

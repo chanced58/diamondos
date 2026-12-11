@@ -8,7 +8,8 @@
 --                                      organization of the registration's league
 --                                      (registered in one of its leagues or on one's
 --                                      imported history), and that accept would
---                                      take (registration_match_refusal is null)
+--                                      take (registration_match_refusal is null);
+--                                      team_name is the spot accept would end
 -- accept_registration(...)             turns a pending registration into a free
 --                                      agent of its league: a new player, or the
 --                                      matched returning player, whose last team
@@ -130,6 +131,9 @@ $$;
 revoke execute on function private.registration_match_refusal(uuid, uuid) from public, anon, authenticated;
 
 -- 3) Match candidates --------------------------------------------------------------
+-- The pool is the players tied to the registrations' organizations (registered in
+-- one of their leagues or on one's imported history), normalized once; only those
+-- are compared by name, never the whole players table.
 create or replace function public.registration_match_candidates(p_registration_ids uuid[])
 returns table (
   registration_id uuid,
@@ -156,6 +160,31 @@ as $$
       join public.registration_period_leagues pl on pl.id = r.period_league_id
       join public.leagues l on l.id = pl.league_id
      where r.id = any (p_registration_ids)
+  ),
+  tied as (
+    select l.organization_id, lp.player_id
+      from public.league_players lp
+      join public.leagues l on l.id = lp.league_id
+     where l.organization_id in (select organization_id from regs)
+    union
+    select l.organization_id, h.player_id
+      from public.historical_player_game_stats h
+      join public.leagues l on l.id = h.league_id
+     where l.organization_id in (select organization_id from regs)
+       and h.player_id is not null
+  ),
+  pool as (
+    select t.organization_id,
+           p.id,
+           p.first_name,
+           p.last_name,
+           p.date_of_birth,
+           p.team_id,
+           lower(extensions.unaccent(btrim(p.first_name))) as first_key,
+           lower(extensions.unaccent(btrim(p.last_name))) as last_key
+      from tied t
+      join public.players p on p.id = t.player_id
+     where not p.is_guest_only
   )
   select reg.id,
          c.id,
@@ -186,13 +215,20 @@ as $$
              p.last_name,
              p.date_of_birth,
              p.date_of_birth is not null as same_birthdate,
-             t.name as team_name
-        from public.players p
-        left join public.teams t on t.id = p.team_id
-       where not p.is_guest_only
+             -- The spot accept would end: players.team_id, else the newest active membership.
+             coalesce(
+               (select t.name from public.teams t where t.id = p.team_id),
+               (select t.name
+                  from public.player_team_memberships m
+                  join public.teams t on t.id = m.team_id
+                 where m.player_id = p.id and m.is_active
+                 order by m.joined_at desc, m.id
+                 limit 1)) as team_name
+        from pool p
+       where p.organization_id = reg.organization_id
          and (p.date_of_birth = reg.date_of_birth or p.date_of_birth is null)
-         and lower(extensions.unaccent(btrim(p.first_name))) = reg.first_key
-         and lower(extensions.unaccent(btrim(p.last_name))) = reg.last_key
+         and p.first_key = reg.first_key
+         and p.last_key = reg.last_key
          and private.registration_match_refusal(p.id, reg.organization_id) is null
        order by (p.date_of_birth is not null) desc, lower(p.last_name), lower(p.first_name), p.id
        limit 5
@@ -205,9 +241,10 @@ comment on function public.registration_match_candidates(uuid[]) is
   'and outer spaces ignored), the same birthdate or none on file, not guest-only, registered in a league of '
   'the registration''s league''s organization or on one''s imported history, and that accept_registration would '
   'take: none registered in or on a team of another organization''s league, on a team outside the organization, '
-  'or combined into another player for all seasons there. Same-birthdate candidates first. '
-  'league_name is one such league (newest registration, else newest imported season); team_name the record''s '
-  'current team. Service role only.';
+  'or combined into another player for all seasons there. Same-birthdate candidates first. Only players tied to '
+  'the organization are compared. league_name is one such league (newest registration, else newest imported '
+  'season); team_name the team accept would end the spot on (players.team_id, else the newest active '
+  'membership). Service role only.';
 
 revoke all on function public.registration_match_candidates(uuid[]) from public, anon, authenticated;
 grant execute on function public.registration_match_candidates(uuid[]) to service_role;

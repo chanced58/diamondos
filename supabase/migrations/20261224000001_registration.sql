@@ -4,8 +4,9 @@
 --
 -- leagues.registration_age_min / _max   a league's age range (inclusive, whole
 --                                       years); both null = any age
--- registration_periods                  one per organization per season; at most
---                                       one published at a time
+-- registration_periods                  an organization's registration for a season
+--                                       (season names may repeat across drafts); at
+--                                       most one published at a time
 -- registration_period_leagues           a league's part in a period (fee,
 --                                       payment instructions, capacity)
 -- registration_questions                the organization's extra questions for a
@@ -16,9 +17,11 @@
 --                                       an admin accepts it
 --
 -- submit_registration writes a submission and its registrations in one
--- transaction; replace_registration_questions rewrites a period's questions.
--- Every read and write goes through service-role services, so RLS is on with
--- no policies and both functions are service role only.
+-- transaction; replace_registration_questions rewrites a period's questions;
+-- save_registration_period saves a period and its leagues, and
+-- save_league_registration_settings a league's ages, fee and capacity, each in
+-- one transaction. Every read and write goes through service-role services, so
+-- RLS is on with no policies and every function is service role only.
 --
 -- Apply before deploying the web code that reads them.
 
@@ -234,6 +237,7 @@ create table public.registrations (
   date_of_birth     date not null,
   gender            text check (gender in ('female', 'male')),
   answers           jsonb not null default '[]'::jsonb check (jsonb_typeof(answers) = 'array'),
+  ordinal           smallint not null default 0,
   status            text not null default 'pending' check (status in ('pending', 'accepted', 'rejected', 'withdrawn')),
   waitlisted        boolean not null default false,
   paid              boolean not null default false,
@@ -250,6 +254,8 @@ create table public.registrations (
 comment on table public.registrations is
   'One child''s registration into one league of a period. answers is [{questionId, label, value}], each with '
   'the label it was answered under. player_id is set when an admin accepts it. Service role only.';
+comment on column public.registrations.ordinal is
+  'The child''s place (0-based) in the submission''s player list, so a retry answers in the order submitted.';
 comment on column public.registrations.waitlisted is
   'Taken when the league''s pending and accepted registrations had reached its capacity. The admin still decides.';
 
@@ -266,7 +272,7 @@ revoke all on public.registrations from anon, authenticated;
 
 -- 7) Submit ------------------------------------------------------------------------
 -- The answer submit_registration gives for a stored submission: its registrations
--- in the order they were written (created_at is clock_timestamp() per row).
+-- in the order the family listed them (ordinal).
 create or replace function private.registration_submission_result(
   p_submission_id uuid,
   p_duplicate boolean
@@ -282,7 +288,7 @@ as $$
     'registrations', coalesce(
       (select jsonb_agg(
                 jsonb_build_object('id', r.id, 'periodLeagueId', r.period_league_id, 'waitlisted', r.waitlisted)
-                order by r.created_at, r.id)
+                order by r.ordinal, r.created_at, r.id)
          from public.registrations r
         where r.submission_id = p_submission_id),
       '[]'::jsonb));
@@ -316,6 +322,7 @@ declare
   v_taken integer;
   v_waitlisted boolean;
   v_registration_id uuid;
+  v_ordinal smallint;
   v_registrations jsonb := '[]'::jsonb;
 begin
   -- 1) A retry of a stored submit gets the stored answer, even once the period closed.
@@ -436,8 +443,8 @@ begin
     return private.registration_submission_result(v_existing_id, true);
   end if;
 
-  for v_player in
-    select e.value from jsonb_array_elements(p_players) with ordinality as e(value, ord) order by e.ord
+  for v_player, v_ordinal in
+    select e.value, (e.ord - 1)::smallint from jsonb_array_elements(p_players) with ordinality as e(value, ord) order by e.ord
   loop
     v_period_league_id := (v_player ->> 'periodLeagueId')::uuid;
 
@@ -455,14 +462,14 @@ begin
 
     insert into public.registrations (
       submission_id, period_league_id, first_name, last_name, date_of_birth, gender,
-      answers, waitlisted, created_at
+      answers, ordinal, waitlisted, created_at
     )
     values (
       v_submission_id, v_period_league_id,
       v_player ->> 'firstName', v_player ->> 'lastName',
       (v_player ->> 'dateOfBirth')::date, v_player ->> 'gender',
       coalesce(nullif(v_player -> 'answers', 'null'::jsonb), '[]'::jsonb),
-      v_waitlisted, clock_timestamp()
+      v_ordinal, v_waitlisted, clock_timestamp()
     )
     returning id into v_registration_id;
 
@@ -642,3 +649,85 @@ comment on function public.save_registration_period(uuid, uuid, jsonb, jsonb, te
 
 revoke all on function public.save_registration_period(uuid, uuid, jsonb, jsonb, text, uuid) from public, anon, authenticated;
 grant execute on function public.save_registration_period(uuid, uuid, jsonb, jsonb, text, uuid) to service_role;
+
+-- 9) A league's settings for a period ---------------------------------------------
+-- The league's age range (on leagues, kept for every period) and its fee, payment
+-- instructions and capacity in the period, in one transaction. Lock order: the
+-- period row, then the period's league row (as save_registration_period). The
+-- expected stamp is the period league row's updated_at, compared as a timestamptz;
+-- every save bumps it, ages included. leagues_guard_registration_age_update lets
+-- the service role through; the web service authorizes the admin and passes them
+-- as p_actor.
+create or replace function public.save_league_registration_settings(
+  p_league_id uuid,
+  p_period_league_id uuid,
+  p_settings jsonb,
+  p_expected_updated_at text,
+  p_actor uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_period_id uuid;
+  v_period_organization uuid;
+  v_row public.registration_period_leagues%rowtype;
+  v_updated_at timestamptz;
+begin
+  if p_settings is null or jsonb_typeof(p_settings) <> 'object' then
+    raise exception 'Settings must be an object.'
+      using errcode = '22023', hint = 'invalid_registration_input';
+  end if;
+
+  select period_id into v_period_id
+    from public.registration_period_leagues where id = p_period_league_id;
+  if found then
+    select organization_id into v_period_organization
+      from public.registration_periods where id = v_period_id
+      for share;
+    select * into v_row
+      from public.registration_period_leagues where id = p_period_league_id
+      for update;
+  end if;
+  if v_row.id is null
+     or v_row.league_id <> p_league_id
+     or v_row.period_id <> v_period_id
+     or not exists (
+       select 1 from public.leagues
+        where id = p_league_id and organization_id = v_period_organization) then
+    raise exception 'This league is not part of that registration period.'
+      using errcode = 'P0001', hint = 'registration_league_not_in_period';
+  end if;
+  if p_expected_updated_at is null
+     or v_row.updated_at is distinct from p_expected_updated_at::timestamptz then
+    raise exception 'This changed since you opened it.'
+      using errcode = 'P0001', hint = 'registration_changed';
+  end if;
+
+  update public.leagues
+     set registration_age_min = (p_settings ->> 'ageMin')::smallint,
+         registration_age_max = (p_settings ->> 'ageMax')::smallint
+   where id = p_league_id;
+
+  update public.registration_period_leagues
+     set fee_cents = (p_settings ->> 'feeCents')::integer,
+         payment_instructions = nullif(p_settings ->> 'paymentInstructions', ''),
+         capacity = (p_settings ->> 'capacity')::integer
+   where id = p_period_league_id
+  returning updated_at into v_updated_at;
+
+  return jsonb_build_object('updatedAt', to_jsonb(v_updated_at));
+end;
+$$;
+
+comment on function public.save_league_registration_settings(uuid, uuid, jsonb, text, uuid) is
+  'Saves a league''s registration ages (leagues.registration_age_min / _max) and its fee, payment instructions and '
+  'capacity in a period (p_settings keys ageMin, ageMax, feeCents, paymentInstructions, capacity; null clears) in '
+  'one transaction, locking the period then its league row. A stale p_expected_updated_at (the period league row''s) '
+  'is refused (P0001 HINT registration_changed); a league not in the period, or no longer in its organization, too '
+  '(HINT registration_league_not_in_period). Returns the new updatedAt. Service role only.';
+
+revoke all on function public.save_league_registration_settings(uuid, uuid, jsonb, text, uuid) from public, anon, authenticated;
+grant execute on function public.save_league_registration_settings(uuid, uuid, jsonb, text, uuid) to service_role;

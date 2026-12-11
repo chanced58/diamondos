@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(47);
+SELECT plan(48);
 
 -- Accepting registrations (20261224000002): accept_registration turns a pending
 -- registration into a free agent, new or a matched returning player, and
@@ -413,6 +413,24 @@ SELECT results_eq(
 SELECT is(
   (SELECT count(*)::int FROM public.player_transfers WHERE player_id = 'ac800000-0000-4000-8000-000000000002'),
   0, 'an imported player with no team is matched with no release');
+
+-- ── A returning player whose only team link is a membership ────────────────
+-- Mia has no players.team_id but an active membership on Old Hawks: the candidate
+-- names that team, the spot accept would end.
+INSERT INTO public.players (id, team_id, first_name, last_name, date_of_birth, is_active, is_guest_only) VALUES
+  ('ac500000-0000-4000-8000-000000000010', NULL, 'Mia', 'Member', NULL, true, false);
+INSERT INTO public.player_team_memberships (player_id, team_id, is_active) VALUES
+  ('ac500000-0000-4000-8000-000000000010', 'ac400000-0000-4000-8000-000000000001', true);
+INSERT INTO public.league_players (league_id, player_id) VALUES
+  ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000010');
+INSERT INTO public.registrations (id, submission_id, period_league_id, first_name, last_name, date_of_birth) VALUES
+  ('ace00000-0000-4000-8000-000000000012', 'acd00000-0000-4000-8000-000000000001',
+   'acc00000-0000-4000-8000-000000000001', 'Mia', 'Member', '2015-01-01');
+SELECT results_eq(
+  $$ SELECT player_id, team_name
+       FROM public.registration_match_candidates(ARRAY['ace00000-0000-4000-8000-000000000012'::uuid]) $$,
+  $$ VALUES ('ac500000-0000-4000-8000-000000000010'::uuid, 'Old Hawks'::text) $$,
+  'a candidate on a team only through an active membership names that team');
 
 SELECT * FROM finish();
 ROLLBACK;
