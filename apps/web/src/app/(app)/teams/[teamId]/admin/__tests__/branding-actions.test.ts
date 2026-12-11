@@ -1,4 +1,4 @@
-import { Feature } from '@baseball/shared';
+import { Feature, SubscriptionTier } from '@baseball/shared';
 import { uploadTeamBrandingAction } from '../branding-actions';
 import { fakeDb } from '@/lib/services/__tests__/fake-db';
 
@@ -14,7 +14,7 @@ const mockStorage = {
 const mockCreateBucket = jest.fn();
 const mockStorageFrom = jest.fn(() => mockStorage);
 const mockGetUser = jest.fn();
-const mockLoadTeamFeatures = jest.fn();
+const mockLoadFeaturesWithTier = jest.fn();
 
 jest.mock('@supabase/supabase-js', () => ({
   createClient: () =>
@@ -23,8 +23,13 @@ jest.mock('@supabase/supabase-js', () => ({
 jest.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ auth: { getUser: mockGetUser } }) }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 jest.mock('@/lib/features/effective-features', () => ({
-  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+  loadFeaturesWithTier: (...args: unknown[]) => mockLoadFeaturesWithTier(...args),
 }));
+
+/** The resolver's answer for TEAM; a null tier is the fallback used when the read failed. */
+function teamResolves(features: Feature[], tier: SubscriptionTier | null = SubscriptionTier.PRO) {
+  mockLoadFeaturesWithTier.mockResolvedValue(new Map([[TEAM, { features: new Set(features), tier }]]));
+}
 
 function form(fields: Record<string, string | File>): FormData {
   const data = new FormData();
@@ -53,18 +58,18 @@ beforeEach(() => {
 
 describe('uploadTeamBrandingAction', () => {
   it('should refuse a team whose plan lacks custom branding before any upload or write', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(new Set([Feature.PRACTICE_PLANNING]));
+    teamResolves([Feature.PRACTICE_PLANNING], SubscriptionTier.STARTER);
 
     await expect(uploadTeamBrandingAction(brandingForm())).resolves.toEqual(NOT_ON_PLAN);
 
-    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(mockDb.db, TEAM);
+    expect(mockLoadFeaturesWithTier).toHaveBeenCalledWith(mockDb.db, 'team', [TEAM]);
     expect(mockCreateBucket).not.toHaveBeenCalled();
     expect(mockStorage.upload).not.toHaveBeenCalled();
     expect(teamWrites()).toHaveLength(0);
   });
 
   it('should refuse a team with no features at all, as when custom branding is forced off', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(new Set());
+    teamResolves([]);
 
     await expect(uploadTeamBrandingAction(form({ teamId: TEAM, primaryColor: '#112233' }))).resolves.toEqual(
       NOT_ON_PLAN,
@@ -78,11 +83,32 @@ describe('uploadTeamBrandingAction', () => {
     await expect(uploadTeamBrandingAction(brandingForm())).resolves.toEqual({
       error: 'Only coaches can update team branding.',
     });
-    expect(mockLoadTeamFeatures).not.toHaveBeenCalled();
+    expect(mockLoadFeaturesWithTier).not.toHaveBeenCalled();
+  });
+
+  it('should refuse when the feature lookup failed, even though the fallback includes custom branding', async () => {
+    // A Pro team's default features include Custom branding, but an override may turn it off.
+    teamResolves([Feature.CUSTOM_BRANDING], null);
+
+    await expect(uploadTeamBrandingAction(brandingForm())).resolves.toEqual({
+      error: "Couldn't check this team's plan. Try again.",
+    });
+    expect(mockCreateBucket).not.toHaveBeenCalled();
+    expect(mockStorage.upload).not.toHaveBeenCalled();
+    expect(teamWrites()).toHaveLength(0);
+  });
+
+  it('should refuse when the resolver has no answer for the team', async () => {
+    mockLoadFeaturesWithTier.mockResolvedValue(new Map());
+
+    await expect(uploadTeamBrandingAction(brandingForm())).resolves.toEqual({
+      error: "Couldn't check this team's plan. Try again.",
+    });
+    expect(teamWrites()).toHaveLength(0);
   });
 
   it('should save the logo and colors when the team has custom branding', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(new Set([Feature.CUSTOM_BRANDING]));
+    teamResolves([Feature.CUSTOM_BRANDING]);
 
     await expect(uploadTeamBrandingAction(brandingForm())).resolves.toBeNull();
 

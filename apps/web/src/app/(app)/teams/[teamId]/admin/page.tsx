@@ -161,7 +161,7 @@ export default async function TeamAdminPage({
         ) : (
           <div className="bg-white border border-gray-200 rounded-xl px-5 py-8 text-center">
             <p className="text-gray-500 text-sm">Custom team branding isn't included in this team's plan.</p>
-            <p className="text-xs text-gray-400 mt-1">Contact your platform admin to upgrade.</p>
+            <p className="text-xs text-gray-400 mt-1">Ask your platform admin about turning it on for this team.</p>
           </div>
         )}
       </section>

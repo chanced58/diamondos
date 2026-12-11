@@ -56,7 +56,7 @@ export default async function DrillsPage(): Promise<JSX.Element | null> {
             The drill library isn't included in this team's plan.
           </p>
           <p className="text-sm text-gray-400">
-            Contact your platform admin to upgrade your team subscription.
+            Ask your platform admin about turning it on for this team.
           </p>
         </div>
       </div>

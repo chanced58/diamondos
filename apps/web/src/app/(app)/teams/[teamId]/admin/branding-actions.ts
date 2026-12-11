@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { Feature } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
-import { loadTeamFeatures } from '@/lib/features/effective-features';
+import { loadFeaturesWithTier } from '@/lib/features/effective-features';
 
 export async function uploadTeamBrandingAction(
   formData: FormData,
@@ -39,9 +39,13 @@ export async function uploadTeamBrandingAction(
   }
 
   // The page hides the form without the feature; this holds the same rule for direct calls,
-  // including a team a platform admin forced Custom branding off for.
-  const teamFeatures = await loadTeamFeatures(db, teamId);
-  if (!teamFeatures.has(Feature.CUSTOM_BRANDING)) {
+  // including a team a platform admin forced Custom branding off for. A failed lookup falls
+  // back to the tier's defaults, which ignore overrides (tier null), so it refuses instead.
+  const resolved = (await loadFeaturesWithTier(db, 'team', [teamId])).get(teamId);
+  if (!resolved || resolved.tier === null) {
+    return { error: "Couldn't check this team's plan. Try again." };
+  }
+  if (!resolved.features.has(Feature.CUSTOM_BRANDING)) {
     return { error: "Custom branding isn't on this team's plan." };
   }
 
