@@ -42,6 +42,25 @@ describe('buildPricingModel', () => {
     expect(starter.highlights).toEqual(['Custom branding']);
     expect(pro.highlights).toEqual([]);
   });
+
+  it('should list everything a tier includes when it lacks a feature of the tier before it', () => {
+    const pro = new Set<string>(DEFAULT_TIER_FEATURES.pro);
+    pro.delete(Feature.DIRECT_MESSAGES);
+    const plans = buildPricingModel({ ...DEFAULTS, pro }).plans;
+    expect(plans[2].buildsOn).toBeNull();
+    expect(plans[2].highlights).toEqual(expect.arrayContaining(['Player logins', 'Unlimited coaching staff', 'Team announcements', 'Opponent tracking']));
+    expect(plans[2].highlights).not.toContain('Direct messages');
+    expect(plans[1].buildsOn).toBe('Free');
+  });
+
+  it('should give Free one staff line that follows the tier map', () => {
+    const free = new Set<string>([...DEFAULT_TIER_FEATURES.free, Feature.UNLIMITED_STAFF]);
+    const [freeCard, starterCard] = buildPricingModel({ ...DEFAULTS, free }).plans;
+    expect(freeCard.highlights).toContain('Unlimited coaching staff');
+    expect(freeCard.highlights).not.toContain('Up to 3 coaching staff');
+    expect(freeCard.highlights.filter((line) => line.includes('coaching staff'))).toHaveLength(1);
+    expect(starterCard.highlights).not.toContain('Unlimited coaching staff');
+  });
 });
 
 describe('buildPricingSections', () => {

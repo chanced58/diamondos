@@ -38,7 +38,10 @@ export interface PricingPlanCard {
   name: string;
   tagline: string;
   price: PlanPrice;
-  /** The tier the card says it builds on ("Everything in Free, plus"), null for the first. */
+  /**
+   * The tier the card says it builds on ("Everything in Free, plus"): null for the first, and for a tier
+   * that lacks one of the previous tier's features (its card then lists everything it includes).
+   */
   buildsOn: string | null;
   /** What this tier adds over the one before it, in catalog order. */
   highlights: string[];
@@ -143,25 +146,48 @@ export function buildPricingSections(tierFeatures: TierFeatureMap): PricingSecti
   });
 }
 
-/** Features a tier has that the tier before it lacks, as card bullet points. */
+/** Whether `tier` includes every team feature `previous` has (the card can say "Everything in <previous>"). */
+function inheritsFrom(tier: PricingTier, previous: PricingTier, tierFeatures: TierFeatureMap): boolean {
+  return teamFeatures().every((entry) => !tierFeatures[previous].has(entry.key) || tierFeatures[tier].has(entry.key));
+}
+
+/** The card's staff line, from the same cell the comparison table shows. */
+function staffHighlight(tier: PricingTier, tierFeatures: TierFeatureMap): string {
+  return tierFeatures[tier].has(Feature.UNLIMITED_STAFF)
+    ? 'Unlimited coaching staff'
+    : `Up to ${FREE_STAFF_LIMIT} coaching staff`;
+}
+
+/** Everything a tier includes: what every team gets, its staff line, then its features in catalog order. */
+function fullHighlights(tier: PricingTier, tierFeatures: TierFeatureMap): string[] {
+  const included = teamFeatures().filter(
+    (entry) => entry.key !== Feature.UNLIMITED_STAFF && tierFeatures[tier].has(entry.key),
+  );
+  return [...CORE_INCLUDED.map((item) => item.label), staffHighlight(tier, tierFeatures), ...included.map((e) => e.label)];
+}
+
+/**
+ * The card's bullet points. A tier that includes everything the tier before it has lists only what it
+ * adds ("Everything in Starter, plus"); otherwise (the first tier, or a tier map edited at /admin/plans so
+ * a higher tier lacks a lower one's feature) it lists everything it includes, so the card never promises
+ * what the comparison table shows as missing.
+ */
 function highlightsFor(tier: PricingTier, previous: PricingTier | null, tierFeatures: TierFeatureMap): string[] {
-  const has = (t: PricingTier, key: string) => tierFeatures[t].has(key);
-  const added = teamFeatures().filter((entry) => has(tier, entry.key) && (previous === null || !has(previous, entry.key)));
-  const labels = added.map((entry) => (entry.key === Feature.UNLIMITED_STAFF ? 'Unlimited coaching staff' : entry.label));
-  if (previous !== null) return labels;
-  // The first plan lists what every team gets, then its own extras.
-  return [...CORE_INCLUDED.map((item) => item.label), `Up to ${FREE_STAFF_LIMIT} coaching staff`, ...labels];
+  if (previous === null || !inheritsFrom(tier, previous, tierFeatures)) return fullHighlights(tier, tierFeatures);
+  const added = teamFeatures().filter((entry) => tierFeatures[tier].has(entry.key) && !tierFeatures[previous].has(entry.key));
+  return added.map((entry) => (entry.key === Feature.UNLIMITED_STAFF ? staffHighlight(tier, tierFeatures) : entry.label));
 }
 
 export function buildPricingModel(tierFeatures: TierFeatureMap): PricingModel {
   const plans = APP_TIERS.map((tier, index): PricingPlanCard => {
     const previous = index === 0 ? null : APP_TIERS[index - 1];
+    const buildsOn = previous !== null && inheritsFrom(tier, previous, tierFeatures) ? PLAN_NAMES[previous] : null;
     return {
       tier,
       name: PLAN_NAMES[tier],
       tagline: PLAN_TAGLINES[tier],
       price: PLAN_PRICES[tier],
-      buildsOn: previous ? PLAN_NAMES[previous] : null,
+      buildsOn,
       highlights: highlightsFor(tier, previous, tierFeatures),
       ctaLabel: CTA_LABELS[tier],
       ctaHref: `/contact?plan=${tier}`,
