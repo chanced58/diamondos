@@ -22,6 +22,7 @@ function input(over: Partial<Input> = {}): Input {
   return {
     workspace: teamWs,
     hasTeam: true,
+    coachesAnyTeam: true,
     teamId: 't1',
     teamLeague: null,
     teamFeatures: [],
@@ -52,6 +53,29 @@ describe('buildSidebarMenu', () => {
       '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/admin', '/admin',
     ]);
     expect(hrefs(context).some((h) => h.includes('/league/admin'))).toBe(false);
+  });
+
+  it('should leave Admin out for a member who coaches no team', () => {
+    expect(hrefs(buildSidebarMenu(input({ coachesAnyTeam: false })).context)).not.toContain('/admin');
+    const single = buildSidebarMenu(input({ coachesAnyTeam: false, singleWorkspace: true }));
+    expect(hrefs(single.context)).not.toContain('/admin');
+  });
+
+  it('should show Admin to a coach of any team, even with a team they play on active', () => {
+    expect(hrefs(buildSidebarMenu(input({ coachesAnyTeam: true })).context)).toContain('/admin');
+  });
+
+  it('should show Admin to a user with no team, who creates one there', () => {
+    const { context } = buildSidebarMenu(
+      input({ workspace: null, hasTeam: false, teamId: null, coachesAnyTeam: false, singleWorkspace: true }),
+    );
+    expect(hrefs(context)).toContain('/admin');
+  });
+
+  it('should add Goals & notes after Stats when the plan has goals and notes', () => {
+    const withFeature = hrefs(buildSidebarMenu(input({ teamFeatures: [Feature.PLAYER_DEVELOPMENT] })).context);
+    expect(withFeature[withFeature.indexOf('/compliance') + 1]).toBe('/goals');
+    expect(hrefs(buildSidebarMenu(input()).context)).not.toContain('/goals');
   });
 
   it('should add Practices when the plan has practice planning', () => {

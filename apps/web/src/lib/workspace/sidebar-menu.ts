@@ -14,6 +14,11 @@ export interface SidebarMenuInput {
   workspace: Workspace | null;
   /** The user has an active team (member or entered). */
   hasTeam: boolean;
+  /**
+   * The user is a head coach, assistant coach or athletic director on any of
+   * their teams (the Admin page lists those teams), not only the active one.
+   */
+  coachesAnyTeam: boolean;
   teamId: string | null;
   /** The active team's league. */
   teamLeague: { id: string; name: string; slug: string | null } | null;
@@ -69,6 +74,7 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
     link('/games', 'Schedule', 'sched'),
     ...(teamFeatures?.includes(Feature.PRACTICE_PLANNING) ? [link('/practices', 'Practices', 'prac')] : []),
     link('/compliance', 'Stats', 'stats'),
+    ...(teamFeatures?.includes(Feature.PLAYER_DEVELOPMENT) ? [link('/goals', 'Goals & notes', 'team')] : []),
     ...inserts.afterStats,
     link('/messages', 'Messages', 'msg'),
     link('/tournaments', 'Tournaments', 'admin'),
@@ -79,8 +85,19 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
       ? [link(`/l/${teamLeague.slug}`, 'League Home', 'stats', { external: true })]
       : []),
     ...inserts.beforeAdmin,
-    ...(input.isPlatformAdmin ? [] : [link('/admin', 'Admin', 'gear')]),
+    ...(showsTeamAdmin(input) ? [link('/admin', 'Admin', 'gear')] : []),
   ];
+}
+
+/**
+ * The team menu's Admin item: coaching staff of any team (the Admin page
+ * lists their teams), or a user with no team, who creates one there. Players,
+ * parents and other members have nothing on that page. Platform admins get
+ * Platform Admin instead.
+ */
+function showsTeamAdmin(input: SidebarMenuInput): boolean {
+  if (input.isPlatformAdmin) return false;
+  return !input.hasTeam || input.coachesAnyTeam;
 }
 
 function leagueMenu(

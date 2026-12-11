@@ -33,6 +33,7 @@ import {
   type WorkspaceTeam,
 } from '@/lib/workspace/resolve-workspace';
 import { buildSidebarMenu } from '@/lib/workspace/sidebar-menu';
+import { isCoachRole } from '@baseball/shared';
 import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
@@ -268,6 +269,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   const menu = buildSidebarMenu({
     workspace,
     hasTeam: !!activeTeam,
+    coachesAnyTeam: (teams ?? []).some((membership) => isCoachRole(membership.role)),
     teamId: activeTeam?.id ?? null,
     teamLeague: teamLeague ? { id: teamLeague.id, name: teamLeague.name, slug: teamLeague.slug } : null,
     teamFeatures,

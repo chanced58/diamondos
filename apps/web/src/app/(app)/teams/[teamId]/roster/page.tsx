@@ -24,6 +24,8 @@ import { RosterRowActions } from './RosterRowActions';
 import { StaffSection } from './StaffSection';
 import { ParentSection } from './ParentSection';
 import { DisabledPlayersSection } from './DisabledPlayersSection';
+import { MinimalRoster } from './MinimalRoster';
+import { loadMinimalRoster } from '@/lib/roster/minimal-roster';
 import { RELEVANT_EVENT_TYPES } from '../../../compliance/constants';
 import { buildLineupsByGameId } from '@/lib/stats/lineups';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
@@ -154,6 +156,33 @@ async function healPendingInvitations(
   return promoted;
 }
 
+type HealableInvite = Parameters<typeof healPendingInvitations>[2][number];
+
+/** Escapes `%`, `_` and `\` so an email matches itself in an `ilike` pattern. */
+function likeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+/** The viewer's own pending invitations to the team, matched by email case-insensitively. */
+async function readOwnPendingInvitations(
+  db: SupabaseClient,
+  teamId: string,
+  email: string | undefined,
+): Promise<HealableInvite[]> {
+  if (!email) return [];
+  const { data, error } = await db
+    .from('team_invitations')
+    .select('id, email, first_name, last_name, phone, role, status')
+    .eq('team_id', teamId)
+    .eq('status', 'pending')
+    .ilike('email', likeLiteral(email));
+  if (error) {
+    console.error(`[Roster] own invitation query failed for team ${teamId}:`, error.message);
+    return [];
+  }
+  return (data ?? []) as HealableInvite[];
+}
+
 export default async function RosterPage({ params }: { params: { teamId: string } }): Promise<JSX.Element | null> {
   const auth = createServerClient();
   const { data: { user } } = await auth.auth.getUser();
@@ -163,6 +192,33 @@ export default async function RosterPage({ params }: { params: { teamId: string 
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
+
+  // Every read below uses the service role, so this is the only gate. An
+  // invitee whose membership the accept flow missed first heals their own
+  // pending invitation (and only theirs, read by their own email), then is
+  // checked again. An accepted one doesn't count here: removing a member
+  // leaves it behind.
+  let rosterAccess = await getRosterAccess(db, params.teamId, user.id);
+  if (!rosterAccess.canView) {
+    const ownInvites = await readOwnPendingInvitations(db, params.teamId, user.email);
+    if (ownInvites.length === 0) notFound();
+    await healPendingInvitations(db, params.teamId, ownInvites);
+    rosterAccess = await getRosterAccess(db, params.teamId, user.id);
+    if (!rosterAccess.canView) notFound();
+  }
+
+  // Players, parents and other members who don't see every player get the
+  // minimal roster: teammates and coach names. It returns before the
+  // team-wide invitation read and repair below, which read invitees' and
+  // members' emails and phone numbers.
+  if (!seesEveryPlayer(rosterAccess)) {
+    const [roster, { data: activeSeason }] = await Promise.all([
+      loadMinimalRoster(db, params.teamId, user.id),
+      db.from('seasons').select('name').eq('team_id', params.teamId).eq('is_active', true).maybeSingle(),
+    ]);
+    const seasonName = (activeSeason?.name as string | undefined) ?? null;
+    return <MinimalRoster teamId={params.teamId} seasonName={seasonName} roster={roster} />;
+  }
 
   // Fetch pending AND accepted invitations so we can self-heal broken state
   const { data: healableInvites, error: pendingErr } = await db
@@ -175,26 +231,9 @@ export default async function RosterPage({ params }: { params: { teamId: string 
     console.error('[Roster] invitations query failed:', pendingErr.message);
   }
 
-  // Every read below uses the service role, so this is the only gate. An
-  // invitee whose membership the accept flow missed first heals their own
-  // pending invitation (and only theirs), then is checked again. An accepted
-  // one doesn't count here: removing a member leaves it behind.
-  const promotedIds = new Set<string>();
-  let rosterAccess = await getRosterAccess(db, params.teamId, user.id);
-  if (!rosterAccess.canView) {
-    const email = user.email?.toLowerCase();
-    const ownInvites = email
-      ? (healableInvites ?? []).filter((inv) => inv.status === 'pending' && inv.email.toLowerCase() === email)
-      : [];
-    if (ownInvites.length === 0) notFound();
-    for (const id of await healPendingInvitations(db, params.teamId, ownInvites)) promotedIds.add(id);
-    rosterAccess = await getRosterAccess(db, params.teamId, user.id);
-    if (!rosterAccess.canView) notFound();
-  }
-
   // Self-heal: promote pending invitations AND fix accepted invitations
   // that are missing their team_members rows
-  for (const id of await healPendingInvitations(db, params.teamId, healableInvites ?? [])) promotedIds.add(id);
+  const promotedIds = await healPendingInvitations(db, params.teamId, healableInvites ?? []);
 
   // Now fetch the rest of the data (team_members will include newly healed members)
   const [playersResult, disabledPlayersResult, seasonResult, membershipResult, staffMembersResult, parentMembersResult] = await Promise.all([

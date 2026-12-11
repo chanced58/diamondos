@@ -25,9 +25,7 @@ import { EditPlayerForm, DeactivatePlayerForm, ReactivatePlayerForm } from './Ed
 import { DrillRecommendations } from './DrillRecommendations';
 import { PlayerInviteCard } from './PlayerInviteCard';
 import { INVITE_NOT_SENT_PARAM } from './invite-notice';
-import { GoalsAndNotes } from '@/components/player-development/GoalsAndNotes';
-import { loadPlayerDevelopment } from '@/lib/services/player-development/load-development';
-import { personalGoalsPlanRefusal } from '@/lib/services/player-development/authorize';
+import { loadDevelopmentAccess, personalGoalsPlanRefusal } from '@/lib/services/player-development/authorize';
 import { RELEVANT_EVENT_TYPES } from '../../../../compliance/constants';
 import { buildLineupsByGameId } from '@/lib/stats/lineups';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
@@ -94,10 +92,17 @@ export default async function PlayerPage({
   const hasDevelopment = teamFeatures.has(Feature.PLAYER_DEVELOPMENT);
   const hasPlayerDocuments = teamFeatures.has(Feature.PLAYER_DOCUMENTS);
 
-  // Goals & notes decides its own access (and the coach-only section) from the viewer's team role.
-  const development = hasDevelopment
-    ? await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId })
-    : null;
+  // Goals & notes has its own page, which loads the goals and notes: here only
+  // the plan (above) and the viewer's access decide whether to link it.
+  const showGoalsLink =
+    hasDevelopment &&
+    (await loadDevelopmentAccess(db, params.teamId, params.playerId, user.id).then(
+      (developmentAccess) => developmentAccess.canView,
+      (err: unknown) => {
+        console.error(`[roster-player] goals access check failed player=${params.playerId} user=${user.id}:`, err);
+        return false;
+      },
+    ));
 
   const isCoach = access.isCoach;
 
@@ -519,8 +524,19 @@ export default async function PlayerPage({
         <DrillRecommendations teamId={params.teamId} playerId={params.playerId} />
       )}
 
-      {development?.ok && (
-        <GoalsAndNotes initial={development.data} teamId={params.teamId} playerId={params.playerId} />
+      {showGoalsLink && (
+        <section className="mb-8">
+          <Link
+            href={`/goals/${params.playerId}?teamId=${params.teamId}`}
+            className="flex items-center justify-between bg-white border border-gray-200 rounded-xl px-5 py-4 hover:border-gray-300 transition-colors"
+          >
+            <span>
+              <span className="block text-base font-semibold text-gray-900">Goals &amp; notes</span>
+              <span className="block text-sm text-gray-500">Season goals, personal goals and notes</span>
+            </span>
+            <span className="text-sm font-medium text-brand-700">Open →</span>
+          </Link>
+        </section>
       )}
 
       {/* ── Per-category note history ──────────────────────────────────── */}

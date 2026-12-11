@@ -37,6 +37,7 @@ function renderFor(workspace: Workspace): string {
   const input: SidebarMenuInput = {
     workspace,
     hasTeam: true,
+    coachesAnyTeam: true,
     teamId: 'team-1',
     teamLeague: { id: 'league-1', name: 'Valley League', slug: 'valley' },
     teamFeatures: [Feature.LEAGUE_MANAGEMENT],

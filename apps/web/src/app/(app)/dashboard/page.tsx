@@ -25,6 +25,8 @@ import { StatTile } from '@/components/ui/StatTile';
 import { Badge } from '@/components/ui/Badge';
 import { DiamondField } from '@/components/ui/DiamondField';
 import { LiveGameCard } from '@/components/dashboard/LiveGameCard';
+import { authorizeLeagueGameScorer, resolveGameViewer } from '@/lib/services/games/authorize';
+import { dashboardControls, hasScorerSeat } from '@/lib/dashboard/dashboard-controls';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -137,10 +139,27 @@ export default async function DashboardPage({
   const dashboard = result.data;
   const league = dashboard.league;
   const isLeagueView = dashboard.view === 'league';
-  const [liveCards, teamFeatures] = await Promise.all([
+  const [liveCards, teamFeatures, viewer] = await Promise.all([
     loadLiveCardData(db, dashboard.liveGames.map((g) => g.id)),
     getTeamFeatures(activeTeam.id),
+    resolveGameViewer(db, user.id, activeTeam.id),
   ]);
+  // The Next up card may show another league team's game: its controls follow
+  // that game's team, and each one the page it opens.
+  const nextGameViewer = !dashboard.nextGame
+    ? null
+    : dashboard.nextGame.teamId === activeTeam.id
+      ? viewer
+      : await resolveGameViewer(db, user.id, dashboard.nextGame.teamId);
+  const leagueScorerOfNextGame =
+    !!dashboard.nextGame && !hasScorerSeat(nextGameViewer)
+      ? await authorizeLeagueGameScorer(db, user.id, dashboard.nextGame.id)
+      : false;
+  const { canStartScoring, canSetLineup, canSchedule } = dashboardControls({
+    activeTeamViewer: viewer,
+    nextGameViewer,
+    leagueScorerOfNextGame,
+  });
   // Without announcements the loader sends none and no channel to post in; say why.
   const hasAnnouncements = teamFeatures.has(Feature.ANNOUNCEMENT_CHANNELS);
   const liveTeamNames = Object.fromEntries(dashboard.liveGames.map((g) => [g.id, g.teamName]));
@@ -254,20 +273,26 @@ export default async function DashboardPage({
                   })}
                   {nextGame.venueName && ` · ${nextGame.venueName}`}
                 </div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
-                  <Link href={`/games/${nextGame.id}`} className="btn btn-turf">Start scoring</Link>
-                  <Link
-                    href={`/games/${nextGame.id}/lineup`}
-                    className="btn btn-ghost"
-                    style={{
-                      color: 'white',
-                      borderColor: 'rgba(255,255,255,.2)',
-                      background: 'transparent',
-                    }}
-                  >
-                    Set lineup
-                  </Link>
-                </div>
+                {(canStartScoring || canSetLineup) && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
+                    {canStartScoring && (
+                      <Link href={`/games/${nextGame.id}`} className="btn btn-turf">Start scoring</Link>
+                    )}
+                    {canSetLineup && (
+                      <Link
+                        href={`/games/${nextGame.id}/lineup`}
+                        className="btn btn-ghost"
+                        style={{
+                          color: 'white',
+                          borderColor: 'rgba(255,255,255,.2)',
+                          background: 'transparent',
+                        }}
+                      >
+                        Set lineup
+                      </Link>
+                    )}
+                  </div>
+                )}
               </div>
               <DiamondField size={130} variant="editorial" />
             </div>
@@ -279,11 +304,15 @@ export default async function DashboardPage({
               Nothing <em className="display-it" style={{ color: 'var(--turf-200)' }}>scheduled</em>
             </div>
             <p style={{ color: 'rgba(255,255,255,.7)', marginTop: 6, fontSize: 13 }}>
-              Add games and practices to see them here.
+              {canSchedule
+                ? 'Add games and practices to see them here.'
+                : 'Games and practices will show here once scheduled.'}
             </p>
-            <Link href="/games/new" className="btn btn-turf" style={{ marginTop: 16 }}>
-              Schedule a game
-            </Link>
+            {canSchedule && (
+              <Link href="/games/new" className="btn btn-turf" style={{ marginTop: 16 }}>
+                Schedule a game
+              </Link>
+            )}
           </CardHero>
         )}
 
@@ -306,7 +335,7 @@ export default async function DashboardPage({
             title="Upcoming Games"
             items={upcomingGameItems}
             emptyText="No games scheduled in the next 4 weeks."
-            emptyLink={{ href: '/games/new', text: 'Schedule a game →' }}
+            emptyLink={canSchedule ? { href: '/games/new', text: 'Schedule a game →' } : null}
             viewAllHref="/games"
           />
           <UpcomingListCard

@@ -68,6 +68,7 @@ function menuInput(overrides: Partial<SidebarMenuInput> = {}): SidebarMenuInput 
   return {
     workspace: teamWorkspace,
     hasTeam: true,
+    coachesAnyTeam: true,
     teamId: 'team-1',
     teamLeague: null,
     teamFeatures: [],

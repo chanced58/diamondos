@@ -50,6 +50,7 @@ jest.mock('@/lib/services/player-development/personal-goals', () => ({
 const TEAM = 't1';
 const PLAYER = 'p1';
 const ROSTER_PAGE = `/teams/${TEAM}/roster/${PLAYER}`;
+const GOALS_PAGE = `/goals/${PLAYER}`;
 const PERSONAL_GOALS_PAGE = '/players/me/goals';
 
 beforeEach(() => {
@@ -64,19 +65,19 @@ describe('development actions', () => {
     expect(mockRevalidatePath).not.toHaveBeenCalled();
   });
 
-  it('should refresh only the roster player page for a season goal write', async () => {
+  it('should refresh the Goals & notes and roster player pages for a season goal write', async () => {
     await createSeasonGoalAction({ teamId: TEAM, playerId: PLAYER, title: 'Hit .300' });
-    expect(mockRevalidatePath.mock.calls).toEqual([[ROSTER_PAGE]]);
+    expect(mockRevalidatePath.mock.calls).toEqual([[GOALS_PAGE], [ROSTER_PAGE]]);
   });
 
-  it('should refresh only the roster player page for a note write', async () => {
+  it('should refresh the Goals & notes and roster player pages for a note write', async () => {
     await createNoteAction({ teamId: TEAM, playerId: PLAYER, section: 'shared', body: 'Nice' });
-    expect(mockRevalidatePath.mock.calls).toEqual([[ROSTER_PAGE]]);
+    expect(mockRevalidatePath.mock.calls).toEqual([[GOALS_PAGE], [ROSTER_PAGE]]);
   });
 
-  it('should refresh the personal goals page and the roster player page it was made on', async () => {
+  it('should refresh the personal goals page and the team pages it was made on', async () => {
     await createPersonalGoalAction({ teamId: TEAM, playerId: PLAYER, playerUserId: 'u2', title: 'Run faster' });
-    expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE], [ROSTER_PAGE]]);
+    expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE], [GOALS_PAGE], [ROSTER_PAGE]]);
   });
 
   it('should refresh only the personal goals page for a personal goal write from it', async () => {
@@ -84,18 +85,18 @@ describe('development actions', () => {
     expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE]]);
   });
 
-  it('should restore a season goal as the signed-in user and refresh the roster player page', async () => {
+  it('should restore a season goal as the signed-in user and refresh the Goals & notes and roster player pages', async () => {
     const input = { teamId: TEAM, playerId: PLAYER, goalId: 'g1' };
     await restoreSeasonGoalAction(input);
     expect(mockService).toHaveBeenCalledWith(expect.anything(), 'u1', input);
-    expect(mockRevalidatePath.mock.calls).toEqual([[ROSTER_PAGE]]);
+    expect(mockRevalidatePath.mock.calls).toEqual([[GOALS_PAGE], [ROSTER_PAGE]]);
   });
 
   it('should restore a personal goal and refresh the pages it shows on', async () => {
     const input = { teamId: TEAM, playerId: PLAYER, playerUserId: 'u2', goalId: 'g1' };
     await restorePersonalGoalAction(input);
     expect(mockService).toHaveBeenCalledWith(expect.anything(), 'u1', input);
-    expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE], [ROSTER_PAGE]]);
+    expect(mockRevalidatePath.mock.calls).toEqual([[PERSONAL_GOALS_PAGE], [GOALS_PAGE], [ROSTER_PAGE]]);
   });
 
   it('should refresh nothing when the service refuses a write', async () => {
