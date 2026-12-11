@@ -1,5 +1,6 @@
 import type { LeagueSeat } from '@baseball/database';
-import { leagueStaffLanding, pickAdminSeat, pickLeagueSeat, shouldRedirectToSetup } from '../resolve-admin-league';
+import { pickAdminSeat, pickLeagueSeat } from '../league-seat-picker';
+import { leagueStaffLanding, shouldRedirectToSetup } from '../resolve-admin-league';
 
 function seat(id: string, overrides: Partial<LeagueSeat> = {}): LeagueSeat {
   return {

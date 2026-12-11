@@ -1,5 +1,5 @@
 import type { LeagueSeat } from '@baseball/database';
-import { pickAdminSeat, pickLeagueSeat } from '@/lib/league-admin/resolve-admin-league';
+import { pickAdminSeat, pickLeagueSeat } from '@/lib/league-admin/league-seat-picker';
 import type { RememberedWorkspace } from './workspace-cookie';
 import type { WorkspaceKind } from './workspace-paths';
 
