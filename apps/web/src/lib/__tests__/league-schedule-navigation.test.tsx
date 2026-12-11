@@ -38,6 +38,7 @@ function renderFor(workspace: Workspace): string {
     workspace,
     hasTeam: true,
     coachesAnyTeam: true,
+    coachesActiveTeam: true,
     teamId: 'team-1',
     teamLeague: { id: 'league-1', name: 'Valley League', slug: 'valley' },
     teamFeatures: [Feature.LEAGUE_MANAGEMENT],

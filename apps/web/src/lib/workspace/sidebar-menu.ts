@@ -19,6 +19,11 @@ export interface SidebarMenuInput {
    * their teams (the Admin page lists those teams), not only the active one.
    */
   coachesAnyTeam: boolean;
+  /**
+   * The user is a head coach, assistant coach or athletic director on the
+   * active team, so Admin opens that team's Team Admin page directly.
+   */
+  coachesActiveTeam: boolean;
   teamId: string | null;
   /** The active team's league. */
   teamLeague: { id: string; name: string; slug: string | null } | null;
@@ -78,15 +83,26 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
     ...inserts.afterStats,
     link('/messages', 'Messages', 'msg'),
     link('/tournaments', 'Tournaments', 'admin'),
-    link(teamId ? `/teams/${teamId}/admin` : '/teams', 'Roster', 'team'),
+    link(teamId ? `/teams/${teamId}/roster` : '/teams', 'Roster', 'team'),
     // /league is the team's league page; it sends a user with no team away.
     ...(showLeague && teamId ? [link('/league', teamLeague.name || 'League', 'admin')] : []),
     ...(showLeague && teamLeague.slug
       ? [link(`/l/${teamLeague.slug}`, 'League Home', 'stats', { external: true })]
       : []),
     ...inserts.beforeAdmin,
-    ...(showsTeamAdmin(input) ? [link('/admin', 'Admin', 'gear')] : []),
+    ...(showsTeamAdmin(input) ? [link(teamAdminHref(input), 'Admin', 'gear')] : []),
+    // Platform admins get Platform Admin instead of Admin; this keeps the
+    // shown team's settings one click away.
+    ...(input.isPlatformAdmin && teamId ? [link(`/teams/${teamId}/admin`, 'Team Admin', 'gear')] : []),
   ];
+}
+
+/**
+ * The active team's Team Admin page when the user coaches it; otherwise the
+ * Admin page, which lists the teams they coach or offers to create one.
+ */
+function teamAdminHref(input: SidebarMenuInput): string {
+  return input.teamId && input.coachesActiveTeam ? `/teams/${input.teamId}/admin` : '/admin';
 }
 
 /**

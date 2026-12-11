@@ -270,6 +270,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     workspace,
     hasTeam: !!activeTeam,
     coachesAnyTeam: (teams ?? []).some((membership) => isCoachRole(membership.role)),
+    coachesActiveTeam: activeTeamRole !== null && isCoachRole(activeTeamRole),
     teamId: activeTeam?.id ?? null,
     teamLeague: teamLeague ? { id: teamLeague.id, name: teamLeague.name, slug: teamLeague.slug } : null,
     teamFeatures,
