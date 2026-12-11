@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { loadPublicRegistrationForm, submitRegistration } from '../public-registration';
+import { loadOpenRegistrationBanner, loadPublicRegistrationForm, submitRegistration } from '../public-registration';
 import { awardFakeDb, type Row } from '../../league-admin/__tests__/award-fake-db';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
@@ -267,5 +267,28 @@ describe('submitRegistration', () => {
     const result = await submitRegistration(db, submission(), { ipHash: null });
     expect(result.ok).toBe(true);
     expect(reportError).toHaveBeenCalledWith('registration.email', expect.any(Error), expect.anything());
+  });
+});
+
+describe('loadOpenRegistrationBanner', () => {
+  it('returns the season while a published period is open', async () => {
+    const db = awardFakeDb(tables()).db as never;
+    await expect(loadOpenRegistrationBanner(db, ORG)).resolves.toEqual({ seasonName: 'Spring 2027' });
+  });
+
+  it('returns null for a closed or upcoming period, or none', async () => {
+    const closed = awardFakeDb(tables({ closes_at: new Date(Date.now() - 1000).toISOString() })).db as never;
+    await expect(loadOpenRegistrationBanner(closed, ORG)).resolves.toBeNull();
+    const upcoming = awardFakeDb(tables({ opens_at: new Date(Date.now() + DAY).toISOString() })).db as never;
+    await expect(loadOpenRegistrationBanner(upcoming, ORG)).resolves.toBeNull();
+    await expect(loadOpenRegistrationBanner(awardFakeDb(tables()).db as never, 'other')).resolves.toBeNull();
+  });
+
+  it('reports a failed read and returns null', async () => {
+    const failing = {
+      from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'boom' } }) }) }) }) }),
+    } as never;
+    await expect(loadOpenRegistrationBanner(failing, ORG)).resolves.toBeNull();
+    expect(reportError).toHaveBeenCalled();
   });
 });

@@ -24,6 +24,7 @@ import { fetchAllPlayerSnapshots } from './player-snapshots';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
 import { loadLeaguePromotions, type LeaguePromotionBlocks } from './promotions';
+import { loadOpenRegistrationBanner } from '@/lib/services/registration/public-registration';
 import { loadLeagueOrganizationLink, type LeagueOrganizationLink } from './organization-link';
 import { loadLeagueAwardsPublic, type PublicAwardSeasonBlock } from './awards-public';
 import { pickSectionSeason } from '../league-awards/seasons';
@@ -277,6 +278,8 @@ export type LeagueHomeData =
       promotionsChangeAt: LeaguePromotionBlocks['promotionsChangeAt'];
       /** The league's organization, for the footer's "Part of X" link; null for an automatic one. */
       organization: LeagueOrganizationLink | null;
+      /** Season name of the organization's open registration period, for the Register banner; null when none. */
+      registerSeasonName: string | null;
       /**
        * The Champions & Awards section: the season shown, else the newest season
        * with an entry (`isFallback`); null when the league has none.
@@ -617,9 +620,10 @@ export async function getLeagueHomeData(
   }
 
   // Announcements and sponsor ads never fail the page (a failed read is reported and shows none).
-  const [{ announcements, sponsorAds, promotionsChangeAt }, organization] = await Promise.all([
+  const [{ announcements, sponsorAds, promotionsChangeAt }, organization, registerBanner] = await Promise.all([
     loadLeaguePromotions(db, league, new Date()),
     loadLeagueOrganizationLink(db, league.organization_id),
+    league.organization_id ? loadOpenRegistrationBanner(db, league.organization_id) : null,
   ]);
 
   // Most-recent snapshot write across the loaded tables, for the "Updated N ago" pill.
@@ -663,6 +667,7 @@ export async function getLeagueHomeData(
     sponsorAds,
     promotionsChangeAt,
     organization,
+    registerSeasonName: registerBanner?.seasonName ?? null,
     awards,
     hasAwards,
   };

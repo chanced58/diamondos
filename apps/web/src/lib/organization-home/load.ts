@@ -1,6 +1,7 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { loadOrganizationPromotions, type LeaguePromotionBlocks } from '@/lib/league-home/promotions';
+import { loadOpenRegistrationBanner } from '@/lib/services/registration/public-registration';
 import { visibleHomeLeagues, type OrganizationHomeLeague, type OrganizationLeagueRow } from './leagues';
 
 /**
@@ -15,6 +16,8 @@ export interface OrganizationHomeData {
   announcements: LeaguePromotionBlocks['announcements'];
   sponsorAds: LeaguePromotionBlocks['sponsorAds'];
   promotionsChangeAt: LeaguePromotionBlocks['promotionsChangeAt'];
+  /** Season name of the open registration period, for the Register banner; null when none. */
+  registerSeasonName: string | null;
 }
 
 interface OrganizationRow {
@@ -47,7 +50,7 @@ export async function loadOrganizationHomeData(db: SupabaseClient, slug: string,
   const organization = data as OrganizationRow | null;
   if (!organization || organization.auto_created === true) return null;
 
-  const [leaguesRead, hiddenRead, promotions] = await Promise.all([
+  const [leaguesRead, hiddenRead, promotions, registerBanner] = await Promise.all([
     db
       .from('leagues')
       .select('id, name, slug, setup_completed_at, logo_url, current_season')
@@ -55,6 +58,7 @@ export async function loadOrganizationHomeData(db: SupabaseClient, slug: string,
       .order('name'),
     db.from('organization_home_hidden_leagues').select('league_id').eq('organization_id', organization.id),
     loadOrganizationPromotions(db, organization, now),
+    loadOpenRegistrationBanner(db, organization.id),
   ]);
   const leagueReadError = leaguesRead.error ?? hiddenRead.error;
   if (leagueReadError) {
@@ -72,6 +76,7 @@ export async function loadOrganizationHomeData(db: SupabaseClient, slug: string,
       stateCode: organization.state_code,
     },
     leagues,
+    registerSeasonName: registerBanner?.seasonName ?? null,
     ...promotions,
   };
 }

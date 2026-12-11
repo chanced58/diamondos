@@ -2,6 +2,7 @@ import 'server-only';
 import type { JSX } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
+  loadOpenRegistrationBanner,
   loadPublicRegistrationForm,
   type PublicRegistrationForm,
 } from '@/lib/services/registration/public-registration';
@@ -43,19 +44,11 @@ export async function findLeagueForRegistration(
   return row ? { name: row.name, visibility: row.visibility, organizationId: row.organization_id } : null;
 }
 
-/**
- * The register link and season for a banner, only while a period is open.
- * A failed read hides the banner rather than the page.
- */
-export async function loadRegisterBanner(
-  organizationId: string | null | undefined,
-  href: string,
-): Promise<{ href: string; seasonName: string } | null> {
+/** The banner's season for an organization, only while a period is open; never throws. */
+export async function loadRegisterBanner(organizationId: string | null | undefined): Promise<{ seasonName: string } | null> {
   if (!organizationId) return null;
   try {
-    const form = await loadRegisterForm(organizationId);
-    if (!form || form.state !== 'open' || !form.period) return null;
-    return { href, seasonName: form.period.seasonName };
+    return await loadOpenRegistrationBanner(serviceDb(), organizationId);
   } catch (error) {
     console.error(`[registration] banner read failed organization=${organizationId}:`, error);
     return null;
