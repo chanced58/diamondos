@@ -1608,11 +1608,13 @@ export type Database = {
           key_talking_points: string | null
           lead_score: number | null
           league_district: string | null
+          message: string | null
           organization: string | null
           outreach_email: string | null
           outreach_subject: string | null
           pitch_count_notes: string | null
           pitch_count_regulated: boolean | null
+          plan_interest: string | null
           program_history: string | null
           program_summary: string | null
           program_type: string | null
@@ -1621,6 +1623,7 @@ export type Database = {
           score_reasoning: string | null
           state: string | null
           tech_adoption_signals: string | null
+          updated_at: string
         }
         Insert: {
           coaching_staff?: string | null
@@ -1634,11 +1637,13 @@ export type Database = {
           key_talking_points?: string | null
           lead_score?: number | null
           league_district?: string | null
+          message?: string | null
           organization?: string | null
           outreach_email?: string | null
           outreach_subject?: string | null
           pitch_count_notes?: string | null
           pitch_count_regulated?: boolean | null
+          plan_interest?: string | null
           program_history?: string | null
           program_summary?: string | null
           program_type?: string | null
@@ -1647,6 +1652,7 @@ export type Database = {
           score_reasoning?: string | null
           state?: string | null
           tech_adoption_signals?: string | null
+          updated_at?: string
         }
         Update: {
           coaching_staff?: string | null
@@ -1660,11 +1666,13 @@ export type Database = {
           key_talking_points?: string | null
           lead_score?: number | null
           league_district?: string | null
+          message?: string | null
           organization?: string | null
           outreach_email?: string | null
           outreach_subject?: string | null
           pitch_count_notes?: string | null
           pitch_count_regulated?: boolean | null
+          plan_interest?: string | null
           program_history?: string | null
           program_summary?: string | null
           program_type?: string | null
@@ -1673,6 +1681,7 @@ export type Database = {
           score_reasoning?: string | null
           state?: string | null
           tech_adoption_signals?: string | null
+          updated_at?: string
         }
         Relationships: []
       }
