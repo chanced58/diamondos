@@ -8,7 +8,8 @@ import { submitRegistration } from '@/lib/services/registration/public-registrat
 /** HMAC of the caller's address, so the database can rate limit without storing it. */
 function hashClientIp(request: NextRequest): string | null {
   const secret = process.env.INTERNAL_JOB_SECRET;
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  // Cloudflare sets true-client-ip; a client can prepend to X-Forwarded-For, so it is the fallback.
+  const ip = request.headers.get('true-client-ip')?.trim() || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   if (!secret || !ip) return null;
   return createHmac('sha256', secret).update(ip).digest('hex');
 }
@@ -21,7 +22,17 @@ function hashClientIp(request: NextRequest): string | null {
  * Body: registrationSubmissionSchema (`website` is a honeypot: a submission
  * that fills it is accepted and dropped).
  */
+const MAX_BODY_BYTES = 256 * 1024;
+
 export async function POST(request: NextRequest) {
+  // Refuse an oversized or unsized body before reading it: this endpoint is public.
+  const lengthHeader = request.headers.get('content-length');
+  if (!lengthHeader) return NextResponse.json({ error: 'Send the registration as JSON.', code: 'invalid' }, { status: 411 });
+  const declaredLength = Number(lengthHeader);
+  if (!Number.isFinite(declaredLength) || declaredLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'That registration is too large.', code: 'invalid' }, { status: 413 });
+  }
+
   const body = await readJsonBody(request);
   if (body === undefined || typeof body !== 'object' || body === null) {
     return NextResponse.json({ error: 'Invalid request body', code: 'invalid' }, { status: 400 });

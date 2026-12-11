@@ -23,6 +23,11 @@ describe('registrationSubmissionSchema', () => {
     expect(r.success).toBe(true);
     if (r.success) expect(r.data.players[0].answers).toEqual({});
   });
+  it('should refuse more than 30 answers for a player', () => {
+    const answers = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`q${i}`, 'x']));
+    expect(registrationPlayerSchema.safeParse({ ...player, answers }).success).toBe(false);
+    expect(registrationPlayerSchema.safeParse({ ...player, answers: Object.fromEntries(Object.entries(answers).slice(0, 30)) }).success).toBe(true);
+  });
   it('should refuse seven players', () => {
     expect(registrationSubmissionSchema.safeParse({ ...submission, players: Array(7).fill(player) }).success).toBe(false);
   });

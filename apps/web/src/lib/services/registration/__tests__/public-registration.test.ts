@@ -216,11 +216,49 @@ describe('submitRegistration', () => {
     expect(sent.players).toHaveLength(2);
   });
 
-  it('sends no email for a duplicate', async () => {
-    const { db } = awardFakeDb(tables(), { rpc: okRpc(true) });
+  it('answers a stored retry from what was stored, with no email', async () => {
+    const t = tables();
+    t.registration_submissions = [{ id: 's1', period_id: PERIOD, idempotency_key: KEY }];
+    t.registrations = [{ id: 'reg1', submission_id: 's1', period_league_id: PL1, first_name: 'Sam', last_name: 'Lee', waitlisted: false, status: 'pending' }];
+    const { db } = awardFakeDb(t, {
+      rpc: () => ({ data: { submissionId: 's1', duplicate: true, registrations: [] }, error: null }),
+    });
+    const retry = submission([player({ firstName: 'Kim', dateOfBirth: '2015-01-01', periodLeagueId: PL2 })]);
+    const result = await submitRegistration(db, retry, { ipHash: null });
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        submissionId: 's1',
+        duplicate: true,
+        registrations: [{ id: 'reg1', leagueName: 'Minors', playerName: 'Sam Lee', feeCents: 8500, waitlisted: false }],
+      },
+    });
+    expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('answers a stored retry even after the period was archived', async () => {
+    const t = tables({ status: 'archived' });
+    t.registration_submissions = [{ id: 's1', period_id: PERIOD, idempotency_key: KEY }];
+    const { db } = awardFakeDb(t, {
+      rpc: () => ({ data: { submissionId: 's1', duplicate: true, registrations: [] }, error: null }),
+    });
     const result = await submitRegistration(db, submission(), { ipHash: null });
     expect(result).toMatchObject({ ok: true, data: { duplicate: true } });
-    expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('refuses with "Registration is closed." before any age check once the window has passed', async () => {
+    const t = tables({ closes_at: new Date(Date.now() - 1000).toISOString() });
+    const { db, rpcCalls } = awardFakeDb(t, { rpc: okRpc() });
+    const result = await submitRegistration(db, submission([player({ dateOfBirth: '2010-01-01' })]), { ipHash: null });
+    expect(result).toEqual({ ok: false, code: 'conflict', error: 'Registration is closed.' });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it('refuses before the period opens', async () => {
+    const t = tables({ opens_at: new Date(Date.now() + DAY).toISOString() });
+    const { db } = awardFakeDb(t, { rpc: okRpc() });
+    const result = await submitRegistration(db, submission(), { ipHash: null });
+    expect(result).toEqual({ ok: false, code: 'conflict', error: 'Registration is closed.' });
   });
 
   it('reports a failed email as registration.email and still succeeds', async () => {

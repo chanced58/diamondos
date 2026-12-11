@@ -12,7 +12,7 @@ import {
 import { reportError } from '@/lib/errors/report-error';
 import { loadOrganizationFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
-import { registrationRpcFailure } from './errors';
+import { REGISTRATION_GENERIC_FAILURE, registrationRpcFailure } from './errors';
 import { sendRegistrationConfirmation } from './registration-email';
 
 /**
@@ -244,6 +244,70 @@ function todayMinusYears(years: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+type SubmissionInput = ReturnType<typeof registrationSubmissionSchema.parse>;
+
+/**
+ * A retry of a stored submit: the database answers it (even after close), and
+ * the result is built from what was stored, never from the retry's payload.
+ */
+async function answerStoredRetry(
+  db: SupabaseClient,
+  period: PeriodRow,
+  stored: { id: string; period_id: string },
+  v: SubmissionInput,
+  meta: { ipHash: string | null },
+  ctx: Record<string, unknown>,
+): Promise<ServiceResult<SubmittedRegistration>> {
+  const { data, error } = await db.rpc('submit_registration', {
+    p_period_id: v.periodId,
+    p_idempotency_key: v.idempotencyKey,
+    p_ip_hash: meta.ipHash,
+    p_contact: {},
+    p_players: [],
+  });
+  if (error) return failure(error, { ...ctx, step: 'retry' });
+  const answer = data as { submissionId: string; duplicate: boolean };
+  if (stored.period_id !== period.id || !answer.duplicate) return serviceError('failed', REGISTRATION_GENERIC_FAILURE);
+
+  const regRead = await db
+    .from('registrations')
+    .select('id, period_league_id, first_name, last_name, waitlisted')
+    .eq('submission_id', answer.submissionId)
+    .order('created_at')
+    .order('id');
+  if (regRead.error) return failure(regRead.error, { ...ctx, step: 'retry-registrations' });
+  const rows = (regRead.data ?? []) as {
+    id: string;
+    period_league_id: string;
+    first_name: string;
+    last_name: string;
+    waitlisted: boolean;
+  }[];
+  const plIds = [...new Set(rows.map((r) => r.period_league_id))];
+  const plRead = plIds.length
+    ? await db.from('registration_period_leagues').select(PERIOD_LEAGUE_COLUMNS).in('id', plIds)
+    : { data: [], error: null };
+  if (plRead.error) return failure(plRead.error, { ...ctx, step: 'retry-period-leagues' });
+  const pls = new Map(((plRead.data ?? []) as PeriodLeagueRow[]).map((pl) => [pl.id, pl]));
+  const leagueRead = await readLeagues(db, [...pls.values()].map((pl) => pl.league_id));
+  if (leagueRead.error) return failure(leagueRead.error, { ...ctx, step: 'retry-leagues' });
+
+  return serviceOk({
+    submissionId: answer.submissionId,
+    duplicate: true,
+    registrations: rows.map((r) => {
+      const pl = pls.get(r.period_league_id);
+      return {
+        id: r.id,
+        leagueName: (pl && leagueRead.leagues.get(pl.league_id)?.name) ?? '',
+        playerName: `${r.first_name} ${r.last_name}`,
+        feeCents: pl?.fee_cents ?? null,
+        waitlisted: r.waitlisted,
+      };
+    }),
+  });
+}
+
 /**
  * Stores a family's submission (`submit_registration`), then emails the parent
  * a confirmation. The email is best effort: a failure is reported, never
@@ -266,7 +330,22 @@ export async function submitRegistration(
     .maybeSingle();
   if (periodRead.error) return failure(periodRead.error, { ...ctx, step: 'period' });
   const period = periodRead.data as (PeriodRow & { status: string }) | null;
-  if (!period || period.status !== 'published') return serviceError('conflict', 'Registration is closed.');
+  if (!period) return serviceError('conflict', 'Registration is closed.');
+
+  // A retry of a stored submit gets the stored answer, even once the period closed.
+  const storedRead = await db
+    .from('registration_submissions')
+    .select('id, period_id')
+    .eq('idempotency_key', v.idempotencyKey)
+    .maybeSingle();
+  if (storedRead.error) return failure(storedRead.error, { ...ctx, step: 'stored-submission' });
+  const stored = storedRead.data as { id: string; period_id: string } | null;
+  if (stored) return answerStoredRetry(db, period, stored, v, meta, ctx);
+
+  const now = Date.now();
+  if (period.status !== 'published' || Date.parse(period.opens_at) > now || Date.parse(period.closes_at) <= now) {
+    return serviceError('conflict', 'Registration is closed.');
+  }
 
   const chosenIds = [...new Set(v.players.map((p) => p.periodLeagueId))];
   const plRead = await db
@@ -334,12 +413,12 @@ export async function submitRegistration(
   });
   if (error) return failure(error, { ...ctx, step: 'submit' });
 
-  const stored = data as {
+  const result = data as {
     submissionId: string;
     duplicate: boolean;
     registrations: { id: string; periodLeagueId: string; waitlisted: boolean }[];
   };
-  const registrations = stored.registrations.map((r, i) => {
+  const registrations = result.registrations.map((r, i) => {
     const pl = periodLeagues.get(r.periodLeagueId);
     const player = v.players[i];
     return {
@@ -352,7 +431,7 @@ export async function submitRegistration(
     };
   });
 
-  if (!stored.duplicate) {
+  if (!result.duplicate) {
     try {
       const orgRead = await db.from('organizations').select('name').eq('id', period.organization_id).maybeSingle();
       const organizationName = (orgRead.data as { name: string } | null)?.name ?? 'your league';
@@ -370,13 +449,13 @@ export async function submitRegistration(
         })),
       });
     } catch (err) {
-      reportError('registration.email', err, { details: { ...ctx, submissionId: stored.submissionId } });
+      reportError('registration.email', err, { details: { ...ctx, submissionId: result.submissionId } });
     }
   }
 
   return serviceOk({
-    submissionId: stored.submissionId,
-    duplicate: stored.duplicate,
+    submissionId: result.submissionId,
+    duplicate: result.duplicate,
     registrations: registrations.map(({ id, leagueName, playerName, feeCents, waitlisted }) => ({
       id,
       leagueName,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   REGISTRATION_MAX_PLAYERS,
+  REGISTRATION_MAX_QUESTIONS,
   REGISTRATION_QUESTION_KINDS,
 } from '../utils/registration';
 
@@ -31,7 +32,10 @@ export const registrationPlayerSchema = z.object({
   ),
   gender: z.enum(['female', 'male']).optional(),
   periodLeagueId: uuid,
-  answers: z.record(z.string(), z.unknown()).default({}),
+  answers: z
+    .record(z.string(), z.unknown())
+    .refine((a) => Object.keys(a).length <= REGISTRATION_MAX_QUESTIONS, 'Too many answers.')
+    .default({}),
 });
 export type RegistrationPlayerInput = z.infer<typeof registrationPlayerSchema>;
 
