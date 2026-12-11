@@ -578,9 +578,10 @@ begin
   select coalesce(array_agg((l ->> 'leagueId')::uuid), '{}') into v_league_ids
     from jsonb_array_elements(p_leagues) as l;
   if exists (
-    select 1 from unnest(v_league_ids) as id
+    select 1 from unnest(v_league_ids) as ids(league_id)
      where not exists (
-       select 1 from public.leagues where leagues.id = id and leagues.organization_id = p_organization_id)
+       select 1 from public.leagues
+        where leagues.id = ids.league_id and leagues.organization_id = p_organization_id)
   ) then
     raise exception 'A registration period can only offer leagues of its own organization.'
       using errcode = 'P0001', hint = 'registration_league_not_in_organization';

@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(57);
+SELECT plan(59);
 
 -- Rec league registration (20261224000001): the tables' guards, submit_registration
 -- and replace_registration_questions.
@@ -408,6 +408,18 @@ SELECT is(
   pg_temp.error_of($$ SELECT public.submit_registration('ab400000-0000-4000-8000-000000000001', gen_random_uuid(),
     NULL, pg_temp.contact(), jsonb_build_array(pg_temp.player('ab500000-0000-4000-8000-000000000001', 'Moe'))) $$),
   'P0001 registration_league_not_offered', 'a league moved to another organization is no longer offered');
+
+SELECT is(
+  pg_temp.error_of($$ SELECT public.save_registration_period('ab400000-0000-4000-8000-000000000001',
+    'ab200000-0000-4000-8000-000000000001', pg_temp.period_json('Spring 2027'),
+    '[{"leagueId":"ab300000-0000-4000-8000-000000000001","isOffered":false}]'::jsonb,
+    (SELECT updated_at::text FROM public.registration_periods WHERE id = 'ab400000-0000-4000-8000-000000000001'),
+    'ab100000-0000-4000-8000-000000000002') $$),
+  'P0001 registration_league_not_in_organization',
+  'a league already on the period that moved to another organization can''t be re-saved');
+SELECT ok(
+  (SELECT is_offered FROM public.registration_period_leagues WHERE id = 'ab500000-0000-4000-8000-000000000001'),
+  'the moved league''s period row is unchanged after the refused save');
 
 SELECT * FROM finish();
 ROLLBACK;
