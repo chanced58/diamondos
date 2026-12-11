@@ -4,7 +4,9 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import type { AdminDatabase } from '../database-types';
+import { readAll } from '@/lib/services/plan-features/entity-features';
 import { BillingClient } from './BillingClient';
+import { subscriptionEntityOptions } from './subscription-entity-options';
 
 export const metadata: Metadata = { title: 'Billing — Platform Admin' };
 
@@ -37,16 +39,44 @@ export default async function BillingPage(): Promise<JSX.Element> {
   // with a server-backed typeahead. `hasMorePlayers` surfaces the truncation
   // to the UI so admins know to search more narrowly.
   const PLAYER_DROPDOWN_LIMIT = 500;
-  const [teamsResult, leaguesResult, organizationsResult, playerProfilesResult] = await Promise.all([
-    db.from('teams').select('id, name').order('name'),
-    db.from('leagues').select('id, name').order('name'),
-    db.from('organizations').select('id, name').order('name'),
+  // Only the top of each billing tree is offered: real organizations, leagues
+  // in no real organization, and teams in no league.
+  const [teams, leagues, organizations, leagueMembers, playerProfilesResult] = await Promise.all([
+    readAll<{ id: string; name: string }>((from, to) =>
+      db.from('teams').select('id, name').order('name').order('id').range(from, to),
+    ),
+    readAll<{ id: string; name: string; organization_id: string | null }>((from, to) =>
+      db.from('leagues').select('id, name, organization_id').order('name').order('id').range(from, to),
+    ),
+    readAll<{ id: string; name: string; auto_created: boolean | null }>((from, to) =>
+      db.from('organizations').select('id, name, auto_created').order('name').order('id').range(from, to),
+    ),
+    readAll<{ team_id: string }>((from, to) =>
+      db
+        .from('league_members')
+        .select('team_id')
+        .eq('is_active', true)
+        .not('team_id', 'is', null)
+        .order('id')
+        .range(from, to),
+    ),
     db
       .from('player_profiles')
       .select('user_id, handle')
       .order('handle')
       .limit(PLAYER_DROPDOWN_LIMIT + 1),
   ]);
+
+  const entityOptions = subscriptionEntityOptions({
+    teams,
+    leagues: leagues.map((league) => ({ id: league.id, name: league.name, organizationId: league.organization_id })),
+    organizations: organizations.map((organization) => ({
+      id: organization.id,
+      name: organization.name,
+      autoCreated: organization.auto_created,
+    })),
+    teamIdsInLeagues: leagueMembers.map((member) => member.team_id),
+  });
 
   // Resolve league admin sign-in status for league subscriptions
   const leagueIds = (subscriptions ?? [])
@@ -201,9 +231,9 @@ export default async function BillingPage(): Promise<JSX.Element> {
                 : null,
           };
         })}
-        teams={(teamsResult.data ?? []).map((t) => ({ id: t.id, name: t.name }))}
-        leagues={(leaguesResult.data ?? []).map((l) => ({ id: l.id, name: l.name }))}
-        organizations={(organizationsResult.data ?? []).map((o) => ({ id: o.id, name: o.name }))}
+        teams={entityOptions.teams}
+        leagues={entityOptions.leagues}
+        organizations={entityOptions.organizations}
         players={playersForDropdown}
         hasMorePlayers={hasMorePlayers}
       />
