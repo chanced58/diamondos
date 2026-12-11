@@ -96,8 +96,8 @@ The context shown (`resolveWorkspace`, pure, called by the app layout):
    *(Builder's call.)* If the user doesn't admin it, the page's own check
    refuses it; the sidebar falls back to step 4.
 2. Page kind **league**: the league from the request's `?leagueId=` if the user
-   holds that seat, else `pickSidebarLeague` as today (cookie, team's league,
-   first seat). On the admin-only league pages (announcements, awards, import
+   holds that seat, else `pickLeagueSeat` (cookie, team's league, first
+   seat). On the admin-only league pages (announcements, awards, import
    and the other pages that call `resolveAdminLeague` with `preferAdmin`) it
    uses `pickAdminSeat` instead, the same picker those pages use, so a
    remembered manager seat can't leave page and menu on different leagues.
@@ -126,11 +126,16 @@ never gets through), next to `PATHNAME_HEADER`.
   viewing a page whose links are prefetched never changes the remembered
   context. A remembered `organization:<slug>` naming an automatic organization
   resolves to its league, as in step 1.
-- On a `/league/admin*` request with `?leagueId=`, the middleware also writes
-  `active-league-id` (as the existing switcher does after a switch), so the
-  remembered league follows links like the organization page's "Open". Readers
-  already ignore a league the user holds no seat in.
+- On a request to `/league/admin` or below with `?leagueId=`, the middleware
+  also writes `active-league-id` (as the existing switcher does after a
+  switch), so the remembered league follows links like the organization page's
+  "Open". Readers already ignore a league the user holds no seat in.
 - `active-team-id` keeps working as today (middleware on `/teams/<id>/*`).
+- Values taken from the URL are written only when well formed: a league or team
+  id only when it is a UUID, an organization slug only when it is lowercase
+  letters, digits and hyphens (at most 100); otherwise nothing is written (not
+  even a bare `organization`). A crafted link could otherwise plant oversized
+  one-year cookies and push every later request past the server's header limit.
 
 ### The selector
 
@@ -149,7 +154,9 @@ reused).
   current switcher does), each sorted by name, the current one checked. Empty
   sections are left out.
 - **Choosing** calls the server action `switchWorkspaceAction({ kind, id })`,
-  which checks the user holds it (as `setActiveLeagueAction` does), sets
+  which checks the user holds it (as `setActiveLeagueAction` does; a platform
+  admin may also choose any existing team, as `chooseActiveTeam` lets them
+  enter one), sets
   `active-workspace` and, for a team `active-team-id`, for a league
   `active-league-id`, and returns where to go:
   - team → `/dashboard`
@@ -161,6 +168,9 @@ reused).
   The client then `router.push`es it. A refused or failed switch shows an inline
   error and leaves everything as it was (same pattern as `LeagueSwitcher`).
 - Collapsed sidebar: the logo alone stays the button.
+- An uploaded logo (team, league or organization) sits on `.logo-chip`, so a
+  dark logo on a transparent background stays visible in Dark and Dugout;
+  Light is unchanged.
 - Colors: themed classes / `var(--app-*)` only (`no-raw-colors`). Team branding
   (`--team-sidebar-*`) applies only in team context.
 
@@ -173,16 +183,22 @@ The "Next up" card shows only here. League admin items no longer appear here.
 
 **League** — League Admin, League Players, League Games / Fields / Schedule
 Builder (when `schedules_games`), Announcements & sponsors, Awards, Import Data,
-League Home (public, new tab). Admin-only items show only on an admin seat (a
-manager sees League Admin and League Players, as their pages allow today), and
-all follow `canShowLeagueNav` for the league's plan as today. When the league's
+League Home (public, new tab). League Admin and League Players show on any plan,
+to admins and managers (as their pages allow today); Awards to admins on any
+plan; League Home to admins and managers when the league's plan includes league
+management; the rest (League Games, Fields, Schedule Builder, Announcements &
+sponsors, Import Data) to admins when the league's plan includes it. The plan is
+the shown league's own (its `leagueFeatures`), never the user's team's, so a
+paid team in another league unlocks nothing here. When the league's
 organization is automatic and the user admins it: **Organization** →
 `/organization/<slug>` (keeps today's way to its fields and settings).
 
 **Organization** — Overview (`/organization/<slug>`), Home page
 (`…/home`), Public page (`/o/<slug>`, new tab), then a **Leagues** heading
-with one entry per league of the organization; each switches to that league
-(same action) rather than being a plain link, so the remembered league follows.
+with one entry per league of the organization the user holds a seat in (the
+switch action refuses any other; the heading is left out when none are left);
+each switches to that league (same action) rather than being a plain link, so
+the remembered league follows.
 
 **Always, below the context menu** — Training (coaching role), My Profile,
 Recruiting: <child>, Platform Admin (platform admins), Appearance.
