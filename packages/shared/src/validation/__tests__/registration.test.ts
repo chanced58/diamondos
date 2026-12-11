@@ -1,0 +1,78 @@
+import {
+  leagueRegistrationSettingsSchema,
+  registrationPeriodInputSchema,
+  registrationPlayerSchema,
+  registrationQuestionInputSchema,
+  registrationSubmissionSchema,
+} from '../registration';
+
+const ID = '11111111-1111-4111-8111-111111111111';
+const player = {
+  firstName: 'Sam', lastName: 'Lee', dateOfBirth: '2016-05-01', periodLeagueId: ID,
+};
+const submission = {
+  periodId: ID, idempotencyKey: ID,
+  parent: { firstName: 'Pat', lastName: 'Lee', email: 'pat@example.com', phone: '555-123-4567' },
+  emergency: { name: 'Kim Lee', phone: '555-123-4567' },
+  players: [player], waiverAccepted: true,
+};
+
+describe('registrationSubmissionSchema', () => {
+  it('should accept a valid submission and default answers', () => {
+    const r = registrationSubmissionSchema.safeParse(submission);
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.players[0].answers).toEqual({});
+  });
+  it('should refuse seven players', () => {
+    expect(registrationSubmissionSchema.safeParse({ ...submission, players: Array(7).fill(player) }).success).toBe(false);
+  });
+  it('should refuse an unaccepted waiver', () => {
+    expect(registrationSubmissionSchema.safeParse({ ...submission, waiverAccepted: false }).success).toBe(false);
+  });
+});
+
+describe('registrationPlayerSchema', () => {
+  afterEach(() => jest.useRealTimers());
+  it('should refuse a date of birth after today and accept today', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-11T12:00:00Z'));
+    expect(registrationPlayerSchema.safeParse({ ...player, dateOfBirth: '2026-12-12' }).success).toBe(false);
+    expect(registrationPlayerSchema.safeParse({ ...player, dateOfBirth: '2026-12-11' }).success).toBe(true);
+  });
+  it('should refuse a date that is not on the calendar', () => {
+    expect(registrationPlayerSchema.safeParse({ ...player, dateOfBirth: '2016-02-30' }).success).toBe(false);
+  });
+});
+
+describe('registrationQuestionInputSchema', () => {
+  const base = { label: 'Size', helpText: null, kind: 'single_choice' as const, options: ['S', 'M'], required: false, leagueIds: null };
+  it('should accept a choice question with two options', () => {
+    expect(registrationQuestionInputSchema.safeParse(base).success).toBe(true);
+  });
+  it('should refuse a single_choice with one option', () => {
+    expect(registrationQuestionInputSchema.safeParse({ ...base, options: ['S'] }).success).toBe(false);
+  });
+  it('should refuse duplicate options and options on a text question', () => {
+    expect(registrationQuestionInputSchema.safeParse({ ...base, options: ['S', 'S'] }).success).toBe(false);
+    expect(registrationQuestionInputSchema.safeParse({ ...base, kind: 'short_text' }).success).toBe(false);
+  });
+});
+
+describe('leagueRegistrationSettingsSchema', () => {
+  const base = { leagueId: ID, periodId: ID, ageMin: 9, ageMax: 10, feeCents: 5000, paymentInstructions: null, capacity: null };
+  it('should refuse an age minimum above the maximum', () => {
+    expect(leagueRegistrationSettingsSchema.safeParse({ ...base, ageMin: 11, ageMax: 10 }).success).toBe(false);
+    expect(leagueRegistrationSettingsSchema.safeParse(base).success).toBe(true);
+  });
+});
+
+describe('registrationPeriodInputSchema', () => {
+  const base = {
+    organizationId: ID, seasonName: 'Spring 2027', opensAt: '2027-01-01T00:00:00Z', closesAt: '2027-02-01T00:00:00Z',
+    timeZone: 'America/Chicago', ageAsOf: '2027-04-30', introText: null, waiverText: 'I agree.',
+    contactEmail: 'a@b.com', leagues: [{ leagueId: ID, isOffered: true }],
+  };
+  it('should require closing after opening', () => {
+    expect(registrationPeriodInputSchema.safeParse(base).success).toBe(true);
+    expect(registrationPeriodInputSchema.safeParse({ ...base, closesAt: base.opensAt }).success).toBe(false);
+  });
+});
