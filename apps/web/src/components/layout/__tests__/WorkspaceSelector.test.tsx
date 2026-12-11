@@ -12,9 +12,10 @@ const { renderToStaticMarkup } = require('react-dom/server') as typeof import('r
 
 const mockPush = jest.fn();
 const mockSwitch = jest.fn();
+let mockPathname = '/dashboard';
 
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/dashboard',
+  usePathname: () => mockPathname,
   useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
 }));
 jest.mock('@/lib/workspace/switch-workspace-action', () => ({
@@ -65,6 +66,7 @@ function renderSelector(props: Partial<Parameters<typeof WorkspaceSelector>[0]> 
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPathname = '/dashboard';
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -245,6 +247,45 @@ describe('WorkspaceSelector behavior', () => {
       'T2',
       expect.any(Error),
     );
+  });
+
+  it('should clear the error when another switch starts', async () => {
+    mockSwitch.mockResolvedValueOnce({ ok: false });
+    renderSelector();
+    fireEvent.click(screen.getByRole('button', { name: /Lions/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Tigers/ }));
+    await screen.findByRole('alert');
+
+    mockSwitch.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: /Lions/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: /River League/ }));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('should clear the error when the page changes', async () => {
+    mockSwitch.mockResolvedValue({ ok: false });
+    const { rerender } = renderSelector();
+    fireEvent.click(screen.getByRole('button', { name: /Lions/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Tigers/ }));
+    await screen.findByRole('alert');
+
+    const selector = () => (
+      <WorkspaceSelector
+        workspace={teamWorkspace}
+        options={options}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />
+    );
+    mockPathname = '/games';
+    rerender(selector());
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Coming back to the page it happened on doesn't bring it back.
+    mockPathname = '/dashboard';
+    rerender(selector());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('should close the menu without switching when the current workspace is chosen', () => {
