@@ -3011,6 +3011,8 @@ export type Database = {
           name: string
           organization_id: string
           players_may_be_minors: boolean
+          registration_age_max: number | null
+          registration_age_min: number | null
           scoring_settings: Json
           setup_completed_at: string | null
           slug: string
@@ -3035,6 +3037,8 @@ export type Database = {
           name: string
           organization_id?: string | null
           players_may_be_minors?: boolean
+          registration_age_max?: number | null
+          registration_age_min?: number | null
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug: string
@@ -3059,6 +3063,8 @@ export type Database = {
           name?: string
           organization_id?: string | null
           players_may_be_minors?: boolean
+          registration_age_max?: number | null
+          registration_age_min?: number | null
           scoring_settings?: Json
           setup_completed_at?: string | null
           slug?: string
@@ -6018,6 +6024,307 @@ export type Database = {
         }
         Relationships: []
       }
+      registration_period_leagues: {
+        Row: {
+          capacity: number | null
+          fee_cents: number | null
+          id: string
+          is_offered: boolean
+          league_id: string
+          payment_instructions: string | null
+          period_id: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          capacity?: number | null
+          fee_cents?: number | null
+          id?: string
+          is_offered?: boolean
+          league_id: string
+          payment_instructions?: string | null
+          period_id: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          capacity?: number | null
+          fee_cents?: number | null
+          id?: string
+          is_offered?: boolean
+          league_id?: string
+          payment_instructions?: string | null
+          period_id?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "registration_period_leagues_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "registration_period_leagues_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "registration_periods"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      registration_periods: {
+        Row: {
+          age_as_of: string
+          closes_at: string
+          contact_email: string
+          contact_phone: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          intro_text: string | null
+          opens_at: string
+          organization_id: string
+          season_name: string
+          status: string
+          time_zone: string
+          updated_at: string
+          waiver_text: string
+        }
+        Insert: {
+          age_as_of: string
+          closes_at: string
+          contact_email: string
+          contact_phone?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          intro_text?: string | null
+          opens_at: string
+          organization_id: string
+          season_name: string
+          status?: string
+          time_zone: string
+          updated_at?: string
+          waiver_text: string
+        }
+        Update: {
+          age_as_of?: string
+          closes_at?: string
+          contact_email?: string
+          contact_phone?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          intro_text?: string | null
+          opens_at?: string
+          organization_id?: string
+          season_name?: string
+          status?: string
+          time_zone?: string
+          updated_at?: string
+          waiver_text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "registration_periods_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      registration_questions: {
+        Row: {
+          help_text: string | null
+          id: string
+          kind: string
+          label: string
+          league_ids: string[] | null
+          options: string[]
+          period_id: string
+          required: boolean
+          sort_order: number
+        }
+        Insert: {
+          help_text?: string | null
+          id?: string
+          kind: string
+          label: string
+          league_ids?: string[] | null
+          options?: string[]
+          period_id: string
+          required?: boolean
+          sort_order?: number
+        }
+        Update: {
+          help_text?: string | null
+          id?: string
+          kind?: string
+          label?: string
+          league_ids?: string[] | null
+          options?: string[]
+          period_id?: string
+          required?: boolean
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "registration_questions_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "registration_periods"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      registration_submissions: {
+        Row: {
+          created_at: string
+          emergency_name: string
+          emergency_phone: string
+          id: string
+          idempotency_key: string
+          ip_hash: string | null
+          parent_email: string
+          parent_first_name: string
+          parent_last_name: string
+          parent_phone: string
+          period_id: string
+          waiver_accepted_at: string
+          waiver_sha256: string
+        }
+        Insert: {
+          created_at?: string
+          emergency_name: string
+          emergency_phone: string
+          id?: string
+          idempotency_key: string
+          ip_hash?: string | null
+          parent_email: string
+          parent_first_name: string
+          parent_last_name: string
+          parent_phone: string
+          period_id: string
+          waiver_accepted_at?: string
+          waiver_sha256: string
+        }
+        Update: {
+          created_at?: string
+          emergency_name?: string
+          emergency_phone?: string
+          id?: string
+          idempotency_key?: string
+          ip_hash?: string | null
+          parent_email?: string
+          parent_first_name?: string
+          parent_last_name?: string
+          parent_phone?: string
+          period_id?: string
+          waiver_accepted_at?: string
+          waiver_sha256?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "registration_submissions_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "registration_periods"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      registrations: {
+        Row: {
+          admin_note: string | null
+          answers: Json
+          created_at: string
+          date_of_birth: string
+          decided_at: string | null
+          decided_by: string | null
+          first_name: string
+          gender: string | null
+          id: string
+          last_name: string
+          paid: boolean
+          paid_marked_at: string | null
+          paid_marked_by: string | null
+          period_league_id: string
+          player_id: string | null
+          status: string
+          submission_id: string
+          updated_at: string
+          waitlisted: boolean
+        }
+        Insert: {
+          admin_note?: string | null
+          answers?: Json
+          created_at?: string
+          date_of_birth: string
+          decided_at?: string | null
+          decided_by?: string | null
+          first_name: string
+          gender?: string | null
+          id?: string
+          last_name: string
+          paid?: boolean
+          paid_marked_at?: string | null
+          paid_marked_by?: string | null
+          period_league_id: string
+          player_id?: string | null
+          status?: string
+          submission_id: string
+          updated_at?: string
+          waitlisted?: boolean
+        }
+        Update: {
+          admin_note?: string | null
+          answers?: Json
+          created_at?: string
+          date_of_birth?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          first_name?: string
+          gender?: string | null
+          id?: string
+          last_name?: string
+          paid?: boolean
+          paid_marked_at?: string | null
+          paid_marked_by?: string | null
+          period_league_id?: string
+          player_id?: string | null
+          status?: string
+          submission_id?: string
+          updated_at?: string
+          waitlisted?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "registrations_period_league_id_fkey"
+            columns: ["period_league_id"]
+            isOneToOne: false
+            referencedRelation: "registration_period_leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "registrations_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "registrations_submission_id_fkey"
+            columns: ["submission_id"]
+            isOneToOne: false
+            referencedRelation: "registration_submissions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       season_compliance_rules: {
         Row: {
           compliance_rule_id: string
@@ -7411,6 +7718,20 @@ export type Database = {
           user_id: string
           can_post: boolean
         }[]
+      }
+      replace_registration_questions: {
+        Args: { p_period_id: string; p_questions: Json }
+        Returns: undefined
+      }
+      submit_registration: {
+        Args: {
+          p_contact: Json
+          p_idempotency_key: string
+          p_ip_hash: string | null
+          p_period_id: string
+          p_players: Json
+        }
+        Returns: Json
       }
       replace_league_import_snapshot: {
         Args: {
