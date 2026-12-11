@@ -8,7 +8,9 @@ import {
   ACTIVE_WORKSPACE_COOKIE,
   WORKSPACE_COOKIE_MAX_AGE,
   formatWorkspaceCookie,
+  isOrganizationSlug,
   isPrefetchRequest,
+  isUuid,
   type RememberedWorkspace,
 } from '@/lib/workspace/workspace-cookie';
 
@@ -84,9 +86,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
-  // Track the active team environment via cookie when visiting /teams/[teamId]/*
+  // Track the active team environment via cookie when visiting /teams/[teamId]/*.
+  // Only a UUID is written: a crafted link must not plant an oversized cookie.
   const teamMatch = pathname.match(/^\/teams\/([^/]+)/);
-  if (teamMatch) {
+  if (teamMatch && isUuid(teamMatch[1])) {
     supabaseResponse.cookies.set('active-team-id', teamMatch[1], {
       path: '/',
       httpOnly: false,
@@ -112,7 +115,7 @@ export async function middleware(request: NextRequest) {
         cookieOptions,
       );
     }
-    if (requestedLeagueId && pathname.startsWith('/league/admin')) {
+    if (isUuid(requestedLeagueId) && isLeagueAdminPath(pathname)) {
       supabaseResponse.cookies.set(ACTIVE_LEAGUE_COOKIE, requestedLeagueId, cookieOptions);
     }
   }
@@ -120,12 +123,17 @@ export async function middleware(request: NextRequest) {
   return supabaseResponse;
 }
 
+function isLeagueAdminPath(pathname: string): boolean {
+  return pathname === '/league/admin' || pathname.startsWith('/league/admin/');
+}
+
 function workspaceForPath(pathname: string): RememberedWorkspace | null {
   // Platform admins hold no seats, so readers ignore the value for them.
   const kind = contextKindForPath(pathname, { isPlatformAdmin: false });
   if (kind === 'organization') {
+    // Nothing (not even a bare kind) for a slug no organization could have.
     const slug = organizationSlugForPath(pathname);
-    return slug ? { kind, slug } : null;
+    return isOrganizationSlug(slug) ? { kind, slug } : null;
   }
   return kind ? { kind } : null;
 }

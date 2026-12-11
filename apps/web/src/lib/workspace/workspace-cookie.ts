@@ -17,13 +17,31 @@ export type RememberedWorkspace =
 
 const ORGANIZATION_PREFIX = 'organization:';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ORGANIZATION_SLUG_PATTERN = /^[a-z0-9-]{1,100}$/;
+
+/**
+ * True for a UUID. Cookie values taken from a URL must pass this (or
+ * `isOrganizationSlug`): a crafted link could otherwise plant oversized
+ * long-lived cookies that push every later request past the server's header
+ * limit.
+ */
+export function isUuid(value: string | null | undefined): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+/** True for a value shaped like an organization slug: lowercase letters, digits and hyphens, at most 100. */
+export function isOrganizationSlug(value: string | null | undefined): value is string {
+  return typeof value === 'string' && ORGANIZATION_SLUG_PATTERN.test(value);
+}
+
 export function parseWorkspaceCookie(value: string | null | undefined): RememberedWorkspace | null {
   if (!value) return null;
   if (value === 'team') return { kind: 'team' };
   if (value === 'league') return { kind: 'league' };
   if (value.startsWith(ORGANIZATION_PREFIX)) {
     const slug = value.slice(ORGANIZATION_PREFIX.length);
-    return slug ? { kind: 'organization', slug } : null;
+    return isOrganizationSlug(slug) ? { kind: 'organization', slug } : null;
   }
   return null;
 }

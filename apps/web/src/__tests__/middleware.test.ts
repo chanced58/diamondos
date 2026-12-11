@@ -24,6 +24,9 @@ afterAll(() => {
   process.env = ORIGINAL_ENV;
 });
 
+const LEAGUE_ID = '11111111-2222-4333-8444-555555555555';
+const TEAM_ID = '66666666-7777-4888-9999-aaaaaaaaaaaa';
+
 function requestFor(pathname: string, headers: Record<string, string> = {}): NextRequest {
   return new NextRequest(`https://example.com${pathname}`, { headers });
 }
@@ -56,14 +59,58 @@ describe('middleware workspace memory for a signed-in user', () => {
 
   it('should remember the organization workspace on /organization/boise-mens-baseball', async () => {
     const response = await middleware(requestFor('/organization/boise-mens-baseball'));
-    expect(response.cookies.get('active-workspace')?.value).toBe('organization:boise-mens-baseball');
+    expect(response.cookies.get('active-workspace')?.value).toBe(
+      'organization:boise-mens-baseball',
+    );
   });
 
-  it('should remember the league workspace and league on /league/admin/games?leagueId=L1', async () => {
-    const response = await middleware(requestFor('/league/admin/games?leagueId=L1'));
+  it('should remember the league workspace and league on /league/admin/games?leagueId=<uuid>', async () => {
+    const response = await middleware(requestFor(`/league/admin/games?leagueId=${LEAGUE_ID}`));
     expect(response.cookies.get('active-workspace')?.value).toBe('league');
-    expect(response.cookies.get('active-league-id')?.value).toBe('L1');
+    expect(response.cookies.get('active-league-id')?.value).toBe(LEAGUE_ID);
   });
+
+  it('should remember the league on /league/admin itself', async () => {
+    const response = await middleware(requestFor(`/league/admin?leagueId=${LEAGUE_ID}`));
+    expect(response.cookies.get('active-league-id')?.value).toBe(LEAGUE_ID);
+  });
+
+  it.each(['L1', 'x'.repeat(8000), `${LEAGUE_ID}x`])(
+    'should not write active-league-id for a leagueId that is not a UUID (%#)',
+    async (leagueId) => {
+      const response = await middleware(
+        requestFor(`/league/admin/games?leagueId=${encodeURIComponent(leagueId)}`),
+      );
+      expect(response.cookies.get('active-league-id')).toBeUndefined();
+      expect(response.cookies.get('active-workspace')?.value).toBe('league');
+    },
+  );
+
+  it('should not write active-league-id on a path that only starts like /league/admin', async () => {
+    const response = await middleware(requestFor(`/league/administrators?leagueId=${LEAGUE_ID}`));
+    expect(response.cookies.get('active-league-id')).toBeUndefined();
+  });
+
+  it.each(['Boise_Mens', 'a%20b', 'x'.repeat(101)])(
+    'should write no workspace cookie for an organization slug no organization could have (%#)',
+    async (slug) => {
+      const response = await middleware(requestFor(`/organization/${slug}`));
+      expect(response.cookies.get('active-workspace')).toBeUndefined();
+    },
+  );
+
+  it('should set active-team-id on /teams/<uuid>', async () => {
+    const response = await middleware(requestFor(`/teams/${TEAM_ID}/admin`));
+    expect(response.cookies.get('active-team-id')?.value).toBe(TEAM_ID);
+  });
+
+  it.each(['not-a-team', 'x'.repeat(8000)])(
+    'should not set active-team-id for a team id that is not a UUID (%#)',
+    async (teamId) => {
+      const response = await middleware(requestFor(`/teams/${teamId}/admin`));
+      expect(response.cookies.get('active-team-id')).toBeUndefined();
+    },
+  );
 
   it('should remember the team workspace on /dashboard', async () => {
     const response = await middleware(requestFor('/dashboard'));
@@ -75,14 +122,14 @@ describe('middleware workspace memory for a signed-in user', () => {
     expect(response.cookies.get('active-workspace')).toBeUndefined();
   });
 
-  it('should not write active-league-id on /league?leagueId=L1', async () => {
-    const response = await middleware(requestFor('/league?leagueId=L1'));
+  it('should not write active-league-id on /league?leagueId=<uuid>', async () => {
+    const response = await middleware(requestFor(`/league?leagueId=${LEAGUE_ID}`));
     expect(response.cookies.get('active-league-id')).toBeUndefined();
   });
 
   it('should write no workspace or league cookie on a prefetch request', async () => {
     const response = await middleware(
-      requestFor('/league/admin/games?leagueId=L1', { 'next-router-prefetch': '1' }),
+      requestFor(`/league/admin/games?leagueId=${LEAGUE_ID}`, { 'next-router-prefetch': '1' }),
     );
     expect(response.cookies.get('active-workspace')).toBeUndefined();
     expect(response.cookies.get('active-league-id')).toBeUndefined();
