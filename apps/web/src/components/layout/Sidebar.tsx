@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createBrowserClient } from '@/lib/supabase/client';
-import { SubscriptionTier, hasFeature, Feature } from '@baseball/shared';
+import { Feature } from '@baseball/shared';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Icon } from '@/components/ui/icons';
 import { useSidebar } from '@/components/providers/SidebarProvider';
@@ -24,9 +24,10 @@ interface SidebarProps {
   leagueId?: string;
   leagueName?: string;
   leagueSlug?: string;
-  subscriptionTier?: SubscriptionTier;
-  /** The shown league's own plan (see resolveLeagueTier). */
-  leagueTier?: SubscriptionTier;
+  /** The active team's effective features (arrays, so they cross the server/client boundary). */
+  teamFeatures?: Feature[];
+  /** The shown league's effective features. */
+  leagueFeatures?: Feature[];
   leagueOptions?: LeagueOption[];
   organizations?: Array<{ name: string; slug: string }>;
   hasPlayerProfile?: boolean;
@@ -61,8 +62,8 @@ export function Sidebar({
   leagueId,
   leagueName,
   leagueSlug,
-  subscriptionTier,
-  leagueTier,
+  teamFeatures,
+  leagueFeatures,
   leagueOptions = [],
   organizations = [],
   hasPlayerProfile,
@@ -81,8 +82,11 @@ export function Sidebar({
 
   const isAdminPanel = isPlatformAdmin && pathname.startsWith('/admin');
 
-  const canPractices = hasFeature(subscriptionTier ?? SubscriptionTier.FREE, Feature.PRACTICE_PLANNING);
-  const canLeague = canShowLeagueNav(subscriptionTier, leagueTier);
+  const canPractices = (teamFeatures ?? []).includes(Feature.PRACTICE_PLANNING);
+  const canLeague = canShowLeagueNav(
+    teamFeatures ? new Set(teamFeatures) : undefined,
+    leagueFeatures ? new Set(leagueFeatures) : undefined,
+  );
 
   const teamNavItems: NavItem[] = [
     { href: '/dashboard', label: 'Dashboard', icon: <Icon.dash /> },

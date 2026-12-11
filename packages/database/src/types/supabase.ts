@@ -454,6 +454,50 @@ export type Database = {
           },
         ]
       }
+      feature_overrides: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          entity_id: string
+          entity_type: string
+          feature: string
+          id: string
+          note: string | null
+          set_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          enabled: boolean
+          entity_id: string
+          entity_type: string
+          feature: string
+          id?: string
+          note?: string | null
+          set_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          entity_id?: string
+          entity_type?: string
+          feature?: string
+          id?: string
+          note?: string | null
+          set_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "feature_overrides_feature_fkey"
+            columns: ["feature"]
+            isOneToOne: false
+            referencedRelation: "plan_features"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
       game_coach_notes: {
         Row: {
           coach_notes: string | null
@@ -3800,6 +3844,95 @@ export type Database = {
           },
         ]
       }
+      plan_feature_audit: {
+        Row: {
+          action: string
+          actor: string | null
+          enabled: boolean | null
+          entity_id: string | null
+          entity_type: string | null
+          feature: string
+          id: number
+          note: string | null
+          occurred_at: string
+          tier: Database["public"]["Enums"]["subscription_tier"] | null
+        }
+        Insert: {
+          action: string
+          actor?: string | null
+          enabled?: boolean | null
+          entity_id?: string | null
+          entity_type?: string | null
+          feature: string
+          id?: never
+          note?: string | null
+          occurred_at?: string
+          tier?: Database["public"]["Enums"]["subscription_tier"] | null
+        }
+        Update: {
+          action?: string
+          actor?: string | null
+          enabled?: boolean | null
+          entity_id?: string | null
+          entity_type?: string | null
+          feature?: string
+          id?: never
+          note?: string | null
+          occurred_at?: string
+          tier?: Database["public"]["Enums"]["subscription_tier"] | null
+        }
+        Relationships: []
+      }
+      plan_features: {
+        Row: {
+          category: string
+          description: string
+          key: string
+          label: string
+          scope: string
+          sort_order: number
+        }
+        Insert: {
+          category: string
+          description?: string
+          key: string
+          label: string
+          scope?: string
+          sort_order: number
+        }
+        Update: {
+          category?: string
+          description?: string
+          key?: string
+          label?: string
+          scope?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      plan_tier_features: {
+        Row: {
+          feature: string
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Insert: {
+          feature: string
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Update: {
+          feature?: string
+          tier?: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "plan_tier_features_feature_fkey"
+            columns: ["feature"]
+            isOneToOne: false
+            referencedRelation: "plan_features"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
       player_compliance_rule_overrides: {
         Row: {
           compliance_rule_id: string
@@ -4274,6 +4407,35 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      player_pro_coverage_sources: {
+        Row: {
+          covered_until: string
+          team_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          covered_until: string
+          team_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          covered_until?: string
+          team_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_pro_coverage_sources_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       player_profiles: {
         Row: {
@@ -7320,6 +7482,92 @@ export type Database = {
         Returns: Json
       }
       server_time: { Args: never; Returns: string }
+      admin_search_entities: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_query: string
+          p_types?: string[] | null
+        }
+        Returns: {
+          entity_id: string
+          entity_type: string
+          name: string
+          subtitle: string | null
+          total_count: number
+        }[]
+      }
+      entity_feature_covering_plans: {
+        Args: { p_entity_ids: string[]; p_entity_type: string; p_feature: string }
+        Returns: {
+          by_addon: boolean
+          by_tier: boolean
+          entity_id: string
+          grace_days: number
+          owner_id: string
+          owner_name: string
+          owner_type: string
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }[]
+      }
+      entity_override_chain: {
+        Args: { p_entity_id: string; p_entity_type: string }
+        Returns: {
+          entity_id: string
+          entity_type: string
+          level: number
+          name: string
+        }[]
+      }
+      entity_plans: {
+        Args: { p_entity_ids: string[]; p_entity_type: string }
+        Returns: {
+          entity_id: string
+          source_entity_id: string | null
+          source_entity_type: string | null
+          source_name: string | null
+          status: Database["public"]["Enums"]["subscription_status"] | null
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }[]
+      }
+      resolve_entity_features: {
+        Args: { p_entity_ids: string[]; p_entity_type: string }
+        Returns: {
+          enabled: boolean
+          entity_id: string
+          feature: string
+          source: string
+          source_entity_id: string | null
+          source_entity_type: string | null
+          source_name: string | null
+          tier: Database["public"]["Enums"]["subscription_tier"]
+        }[]
+      }
+      set_feature_override: {
+        Args: {
+          p_actor: string
+          p_enabled: boolean | null
+          p_entity_id: string
+          p_entity_type: string
+          p_expect_absent?: boolean
+          p_expected_updated_at?: string | null
+          p_feature: string
+          p_note: string | null
+        }
+        Returns: {
+          id: string | null
+          updated_at: string | null
+        }[]
+      }
+      set_tier_feature: {
+        Args: {
+          p_actor: string
+          p_feature: string
+          p_included: boolean
+          p_tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Returns: boolean
+      }
       set_reconciliation_override: {
         Args: {
           p_key: string

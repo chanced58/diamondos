@@ -50,6 +50,9 @@ export default async function PlatformAdminOrganizationPage({
           )}
         </div>
         {organization.stateCode && <p className="text-gray-500 mt-1">{organization.stateCode}</p>}
+        <Link href={`/admin/features/organization/${organization.id}`} className="text-sm text-brand-700 hover:underline">
+          Features
+        </Link>
       </div>
 
       <OrganizationTabs organizationId={organization.id} active="leagues" autoCreated={organization.autoCreated} />

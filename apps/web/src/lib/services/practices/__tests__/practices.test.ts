@@ -1,9 +1,11 @@
-import { SubscriptionTier, practicesListResponseSchema } from '@baseball/shared';
+import { SubscriptionTier, practicesListResponseSchema, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { cancelPractice, createPractice, listPractices } from '../practices';
 import { fakeDb } from '../../__tests__/fake-db';
 
-const mockResolveTeamTier = jest.fn();
-jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args) }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 const mockPostEventAlert = jest.fn();
 jest.mock('@/app/(app)/messages/notify', () => ({ postEventAlert: (...args: unknown[]) => mockPostEventAlert(...args) }));
 
@@ -13,7 +15,7 @@ const role = (r: string) => ({ data: { role: r } });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   mockPostEventAlert.mockResolvedValue(undefined);
 });
 
@@ -34,7 +36,7 @@ describe('listPractices', () => {
   });
 
   it('should refuse a plan without practice planning, and hide the team from outsiders', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     expect(await listPractices(fakeDb({ 'team_members.select': role('head_coach') }).db, 'me', { teamId: TEAM })).toMatchObject({
       ok: false,
       code: 'forbidden',

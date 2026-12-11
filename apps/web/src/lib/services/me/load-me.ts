@@ -1,18 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getOrganizationsForUser } from '@baseball/database';
 import {
-  Feature,
   MIN_SUPPORTED_MOBILE_VERSION,
   MOBILE_API_VERSION,
   MOBILE_APP_UPDATE_URL,
-  hasFeature,
+  SubscriptionTier,
   type MeLeagueRole,
   type MeOrganizationRole,
   type MeResponse,
   type MeTeamMembership,
-  type SubscriptionTier,
 } from '@baseball/shared';
 import { resolveTeamTier } from '@/lib/team-tier';
+import { loadFeaturesWithTier } from '@/lib/features/effective-features';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 
 interface MembershipRow {
@@ -25,12 +24,6 @@ interface LeagueStaffRow {
   league_id: string;
   role: MeLeagueRole['role'];
   leagues: { name: string; slug: string | null } | { name: string; slug: string | null }[] | null;
-}
-
-const ALL_FEATURES = Object.values(Feature);
-
-export function featuresForTier(tier: SubscriptionTier): Feature[] {
-  return ALL_FEATURES.filter((feature) => hasFeature(tier, feature));
 }
 
 /**
@@ -59,18 +52,29 @@ export async function loadMe(
   const teamIds = membershipRows.map((row) => row.team_id);
   await ensureChannelMembership(db, user.id, teamIds);
 
-  const [playerIdByTeam, tournamentOnlyTeamIds, tiers, leagueRoles, organizationRoles, profile] = await Promise.all([
+  const [playerIdByTeam, tournamentOnlyTeamIds, resolvedByTeam, leagueRoles, organizationRoles, profile] = await Promise.all([
     readPlayerIds(db, user.id),
     readTournamentOnlyTeamIds(db, teamIds),
-    Promise.all(teamIds.map((teamId) => resolveTeamTier(db, teamId))),
+    loadFeaturesWithTier(db, 'team', teamIds),
     readLeagueRoles(db, user.id),
     readOrganizationRoles(db, user.id),
     readProfile(db, user.id),
   ]);
 
-  const memberships: MeTeamMembership[] = membershipRows.map((row, index) => {
+  // The tier and features come from the same resolver rows so they agree; a
+  // team whose features fell back (tier null) gets the TS-resolved tier.
+  const fallbackTiers = new Map(
+    await Promise.all(
+      teamIds
+        .filter((teamId) => resolvedByTeam.get(teamId)?.tier == null)
+        .map(async (teamId) => [teamId, await resolveTeamTier(db, teamId)] as const),
+    ),
+  );
+
+  const memberships: MeTeamMembership[] = membershipRows.map((row) => {
     const team = Array.isArray(row.teams) ? row.teams[0] ?? null : row.teams;
-    const tier = tiers[index];
+    const resolved = resolvedByTeam.get(row.team_id);
+    const tier = resolved?.tier ?? fallbackTiers.get(row.team_id) ?? SubscriptionTier.FREE;
     return {
       teamId: row.team_id,
       teamName: team?.name ?? 'Team',
@@ -79,7 +83,7 @@ export async function loadMe(
       playerId: playerIdByTeam.get(row.team_id) ?? null,
       isTournamentTeam: tournamentOnlyTeamIds.has(row.team_id),
       tier,
-      features: featuresForTier(tier),
+      features: [...(resolved?.features ?? [])],
     };
   });
 

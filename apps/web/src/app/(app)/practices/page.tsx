@@ -5,8 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
-import { formatDate, formatTime, hasFeature, Feature } from '@baseball/shared';
-import { getTeamTier } from '@/lib/team-tier';
+import { formatDate, formatTime, Feature } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 
 export const metadata: Metadata = { title: 'Practices' };
 
@@ -23,12 +23,12 @@ export default async function PracticesPage(): Promise<JSX.Element | null> {
   );
 
   // Check if user is a coach on this team
-  const [{ isCoach }, subscriptionTier] = await Promise.all([
+  const [{ isCoach }, teamFeatures] = await Promise.all([
     activeTeam ? getUserAccess(activeTeam.id, user.id) : Promise.resolve({ isCoach: false }),
-    activeTeam ? getTeamTier(activeTeam.id) : Promise.resolve(null),
+    activeTeam ? getTeamFeatures(activeTeam.id) : Promise.resolve(null),
   ]);
 
-  const canAccessPractices = subscriptionTier ? hasFeature(subscriptionTier, Feature.PRACTICE_PLANNING) : false;
+  const canAccessPractices = teamFeatures ? teamFeatures.has(Feature.PRACTICE_PLANNING) : false;
 
   if (activeTeam && !canAccessPractices) {
     return (

@@ -1,14 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   Feature,
-  hasFeature,
   isPromotionCurrent,
   nextPromotionChange,
   type LeagueHomeAnnouncement,
   type LeagueHomePromotionBlock,
   type LeagueHomeSponsorAd,
 } from '@baseball/shared';
-import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
+import { loadLeagueFeatures, loadOrganizationFeatures } from '@/lib/features/effective-features';
 import { reportError } from '@/lib/errors/report-error';
 
 /**
@@ -27,14 +26,14 @@ export interface LeaguePromotionBlocks {
   promotionsChangeAt: string | null;
 }
 
-/** Whether the league's plan (its own or its organization's, the higher) includes the feature. */
+/** Whether the league's effective features (plan, add-ons, overrides) include league management. */
 export async function leaguePromotionsAllowed(db: SupabaseClient, leagueId: string): Promise<boolean> {
-  return hasFeature(await resolveLeagueTier(db, leagueId), Feature.LEAGUE_MANAGEMENT);
+  return (await loadLeagueFeatures(db, leagueId)).has(Feature.LEAGUE_MANAGEMENT);
 }
 
-/** Whether the organization's own plan includes league management (see resolveOrganizationTier). */
+/** Whether the organization's effective features include league management. */
 export async function organizationPromotionsAllowed(db: SupabaseClient, organizationId: string): Promise<boolean> {
-  return hasFeature(await resolveOrganizationTier(db, organizationId), Feature.LEAGUE_MANAGEMENT);
+  return (await loadOrganizationFeatures(db, organizationId)).has(Feature.LEAGUE_MANAGEMENT);
 }
 
 export function leagueMediaPublicUrl(db: SupabaseClient, path: string): string {

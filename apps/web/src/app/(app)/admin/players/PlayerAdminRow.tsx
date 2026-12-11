@@ -13,8 +13,15 @@ export interface PlayerAdminRowData {
   isPublic: boolean;
   /** The player's own Pro subscription, which the button turns on and off. */
   isPro: boolean;
-  /** Pro from a team, league or organization plan ("Included with Eagles"), or null. */
+  /**
+   * Pro from elsewhere than the own subscription ("Included with Eagles"), or an
+   * admin override removing it ("Removed by admin override"); null otherwise.
+   */
   coverage: string | null;
+  /** Pro without the own subscription: a covering plan, its grace or an admin override. */
+  coveredPro: boolean;
+  /** An admin override forces Pro off, whatever the subscription or coverage says. */
+  overriddenOff: boolean;
   createdAt: string;
 }
 
@@ -72,11 +79,11 @@ export function PlayerAdminRow({ row }: { row: PlayerAdminRowData }): JSX.Elemen
         )}
       </td>
       <td className="px-4 py-3">
-        {optimisticPro ? (
+        {optimisticPro && !row.overriddenOff ? (
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>
-        ) : row.coverage ? (
+        ) : row.coveredPro && !row.overriddenOff ? (
           <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
             Pro
           </span>
@@ -99,6 +106,9 @@ export function PlayerAdminRow({ row }: { row: PlayerAdminRowData }): JSX.Elemen
         >
           {isPending ? '…' : optimisticPro ? 'Deactivate' : 'Activate Pro'}
         </button>
+        <Link href={`/admin/features/player/${row.userId}`} className="block text-xs text-brand-700 hover:underline mt-1">
+          Features
+        </Link>
         {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
       </td>
     </tr>

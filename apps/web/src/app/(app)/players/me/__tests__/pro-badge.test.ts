@@ -23,6 +23,20 @@ describe('proBadge', () => {
     ).toEqual({ label: 'Pro · Included until date(2027-01-06T10:07:00Z)', note: "From a former team's plan." });
   });
 
+  it('should read Pro · Active for Pro granted by an admin override', () => {
+    expect(proBadge({ isPro: true, source: 'override', sourceName: null, graceUntil: null }, format)).toEqual({
+      label: 'Pro · Active',
+      note: null,
+    });
+  });
+
+  it('should read Free when an admin override removes Pro', () => {
+    expect(proBadge({ isPro: false, source: 'override', sourceName: null, graceUntil: null }, format)).toEqual({
+      label: 'Free',
+      note: null,
+    });
+  });
+
   it('should read Free without Pro', () => {
     expect(proBadge({ isPro: false, source: 'none', sourceName: null, graceUntil: null }, format)).toEqual({
       label: 'Free',

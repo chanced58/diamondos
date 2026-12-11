@@ -2,10 +2,10 @@ import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { formatInTimeZone, mergeWithDefaults } from '@baseball/shared';
+import { Feature, formatInTimeZone, mergeWithDefaults } from '@baseball/shared';
 import type { StatTier } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
-import { getTeamTier } from '@/lib/team-tier';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { loadTournamentPlayerStats } from '@/lib/tournament-player-stats';
 import { BattingStatsTable } from '../../compliance/BattingStatsTable';
 import { PitchingStatsTable } from '../../compliance/PitchingStatsTable';
@@ -49,13 +49,13 @@ export default async function TournamentWorkspacePage({
 
   // Read through the viewer's RLS client: stats show only what the viewer
   // could already see on the team's own pages.
-  const [playerStats, subscriptionTier] = await Promise.all([
+  const [playerStats, teamFeatures] = await Promise.all([
     loadTournamentPlayerStats(client, {
       tournamentId: tournament.id,
       teamId: participant.team_id,
       seasonId: participant.season_id,
     }),
-    getTeamTier(participant.team_id),
+    getTeamFeatures(participant.team_id),
   ]);
   const statTier = statTierForTeamLevel(team?.level);
 
@@ -122,7 +122,7 @@ export default async function TournamentWorkspacePage({
             <div>
               <h3 className="mb-2 text-sm font-semibold text-gray-900">Batting</h3>
               {playerStats.batting.length ? (
-                <BattingStatsTable stats={playerStats.batting} tier={statTier} subscriptionTier={subscriptionTier} />
+                <BattingStatsTable stats={playerStats.batting} tier={statTier} advancedStats={teamFeatures.has(Feature.ADVANCED_BATTING_STATS)} />
               ) : (
                 <p className="text-sm text-gray-500">No plate appearances recorded yet.</p>
               )}
@@ -130,7 +130,7 @@ export default async function TournamentWorkspacePage({
             <div>
               <h3 className="mb-2 text-sm font-semibold text-gray-900">Pitching</h3>
               {playerStats.pitching.length ? (
-                <PitchingStatsTable stats={playerStats.pitching} tier={statTier} subscriptionTier={subscriptionTier} />
+                <PitchingStatsTable stats={playerStats.pitching} tier={statTier} advancedStats={teamFeatures.has(Feature.ADVANCED_PITCHING_STATS)} />
               ) : (
                 <p className="text-sm text-gray-500">No pitches recorded yet.</p>
               )}

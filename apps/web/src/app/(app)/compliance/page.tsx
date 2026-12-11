@@ -15,8 +15,8 @@ import type { OpponentTeamStats } from './OpponentsStatsTable';
 import { SeasonPicker } from './SeasonPicker';
 import { TierToggle } from './TierToggle';
 import { getActiveLeague } from '@/lib/active-league';
-import { getTeamTier } from '@/lib/team-tier';
-import { ALL_SEASONS, hasFeature, Feature } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
+import { ALL_SEASONS, Feature } from '@baseball/shared';
 
 export const metadata: Metadata = { title: 'Stats' };
 
@@ -42,12 +42,12 @@ export default async function CompliancePage({
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 
-  const [league, subscriptionTier] = await Promise.all([
+  const [league, teamFeatures] = await Promise.all([
     getActiveLeague(activeTeam.id),
-    getTeamTier(activeTeam.id),
+    getTeamFeatures(activeTeam.id),
   ]);
 
-  const canViewOpponents = hasFeature(subscriptionTier, Feature.OPPONENT_TRACKING);
+  const canViewOpponents = teamFeatures.has(Feature.OPPONENT_TRACKING);
   // Gate opponents tab to Pro tier
   if (tab === 'opponents' && !canViewOpponents) tab = 'pitching';
 
@@ -183,7 +183,7 @@ export default async function CompliancePage({
             complianceMap={complianceMap}
             now={now}
             tier={tier}
-            subscriptionTier={subscriptionTier}
+            advancedStats={teamFeatures.has(Feature.ADVANCED_PITCHING_STATS)}
             statInnings={stats.statInnings}
           />
         )
@@ -201,7 +201,7 @@ export default async function CompliancePage({
             </p>
           </div>
         ) : (
-          <BattingStatsTable stats={allBattingStats} tier={tier} subscriptionTier={subscriptionTier} />
+          <BattingStatsTable stats={allBattingStats} tier={tier} advancedStats={teamFeatures.has(Feature.ADVANCED_BATTING_STATS)} />
         )
       )}
 

@@ -16,7 +16,7 @@
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
-import { resolveEffectiveTier } from '../_shared/resolve-tier.ts';
+import { teamHasFeature, type FeatureClient } from '../_shared/resolve-features.ts';
 import { gameLocalDate } from '../_shared/game-local-date.ts';
 import { internalHeaders, requireInternal } from '../_shared/require-internal.ts';
 import { reportEdgeError } from '../_shared/report-error.ts';
@@ -164,15 +164,28 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // 4. Check subscription tier — skip compliance alerts for free tier
-  const effectiveTier = await resolveEffectiveTier(supabase, game.team_id);
+  // 4. Compliance alerts follow the pitch_count_compliance feature (tier map + overrides).
+  //    Pitch counts are tracked either way; only the alerts are gated.
+  const alertsEnabled = await teamHasFeature(
+    supabase as unknown as FeatureClient,
+    game.team_id,
+    'pitch_count_compliance',
+    (error) =>
+      reportEdgeError(supabase, 'edge.pitch-count', error, {
+        step: 'resolve_features',
+        gameId,
+        teamId: game.team_id,
+      }),
+  );
 
-  // Free tier: pitch counts are tracked but compliance alerts are not sent
-  if (effectiveTier === 'free') {
-    return new Response(JSON.stringify({ pitchCount, tier: 'free', alertsSkipped: true }), {
-      status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+  if (!alertsEnabled) {
+    return new Response(
+      JSON.stringify({ pitchCount, feature: 'pitch_count_compliance', alertsSkipped: true }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      },
+    );
   }
 
   // 5. Resolve compliance rule: per-player override → DOB auto-match → season default.

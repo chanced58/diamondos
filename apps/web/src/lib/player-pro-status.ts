@@ -2,10 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * Where a user's Player Pro comes from, as `player_pro_status` reports it:
- * their own subscription, a team/league/organization plan covering their
- * roster spot, the grace after that coverage ended, or none (RosterPlayerPro).
+ * their own subscription, a team/league/organization plan or override
+ * covering their roster spot, the grace after plan coverage ended, a
+ * platform admin's override on the player (either way: `isPro` says which),
+ * or none (RosterPlayerPro).
  */
-export type PlayerProSource = 'own' | 'roster' | 'grace' | 'none';
+export type PlayerProSource = 'own' | 'roster' | 'grace' | 'override' | 'none';
 
 export interface PlayerProState {
   isPro: boolean;
@@ -29,6 +31,9 @@ const PRO_SOURCES: ReadonlySet<string> = new Set(['own', 'roster', 'grace']);
 const CHUNK_SIZE = 200;
 
 export function toPlayerProState(row: PlayerProStatusRow | undefined): PlayerProState {
+  if (row?.source === 'override') {
+    return { isPro: row.is_pro === true, source: 'override', sourceName: null, graceUntil: null };
+  }
   if (!row || !row.is_pro || !PRO_SOURCES.has(row.source)) return { ...NOT_PRO };
   return {
     isPro: true,
@@ -55,9 +60,10 @@ export async function readPlayerProStates(
   return states;
 }
 
-/** A short admin note for Pro that comes from a covering plan, null otherwise. */
+/** A short admin note for Pro that comes from a covering plan or an override, null otherwise. */
 export function coverageLabel(state: PlayerProState | undefined): string | null {
   if (state?.source === 'roster') return state.sourceName ? `Included with ${state.sourceName}` : 'Included with a plan';
   if (state?.source === 'grace') return 'In roster grace';
+  if (state?.source === 'override') return state.isPro ? 'Included by admin override' : 'Removed by admin override';
   return null;
 }

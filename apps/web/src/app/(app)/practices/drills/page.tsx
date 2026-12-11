@@ -4,10 +4,9 @@ import Link from 'next/link';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
-import { getTeamTier } from '@/lib/team-tier';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
   Feature,
-  hasFeature,
   PracticeDeficit,
   PracticeDrill,
   PracticeDrillDeficitTag,
@@ -42,13 +41,11 @@ export default async function DrillsPage(): Promise<JSX.Element | null> {
     );
   }
 
-  const [{ isCoach }, subscriptionTier] = await Promise.all([
+  const [{ isCoach }, teamFeatures] = await Promise.all([
     getUserAccess(activeTeam.id, user.id),
-    getTeamTier(activeTeam.id),
+    getTeamFeatures(activeTeam.id),
   ]);
-  const canAccess = subscriptionTier
-    ? hasFeature(subscriptionTier, Feature.PRACTICE_PLANNING)
-    : false;
+  const canAccess = teamFeatures.has(Feature.PRACTICE_PLANNING);
 
   if (!canAccess) {
     return (

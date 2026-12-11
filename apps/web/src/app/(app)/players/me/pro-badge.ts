@@ -5,7 +5,9 @@ export function proBadge(
   state: PlayerProState,
   formatDate: (iso: string) => string,
 ): { label: string; note: string | null } {
-  if (state.source === 'own') return { label: 'Pro · Active', note: null };
+  if (state.source === 'own' || (state.source === 'override' && state.isPro)) {
+    return { label: 'Pro · Active', note: null };
+  }
   if (state.source === 'roster') {
     return { label: state.sourceName ? `Pro · Included with ${state.sourceName}` : 'Pro · Included with your team', note: null };
   }

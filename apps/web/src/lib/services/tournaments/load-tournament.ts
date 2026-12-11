@@ -1,14 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   Feature,
-  hasFeature,
   mergeWithDefaults,
   tournamentDetailInputSchema,
   type TournamentDetailResponse,
 } from '@baseball/shared';
 import { loadTournamentPlayerStats } from '@/lib/tournament-player-stats';
 import { statTierForLevel } from '@/lib/stats/load-season-stats';
-import { resolveTeamTier } from '@/lib/team-tier';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 import { toBattingRow, toPitchingRow } from '../stats/wire';
@@ -56,7 +55,7 @@ export async function loadTournament(
     if (!viewer) return serviceError('not_found', 'Tournament not found.');
 
     const team = Array.isArray(participant.teams) ? participant.teams[0] : participant.teams;
-    const [games, stats, subscriptionTier] = await Promise.all([
+    const [games, stats, teamFeatures] = await Promise.all([
       db
         .from('games')
         .select('id, opponent_name, scheduled_at, time_zone, status')
@@ -64,7 +63,7 @@ export async function loadTournament(
         .eq('team_id', participant.team_id)
         .order('scheduled_at'),
       loadTournamentPlayerStats(db, { tournamentId, teamId: participant.team_id, seasonId: participant.season_id }),
-      resolveTeamTier(db, participant.team_id),
+      loadTeamFeatures(db, participant.team_id),
     ]);
     if (games.error) throw games.error;
 
@@ -92,8 +91,8 @@ export async function loadTournament(
       pitching: stats.pitching.map(toPitchingRow),
       defaultTier: statTierForLevel(team?.level ?? null),
       features: {
-        advancedBatting: hasFeature(subscriptionTier, Feature.ADVANCED_BATTING_STATS),
-        advancedPitching: hasFeature(subscriptionTier, Feature.ADVANCED_PITCHING_STATS),
+        advancedBatting: teamFeatures.has(Feature.ADVANCED_BATTING_STATS),
+        advancedPitching: teamFeatures.has(Feature.ADVANCED_PITCHING_STATS),
       },
       canAddGame: viewer.isCoach,
     });

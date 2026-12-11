@@ -1,11 +1,13 @@
-import { SubscriptionTier, tournamentDetailResponseSchema } from '@baseball/shared';
+import { SubscriptionTier, tournamentDetailResponseSchema, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { loadTournament } from '../load-tournament';
 import { fakeDb } from '../../__tests__/fake-db';
 
 const mockStats = jest.fn();
 jest.mock('@/lib/tournament-player-stats', () => ({ loadTournamentPlayerStats: (...args: unknown[]) => mockStats(...args) }));
-const mockResolveTeamTier = jest.fn();
-jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args) }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const TOURNAMENT = '11111111-1111-4111-8111-111111111111';
 const TEAM = '22222222-2222-4222-8222-222222222222';
@@ -42,7 +44,7 @@ function tournamentDb(role: string | null) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   mockStats.mockResolvedValue({ scoredGameCount: 1, batting: [batter], pitching: [] });
 });
 

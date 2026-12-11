@@ -1,3 +1,4 @@
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import {
   deleteOrganizationAnnouncement,
   deleteOrganizationSponsorAd,
@@ -10,11 +11,11 @@ import {
 import { promotionFakeDb, type Row } from '../../league-admin/__tests__/promotion-fake-db';
 
 jest.mock('../authorize', () => ({ authorizeOrganizationAdmin: jest.fn() }));
-jest.mock('@/lib/league-tier', () => ({ resolveLeagueTier: jest.fn(), resolveOrganizationTier: jest.fn() }));
+jest.mock('@/lib/features/effective-features', () => ({ loadLeagueFeatures: jest.fn(), loadOrganizationFeatures: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const { authorizeOrganizationAdmin } = jest.requireMock('../authorize') as { authorizeOrganizationAdmin: jest.Mock };
-const { resolveOrganizationTier } = jest.requireMock('@/lib/league-tier') as { resolveOrganizationTier: jest.Mock };
+const { loadOrganizationFeatures } = jest.requireMock('@/lib/features/effective-features') as { loadOrganizationFeatures: jest.Mock };
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
@@ -69,7 +70,7 @@ beforeEach(() => {
   authorizeOrganizationAdmin
     .mockReset()
     .mockResolvedValue({ ok: true, data: { organization: { id: ORG_ID, name: 'Valley', slug: 'valley' } } });
-  resolveOrganizationTier.mockReset().mockResolvedValue('pro');
+  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
 });
 
 describe('saveOrganizationAnnouncement', () => {
@@ -174,7 +175,7 @@ describe('organization promotion access', () => {
   });
 
   it('should refuse without a plan that has league management', async () => {
-    resolveOrganizationTier.mockResolvedValue('starter');
+    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['starter' as SubscriptionTier]);
     const fake = fakeWith({ organization_announcements: [] });
     const result = await saveOrganizationAnnouncement(fake.db, 'actor', announcementInput());
     expect(result).toEqual({

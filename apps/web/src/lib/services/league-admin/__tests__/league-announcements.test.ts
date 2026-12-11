@@ -1,12 +1,13 @@
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { deleteLeagueAnnouncement, moveLeagueAnnouncement, saveLeagueAnnouncement } from '../league-announcements';
 import { promotionFakeDb, type Row } from './promotion-fake-db';
 
 jest.mock('../authorize', () => ({ authorizeLeagueStaff: jest.fn() }));
-jest.mock('@/lib/league-tier', () => ({ resolveLeagueTier: jest.fn() }));
+jest.mock('@/lib/features/effective-features', () => ({ loadLeagueFeatures: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const { authorizeLeagueStaff } = jest.requireMock('../authorize') as { authorizeLeagueStaff: jest.Mock };
-const { resolveLeagueTier } = jest.requireMock('@/lib/league-tier') as { resolveLeagueTier: jest.Mock };
+const { loadLeagueFeatures } = jest.requireMock('@/lib/features/effective-features') as { loadLeagueFeatures: jest.Mock };
 const { reportError } = jest.requireMock('@/lib/errors/report-error') as { reportError: jest.Mock };
 
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
@@ -34,7 +35,7 @@ const row = (n: number, overrides: Row = {}): Row => ({
 
 beforeEach(() => {
   authorizeLeagueStaff.mockReset().mockResolvedValue({ ok: true, data: { league: { id: LEAGUE_ID, name: 'L' }, role: 'league_admin', isLeagueAdmin: true } });
-  resolveLeagueTier.mockReset().mockResolvedValue('pro');
+  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
   reportError.mockReset();
 });
 
@@ -76,7 +77,7 @@ describe('saveLeagueAnnouncement', () => {
   });
 
   it('should refuse without the plan', async () => {
-    resolveLeagueTier.mockResolvedValue('starter');
+    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['starter' as SubscriptionTier]);
     const fake = promotionFakeDb({ league_announcements: [] });
     expect(await saveLeagueAnnouncement(fake.db, 'actor', input())).toMatchObject({ ok: false, code: 'forbidden' });
   });

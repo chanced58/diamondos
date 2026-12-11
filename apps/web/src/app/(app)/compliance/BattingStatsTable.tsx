@@ -6,9 +6,6 @@ import type { BattingStats, SeasonBattingStatKey, SeasonStatColumn, StatTier } f
 import {
   battingTotals,
   formatSeasonStat,
-  SubscriptionTier,
-  hasFeature,
-  Feature,
   visibleBattingColumns,
 } from '@baseball/shared';
 
@@ -26,11 +23,11 @@ function displayStat(values: Record<SeasonBattingStatKey, number>, col: SeasonSt
   return formatSeasonStat(values[col.key], col.format);
 }
 
-export function BattingStatsTable({ stats, tier = 'high_school', subscriptionTier = SubscriptionTier.FREE }: { stats: BattingStats[]; tier?: StatTier; subscriptionTier?: SubscriptionTier }): JSX.Element | null {
+export function BattingStatsTable({ stats, tier = 'high_school', advancedStats = false }: { stats: BattingStats[]; tier?: StatTier; advancedStats?: boolean }): JSX.Element | null {
   const [sortKey, setSortKey] = useState<SortKey>('plateAppearances');
   const [sortAsc, setSortAsc] = useState(false);
 
-  const isAdvanced = hasFeature(subscriptionTier, Feature.ADVANCED_BATTING_STATS);
+  const isAdvanced = advancedStats;
 
   const columns = useMemo(() => visibleBattingColumns(tier, isAdvanced), [tier, isAdvanced]);
 

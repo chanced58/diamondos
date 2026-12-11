@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
+import Link from 'next/link';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { TeamRosterPanel } from '@/components/admin/TeamRosterPanel';
 import { loadTeamDetail } from '@/lib/services/platform-admin/platform-admin-tree';
@@ -23,6 +24,9 @@ export default async function PlatformAdminIndependentTeamPage({
         <h1 className="text-2xl font-bold text-gray-900">{team.name}</h1>
         <RemoveTeamButton teamId={team.id} teamName={team.name} returnTo="/admin/independent-teams" />
       </div>
+      <Link href={`/admin/features/team/${team.id}`} className="inline-block text-sm text-brand-700 hover:underline mb-6">
+        Features
+      </Link>
       <TeamRosterPanel team={team} roster={roster} staff={staff} />
     </div>
   );

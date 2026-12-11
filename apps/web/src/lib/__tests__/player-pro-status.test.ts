@@ -25,6 +25,18 @@ describe('toPlayerProState', () => {
     ).toMatchObject({ isPro: true, source: 'grace', graceUntil: '2027-01-06T10:07:00Z' });
   });
 
+  it('should keep a player override that grants Pro', () => {
+    expect(
+      toPlayerProState({ user_id: UID, is_pro: true, source: 'override', source_name: null, grace_until: null }),
+    ).toEqual({ isPro: true, source: 'override', sourceName: null, graceUntil: null });
+  });
+
+  it('should keep a player override that removes Pro as not Pro with its source', () => {
+    expect(
+      toPlayerProState({ user_id: UID, is_pro: false, source: 'override', source_name: null, grace_until: null }),
+    ).toEqual({ isPro: false, source: 'override', sourceName: null, graceUntil: null });
+  });
+
   it('should read a missing row as none', () => {
     expect(toPlayerProState(undefined)).toEqual({ isPro: false, source: 'none', sourceName: null, graceUntil: null });
   });
@@ -78,6 +90,18 @@ describe('coverageLabel', () => {
   it('should mark a player in grace', () => {
     expect(coverageLabel({ isPro: true, source: 'grace', sourceName: null, graceUntil: '2027-01-06T10:07:00Z' })).toBe(
       'In roster grace',
+    );
+  });
+
+  it('should mark Pro granted by an admin override', () => {
+    expect(coverageLabel({ isPro: true, source: 'override', sourceName: null, graceUntil: null })).toBe(
+      'Included by admin override',
+    );
+  });
+
+  it('should mark Pro removed by an admin override', () => {
+    expect(coverageLabel({ isPro: false, source: 'override', sourceName: null, graceUntil: null })).toBe(
+      'Removed by admin override',
     );
   });
 

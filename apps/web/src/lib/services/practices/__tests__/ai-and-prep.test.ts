@@ -1,4 +1,4 @@
-import { PracticeBlockType, SubscriptionTier, aiPracticePreviewResponseSchema, prepPreviewResponseSchema } from '@baseball/shared';
+import { PracticeBlockType, SubscriptionTier, aiPracticePreviewResponseSchema, prepPreviewResponseSchema, DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { createPracticeFromAiPlan, previewAiPractice } from '../ai-practice';
 import { createPrepPracticeFromPlan, loadPrepPreview } from '../prep-practice';
 import { fakeDb } from '../../__tests__/fake-db';
@@ -8,8 +8,10 @@ const mockLog = jest.fn();
 jest.mock('@/lib/ai/practice-generator', () => ({ generatePractice: (...args: unknown[]) => mockGenerate(...args) }));
 jest.mock('@/lib/ai/log-generation', () => ({ logAiGeneration: (...args: unknown[]) => mockLog(...args) }));
 jest.mock('@/lib/ai/client', () => ({ AI_MODELS: { opus: 'opus', sonnet: 'sonnet' } }));
-const mockResolveTeamTier = jest.fn();
-jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: (...args: unknown[]) => mockResolveTeamTier(...args) }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 const mockCreateAi = jest.fn();
 const mockCreatePrep = jest.fn();
 const mockNextGame = jest.fn();
@@ -39,7 +41,7 @@ const plan = { focusSummary: 'Hitting', blocks: [block(DRILL), block(HIDDEN_DRIL
 beforeEach(() => {
   jest.clearAllMocks();
   mockLog.mockResolvedValue(undefined);
-  mockResolveTeamTier.mockResolvedValue(SubscriptionTier.PRO);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
 });
 
 describe('previewAiPractice', () => {
@@ -64,7 +66,7 @@ describe('previewAiPractice', () => {
   });
 
   it('should refuse AI and prep on a plan without practice planning, before any work', async () => {
-    mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     const db = () => fakeDb({ 'team_members.select': coach }).db;
     expect(await previewAiPractice(db(), 'c', input)).toMatchObject({ ok: false, code: 'forbidden', error: "Practice planning isn't on this team's plan." });
     expect(await loadPrepPreview(db(), 'c', { teamId: TEAM })).toMatchObject({ ok: false, code: 'forbidden' });
