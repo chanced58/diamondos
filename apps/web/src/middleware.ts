@@ -1,7 +1,16 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isAppPath } from '@/lib/app-paths';
-import { PATHNAME_HEADER } from '@/lib/request-path';
+import { LEAGUE_ID_HEADER, PATHNAME_HEADER } from '@/lib/request-path';
+import { contextKindForPath, organizationSlugForPath } from '@/lib/workspace/workspace-paths';
+import {
+  ACTIVE_LEAGUE_COOKIE,
+  ACTIVE_WORKSPACE_COOKIE,
+  WORKSPACE_COOKIE_MAX_AGE,
+  formatWorkspaceCookie,
+  isPrefetchRequest,
+  type RememberedWorkspace,
+} from '@/lib/workspace/workspace-cookie';
 
 /**
  * Supabase Auth session refresh middleware.
@@ -12,6 +21,12 @@ export async function middleware(request: NextRequest) {
   // Forward the path to the server render (every NextResponse.next({ request })
   // below carries the request's headers). Overwrites any client-sent value.
   request.headers.set(PATHNAME_HEADER, request.nextUrl.pathname);
+  const requestedLeagueId = request.nextUrl.searchParams.get('leagueId');
+  if (requestedLeagueId) {
+    request.headers.set(LEAGUE_ID_HEADER, requestedLeagueId);
+  } else {
+    request.headers.delete(LEAGUE_ID_HEADER);
+  }
 
   // The local scorekeeper preview uses sample data and never needs a session.
   if (process.env.NODE_ENV === 'development' && request.nextUrl.pathname === '/demo/scorekeeper') {
@@ -80,7 +95,39 @@ export async function middleware(request: NextRequest) {
     });
   }
 
+  // Remember the workspace (and league) the signed-in user is working in. A
+  // prefetch is not a visit, so it writes nothing.
+  if (user && !isPrefetchRequest(request.headers)) {
+    const remembered = workspaceForPath(pathname);
+    const cookieOptions = {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax' as const,
+      maxAge: WORKSPACE_COOKIE_MAX_AGE,
+    };
+    if (remembered) {
+      supabaseResponse.cookies.set(
+        ACTIVE_WORKSPACE_COOKIE,
+        formatWorkspaceCookie(remembered),
+        cookieOptions,
+      );
+    }
+    if (requestedLeagueId && pathname.startsWith('/league/admin')) {
+      supabaseResponse.cookies.set(ACTIVE_LEAGUE_COOKIE, requestedLeagueId, cookieOptions);
+    }
+  }
+
   return supabaseResponse;
+}
+
+function workspaceForPath(pathname: string): RememberedWorkspace | null {
+  // Platform admins hold no seats, so readers ignore the value for them.
+  const kind = contextKindForPath(pathname, { isPlatformAdmin: false });
+  if (kind === 'organization') {
+    const slug = organizationSlugForPath(pathname);
+    return slug ? { kind, slug } : null;
+  }
+  return kind ? { kind } : null;
 }
 
 export const config = {
