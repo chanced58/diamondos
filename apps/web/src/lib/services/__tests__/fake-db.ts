@@ -76,6 +76,7 @@ export function fakeDb(
         gt: (col: string, val: unknown) => { call.filters[`${col}>`] = val; return builder; },
         neq: (col: string, val: unknown) => { call.filters[`${col}!=`] = val; return builder; },
         is: (col: string, val: unknown) => { call.filters[`${col} is`] = val; return builder; },
+        ilike: (col: string, val: unknown) => { call.filters[`${col} ilike`] = val; return builder; },
         // A PostgREST `or` expression records as-is under `or`, or `<table>.or` on an embedded table.
         or: (expression: string, opts?: { referencedTable?: string }) => {
           call.filters[opts?.referencedTable ? `${opts.referencedTable}.or` : 'or'] = expression;
