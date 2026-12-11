@@ -11,6 +11,7 @@ import {
 import { STALE_EDIT_MESSAGE } from '../player-development/messages';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { inChunks, IN_CHUNK_SIZE } from '../chunked-in';
 import { registrationRpcFailure } from './errors';
 import type { LeagueRegistrationSettings } from './league-registration-settings';
 
@@ -278,13 +279,19 @@ export async function loadLeagueRegistrationAdmin(
   const pendingIds = registrations.filter((r) => r.status === 'pending').map((r) => r.id);
 
   const submissions = new Map<string, DbSubmission>();
-  if (submissionIds.length > 0) {
-    const submissionRead = await db
-      .from('registration_submissions')
-      .select('id, parent_first_name, parent_last_name, parent_email, parent_phone, emergency_name, emergency_phone, created_at')
-      .in('id', submissionIds);
-    if (submissionRead.error) return failure(submissionRead.error, { ...ctx, step: 'submissions' });
-    for (const s of (submissionRead.data ?? []) as DbSubmission[]) submissions.set(s.id, s);
+  try {
+    // The ids go in the URL, so a long queue is read in chunks.
+    const found = await inChunks(submissionIds, IN_CHUNK_SIZE, async (chunk) => {
+      const read = await db
+        .from('registration_submissions')
+        .select('id, parent_first_name, parent_last_name, parent_email, parent_phone, emergency_name, emergency_phone, created_at')
+        .in('id', chunk);
+      if (read.error) throw read.error;
+      return (read.data ?? []) as DbSubmission[];
+    });
+    for (const s of found) submissions.set(s.id, s);
+  } catch (error) {
+    return failure(error, { ...ctx, step: 'submissions' });
   }
 
   const candidatesByRegistration = new Map<string, DbCandidate[]>();

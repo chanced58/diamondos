@@ -8,6 +8,7 @@ import {
   withdrawRegistration,
 } from '../registration-review';
 import { awardFakeDb, type Row } from '../../league-admin/__tests__/award-fake-db';
+import { IN_CHUNK_SIZE } from '../../chunked-in';
 import { STALE_EDIT_MESSAGE } from '../../player-development/messages';
 
 jest.mock('../../league-admin/authorize', () => ({ authorizeLeagueStaff: jest.fn() }));
@@ -94,6 +95,37 @@ beforeEach(() => {
 });
 
 describe('loadLeagueRegistrationAdmin', () => {
+  it('reads submissions in chunks of at most IN_CHUNK_SIZE ids', async () => {
+    const t = tables();
+    const total = IN_CHUNK_SIZE * 2 + 5;
+    t.registrations = [];
+    t.registration_submissions = [];
+    for (let i = 0; i < total; i++) {
+      t.registrations.push(reg(`reg-${i}`, { submission_id: `sub-${i}`, first_name: `N${i}` }));
+      t.registration_submissions.push({
+        id: `sub-${i}`, parent_first_name: 'P', parent_last_name: 'L', parent_email: 'e', parent_phone: '1',
+        emergency_name: 'E', emergency_phone: '2', created_at: '2027-01-01T00:00:00Z',
+      });
+    }
+    const { db } = awardFakeDb(t);
+    const sizes: number[] = [];
+    const realFrom = (db as unknown as { from: (n: string) => Record<string, unknown> }).from;
+    (db as unknown as { from: unknown }).from = (table: string) => {
+      const b = realFrom(table) as { in: (k: string, v: unknown[]) => unknown };
+      const realIn = b.in;
+      if (table === 'registration_submissions') {
+        b.in = (k: string, v: unknown[]) => {
+          sizes.push(v.length);
+          return realIn(k, v);
+        };
+      }
+      return b;
+    };
+    const result = await loadLeagueRegistrationAdmin(db, ACTOR, { leagueId: LEAGUE });
+    expect(result.ok && result.data.rows).toHaveLength(total);
+    expect(sizes).toEqual([IN_CHUNK_SIZE, IN_CHUNK_SIZE, 5]);
+  });
+
   const candidateRow = {
     registration_id: R1, player_id: PLAYER, first_name: 'Ann', last_name: 'Lee', date_of_birth: '2016-05-01',
     same_birthdate: true, league_name: 'Minors', team_name: 'Cubs',
@@ -170,6 +202,48 @@ describe('loadLeagueRegistrationAdmin', () => {
 });
 
 describe('acceptRegistration', () => {
+  it('sends a player that is not among the loaded candidates (the database decides)', async () => {
+    const OTHER_PLAYER = '77777777-7777-4777-8777-777777777779';
+    const { db, rpcCalls } = awardFakeDb(tables(), {
+      rpc: (name) => ({ data: name === 'accept_registration' ? OTHER_PLAYER : [], error: null }),
+    });
+    const loaded = await loadLeagueRegistrationAdmin(db, ACTOR, { leagueId: LEAGUE });
+    expect(loaded.ok && loaded.data.rows.every((r) => r.candidates.every((c) => c.playerId !== OTHER_PLAYER))).toBe(true);
+    const result = await acceptRegistration(db, ACTOR, { registrationId: R1, expectedUpdatedAt: STAMP, playerId: OTHER_PLAYER });
+    expect(result).toEqual({ ok: true, data: { playerId: OTHER_PLAYER } });
+    expect(rpcCalls.find(([n]) => n === 'accept_registration')?.[1].p_player_id).toBe(OTHER_PLAYER);
+  });
+
+  it('authorizes against the registration\'s own league, and refuses another league without writing', async () => {
+    authorizeLeagueStaff.mockImplementation(async (_db: unknown, _a: string, leagueId: string) =>
+      leagueId === LEAGUE ? admin : { ok: false, code: 'not_found', error: 'League not found.' },
+    );
+    const t = tables();
+    const { db, rpcCalls } = awardFakeDb(t, { rpc: () => ({ data: PLAYER, error: null }) });
+    await acceptRegistration(db, ACTOR, { registrationId: R1, expectedUpdatedAt: STAMP });
+    expect(authorizeLeagueStaff.mock.calls[0][2]).toBe(LEAGUE);
+    rpcCalls.length = 0;
+    authorizeLeagueStaff.mockClear();
+
+    const calls = [
+      () => acceptRegistration(db, ACTOR, { registrationId: R3, expectedUpdatedAt: STAMP }),
+      () => rejectRegistration(db, ACTOR, { registrationId: R3, expectedUpdatedAt: STAMP }),
+      () => withdrawRegistration(db, ACTOR, { registrationId: R3, expectedUpdatedAt: STAMP }),
+      () => setRegistrationPaid(db, ACTOR, { registrationId: R3, paid: true, expectedUpdatedAt: STAMP }),
+      () => deleteRegistration(db, ACTOR, { registrationId: R3 }),
+    ];
+    for (const call of calls) expect(await call()).toMatchObject({ ok: false, code: 'not_found' });
+    expect(authorizeLeagueStaff.mock.calls.map((c) => c[2])).toEqual(Array(5).fill('other-league'));
+    expect(rpcCalls).toHaveLength(0);
+    expect(t.registrations[2]).toMatchObject({ status: 'pending', paid: false });
+    expect(t.registrations).toHaveLength(3);
+
+    // the same writes on R1 authorize against LEAGUE and succeed
+    authorizeLeagueStaff.mockClear();
+    expect(await setRegistrationPaid(db, ACTOR, { registrationId: R1, paid: true, expectedUpdatedAt: STAMP })).toMatchObject({ ok: true });
+    expect(authorizeLeagueStaff.mock.calls[0][2]).toBe(LEAGUE);
+  });
+
   it('passes the player and the exact timestamp text to accept_registration', async () => {
     const { db, rpcCalls } = awardFakeDb(tables(), { rpc: () => ({ data: PLAYER, error: null }) });
     const result = await acceptRegistration(db, ACTOR, { registrationId: R1, expectedUpdatedAt: STAMP, playerId: PLAYER });
