@@ -268,6 +268,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   const menu = buildSidebarMenu({
     workspace,
     hasTeam: !!activeTeam,
+    teamRole: activeTeamRole,
     teamId: activeTeam?.id ?? null,
     teamLeague: teamLeague ? { id: teamLeague.id, name: teamLeague.name, slug: teamLeague.slug } : null,
     teamFeatures,

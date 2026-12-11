@@ -1,4 +1,4 @@
-import { Feature } from '@baseball/shared';
+import { Feature, isCoachRole } from '@baseball/shared';
 import { canShowLeagueNav } from '@/lib/league-tier';
 import type { Workspace } from './resolve-workspace';
 
@@ -14,6 +14,8 @@ export interface SidebarMenuInput {
   workspace: Workspace | null;
   /** The user has an active team (member or entered). */
   hasTeam: boolean;
+  /** The user's role on the active team; null without one or for a platform admin who entered it. */
+  teamRole: string | null;
   teamId: string | null;
   /** The active team's league. */
   teamLeague: { id: string; name: string; slug: string | null } | null;
@@ -79,8 +81,20 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
       ? [link(`/l/${teamLeague.slug}`, 'League Home', 'stats', { external: true })]
       : []),
     ...inserts.beforeAdmin,
-    ...(input.isPlatformAdmin ? [] : [link('/admin', 'Admin', 'gear')]),
+    ...(showsTeamAdmin(input) ? [link('/admin', 'Admin', 'gear')] : []),
   ];
+}
+
+/**
+ * The team menu's Admin item: the team's coaching staff (the Admin page lists
+ * their teams), or a user with no team, who creates one there. Players,
+ * parents and other members of the team have nothing on that page. Platform
+ * admins get Platform Admin instead.
+ */
+function showsTeamAdmin(input: SidebarMenuInput): boolean {
+  if (input.isPlatformAdmin) return false;
+  if (!input.hasTeam) return true;
+  return input.teamRole !== null && isCoachRole(input.teamRole);
 }
 
 function leagueMenu(
