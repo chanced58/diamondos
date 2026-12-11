@@ -72,6 +72,12 @@ describe('buildSidebarMenu', () => {
     expect(hrefs(context)).toContain('/admin');
   });
 
+  it('should add Goals & notes after Stats when the plan has goals and notes', () => {
+    const withFeature = hrefs(buildSidebarMenu(input({ teamFeatures: [Feature.PLAYER_DEVELOPMENT] })).context);
+    expect(withFeature[withFeature.indexOf('/compliance') + 1]).toBe('/goals');
+    expect(hrefs(buildSidebarMenu(input()).context)).not.toContain('/goals');
+  });
+
   it('should add Practices when the plan has practice planning', () => {
     const { context } = buildSidebarMenu(input({ teamFeatures: [Feature.PRACTICE_PLANNING] }));
     expect(hrefs(context)).toContain('/practices');

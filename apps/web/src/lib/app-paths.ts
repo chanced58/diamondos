@@ -13,6 +13,7 @@ export const APP_PATH_PREFIXES: readonly string[] = [
   '/compliance',
   '/dashboard',
   '/games',
+  '/goals',
   '/league',
   '/live',
   '/messages',

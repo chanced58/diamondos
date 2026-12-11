@@ -74,6 +74,7 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
     link('/games', 'Schedule', 'sched'),
     ...(teamFeatures?.includes(Feature.PRACTICE_PLANNING) ? [link('/practices', 'Practices', 'prac')] : []),
     link('/compliance', 'Stats', 'stats'),
+    ...(teamFeatures?.includes(Feature.PLAYER_DEVELOPMENT) ? [link('/goals', 'Goals & notes', 'team')] : []),
     ...inserts.afterStats,
     link('/messages', 'Messages', 'msg'),
     link('/tournaments', 'Tournaments', 'admin'),

@@ -15,6 +15,7 @@ export const WORKSPACE_PATH_KINDS: Readonly<Record<string, PathKind>> = {
   compliance: 'team',
   dashboard: 'team',
   games: 'team',
+  goals: 'team',
   league: 'by-subpath',
   live: 'team',
   messages: 'team',
