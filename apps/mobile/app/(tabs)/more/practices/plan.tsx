@@ -84,7 +84,7 @@ export default function PlanPracticeScreen() {
       <View className="flex-1 bg-gray-50">
         {header}
         {notOnPlan ? (
-          <EmptyState title="Practice planning" message="Practice planning is available on the Starter plan and above." />
+          <EmptyState title="Practice planning" message="Practice planning isn't included in this team's plan." />
         ) : (
           <ErrorState message={describeApiError(drills.error)} onRetry={() => void drills.refetch()} />
         )}

@@ -61,7 +61,7 @@ export default function DrillLibraryScreen() {
         {header}
         <TeamSwitcher />
         {notOnPlan ? (
-          <EmptyState title="Drill library" message="The drill library is available on the Starter plan and above." />
+          <EmptyState title="Drill library" message="The drill library isn't included in this team's plan." />
         ) : (
           <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />
         )}

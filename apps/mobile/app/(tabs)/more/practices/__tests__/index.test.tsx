@@ -64,6 +64,6 @@ describe('PracticesIndex', () => {
   it('should explain a plan without practice planning', () => {
     mockUsePractices.mockReturnValue({ data: undefined, isPending: false, error: new ApiError('forbidden', 'no') });
     renderWithQuery(<PracticesIndex />);
-    expect(screen.getByText('Practice planning is available on the Starter plan and above.')).toBeTruthy();
+    expect(screen.getByText("Practice planning isn't included in this team's plan.")).toBeTruthy();
   });
 });
