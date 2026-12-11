@@ -8,8 +8,10 @@ import { workspaceMatchesPage } from '@/lib/workspace/workspace-page-match';
  * Next keeps the `(app)` layout across client navigations, so the workspace
  * it resolved for the previous page stays on screen after a Link or
  * `router.push` into another context. When the workspace no longer fits the
- * page, refresh once so the layout resolves it again for this page. Once per
- * page: if the layout still falls back to the same workspace, leave it.
+ * page, refresh so the layout resolves it again for this page. At most once
+ * per (page, shown workspace) pair: if the layout still falls back to the
+ * same workspace, leave it (no loop), but a page reached again while another
+ * workspace shows is refreshed again.
  */
 export function useWorkspacePageSync(input: {
   workspace: Workspace | null;
@@ -24,7 +26,7 @@ export function useWorkspacePageSync(input: {
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? '';
   const leagueId = searchParams?.get('leagueId') ?? null;
-  const refreshedFor = useRef<string | null>(null);
+  const refreshedFor = useRef<Set<string>>(new Set());
   const shownKey = workspace ? workspaceKey(workspace) : null;
 
   useEffect(() => {
@@ -32,9 +34,9 @@ export function useWorkspacePageSync(input: {
     if (workspaceMatchesPage(workspace, options, { pathname, leagueId, isPlatformAdmin, automaticOrganizations })) {
       return;
     }
-    const pageKey = `${pathname}?${search}`;
-    if (refreshedFor.current === pageKey) return;
-    refreshedFor.current = pageKey;
+    const refreshKey = `${pathname}?${search}|${shownKey ?? 'none'}`;
+    if (refreshedFor.current.has(refreshKey)) return;
+    refreshedFor.current.add(refreshKey);
     router.refresh();
     // `workspace`, `options` and `automaticOrganizations` are server props,
     // compared by key and page.

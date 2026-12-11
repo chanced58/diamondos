@@ -226,6 +226,28 @@ describe('Sidebar workspaces', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
+  it('should refresh again on an earlier page reached while another workspace shows', () => {
+    const riverWorkspace: Workspace = { kind: 'league', league: river, automaticOrganization: null };
+    // On /league/admin?leagueId=L1 while the team shows: refresh.
+    mockPathname = '/league/admin';
+    mockSearch = 'leagueId=L1';
+    const { rerender } = render(<Sidebar {...sidebarProps(teamWorkspace, everything)} />);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    // The refresh shows L1, which fits.
+    rerender(<Sidebar {...sidebarProps(leagueWorkspace, everything)} />);
+    // Switch to L2: its page shows L2.
+    mockSearch = 'leagueId=L2';
+    rerender(<Sidebar {...sidebarProps(riverWorkspace, everything)} />);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    // Back to L1 while L2 still shows: refresh again.
+    mockSearch = 'leagueId=L1';
+    rerender(<Sidebar {...sidebarProps(riverWorkspace, everything)} />);
+    expect(mockRefresh).toHaveBeenCalledTimes(2);
+    // The layout fell back to L2 again: no loop.
+    rerender(<Sidebar {...sidebarProps(riverWorkspace, everything)} />);
+    expect(mockRefresh).toHaveBeenCalledTimes(2);
+  });
+
   it('should not refresh when the shown workspace fits the page', () => {
     mockPathname = '/league/admin/players';
     mockSearch = 'leagueId=L1';
