@@ -23,7 +23,10 @@ const NOT_FOUND = 'This league is not part of that registration period.';
 /**
  * A league admin's registration settings for one period: the league's age
  * range (on `leagues`) and its fee, payment instructions and capacity (on the
- * period's league row). League admins and platform admins; managers are refused.
+ * period's league row), saved together by `save_league_registration_settings`
+ * with the row's `updated_at` the form opened (`expectedUpdatedAt`), so a stale
+ * form answers `STALE_EDIT_MESSAGE`. League admins and platform admins;
+ * managers are refused.
  */
 export async function saveLeagueRegistrationSettings(
   db: SupabaseClient,
@@ -52,25 +55,23 @@ export async function saveLeagueRegistrationSettings(
   const rowId = (rowRead.data as { id: string } | null)?.id;
   if (!rowId || !leagueOrg || leagueOrg !== periodOrg) return serviceError('not_found', NOT_FOUND);
 
-  // Ages first: the database guard can refuse them, and nothing else is written then.
-  const { error: ageError } = await db
-    .from('leagues')
-    .update({ registration_age_min: v.ageMin, registration_age_max: v.ageMax })
-    .eq('id', v.leagueId);
-  if (ageError) return failure(ageError, 'update-league-ages');
-
-  const { data, error } = await db
-    .from('registration_period_leagues')
-    .update({
-      fee_cents: v.feeCents,
-      payment_instructions: v.paymentInstructions === '' ? null : v.paymentInstructions,
+  const paymentInstructions = v.paymentInstructions === '' ? null : v.paymentInstructions;
+  const { data, error } = await db.rpc('save_league_registration_settings', {
+    p_league_id: v.leagueId,
+    p_period_league_id: rowId,
+    p_settings: {
+      ageMin: v.ageMin,
+      ageMax: v.ageMax,
+      feeCents: v.feeCents,
+      paymentInstructions,
       capacity: v.capacity,
-    })
-    .eq('id', rowId)
-    .select('updated_at');
-  if (error) return failure(error, 'update-period-league');
-  const updated = ((data ?? []) as { updated_at: string }[])[0];
-  if (!updated) return serviceError('not_found', NOT_FOUND);
+    },
+    p_expected_updated_at: v.expectedUpdatedAt,
+    p_actor: actorUserId,
+  });
+  if (error) return failure(error, 'save');
+  const updatedAt = (data as { updatedAt?: string } | null)?.updatedAt;
+  if (!updatedAt) return failure(new Error('save_league_registration_settings returned no stamp'), 'save-result');
 
   return serviceOk({
     leagueId: v.leagueId,
@@ -78,8 +79,8 @@ export async function saveLeagueRegistrationSettings(
     ageMin: v.ageMin,
     ageMax: v.ageMax,
     feeCents: v.feeCents,
-    paymentInstructions: v.paymentInstructions === '' ? null : v.paymentInstructions,
+    paymentInstructions,
     capacity: v.capacity,
-    updatedAt: updated.updated_at,
+    updatedAt,
   });
 }

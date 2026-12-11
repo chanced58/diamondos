@@ -65,6 +65,8 @@ function rpcFailure<T>(action: string, leagueId: string, actorUserId: string, er
       return serviceError('invalid', 'Pick a team.');
     case 'NOT_ON_TEAM':
       return serviceError('conflict', 'That player is already a free agent.');
+    case 'PLAYS_IN_OTHER_LEAGUE':
+      return serviceError('conflict', 'This player plays in another league.');
     case 'ALREADY_IN_LEAGUE':
       return serviceError('conflict', 'That player is already in the league.');
     case 'ALREADY_ON_TEAM':

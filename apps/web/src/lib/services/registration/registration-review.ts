@@ -8,6 +8,7 @@ import {
   type RegistrationAnswer,
   type RegistrationQuestion,
 } from '@baseball/shared';
+import { reportError } from '@/lib/errors/report-error';
 import { STALE_EDIT_MESSAGE } from '../player-development/messages';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -30,6 +31,8 @@ export interface RegistrationRow {
   waitlisted: boolean;
   paid: boolean;
   paidMarkedAt: string | null;
+  /** Who marked it paid; null when unpaid or the name can't be read. */
+  paidMarkedByName: string | null;
   firstName: string;
   lastName: string;
   dateOfBirth: string;
@@ -78,7 +81,10 @@ const ALREADY_DECIDED = 'This registration was already decided.';
 const NOT_FOUND = 'Registration not found.';
 
 const REGISTRATION_COLUMNS =
-  'id, submission_id, period_league_id, first_name, last_name, date_of_birth, gender, answers, status, waitlisted, paid, paid_marked_at, player_id, admin_note, created_at, updated_at';
+  'id, submission_id, period_league_id, first_name, last_name, date_of_birth, gender, answers, status, waitlisted, paid, paid_marked_by, paid_marked_at, player_id, admin_note, created_at, updated_at';
+
+/** PostgREST returns at most this many rows per request (`max_rows`). */
+const PAGE_SIZE = 1000;
 
 interface DbRegistration {
   id: string;
@@ -92,6 +98,7 @@ interface DbRegistration {
   status: RegistrationRow['status'];
   waitlisted: boolean;
   paid: boolean;
+  paid_marked_by: string | null;
   paid_marked_at: string | null;
   player_id: string | null;
   admin_note: string | null;
@@ -150,6 +157,43 @@ function normalizeName(value: string): string {
 
 function duplicateKey(row: { first_name: string; last_name: string; date_of_birth: string }): string {
   return `${normalizeName(row.first_name)}|${normalizeName(row.last_name)}|${row.date_of_birth}`;
+}
+
+/** Every registration of a period league, in submit order, paged past the row cap; throws on a read error. */
+async function readRegistrations(db: SupabaseClient, periodLeagueId: string): Promise<DbRegistration[]> {
+  const rows: DbRegistration[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await db
+      .from('registrations')
+      .select(REGISTRATION_COLUMNS)
+      .eq('period_league_id', periodLeagueId)
+      .order('created_at')
+      .order('id')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (data ?? []) as DbRegistration[];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) return rows;
+  }
+}
+
+/** Names of the admins who marked registrations paid; a failed read is reported and leaves them unnamed. */
+async function readMarkerNames(db: SupabaseClient, userIds: string[], ctx: Record<string, unknown>): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  try {
+    const profiles = await inChunks(userIds, IN_CHUNK_SIZE, async (chunk) => {
+      const read = await db.from('user_profiles').select('id, first_name, last_name').in('id', chunk);
+      if (read.error) throw read.error;
+      return (read.data ?? []) as { id: string; first_name: string | null; last_name: string | null }[];
+    });
+    for (const p of profiles) {
+      const name = `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim();
+      if (name) names.set(p.id, name);
+    }
+  } catch (error) {
+    reportError(REGISTRATION_REVIEW_ERROR_AREA, error, { details: { ...ctx, step: 'paid-marker-names' } });
+  }
+  return names;
 }
 
 function newestFirst<T extends { opens_at: string }>(a: T, b: T): number {
@@ -243,7 +287,10 @@ export async function loadLeagueRegistrationAdmin(
       .from('registration_questions')
       .select('id, label, help_text, kind, options, required, league_ids, sort_order')
       .eq('period_id', period.id),
-    db.from('registrations').select(REGISTRATION_COLUMNS).eq('period_league_id', periodLeague.id),
+    readRegistrations(db, periodLeague.id).then(
+      (rows) => ({ rows, error: null }),
+      (error: unknown) => ({ rows: [] as DbRegistration[], error }),
+    ),
   ]);
   if (questionRead.error) return failure(questionRead.error, { ...ctx, step: 'questions' });
   if (registrationRead.error) return failure(registrationRead.error, { ...ctx, step: 'registrations' });
@@ -272,7 +319,7 @@ export async function loadLeagueRegistrationAdmin(
     leagueId,
   );
 
-  const registrations = ((registrationRead.data ?? []) as DbRegistration[]).sort(
+  const registrations = registrationRead.rows.sort(
     (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
   );
   const submissionIds = [...new Set(registrations.map((r) => r.submission_id))];
@@ -295,15 +342,24 @@ export async function loadLeagueRegistrationAdmin(
   }
 
   const candidatesByRegistration = new Map<string, DbCandidate[]>();
-  if (pendingIds.length > 0) {
-    const candidateRead = await db.rpc('registration_match_candidates', { p_registration_ids: pendingIds });
-    if (candidateRead.error) return failure(candidateRead.error, { ...ctx, step: 'candidates' });
-    for (const c of (candidateRead.data ?? []) as DbCandidate[]) {
+  try {
+    // At most five candidates each: a chunk of IN_CHUNK_SIZE (200) answers at most 1,000 rows, the row cap.
+    const candidates = await inChunks(pendingIds, IN_CHUNK_SIZE, async (chunk) => {
+      const read = await db.rpc('registration_match_candidates', { p_registration_ids: chunk });
+      if (read.error) throw read.error;
+      return (read.data ?? []) as DbCandidate[];
+    });
+    for (const c of candidates) {
       const list = candidatesByRegistration.get(c.registration_id) ?? [];
       list.push(c);
       candidatesByRegistration.set(c.registration_id, list);
     }
+  } catch (error) {
+    return failure(error, { ...ctx, step: 'candidates' });
   }
+
+  const markerIds = [...new Set(registrations.flatMap((r) => (r.paid && r.paid_marked_by ? [r.paid_marked_by] : [])))];
+  const markerNames = await readMarkerNames(db, markerIds, ctx);
 
   const keyCounts = new Map<string, number>();
   for (const r of registrations) {
@@ -322,6 +378,7 @@ export async function loadLeagueRegistrationAdmin(
         waitlisted: r.waitlisted,
         paid: r.paid,
         paidMarkedAt: r.paid_marked_at,
+        paidMarkedByName: r.paid && r.paid_marked_by ? (markerNames.get(r.paid_marked_by) ?? null) : null,
         firstName: r.first_name,
         lastName: r.last_name,
         dateOfBirth: r.date_of_birth,
@@ -529,7 +586,11 @@ export async function deleteRegistration(
   return serviceOk(true);
 }
 
-/** The parent contact on the newest accepted registration of a player in this league; null when there is none. */
+/**
+ * The parent contact on the newest accepted registration of a player in this
+ * league, among the periods of the league's current organization (as the
+ * queue); null when there is none.
+ */
 export async function loadRegistrationContactForPlayer(
   db: SupabaseClient,
   actorUserId: string,
@@ -542,9 +603,25 @@ export async function loadRegistrationContactForPlayer(
   if (!access.ok) return access;
   const ctx = { leagueId, playerId, actorUserId };
 
-  const plRead = await db.from('registration_period_leagues').select('id').eq('league_id', leagueId);
+  const [leagueRead, plRead] = await Promise.all([
+    db.from('leagues').select('organization_id').eq('id', leagueId).maybeSingle(),
+    db.from('registration_period_leagues').select('id, period_id').eq('league_id', leagueId),
+  ]);
+  if (leagueRead.error) return failure(leagueRead.error, { ...ctx, step: 'contact-league' });
   if (plRead.error) return failure(plRead.error, { ...ctx, step: 'contact-period-leagues' });
-  const periodLeagueIds = ((plRead.data ?? []) as { id: string }[]).map((pl) => pl.id);
+  const organizationId = (leagueRead.data as { organization_id: string | null } | null)?.organization_id;
+  const periodLeagues = (plRead.data ?? []) as { id: string; period_id: string }[];
+  if (!organizationId || periodLeagues.length === 0) return serviceOk(null);
+
+  // A league that moved to another organization doesn't read the old one's families.
+  const periodRead = await db
+    .from('registration_periods')
+    .select('id')
+    .eq('organization_id', organizationId)
+    .in('id', [...new Set(periodLeagues.map((pl) => pl.period_id))]);
+  if (periodRead.error) return failure(periodRead.error, { ...ctx, step: 'contact-periods' });
+  const currentPeriods = new Set(((periodRead.data ?? []) as { id: string }[]).map((p) => p.id));
+  const periodLeagueIds = periodLeagues.filter((pl) => currentPeriods.has(pl.period_id)).map((pl) => pl.id);
   if (periodLeagueIds.length === 0) return serviceOk(null);
 
   const regRead = await db

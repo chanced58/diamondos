@@ -23,6 +23,10 @@ const OLD_PERIOD = '22222222-2222-4222-8222-222222222221';
 const PL = '44444444-4444-4444-8444-444444444441';
 const PL_OLD = '44444444-4444-4444-8444-444444444442';
 const PL_OTHER = '44444444-4444-4444-8444-444444444449';
+const PL_FOREIGN = '44444444-4444-4444-8444-444444444448';
+const FOREIGN_PERIOD = '22222222-2222-4222-8222-222222222229';
+const R4 = '55555555-5555-4555-8555-555555555554';
+const S3 = '66666666-6666-4666-8666-666666666663';
 const R1 = '55555555-5555-4555-8555-555555555551';
 const R2 = '55555555-5555-4555-8555-555555555552';
 const R3 = '55555555-5555-4555-8555-555555555553';
@@ -47,6 +51,7 @@ const reg = (id: string, over: Row = {}): Row => ({
   status: 'pending',
   waitlisted: false,
   paid: false,
+  paid_marked_by: null,
   paid_marked_at: null,
   player_id: null,
   admin_note: null,
@@ -149,6 +154,54 @@ describe('loadLeagueRegistrationAdmin', () => {
     ]);
     expect(data.rows.map((r) => r.possibleDuplicate)).toEqual([true, true]);
     expect(rpcCalls[0]).toEqual(['registration_match_candidates', { p_registration_ids: [R1, R2] }]);
+  });
+
+  it('reads every registration past the row cap and asks for candidates in chunks of IN_CHUNK_SIZE', async () => {
+    const t = tables();
+    const total = 1005;
+    t.registrations = Array.from({ length: total }, (_, i) =>
+      reg(`reg-${String(i).padStart(4, '0')}`, { first_name: `N${i}`, created_at: new Date(Date.UTC(2027, 0, 1, 0, 0, i)).toISOString() }),
+    );
+    const { db, rpcCalls } = awardFakeDb(t);
+    const ranges: Array<[number, number]> = [];
+    const realFrom = (db as unknown as { from: (n: string) => Record<string, unknown> }).from;
+    (db as unknown as { from: unknown }).from = (table: string) => {
+      const builder = realFrom(table) as { range: (from: number, to: number) => unknown };
+      if (table === 'registrations') {
+        const realRange = builder.range;
+        builder.range = (from: number, to: number) => {
+          ranges.push([from, to]);
+          return realRange(from, to);
+        };
+      }
+      return builder;
+    };
+    const result = await loadLeagueRegistrationAdmin(db, ACTOR, { leagueId: LEAGUE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.rows).toHaveLength(total);
+    expect(ranges).toEqual([[0, 999], [1000, 1999]]);
+    const sizes = rpcCalls
+      .filter(([name]) => name === 'registration_match_candidates')
+      .map(([, args]) => (args.p_registration_ids as string[]).length);
+    expect(sizes).toEqual([IN_CHUNK_SIZE, IN_CHUNK_SIZE, IN_CHUNK_SIZE, IN_CHUNK_SIZE, IN_CHUNK_SIZE, 5]);
+  });
+
+  it('names who marked a registration paid, and leaves the name out when the read fails', async () => {
+    const MARKER = '99999999-9999-4999-8999-999999999991';
+    const t = tables();
+    t.registrations[0] = reg(R1, { paid: true, paid_marked_by: MARKER, paid_marked_at: '2027-02-02T00:00:00Z' });
+    t.user_profiles = [{ id: MARKER, first_name: 'Dana', last_name: 'Admin' }];
+    const named = await loadLeagueRegistrationAdmin(awardFakeDb(t).db, ACTOR, { leagueId: LEAGUE });
+    expect(named.ok && named.data.rows.map((r) => r.paidMarkedByName)).toEqual(['Dana Admin', null]);
+
+    const failing = awardFakeDb(t, { errors: { 'user_profiles:select': { message: 'boom' } } });
+    const unnamed = await loadLeagueRegistrationAdmin(failing.db, ACTOR, { leagueId: LEAGUE });
+    expect(unnamed.ok && unnamed.data.rows.map((r) => r.paidMarkedByName)).toEqual([null, null]);
+    expect(jest.requireMock('@/lib/errors/report-error').reportError).toHaveBeenCalledWith(
+      'registration.review',
+      expect.anything(),
+      expect.objectContaining({ details: expect.objectContaining({ step: 'paid-marker-names' }) }),
+    );
   });
 
   it('does not flag a duplicate once the twin is rejected', async () => {
@@ -406,7 +459,31 @@ describe('loadRegistrationContactForPlayer', () => {
   it('returns the parent of the newest accepted registration in this league', async () => {
     const t = tables();
     t.registrations[0] = reg(R1, { status: 'accepted', player_id: PLAYER });
-    t.registrations[2] = reg(R3, { status: 'accepted', player_id: PLAYER }); // another league: ignored
+    // Another league's, newer and from another family: ignored.
+    t.registrations[2] = reg(R3, {
+      period_league_id: PL_OTHER, submission_id: S2, status: 'accepted', player_id: PLAYER, created_at: '2027-03-01T00:00:00Z',
+    });
+    const result = await loadRegistrationContactForPlayer(awardFakeDb(t).db, ACTOR, { leagueId: LEAGUE, playerId: PLAYER });
+    expect(result).toEqual({ ok: true, data: { parentName: 'Pat Lee', parentEmail: 'p@x.co', parentPhone: '555' } });
+  });
+
+  it('ignores registrations from a period of the organization the league left', async () => {
+    const t = tables();
+    t.registration_periods.push({
+      id: FOREIGN_PERIOD, organization_id: 'old-org', season_name: 'Old', status: 'archived',
+      opens_at: '2027-02-15T00:00:00Z', age_as_of: '2027-04-30',
+    });
+    t.registration_period_leagues.push({
+      id: PL_FOREIGN, league_id: LEAGUE, period_id: FOREIGN_PERIOD, fee_cents: null, payment_instructions: null, capacity: null, updated_at: STAMP,
+    });
+    t.registration_submissions.push({
+      id: S3, parent_first_name: 'Old', parent_last_name: 'Org', parent_email: 'o@x.co', parent_phone: '999',
+      emergency_name: 'E', emergency_phone: '1', created_at: '2027-03-01T00:00:00Z',
+    });
+    t.registrations[0] = reg(R1, { status: 'accepted', player_id: PLAYER });
+    t.registrations.push(reg(R4, {
+      period_league_id: PL_FOREIGN, submission_id: S3, status: 'accepted', player_id: PLAYER, created_at: '2027-03-01T00:00:00Z',
+    }));
     const result = await loadRegistrationContactForPlayer(awardFakeDb(t).db, ACTOR, { leagueId: LEAGUE, playerId: PLAYER });
     expect(result).toEqual({ ok: true, data: { parentName: 'Pat Lee', parentEmail: 'p@x.co', parentPhone: '555' } });
   });

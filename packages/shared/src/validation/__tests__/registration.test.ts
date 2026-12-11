@@ -28,8 +28,14 @@ describe('registrationSubmissionSchema', () => {
     expect(registrationPlayerSchema.safeParse({ ...player, answers }).success).toBe(false);
     expect(registrationPlayerSchema.safeParse({ ...player, answers: Object.fromEntries(Object.entries(answers).slice(0, 30)) }).success).toBe(true);
   });
-  it('should refuse seven players', () => {
+  it('should accept six players and refuse seven', () => {
+    expect(registrationSubmissionSchema.safeParse({ ...submission, players: Array(6).fill(player) }).success).toBe(true);
     expect(registrationSubmissionSchema.safeParse({ ...submission, players: Array(7).fill(player) }).success).toBe(false);
+  });
+  it('should take an optional lowercase hex SHA-256 of the waiver shown', () => {
+    expect(registrationSubmissionSchema.safeParse({ ...submission, waiverSha256: 'a'.repeat(64) }).success).toBe(true);
+    expect(registrationSubmissionSchema.safeParse({ ...submission, waiverSha256: 'A'.repeat(64) }).success).toBe(false);
+    expect(registrationSubmissionSchema.safeParse({ ...submission, waiverSha256: 'abc' }).success).toBe(false);
   });
   it('should refuse an unaccepted waiver', () => {
     expect(registrationSubmissionSchema.safeParse({ ...submission, waiverAccepted: false }).success).toBe(false);
@@ -63,7 +69,10 @@ describe('registrationQuestionInputSchema', () => {
 });
 
 describe('leagueRegistrationSettingsSchema', () => {
-  const base = { leagueId: ID, periodId: ID, ageMin: 9, ageMax: 10, feeCents: 5000, paymentInstructions: null, capacity: null };
+  const base = {
+    leagueId: ID, periodId: ID, ageMin: 9, ageMax: 10, feeCents: 5000, paymentInstructions: null, capacity: null,
+    expectedUpdatedAt: '2026-12-11T10:00:00.123456+00:00',
+  };
   it('should refuse an age minimum above the maximum', () => {
     expect(leagueRegistrationSettingsSchema.safeParse({ ...base, ageMin: 11, ageMax: 10 }).success).toBe(false);
     expect(leagueRegistrationSettingsSchema.safeParse(base).success).toBe(true);
@@ -79,5 +88,9 @@ describe('registrationPeriodInputSchema', () => {
   it('should require closing after opening', () => {
     expect(registrationPeriodInputSchema.safeParse(base).success).toBe(true);
     expect(registrationPeriodInputSchema.safeParse({ ...base, closesAt: base.opensAt }).success).toBe(false);
+  });
+  it('should refuse a time zone that is not an IANA zone', () => {
+    expect(registrationPeriodInputSchema.safeParse({ ...base, timeZone: 'America/Chigaco' }).success).toBe(false);
+    expect(registrationPeriodInputSchema.safeParse({ ...base, timeZone: 'Europe/London' }).success).toBe(true);
   });
 });

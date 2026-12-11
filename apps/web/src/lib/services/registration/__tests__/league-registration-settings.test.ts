@@ -12,13 +12,20 @@ const { reportError } = jest.requireMock('@/lib/errors/report-error') as { repor
 const LEAGUE = '11111111-1111-4111-8111-111111111111';
 const PERIOD = '22222222-2222-4222-8222-222222222222';
 const ORG = 'org-1';
-const input = { leagueId: LEAGUE, periodId: PERIOD, ageMin: 8, ageMax: 10, feeCents: 5000, paymentInstructions: 'Venmo', capacity: 20 };
+const STAMP = '2026-12-11T10:00:00.123456+00:00';
+const NEW_STAMP = '2026-12-11T10:05:00.654321+00:00';
+const input = {
+  leagueId: LEAGUE, periodId: PERIOD, ageMin: 8, ageMax: 10, feeCents: 5000, paymentInstructions: 'Venmo', capacity: 20,
+  expectedUpdatedAt: STAMP,
+};
 
 const tables = (): Record<string, Row[]> => ({
   leagues: [{ id: LEAGUE, organization_id: ORG }],
   registration_periods: [{ id: PERIOD, organization_id: ORG }],
-  registration_period_leagues: [{ id: 'pl', period_id: PERIOD, league_id: LEAGUE, updated_at: 'x' }],
+  registration_period_leagues: [{ id: 'pl', period_id: PERIOD, league_id: LEAGUE, updated_at: STAMP }],
 });
+
+const saved = () => ({ data: { updatedAt: NEW_STAMP }, error: null });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -32,29 +39,58 @@ describe('saveLeagueRegistrationSettings', () => {
     const result = await saveLeagueRegistrationSettings(fake.db, 'u', input);
     expect(result).toMatchObject({ ok: false, code: 'forbidden' });
     expect(authorizeLeagueStaff).toHaveBeenCalledWith(fake.db, 'u', LEAGUE, { requireAdmin: true, allowPlatformAdmin: true });
+    expect(fake.rpcCalls).toHaveLength(0);
   });
 
-  it('writes ages to the league and fee, instructions and capacity to the period league', async () => {
-    const fake = awardFakeDb(tables());
+  it('saves ages, fee, instructions and capacity in one call with the stamp the form opened', async () => {
+    const fake = awardFakeDb(tables(), { rpc: saved });
     const result = await saveLeagueRegistrationSettings(fake.db, 'u', input);
-    expect(result.ok).toBe(true);
-    expect(fake.tables.leagues[0]).toMatchObject({ registration_age_min: 8, registration_age_max: 10 });
-    expect(fake.tables.registration_period_leagues[0]).toMatchObject({ fee_cents: 5000, payment_instructions: 'Venmo', capacity: 20 });
+    expect(result).toEqual({
+      ok: true,
+      data: { leagueId: LEAGUE, periodId: PERIOD, ageMin: 8, ageMax: 10, feeCents: 5000, paymentInstructions: 'Venmo', capacity: 20, updatedAt: NEW_STAMP },
+    });
+    expect(fake.rpcCalls).toEqual([
+      [
+        'save_league_registration_settings',
+        {
+          p_league_id: LEAGUE,
+          p_period_league_id: 'pl',
+          p_settings: { ageMin: 8, ageMax: 10, feeCents: 5000, paymentInstructions: 'Venmo', capacity: 20 },
+          p_expected_updated_at: STAMP,
+          p_actor: 'u',
+        },
+      ],
+    ]);
+  });
+
+  it('refuses a form without the stamp it opened', async () => {
+    const fake = awardFakeDb(tables(), { rpc: saved });
+    const { expectedUpdatedAt: _omit, ...withoutStamp } = input;
+    expect(await saveLeagueRegistrationSettings(fake.db, 'u', withoutStamp)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(fake.rpcCalls).toHaveLength(0);
+  });
+
+  it('answers the stale-edit conflict when the database refuses the stamp', async () => {
+    const fake = awardFakeDb(tables(), {
+      rpc: () => ({ data: null, error: { code: 'P0001', message: 'x', hint: 'registration_changed' } }),
+    });
+    expect(await saveLeagueRegistrationSettings(fake.db, 'u', input)).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
   });
 
   it('answers not_found for a league not in the period', async () => {
     const t = tables();
     t.registration_period_leagues = [];
-    const fake = awardFakeDb(t);
+    const fake = awardFakeDb(t, { rpc: saved });
     expect(await saveLeagueRegistrationSettings(fake.db, 'u', input)).toMatchObject({ ok: false, code: 'not_found' });
-    expect(fake.tables.leagues[0].registration_age_min).toBeUndefined();
+    expect(fake.rpcCalls).toHaveLength(0);
   });
 
   it('answers not_found when the league moved to another organization', async () => {
     const t = tables();
     t.leagues = [{ id: LEAGUE, organization_id: 'moved' }];
-    const fake = awardFakeDb(t);
+    const fake = awardFakeDb(t, { rpc: saved });
     expect(await saveLeagueRegistrationSettings(fake.db, 'u', input)).toMatchObject({ ok: false, code: 'not_found' });
+    expect(fake.rpcCalls).toHaveLength(0);
   });
 });
 
@@ -75,6 +111,9 @@ describe('registrationRpcFailure', () => {
     ['player_not_in_organization', 'invalid', 'Choose one of the suggested players.'],
     ['registration_match_guest', 'invalid', 'Choose one of the suggested players.'],
     ['registration_age_change_not_allowed', 'forbidden', "Only league admins change a league's registration ages."],
+    ['registration_not_found', 'not_found', 'Registration not found.'],
+    ['player_not_found', 'conflict', 'This registration changed. Reload and try again.'],
+    ['registration_league_not_in_period', 'not_found', 'This league is not part of that registration period.'],
   ])('maps %s', (hint, code, error) => {
     expect(fail(hint)).toEqual({ ok: false, code, error });
   });

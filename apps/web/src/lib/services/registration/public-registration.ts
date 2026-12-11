@@ -246,6 +246,52 @@ function todayMinusYears(years: number): string {
 
 type SubmissionInput = ReturnType<typeof registrationSubmissionSchema.parse>;
 
+/** A stored submission's answer, built from what was stored in the family's order, never from a payload. */
+async function storedSubmissionResult(
+  db: SupabaseClient,
+  submissionId: string,
+  ctx: Record<string, unknown>,
+): Promise<ServiceResult<SubmittedRegistration>> {
+  const regRead = await db
+    .from('registrations')
+    .select('id, period_league_id, first_name, last_name, waitlisted')
+    .eq('submission_id', submissionId)
+    .order('ordinal')
+    .order('created_at')
+    .order('id');
+  if (regRead.error) return failure(regRead.error, { ...ctx, step: 'stored-registrations' });
+  const rows = (regRead.data ?? []) as {
+    id: string;
+    period_league_id: string;
+    first_name: string;
+    last_name: string;
+    waitlisted: boolean;
+  }[];
+  const plIds = [...new Set(rows.map((r) => r.period_league_id))];
+  const plRead = plIds.length
+    ? await db.from('registration_period_leagues').select(PERIOD_LEAGUE_COLUMNS).in('id', plIds)
+    : { data: [], error: null };
+  if (plRead.error) return failure(plRead.error, { ...ctx, step: 'stored-period-leagues' });
+  const pls = new Map(((plRead.data ?? []) as PeriodLeagueRow[]).map((pl) => [pl.id, pl]));
+  const leagueRead = await readLeagues(db, [...pls.values()].map((pl) => pl.league_id));
+  if (leagueRead.error) return failure(leagueRead.error, { ...ctx, step: 'stored-leagues' });
+
+  return serviceOk({
+    submissionId,
+    duplicate: true,
+    registrations: rows.map((r) => {
+      const pl = pls.get(r.period_league_id);
+      return {
+        id: r.id,
+        leagueName: (pl && leagueRead.leagues.get(pl.league_id)?.name) ?? '',
+        playerName: `${r.first_name} ${r.last_name}`,
+        feeCents: pl?.fee_cents ?? null,
+        waitlisted: r.waitlisted,
+      };
+    }),
+  });
+}
+
 /**
  * A retry of a stored submit: the database answers it (even after close), and
  * the result is built from what was stored, never from the retry's payload.
@@ -268,45 +314,10 @@ async function answerStoredRetry(
   if (error) return failure(error, { ...ctx, step: 'retry' });
   const answer = data as { submissionId: string; duplicate: boolean };
   if (stored.period_id !== period.id || !answer.duplicate) return serviceError('failed', REGISTRATION_GENERIC_FAILURE);
-
-  const regRead = await db
-    .from('registrations')
-    .select('id, period_league_id, first_name, last_name, waitlisted')
-    .eq('submission_id', answer.submissionId)
-    .order('created_at')
-    .order('id');
-  if (regRead.error) return failure(regRead.error, { ...ctx, step: 'retry-registrations' });
-  const rows = (regRead.data ?? []) as {
-    id: string;
-    period_league_id: string;
-    first_name: string;
-    last_name: string;
-    waitlisted: boolean;
-  }[];
-  const plIds = [...new Set(rows.map((r) => r.period_league_id))];
-  const plRead = plIds.length
-    ? await db.from('registration_period_leagues').select(PERIOD_LEAGUE_COLUMNS).in('id', plIds)
-    : { data: [], error: null };
-  if (plRead.error) return failure(plRead.error, { ...ctx, step: 'retry-period-leagues' });
-  const pls = new Map(((plRead.data ?? []) as PeriodLeagueRow[]).map((pl) => [pl.id, pl]));
-  const leagueRead = await readLeagues(db, [...pls.values()].map((pl) => pl.league_id));
-  if (leagueRead.error) return failure(leagueRead.error, { ...ctx, step: 'retry-leagues' });
-
-  return serviceOk({
-    submissionId: answer.submissionId,
-    duplicate: true,
-    registrations: rows.map((r) => {
-      const pl = pls.get(r.period_league_id);
-      return {
-        id: r.id,
-        leagueName: (pl && leagueRead.leagues.get(pl.league_id)?.name) ?? '',
-        playerName: `${r.first_name} ${r.last_name}`,
-        feeCents: pl?.fee_cents ?? null,
-        waitlisted: r.waitlisted,
-      };
-    }),
-  });
+  return storedSubmissionResult(db, answer.submissionId, ctx);
 }
+
+export const WAIVER_CHANGED = 'The waiver changed. Review it and submit again.';
 
 /**
  * Stores a family's submission (`submit_registration`), then emails the parent
@@ -346,6 +357,10 @@ export async function submitRegistration(
   if (period.status !== 'published' || Date.parse(period.opens_at) > now || Date.parse(period.closes_at) <= now) {
     return serviceError('conflict', 'Registration is closed.');
   }
+
+  // The family accepts the waiver the form showed: a waiver edited since is refused, not recorded as accepted.
+  const waiverSha256 = createHash('sha256').update(period.waiver_text).digest('hex');
+  if (v.waiverSha256 !== undefined && v.waiverSha256 !== waiverSha256) return serviceError('conflict', WAIVER_CHANGED);
 
   const chosenIds = [...new Set(v.players.map((p) => p.periodLeagueId))];
   const plRead = await db
@@ -400,7 +415,7 @@ export async function submitRegistration(
       parentPhone: v.parent.phone,
       emergencyName: v.emergency.name,
       emergencyPhone: v.emergency.phone,
-      waiverSha256: createHash('sha256').update(period.waiver_text).digest('hex'),
+      waiverSha256,
     },
     p_players: v.players.map((p, i) => ({
       periodLeagueId: p.periodLeagueId,
@@ -418,6 +433,9 @@ export async function submitRegistration(
     duplicate: boolean;
     registrations: { id: string; periodLeagueId: string; waitlisted: boolean }[];
   };
+  // The same key committed by a concurrent request: its stored rows, not this payload, are the answer.
+  if (result.duplicate) return storedSubmissionResult(db, result.submissionId, ctx);
+
   const registrations = result.registrations.map((r, i) => {
     const pl = periodLeagues.get(r.periodLeagueId);
     const player = v.players[i];
@@ -431,31 +449,29 @@ export async function submitRegistration(
     };
   });
 
-  if (!result.duplicate) {
-    try {
-      const orgRead = await db.from('organizations').select('name').eq('id', period.organization_id).maybeSingle();
-      const organizationName = (orgRead.data as { name: string } | null)?.name ?? 'your league';
-      await sendRegistrationConfirmation({
-        to: v.parent.email,
-        replyTo: period.contact_email,
-        organizationName,
-        seasonName: period.season_name,
-        players: registrations.map(({ playerName, leagueName, feeCents, paymentInstructions, waitlisted }) => ({
-          playerName,
-          leagueName,
-          feeCents,
-          paymentInstructions,
-          waitlisted,
-        })),
-      });
-    } catch (err) {
-      reportError('registration.email', err, { details: { ...ctx, submissionId: result.submissionId } });
-    }
+  try {
+    const orgRead = await db.from('organizations').select('name').eq('id', period.organization_id).maybeSingle();
+    const organizationName = (orgRead.data as { name: string } | null)?.name ?? 'your league';
+    await sendRegistrationConfirmation({
+      to: v.parent.email,
+      replyTo: period.contact_email,
+      organizationName,
+      seasonName: period.season_name,
+      players: registrations.map(({ playerName, leagueName, feeCents, paymentInstructions, waitlisted }) => ({
+        playerName,
+        leagueName,
+        feeCents,
+        paymentInstructions,
+        waitlisted,
+      })),
+    });
+  } catch (err) {
+    reportError('registration.email', err, { details: { ...ctx, submissionId: result.submissionId } });
   }
 
   return serviceOk({
     submissionId: result.submissionId,
-    duplicate: result.duplicate,
+    duplicate: false,
     registrations: registrations.map(({ id, leagueName, playerName, feeCents, waitlisted }) => ({
       id,
       leagueName,

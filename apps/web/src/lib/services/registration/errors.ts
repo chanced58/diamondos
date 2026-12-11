@@ -26,6 +26,9 @@ const FIXED: Record<string, [Parameters<typeof serviceError>[0], string]> = {
   registration_match_guest: ['invalid', CHOOSE_SUGGESTED],
   registration_league_not_in_organization: ['invalid', "A registration period can only offer this organization's leagues."],
   registration_age_change_not_allowed: ['forbidden', "Only league admins change a league's registration ages."],
+  registration_not_found: ['not_found', 'Registration not found.'],
+  player_not_found: ['conflict', 'This registration changed. Reload and try again.'],
+  registration_league_not_in_period: ['not_found', 'This league is not part of that registration period.'],
 };
 
 /**

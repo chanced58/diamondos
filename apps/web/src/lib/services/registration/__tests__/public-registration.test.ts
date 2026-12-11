@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { loadOpenRegistrationBanner } from '../open-banner';
-import { loadPublicRegistrationForm, submitRegistration } from '../public-registration';
+import { loadPublicRegistrationForm, submitRegistration, WAIVER_CHANGED } from '../public-registration';
 import { awardFakeDb, type Row } from '../../league-admin/__tests__/award-fake-db';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
@@ -237,6 +237,37 @@ describe('submitRegistration', () => {
     expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
   });
 
+  it('answers a concurrent duplicate of the same key from the stored rows, not this payload, with no email', async () => {
+    const t = tables();
+    t.registrations = [{ id: 'reg1', submission_id: 's1', period_league_id: PL1, first_name: 'Sam', last_name: 'Lee', waitlisted: false, status: 'pending' }];
+    const { db } = awardFakeDb(t, {
+      rpc: () => ({ data: { submissionId: 's1', duplicate: true, registrations: [{ id: 'reg1', periodLeagueId: PL1, waitlisted: false }] }, error: null }),
+    });
+    const other = submission([player({ firstName: 'Kim', dateOfBirth: '2015-01-01', periodLeagueId: PL2 })]);
+    const result = await submitRegistration(db, other, { ipHash: null });
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        submissionId: 's1',
+        duplicate: true,
+        registrations: [{ id: 'reg1', leagueName: 'Minors', playerName: 'Sam Lee', feeCents: 8500, waitlisted: false }],
+      },
+    });
+    expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('takes the hash of the waiver shown when it matches and refuses one for an edited waiver', async () => {
+    const shown = createHash('sha256').update(WAIVER).digest('hex');
+    const same = awardFakeDb(tables(), { rpc: okRpc() });
+    expect(await submitRegistration(same.db, { ...submission(), waiverSha256: shown }, { ipHash: null })).toMatchObject({ ok: true });
+    expect((same.rpcCalls[0][1] as { p_contact: Record<string, string> }).p_contact.waiverSha256).toBe(shown);
+
+    const edited = awardFakeDb(tables({ waiver_text: 'A new waiver.' }), { rpc: okRpc() });
+    const result = await submitRegistration(edited.db, { ...submission(), waiverSha256: shown }, { ipHash: null });
+    expect(result).toEqual({ ok: false, code: 'conflict', error: WAIVER_CHANGED });
+    expect(edited.rpcCalls).toHaveLength(0);
+  });
+
   it('answers a stored retry even after the period was archived', async () => {
     const t = tables({ status: 'archived' });
     t.registration_submissions = [{ id: 's1', period_id: PERIOD, idempotency_key: KEY }];
@@ -291,5 +322,13 @@ describe('loadOpenRegistrationBanner', () => {
     } as never;
     await expect(loadOpenRegistrationBanner(failing, ORG)).resolves.toBeNull();
     expect(reportError).toHaveBeenCalled();
+  });
+
+  it('returns null when the read throws', async () => {
+    const throwing = {
+      from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => { throw new TypeError('fetch failed'); } }) }) }) }),
+    } as never;
+    await expect(loadOpenRegistrationBanner(throwing, ORG)).resolves.toBeNull();
+    expect(reportError).toHaveBeenCalledWith('registration.public', expect.any(TypeError), expect.anything());
   });
 });

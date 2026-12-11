@@ -4,6 +4,7 @@ import {
   REGISTRATION_MAX_QUESTIONS,
   REGISTRATION_QUESTION_KINDS,
 } from '../utils/registration';
+import { isValidTimeZone } from '../utils/date';
 
 /**
  * Rec-league registration: the public form submission, an admin's period and
@@ -51,6 +52,8 @@ export const registrationSubmissionSchema = z.object({
   emergency: z.object({ name: z.string().trim().min(1).max(120), phone }),
   players: z.array(registrationPlayerSchema).min(1).max(REGISTRATION_MAX_PLAYERS),
   waiverAccepted: z.literal(true),
+  /** Hex SHA-256 of the waiver text the form showed; optional for older pages. */
+  waiverSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   /** Honeypot: real visitors leave it empty. */
   website: z.string().optional(),
 });
@@ -63,7 +66,7 @@ export const registrationPeriodInputSchema = z
     seasonName: z.string().trim().min(1).max(60),
     opensAt: isoDateTime,
     closesAt: isoDateTime,
-    timeZone: z.string().trim().min(1).max(100),
+    timeZone: z.string().trim().min(1).max(100).refine(isValidTimeZone, 'Choose a time zone from the list.'),
     ageAsOf: isoDate,
     introText: z.string().trim().max(2000).nullable(),
     waiverText: z.string().trim().min(1).max(10000),
@@ -116,6 +119,8 @@ export const leagueRegistrationSettingsSchema = z
     feeCents: z.number().int().min(0).max(100000).nullable(),
     paymentInstructions: z.string().trim().max(1000).nullable(),
     capacity: z.number().int().min(1).max(2000).nullable(),
+    /** The period league row's `updated_at` the form opened with. */
+    expectedUpdatedAt: z.string().min(1),
   })
   .refine((v) => v.ageMin === null || v.ageMax === null || v.ageMin <= v.ageMax, {
     message: 'Minimum age can’t be above maximum age.',
