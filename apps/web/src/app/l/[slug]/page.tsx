@@ -20,6 +20,8 @@ import { PromotionRefresh } from './_components/PromotionRefresh';
 import { withPromotionBlocks } from '@baseball/shared';
 import type { SeasonOption } from '@/lib/league-home/season-view';
 import { SignedInOnlyNotice } from './_components/SignedInOnlyNotice';
+import { RegisterBanner } from '@/components/registration/RegisterBanner';
+import { findLeagueForRegistration, loadRegisterBanner } from '@/components/registration/register-page';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +71,13 @@ export default async function LeagueHomePage({
   if ('blocked' in data) {
     return <SignedInOnlyNotice leagueName={data.league.name} loginHref={`/login?redirectTo=/l/${params.slug}`} />;
   }
+
+  // The register link goes to the organization's form when it is a real one, else the league's own.
+  const registerLeague = await findLeagueForRegistration(params.slug).catch(() => null);
+  const registerBanner = await loadRegisterBanner(
+    registerLeague?.organizationId,
+    data.organization ? `/o/${data.organization.slug}/register` : `/l/${params.slug}/register`,
+  );
 
   const enabled = new Set(data.theme.sections.filter((s) => s.enabled).map((s) => s.id));
   // Custom boards live under the Special tab — but only when the league enabled
@@ -190,6 +199,7 @@ export default async function LeagueHomePage({
 
   return (
     <main className={`league-scheme-${data.theme.colorScheme} mx-auto max-w-5xl space-y-8 p-4 md:p-8`}>
+      {registerBanner ? <RegisterBanner href={registerBanner.href} seasonName={registerBanner.seasonName} /> : null}
       {(() => {
         const sections = data.theme.sections.filter((s) => s.enabled);
         const note = data.notStarted ? (
