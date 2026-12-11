@@ -15,6 +15,9 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.teams (id, name, created_by) VALUES
   ('62000000-0000-4000-8000-000000000001', 'Channel Huskies', '61000000-0000-4000-8000-000000000003'),
   ('62000000-0000-4000-8000-000000000002', 'Channel Bobcats', '61000000-0000-4000-8000-000000000008');
+-- Team A adds a fourth coach below, past the Free staff limit (20261223000002).
+INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled)
+VALUES ('team', '62000000-0000-4000-8000-000000000001', 'unlimited_staff', true);
 INSERT INTO public.team_members (team_id, user_id, role) VALUES
   ('62000000-0000-4000-8000-000000000001', '61000000-0000-4000-8000-000000000003', 'head_coach'),
   ('62000000-0000-4000-8000-000000000001', '61000000-0000-4000-8000-000000000004', 'assistant_coach'),

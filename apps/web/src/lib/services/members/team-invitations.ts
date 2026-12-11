@@ -13,7 +13,7 @@ import { addToTeamChannels } from '@/lib/team-channels';
 import { resolveAppOrigin } from '@/lib/auth/app-url';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeMemberManager, refuseLeadershipChange } from './authorize';
-import { refuseStaffOverLimit } from './staff-limit';
+import { isStaffLimitError, refuseStaffOverLimit, staffLimitRefusal } from './staff-limit';
 import { requireTeamFeature } from '../plan-gate';
 
 /**
@@ -83,6 +83,9 @@ async function sendInvitation(
   const { error: saveError } = await db
     .from('team_invitations')
     .upsert({ ...row, status: 'pending', invited_at: new Date().toISOString() }, { onConflict: 'team_id,email' });
+  // The database refuses a staff seat past the Free limit (it took the last
+  // one since `refuseStaffOverLimit` counted): nothing was saved or sent.
+  if (saveError && isStaffLimitError(saveError)) return staffLimitRefusal();
   if (saveError) return failed('sendInvitation', row.team_id, actorUserId, saveError);
 
   const playerIds = row.player_ids ?? [];
@@ -185,6 +188,7 @@ async function addExistingAccount(
   const membership: Record<string, unknown> = { team_id: teamId, user_id: accountId, role, is_active: true };
   if (jerseyNumber !== null) membership.jersey_number = jerseyNumber;
   const { error } = await db.from('team_members').upsert(membership, { onConflict: 'team_id,user_id' });
+  if (error && isStaffLimitError(error)) return staffLimitRefusal();
   if (error) return failed('addExistingAccount', teamId, actorUserId, error);
 
   await addToTeamChannels(db, teamId, accountId, role);
@@ -206,6 +210,7 @@ async function recordPlaceholder(db: SupabaseClient, actorUserId: string, row: O
     email: `noemail_${randomUUID()}${PLACEHOLDER_DOMAIN}`,
     status: 'pending',
   });
+  if (error && isStaffLimitError(error)) return staffLimitRefusal();
   if (error) return failed('recordPlaceholder', row.team_id, actorUserId, error);
   return serviceOk({ outcome: 'added' });
 }
@@ -319,7 +324,8 @@ export async function inviteParent(db: SupabaseClient, actorUserId: string, rawI
  * Invites a rostered player to the app at the email given (else the one on
  * their roster entry). An existing account is connected at once; a new
  * address gets an invitation that records the player, so accepting it claims
- * exactly them (whatever their roster email).
+ * exactly them (whatever their roster email). Either way, any invitation still
+ * waiting for them at another address is cancelled (`retirePlayerInvitations`).
  */
 export async function invitePlayer(db: SupabaseClient, actorUserId: string, rawInput: unknown): Promise<ServiceResult<InviteResult>> {
   const parsed = invitePlayerInputSchema.safeParse(rawInput);
@@ -362,6 +368,11 @@ export async function invitePlayerToApp(
   const account = await findAccount(db, email);
   if (!account.ok) return failed('invitePlayer', teamId, actorUserId, account.error);
 
+  // This invitation (or connection) replaces any other still waiting for the
+  // player, so a superseded address can never claim them.
+  const retired = await retirePlayerInvitations(db, teamId, playerId, email);
+  if (retired.error) return failed('invitePlayer', teamId, actorUserId, retired.error);
+
   if (account.data) {
     const added = await addExistingAccount(db, actorUserId, teamId, account.data.id, 'player', null);
     if (!added.ok) return added;
@@ -386,6 +397,45 @@ export async function invitePlayerToApp(
     invited_by: actorUserId,
   });
   return sent.ok ? serviceOk({ outcome: 'invited' }) : sent;
+}
+
+/**
+ * Cancels every pending player invitation on the team that records `playerId`
+ * and was sent to another address than `keepEmail` (all of them when it is
+ * null): the player's email changed, or they were invited somewhere else, and
+ * acceptance claims the player an invitation records (lib/auth/process-invite.ts),
+ * so a superseded one left pending would hand the player to its old recipient.
+ * A team's pending player invitations are at most one per rostered player,
+ * so they are read whole and matched here. Invitation emails are stored
+ * lowercased.
+ */
+export async function retirePlayerInvitations(
+  db: SupabaseClient,
+  teamId: string,
+  playerId: string,
+  keepEmail: string | null,
+): Promise<{ error: unknown }> {
+  const { data, error } = await db
+    .from('team_invitations')
+    .select('id, email, player_ids')
+    .eq('team_id', teamId)
+    .eq('role', 'player')
+    .eq('status', 'pending');
+  if (error) return { error };
+
+  const keep = keepEmail?.trim().toLowerCase() ?? null;
+  const superseded = ((data ?? []) as Array<{ id: string; email: string; player_ids: string[] | null }>)
+    .filter((invitation) => (invitation.player_ids ?? []).includes(playerId) && invitation.email !== keep)
+    .map((invitation) => invitation.id);
+  if (superseded.length === 0) return { error: null };
+
+  const { error: cancelError } = await db
+    .from('team_invitations')
+    .update({ status: 'cancelled' })
+    .eq('team_id', teamId)
+    .eq('status', 'pending')
+    .in('id', superseded);
+  return { error: cancelError ?? null };
 }
 
 /** Sends a pending invitation's email again, as recorded (its email, role and children). */

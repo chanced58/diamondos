@@ -150,6 +150,18 @@ describe('updateMemberRole and removeMember', () => {
     expect(staff.calls.some((c) => c.table === 'team_invitations')).toBe(false);
   });
 
+  it('should answer the database’s refusal as the limit when a racing add took the last seat', async () => {
+    const { db } = team('head_coach', {
+      'team_members.select': { data: { id: MEMBER, role: 'parent', user_id: 'u2' } },
+      'team_members.update': { error: { code: 'P0001', message: 'Free teams can have up to 3 coaching staff.', hint: 'staff_limit_reached' } },
+    });
+    expect(await updateMemberRole(db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'scorekeeper' })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: STAFF_LIMIT_MESSAGE,
+    });
+  });
+
   it('should say not found for a member of another team', async () => {
     const { db } = team('head_coach', { 'team_members.select': { data: null } });
     expect(await removeMember(db, ACTOR, { teamId: TEAM, memberId: MEMBER })).toMatchObject({ code: 'not_found' });

@@ -14,9 +14,29 @@ import { serviceError, type ServiceResult } from '../result';
  * invitation at a placeholder address: it shows on the roster as staff, so it
  * holds a seat like any other pending invitation, and recording one is
  * checked too.
+ *
+ * The database holds the same rule (`20261223000002_staff_seat_limit.sql`):
+ * triggers on `team_members` and `team_invitations` recount under a per-team
+ * lock and refuse a write that would take a seat past the limit with HINT
+ * `staff_limit_reached`, so two adds racing for the last seat can't both
+ * land. `refuseStaffOverLimit` is the fast path that answers before any work;
+ * every seat-taking write also maps the HINT (`isStaffLimitError`).
  */
 
 export const STAFF_LIMIT_MESSAGE = `Free teams can have up to ${FREE_STAFF_LIMIT} coaching staff. Upgrade the team's plan to add more.`;
+
+/** HINT of the database's refusal (`private.refuse_staff_seat_over_limit`). */
+export const STAFF_LIMIT_HINT = 'staff_limit_reached';
+
+/** Whether a write's error is the database refusing a seat past the limit. */
+export function isStaffLimitError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { hint?: unknown }).hint === STAFF_LIMIT_HINT;
+}
+
+/** The `conflict` a seat refused at the limit answers with. */
+export function staffLimitRefusal(): ServiceResult<never> {
+  return serviceError('conflict', STAFF_LIMIT_MESSAGE);
+}
 
 const NON_STAFF_ROLES: readonly string[] = [UserRole.PLAYER, UserRole.PARENT];
 
@@ -83,5 +103,5 @@ export async function refuseStaffOverLimit(
   }
   const staffCount = staffUserIds.length + pendingEmails.filter((e) => !memberEmails.has(e)).length;
 
-  return staffCount < FREE_STAFF_LIMIT ? null : serviceError('conflict', STAFF_LIMIT_MESSAGE);
+  return staffCount < FREE_STAFF_LIMIT ? null : staffLimitRefusal();
 }

@@ -101,6 +101,15 @@ Deno.serve(async (req: Request) => {
       is_active: true,
     }, { onConflict: 'team_id,user_id' });
 
+    // The database refuses a coaching staff seat past the Free limit
+    // (20261223000002_staff_seat_limit.sql): a conflict, not a failure.
+    if (memberError?.hint === 'staff_limit_reached') {
+      return new Response(JSON.stringify({ error: memberError.message, code: 'staff_limit_reached' }), {
+        status: 409,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     if (memberError) {
       return new Response(JSON.stringify({ error: memberError.message }), {
         status: 500,

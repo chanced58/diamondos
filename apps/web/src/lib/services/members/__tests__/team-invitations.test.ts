@@ -1,5 +1,5 @@
 import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier } from '@baseball/shared';
-import { cancelInvitation, inviteParent, invitePlayer, inviteStaff, resendInvitation } from '../team-invitations';
+import { cancelInvitation, inviteParent, invitePlayer, inviteStaff, resendInvitation, retirePlayerInvitations } from '../team-invitations';
 import { STAFF_LIMIT_MESSAGE } from '../staff-limit';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
@@ -187,6 +187,31 @@ describe('the Free staff limit', () => {
     expect(await inviteStaff(db, ACTOR, { teamId: TEAM, email: 'new@example.com', role: 'staff' })).toMatchObject({ ok: true });
   });
 
+  it('should answer the database’s refusal as the limit when another add took the last seat after the count', async () => {
+    // The count passed (one seat left); the database's recount under the team lock refused the write.
+    const refused = { error: { code: 'P0001', message: 'Free teams can have up to 3 coaching staff.', hint: 'staff_limit_reached' } };
+    const roomForOne: Results = { ...atLimit(), 'team_invitations.select': (call) => (call.filters.status === 'pending' ? { data: [] } : { data: null }) };
+    const conflict = { ok: false, code: 'conflict', error: STAFF_LIMIT_MESSAGE };
+
+    const invited = setup({ ...roomForOne, 'team_invitations.upsert': refused });
+    expect(await inviteStaff(invited.db, ACTOR, { teamId: TEAM, email: 'new@example.com', role: 'assistant_coach' })).toEqual(conflict);
+    expect(invited.inviteUserByEmail).not.toHaveBeenCalled();
+
+    const recorded = setup({ ...roomForOne, 'team_invitations.insert': refused });
+    expect(await inviteStaff(recorded.db, ACTOR, { teamId: TEAM, role: 'scorekeeper', firstName: 'Al' })).toEqual(conflict);
+
+    const existing = setup({ ...roomForOne, 'team_members.upsert': refused }, { existing: true });
+    expect(await inviteStaff(existing.db, ACTOR, { teamId: TEAM, email: 'pat@example.com', role: 'staff' })).toEqual(conflict);
+    expect(mockAddToTeamChannels).not.toHaveBeenCalled();
+    expect(writes(existing.calls, 'team_invitations')).toHaveLength(0);
+  });
+
+  it('should still report other save errors as failures', async () => {
+    const { db, inviteUserByEmail } = setup({ 'team_invitations.upsert': { error: { code: '23505', message: 'duplicate' } } });
+    expect(await inviteStaff(db, ACTOR, { teamId: TEAM, email: 'new@example.com', role: 'staff' })).toMatchObject({ code: 'failed' });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
   it('should leave parent invitations out of the limit', async () => {
     const { db } = setup({ ...atLimit(), 'players.select': { data: [{ id: CHILD }] } });
     expect(await inviteParent(db, ACTOR, { teamId: TEAM, email: 'pat@example.com', playerIds: [CHILD] })).toMatchObject({ ok: true });
@@ -248,10 +273,89 @@ describe('invitePlayer', () => {
     expect(writes(calls, 'players')[0]).toMatchObject({ payload: { user_id: ACCOUNT }, filters: { id: PLAYER, team_id: TEAM, 'user_id is': null } });
   });
 
+  // The team's pending player invitations, as `retirePlayerInvitations` reads them (no email filter).
+  const pendingPlayerInvites = (rows: unknown[]) => (call: FakeCall) => ('email' in call.filters ? {} : { data: rows });
+
+  it('should cancel the player’s pending invitations to other addresses before sending the new one', async () => {
+    const { db, calls, inviteUserByEmail } = setup({
+      'players.select': player(),
+      'team_invitations.select': pendingPlayerInvites([
+        { id: 'old', email: 'typo@example.com', player_ids: [PLAYER] },
+        { id: 'same', email: 'sam@example.com', player_ids: [PLAYER] },
+        { id: 'sibling', email: 'kid@example.com', player_ids: [CHILD] },
+      ]),
+    });
+    expect(await invitePlayer(db, ACTOR, { teamId: TEAM, playerId: PLAYER })).toEqual({ ok: true, data: { outcome: 'invited' } });
+
+    const [cancel, save] = writes(calls, 'team_invitations');
+    expect(cancel).toMatchObject({ op: 'update', payload: { status: 'cancelled' }, filters: { team_id: TEAM, status: 'pending', id: ['old'] } });
+    expect(save).toMatchObject({ op: 'upsert', payload: { email: 'sam@example.com', player_ids: [PLAYER] } });
+    expect(inviteUserByEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('should cancel the old invitations when it connects an existing account too', async () => {
+    const { db, calls } = setup(
+      {
+        'players.select': player(),
+        'team_members.select': { data: null },
+        'team_invitations.select': pendingPlayerInvites([{ id: 'old', email: 'typo@example.com', player_ids: [PLAYER] }]),
+      },
+      { existing: true },
+    );
+    expect(await invitePlayer(db, ACTOR, { teamId: TEAM, playerId: PLAYER })).toEqual({ ok: true, data: { outcome: 'added' } });
+    expect(writes(calls, 'team_invitations')[0]).toMatchObject({ payload: { status: 'cancelled' }, filters: { id: ['old'] } });
+  });
+
+  it('should send nothing when the old invitations cannot be read', async () => {
+    const { db, inviteUserByEmail } = setup({
+      'players.select': player(),
+      'team_invitations.select': (call) => ('email' in call.filters ? {} : { error: { message: 'boom' } }),
+    });
+    expect(await invitePlayer(db, ACTOR, { teamId: TEAM, playerId: PLAYER })).toMatchObject({ ok: false, code: 'failed' });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
   it('should refuse a player who has an account or no email', async () => {
     expect(await invitePlayer(setup({ 'players.select': player({ user_id: 'u9' }) }).db, ACTOR, { teamId: TEAM, playerId: PLAYER })).toMatchObject({ code: 'conflict' });
     expect(await invitePlayer(setup({ 'players.select': player({ email: null }) }).db, ACTOR, { teamId: TEAM, playerId: PLAYER })).toMatchObject({ code: 'invalid' });
     expect(await invitePlayer(setup({ 'players.select': { data: null } }).db, ACTOR, { teamId: TEAM, playerId: PLAYER })).toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('retirePlayerInvitations', () => {
+  it('should read only the team’s pending player invitations and cancel those recording the player elsewhere', async () => {
+    const { db, calls } = fakeDb({
+      'team_invitations.select': {
+        data: [
+          { id: 'a', email: 'old@example.com', player_ids: [PLAYER] },
+          { id: 'b', email: 'new@example.com', player_ids: [PLAYER] },
+          { id: 'c', email: 'other@example.com', player_ids: null },
+        ],
+      },
+    });
+    expect(await retirePlayerInvitations(db, TEAM, PLAYER, ' New@Example.com ')).toEqual({ error: null });
+    expect(calls[0].filters).toEqual({ team_id: TEAM, role: 'player', status: 'pending' });
+    expect(writes(calls, 'team_invitations')).toEqual([
+      expect.objectContaining({ payload: { status: 'cancelled' }, filters: { team_id: TEAM, status: 'pending', id: ['a'] } }),
+    ]);
+  });
+
+  it('should cancel all of the player’s pending invitations when no address is kept, and write nothing when none wait', async () => {
+    const all = fakeDb({ 'team_invitations.select': { data: [{ id: 'a', email: 'old@example.com', player_ids: [PLAYER, CHILD] }] } });
+    await retirePlayerInvitations(all.db, TEAM, PLAYER, null);
+    expect(writes(all.calls, 'team_invitations')[0].filters).toMatchObject({ id: ['a'] });
+
+    const none = fakeDb({ 'team_invitations.select': { data: [] } });
+    expect(await retirePlayerInvitations(none.db, TEAM, PLAYER, null)).toEqual({ error: null });
+    expect(writes(none.calls, 'team_invitations')).toHaveLength(0);
+  });
+
+  it('should report a failed cancel', async () => {
+    const { db } = fakeDb({
+      'team_invitations.select': { data: [{ id: 'a', email: 'old@example.com', player_ids: [PLAYER] }] },
+      'team_invitations.update': { error: { message: 'boom' } },
+    });
+    expect(await retirePlayerInvitations(db, TEAM, PLAYER, null)).toEqual({ error: { message: 'boom' } });
   });
 });
 

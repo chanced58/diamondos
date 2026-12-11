@@ -11,7 +11,7 @@ import {
 import { cancelTeamInvitationsForUser } from '@/lib/membership-self-heal';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeMemberManager, refuseLeadershipChange } from './authorize';
-import { isStaffRole, refuseStaffOverLimit } from './staff-limit';
+import { isStaffLimitError, isStaffRole, refuseStaffOverLimit, staffLimitRefusal } from './staff-limit';
 import { requireTeamFeature } from '../plan-gate';
 
 /**
@@ -200,7 +200,10 @@ export async function updateMemberRole(
     if (overLimit) return overLimit;
   }
 
+  // The database recounts under the team's seat lock, so a promotion racing
+  // another add for the last seat is refused here.
   const { error } = await db.from('team_members').update({ role }).eq('id', memberId).eq('team_id', teamId);
+  if (error && isStaffLimitError(error)) return staffLimitRefusal();
   if (error) return failed('updateMemberRole', teamId, actorUserId, error);
   return serviceOk({ ok: true });
 }

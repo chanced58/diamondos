@@ -41,7 +41,9 @@ export function resolveInviteParams(user: User | null, params: InviteParams): In
  * alone: the role comes from the invitation, a player invitation claims the
  * player it records (older ones: the player whose roster email is the
  * user's), and a parent links only to the children the invitation records
- * (`player_ids`), among the team's active players.
+ * (`player_ids`), among the team's active players. A player invitation whose
+ * player another account holds, or that a later invitation for the same
+ * player replaced, grants nothing and is cancelled (`recordedPlayerStanding`).
  *
  * Non-fatal — errors are logged and swallowed so auth still completes.
  * Self-healing logic in the app layout retries any missing links.
@@ -76,7 +78,7 @@ export async function acceptInvitation(
 
   const { data: invite, error: inviteError } = await db
     .from('team_invitations')
-    .select('id, role, first_name, last_name, player_ids')
+    .select('id, role, first_name, last_name, player_ids, invited_at')
     .eq('team_id', teamId)
     .eq('email', emailLower)
     .eq('status', 'pending')
@@ -87,6 +89,18 @@ export async function acceptInvitation(
   }
   if (!invite) return;
   const role = invite.role as string;
+  // A player invitation records the player the coach invited (connecting
+  // them to any address). Older ones match the roster email instead.
+  const recordedPlayer = role === 'player' ? ((invite.player_ids as string[] | null)?.[0] ?? null) : null;
+
+  if (recordedPlayer) {
+    const standing = await recordedPlayerStanding(db, user.id, teamId, invite as PendingInvite, recordedPlayer);
+    if (standing === 'unknown') return;
+    if (standing === 'superseded') {
+      await retireInvitation(db, user.id, teamId, invite.id as string);
+      return;
+    }
+  }
 
   const { error: memberError } = await db
     .from('team_members')
@@ -113,9 +127,6 @@ export async function acceptInvitation(
 
   let linked = true;
   if (role === 'player') {
-    // A player invitation records the player the coach invited (connecting
-    // them to any address). Older ones match the roster email instead.
-    const recordedPlayer = (invite.player_ids as string[] | null)?.[0] ?? null;
     linked = recordedPlayer
       ? await claimRecordedPlayer(db, user.id, teamId, recordedPlayer)
       : await claimPlayer(db, user.id, teamId, emailLower, playerId);
@@ -139,6 +150,74 @@ export async function acceptInvitation(
   if (acceptError) {
     console.error(`[process-invite] invitation accept failed team=${teamId} user=${user.id}:`, acceptError.message);
   }
+}
+
+type PendingInvite = { id: string; invited_at: string | null };
+
+/**
+ * Whether a player invitation may still claim the player it records:
+ * `superseded` when another account already holds them, or when a later
+ * pending player invitation on the team records them at another address (the
+ * coach corrected the email or invited them elsewhere; current writes cancel
+ * the earlier one, see `retirePlayerInvitations`, so this guards invitations
+ * from before that). `unknown` when a read failed, so the next sign-in retries.
+ *
+ * The roster email is deliberately not compared with the invitation's: a
+ * coach may invite a player at an address other than their roster email (the
+ * team admin Users page's Connect account, the mobile Invite to the app), and
+ * an edit that changes the roster email cancels the old invitations itself.
+ */
+async function recordedPlayerStanding(
+  db: SupabaseClient,
+  userId: string,
+  teamId: string,
+  invite: PendingInvite,
+  playerId: string,
+): Promise<'ok' | 'superseded' | 'unknown'> {
+  const { data: player, error: playerError } = await db
+    .from('players')
+    .select('id, user_id')
+    .eq('id', playerId)
+    .eq('team_id', teamId)
+    .maybeSingle();
+  if (playerError) {
+    console.error(`[process-invite] recorded player lookup failed team=${teamId} user=${userId}:`, playerError.message);
+    return 'unknown';
+  }
+  const holder = (player as { user_id: string | null } | null)?.user_id ?? null;
+  if (holder && holder !== userId) return 'superseded';
+
+  const { data: others, error: othersError } = await db
+    .from('team_invitations')
+    .select('id, player_ids, invited_at')
+    .eq('team_id', teamId)
+    .eq('role', 'player')
+    .eq('status', 'pending')
+    .neq('id', invite.id);
+  if (othersError) {
+    console.error(`[process-invite] player invitations lookup failed team=${teamId} user=${userId}:`, othersError.message);
+    return 'unknown';
+  }
+  const sentAt = invite.invited_at ? Date.parse(invite.invited_at) : Number.NEGATIVE_INFINITY;
+  const newer = ((others ?? []) as Array<{ player_ids: string[] | null; invited_at: string | null }>).some(
+    (other) => (other.player_ids ?? []).includes(playerId) && other.invited_at !== null && Date.parse(other.invited_at) > sentAt,
+  );
+  return newer ? 'superseded' : 'ok';
+}
+
+/**
+ * Cancels a superseded invitation, so neither this sign-in nor membership
+ * self-heal (which rebuilds a membership from any pending invitation) adds
+ * its recipient to the team.
+ */
+async function retireInvitation(db: SupabaseClient, userId: string, teamId: string, invitationId: string): Promise<void> {
+  console.warn(`[process-invite] superseded player invitation cancelled team=${teamId} user=${userId} invitation=${invitationId}`);
+  const { error } = await db
+    .from('team_invitations')
+    .update({ status: 'cancelled' })
+    .eq('id', invitationId)
+    .eq('status', 'pending');
+  if (error) console.error(`[process-invite] superseded invitation cancel failed team=${teamId} user=${userId}:`, error.message);
 }
 
 /**

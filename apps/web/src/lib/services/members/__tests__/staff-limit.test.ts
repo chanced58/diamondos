@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { DEFAULT_TIER_FEATURES, FREE_STAFF_LIMIT, SubscriptionTier } from '@baseball/shared';
-import { STAFF_LIMIT_MESSAGE, isStaffRole, refuseStaffOverLimit } from '../staff-limit';
+import { STAFF_LIMIT_HINT, STAFF_LIMIT_MESSAGE, isStaffLimitError, isStaffRole, refuseStaffOverLimit } from '../staff-limit';
 import { fakeDb, type FakeCall } from '../../__tests__/fake-db';
 
 const mockLoadTeamFeatures = jest.fn();
@@ -87,5 +89,26 @@ describe('refuseStaffOverLimit', () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { db } = fakeDb({ 'team_members.select': { error: { message: 'boom' } }, 'team_invitations.select': { data: [] } });
     expect(await refuseStaffOverLimit(db, TEAM)).toMatchObject({ ok: false, code: 'failed' });
+  });
+});
+
+describe('the database refusal', () => {
+  const migration = readFileSync(
+    resolve(__dirname, '../../../../../../..', 'supabase/migrations/20261223000002_staff_seat_limit.sql'),
+    'utf8',
+  );
+
+  it('should recognise the database refusing a seat past the limit by its HINT only', () => {
+    expect(isStaffLimitError({ code: 'P0001', message: 'x', hint: STAFF_LIMIT_HINT })).toBe(true);
+    expect(isStaffLimitError({ code: 'P0001', message: 'x', hint: 'team_branding_change_not_allowed' })).toBe(false);
+    expect(isStaffLimitError({ code: '23505', message: 'duplicate' })).toBe(false);
+    expect(isStaffLimitError(null)).toBe(false);
+    expect(isStaffLimitError('staff_limit_reached')).toBe(false);
+  });
+
+  it('should hold the same limit, HINT and message as the database triggers', () => {
+    expect(migration).toContain(`v_limit constant integer := ${FREE_STAFF_LIMIT};`);
+    expect(migration).toContain(`hint = '${STAFF_LIMIT_HINT}'`);
+    expect(migration).toContain(`'${STAFF_LIMIT_MESSAGE.replace(/'/g, "''")}'`);
   });
 });
