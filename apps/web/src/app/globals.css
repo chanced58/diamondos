@@ -431,8 +431,17 @@
     transition: background var(--mo) var(--ease), color var(--mo) var(--ease);
     position: relative;
   }
-  .sb-item:hover { background: rgba(255,255,255,.06); color: #fff; }
-  .sb-item.active {
+  /* Workspace selector menu rows: the .sb-item look, kept out of the
+     collapsed rail's rules, which would hide their labels. */
+  .sb-menu-item {
+    display: flex; align-items: center; gap: 12px;
+    border-radius: 10px;
+    font-size: 13px; color: rgba(255,255,255,.72);
+    cursor: pointer;
+    transition: background var(--mo) var(--ease), color var(--mo) var(--ease);
+  }
+  .sb-item:hover, .sb-menu-item:hover { background: rgba(255,255,255,.06); color: #fff; }
+  .sb-item.active, .sb-menu-item.active {
     background: var(--app-sidebar-active);
     color: #fff; font-weight: 600;
   }

@@ -369,6 +369,18 @@ describe('WorkspaceSelector behavior', () => {
     expect(button.getAttribute('title')).toBe('Could not switch to that workspace.');
   });
 
+  it('should keep the menu rows out of the collapsed rail rule that hides .sb-item labels', () => {
+    renderSelector({ collapsed: true });
+    fireEvent.click(screen.getByRole('button'));
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item.classList.contains('sb-item')).toBe(false);
+      expect(item.classList.contains('sb-menu-item')).toBe(true);
+    }
+    expect(screen.getByRole('menuitemradio', { name: /Tigers/ }).textContent).toContain('Tigers');
+  });
+
   it('should show only the logo button when collapsed', () => {
     const { container } = renderSelector({ collapsed: true });
     const button = screen.getByRole('button');

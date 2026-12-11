@@ -372,7 +372,7 @@ export function WorkspaceSelector({
                         tabIndex={-1}
                         onClick={() => choose(choice)}
                         onKeyDown={(event) => onItemKeyDown(event, index, choice)}
-                        className={`sb-item w-full border-0 bg-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500${checked ? ' active' : ''}`}
+                        className={`sb-menu-item w-full border-0 bg-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500${checked ? ' active' : ''}`}
                         style={{ padding: '8px 10px' }}
                       >
                         <span className="min-w-0 truncate">{choice.name}</span>
