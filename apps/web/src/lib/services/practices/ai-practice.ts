@@ -11,7 +11,7 @@ import { logAiGeneration } from '@/lib/ai/log-generation';
 import { AI_MODELS } from '@/lib/ai/client';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
-import { failed, requirePracticePlanning } from './practice-lookup';
+import { failed, requireAiPractice } from './practice-lookup';
 import { loadTeamDrills } from './team-drills';
 
 /**
@@ -34,7 +34,7 @@ export async function previewAiPractice(
 
   const viewer = await resolveGameViewer(db, actorUserId, input.teamId);
   if (!viewer?.isCoach) return serviceError('forbidden', 'Only coaches can generate AI practices.');
-  const gate = await requirePracticePlanning(db, input.teamId);
+  const gate = await requireAiPractice(db, input.teamId);
   if (gate) return gate;
 
   const start = Date.now();
@@ -96,7 +96,7 @@ export async function createPracticeFromAiPlan(
 
   const viewer = await resolveGameViewer(db, actorUserId, input.teamId);
   if (!viewer?.isCoach) return serviceError('forbidden', 'Only coaches can create practices.');
-  const gate = await requirePracticePlanning(db, input.teamId);
+  const gate = await requireAiPractice(db, input.teamId);
   if (gate) return gate;
 
   try {

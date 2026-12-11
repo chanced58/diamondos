@@ -6,7 +6,9 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { getLatestScoutingCard } from '@baseball/database';
+import { Feature } from '@baseball/shared';
 import { PLAYED_GAME_STATUSES } from '@/lib/services/opponent-teams/opponent-teams';
 import { ScoutingCardClient } from './ScoutingCardClient';
 
@@ -28,8 +30,10 @@ export default async function ScoutingCardPage({
   const activeTeam = await getActiveTeam(auth, user.id);
   if (!activeTeam) redirect('/dashboard');
 
-  const { isCoach } = await getUserAccess(activeTeam.id, user.id);
+  const [{ isCoach }, teamFeatures] = await Promise.all([getUserAccess(activeTeam.id, user.id), getTeamFeatures(activeTeam.id)]);
   if (!isCoach) redirect('/games/opponents');
+  // AI scouting cards come with opponent tracking; without it, back to the roster.
+  if (!teamFeatures.has(Feature.OPPONENT_TRACKING)) redirect(`/games/opponents/${opponentTeamId}`);
 
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

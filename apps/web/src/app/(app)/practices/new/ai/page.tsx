@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
+import { Feature } from '@baseball/shared';
 import { NLPracticeForm } from './NLPracticeForm';
 
 export const metadata: Metadata = { title: 'Generate practice with AI' };
@@ -30,11 +32,19 @@ export default async function AiPracticeNewPage(): Promise<JSX.Element | null> {
     );
   }
 
-  const { isCoach } = await getUserAccess(activeTeam.id, user.id);
+  const [{ isCoach }, teamFeatures] = await Promise.all([getUserAccess(activeTeam.id, user.id), getTeamFeatures(activeTeam.id)]);
   if (!isCoach) {
     return (
       <div className="p-8 text-gray-500">
         Only coaches can generate AI practices.
+      </div>
+    );
+  }
+  if (!teamFeatures.has(Feature.PRACTICE_PLANNING) || !teamFeatures.has(Feature.AI_PRACTICE)) {
+    return (
+      <div className="p-8">
+        <h1 className="text-2xl font-bold text-gray-900">Generate a practice with AI</h1>
+        <p className="text-gray-500 mt-2">AI practice tools aren&apos;t included in this team&apos;s plan.</p>
       </div>
     );
   }

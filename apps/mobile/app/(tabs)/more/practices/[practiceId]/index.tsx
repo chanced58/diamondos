@@ -3,7 +3,8 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TextInput, 
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import { formatDate, type PracticeDetailResponse } from '@baseball/shared';
+import { Feature, formatDate, type PracticeDetailResponse } from '@baseball/shared';
+import { useCan } from '../../../../../src/providers/RoleProvider';
 import { ListGroup } from '../../../../../src/features/navigation/ListGroup';
 import {
   cancelPractice,
@@ -32,6 +33,8 @@ export default function PracticeScreen() {
   const { practiceId = '' } = useLocalSearchParams<{ practiceId: string }>();
   const queryClient = useQueryClient();
   const query = usePractice(practiceId);
+  // The AI summary needs AI practice tools on the plan.
+  const canUseAiSummary = useCan(Feature.AI_PRACTICE);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: practiceQueryKey(practiceId) });
 
   const header = <Stack.Screen options={{ title: 'Practice' }} />;
@@ -103,8 +106,12 @@ export default function PracticeScreen() {
               <SectionHeader title="Batting practice" />
               <RepLogger practiceId={practiceId} players={coach.players} onLogged={refresh} />
               <HittersPanel hitters={coach.hitters} players={coach.players} />
-              <SectionHeader title="Summary" />
-              <SummaryCard practiceId={practiceId} players={coach.players} />
+              {canUseAiSummary && (
+                <>
+                  <SectionHeader title="Summary" />
+                  <SummaryCard practiceId={practiceId} players={coach.players} />
+                </>
+              )}
             </>
           )}
           {!cancelled && <CancelButton practiceId={practiceId} teamId={practice.teamId} scheduledAt={practice.scheduledAt} />}

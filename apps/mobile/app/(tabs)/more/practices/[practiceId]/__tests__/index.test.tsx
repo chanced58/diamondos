@@ -1,6 +1,6 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import type { PracticeDetailResponse } from '@baseball/shared';
+import { Feature, type PracticeDetailResponse } from '@baseball/shared';
 import { renderWithQuery } from '../../../../../../src/__tests__/render-with-query';
 
 const mockPush = jest.fn();
@@ -12,7 +12,14 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ practiceId: 'p1' }),
 }));
 jest.mock('../../../../../../src/lib/web-links', () => ({ webUrl: () => 'https://example.com/', openOnWeb: jest.fn() }));
-jest.mock('../../../../../../src/features/practices/SummaryCard', () => ({ SummaryCard: () => null }));
+jest.mock('../../../../../../src/features/practices/SummaryCard', () => ({
+  SummaryCard: () => {
+    const { Text } = jest.requireActual('react-native');
+    return <Text>AI summary card</Text>;
+  },
+}));
+const mockUseCan = jest.fn();
+jest.mock('../../../../../../src/providers/RoleProvider', () => ({ useCan: (capability: string) => mockUseCan(capability) }));
 
 const mockUsePractice = jest.fn();
 const mockCancel = jest.fn();
@@ -57,7 +64,10 @@ const coachView = base({
   },
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUseCan.mockReturnValue(true);
+});
 
 describe('PracticeScreen', () => {
   it('should give a coach the runner, attendance, notes, rep logging and hot hitters', async () => {
@@ -80,6 +90,18 @@ describe('PracticeScreen', () => {
     });
     expect(mockLogRep).toHaveBeenCalledWith('p1', { playerId: 'sam', outcome: 'line_drive', coachTag: null });
     await waitFor(() => expect(screen.getByText('Logged: Line drive for Sam Lee')).toBeTruthy());
+  });
+
+  it('should show coaches the AI summary only on a plan with AI practice tools', () => {
+    mockUsePractice.mockReturnValue(coachView);
+    const first = renderWithQuery(<PracticeScreen />);
+    expect(screen.getByText('AI summary card')).toBeTruthy();
+    first.unmount();
+
+    mockUseCan.mockImplementation((capability: string) => capability !== Feature.AI_PRACTICE);
+    renderWithQuery(<PracticeScreen />);
+    expect(screen.queryByText('AI summary card')).toBeNull();
+    expect(screen.queryByText('Summary')).toBeNull();
   });
 
   it('should save an edited plan', async () => {

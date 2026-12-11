@@ -47,6 +47,19 @@ export interface BuildGameStartPayloadInput {
   pitcherId: string;
   battingOrder: readonly string[];
   tracking: { pitchType: boolean; pitchLocation: boolean; hitLocation: boolean };
+  /**
+   * What the team's plan includes (`useRole` memberships' features). A
+   * toggle the plan lacks is recorded off whatever `tracking` says: pitch type
+   * and location follow `pitch_type_location`, hit location `spray_charts`.
+   * Omitted = no plan limit (the payload follows `tracking`).
+   */
+  plan?: PlanTracking;
+}
+
+/** The scoring toggles a team's plan allows at game start. */
+export interface PlanTracking {
+  pitchTypeLocation: boolean;
+  sprayCharts: boolean;
 }
 
 /**
@@ -63,9 +76,9 @@ export function buildGameStartPayload(input: BuildGameStartPayloadInput): Record
     ...(input.isHome
       ? { homeLineupPitcherId: input.pitcherId, homeLeadoffBatterId: leadoffBatterId }
       : { awayLineupPitcherId: input.pitcherId, awayLeadoffBatterId: leadoffBatterId }),
-    pitchTypeEnabled: input.tracking.pitchType,
-    pitchLocationEnabled: input.tracking.pitchLocation,
-    hitLocationEnabled: input.tracking.hitLocation,
+    pitchTypeEnabled: input.tracking.pitchType && (input.plan?.pitchTypeLocation ?? true),
+    pitchLocationEnabled: input.tracking.pitchLocation && (input.plan?.pitchTypeLocation ?? true),
+    hitLocationEnabled: input.tracking.hitLocation && (input.plan?.sprayCharts ?? true),
   };
 }
 

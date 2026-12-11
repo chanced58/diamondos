@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, SectionList, Text, TouchableOpacity, View } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { Badge, EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import type { PracticeSummary } from '@baseball/shared';
-import { useRole } from '../../../../src/providers/RoleProvider';
+import { Feature, type PracticeSummary } from '@baseball/shared';
+import { useCan, useRole } from '../../../../src/providers/RoleProvider';
 import { TeamSwitcher } from '../../../../src/features/teams/TeamSwitcher';
 import { OptionSheet } from '../../../../src/features/opponents/OptionSheet';
 import { usePractices } from '../../../../src/features/practices/practices-api';
@@ -13,14 +13,15 @@ import { describeApiError, isApiError } from '../../../../src/lib/api-client';
 /**
  * The team's practices (the web Practices list): upcoming first, then past.
  * Coaches start a new one from the header — logged, planned from drills,
- * generated with AI or prepped for the next game — and reach the team's
- * templates there. Everyone reaches the drill library from the top of the list. On a
+ * generated with AI or prepped for the next game (those two on a plan with
+ * AI practice tools) — and reach the team's templates there. Everyone reaches the drill library from the top of the list. On a
  * plan without practice planning the server refuses, and so does this screen.
  */
 export default function PracticesIndex() {
   const { activeTeam, loading: roleLoading } = useRole();
   const query = usePractices(activeTeam?.teamId);
   const isCoach = query.data?.isCoach ?? false;
+  const canUseAiPractice = useCan(Feature.AI_PRACTICE);
   const [choosing, setChoosing] = useState(false);
   const go = (
     path: '/(tabs)/more/practices/new' | '/(tabs)/more/practices/plan' | '/(tabs)/more/practices/ai' | '/(tabs)/more/practices/prep' | '/(tabs)/more/practices/templates',
@@ -94,8 +95,12 @@ export default function PracticesIndex() {
         options={[
           { key: 'new', label: 'Log a practice', onPress: go('/(tabs)/more/practices/new') },
           { key: 'plan', label: 'Plan from drills', onPress: go('/(tabs)/more/practices/plan') },
-          { key: 'ai', label: 'Generate with AI', onPress: go('/(tabs)/more/practices/ai') },
-          { key: 'prep', label: 'Prep for next game', onPress: go('/(tabs)/more/practices/prep') },
+          ...(canUseAiPractice
+            ? [
+                { key: 'ai', label: 'Generate with AI', onPress: go('/(tabs)/more/practices/ai') },
+                { key: 'prep', label: 'Prep for next game', onPress: go('/(tabs)/more/practices/prep') },
+              ]
+            : []),
           { key: 'templates', label: 'Templates', onPress: go('/(tabs)/more/practices/templates') },
         ]}
         onClose={() => setChoosing(false)}

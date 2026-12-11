@@ -33,7 +33,8 @@ import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
 import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
-import { SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
+import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
+import { useRole } from '../../../../../src/providers/RoleProvider';
 import { useLeagueContext } from '../../../../../src/lib/league-settings';
 import { useGameScoringSettings } from '../../../../../src/lib/game-scoring-settings';
 import { initialBattingOrderSlots, lineupExtensionError, getLineupExtensionHistory, lastBattingTurn, resolveBattingTurn, validateBatterSkip } from '@baseball/shared';
@@ -66,6 +67,7 @@ import {
   planLineupReplacement,
   toggleBattingOrderSlot,
   type ExistingLineupRow,
+  type PlanTracking,
 } from '../../../../../src/features/lineup/lineup-wizard';
 import type { GameLineup } from '../../../../../src/db/models/GameLineup';
 
@@ -133,6 +135,18 @@ function ScoringScreenContent() {
     consecutiveFailures: gameId ? getFinalizeFailureCount(gameId) : 0,
   });
   const { settings: teamLeagueSettings, leagueId, pitchRule } = useLeagueContext(teamId);
+  // The scoring toggles the game's team's plan allows at game start (features
+  // from /me, cached on device). GAME_START records them for good, so when the
+  // plan is unknown (no /me reached yet, tier null) nothing is limited: a
+  // paying team offline on a fresh device must not lose a game's tracking.
+  const { memberships } = useRole();
+  const gameTeamMembership = memberships.find((m) => m.teamId === teamId);
+  const planKnown = gameTeamMembership?.tier != null;
+  const gameTeamFeatures = gameTeamMembership?.features ?? [];
+  const planTracking: PlanTracking = {
+    pitchTypeLocation: !planKnown || gameTeamFeatures.includes(Feature.PITCH_TYPE_LOCATION),
+    sprayCharts: !planKnown || gameTeamFeatures.includes(Feature.SPRAY_CHARTS),
+  };
   const gameScoringSettings = useGameScoringSettings(gameId);
   const leagueSettings = gameScoringSettings.isTournament
     ? (gameScoringSettings.settings ?? defaultLeagueScoringSettings())
@@ -1392,7 +1406,7 @@ function ScoringScreenContent() {
       return;
     }
 
-    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder, tracking });
+    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder, tracking, plan: planTracking });
     if (!gameScoringSettings.isTournament) {
     try {
       await recordEvent(EventType.GAME_START, gameState.inning, gameState.isTopOfInning, payload);
@@ -2356,6 +2370,7 @@ function ScoringScreenContent() {
         initialPitcherId={
           observedLineupRows.find((row) => row.startingPosition === 'pitcher')?.playerRemoteId ?? null
         }
+        planTracking={planTracking}
         onCancel={() => setShowLineupModal(false)}
         onSubmit={handleStartGame}
       />
@@ -3923,6 +3938,7 @@ function LineupSetupModal({
   maxBatters,
   initialPitcherId = null,
   initialBattingOrder = [],
+  planTracking,
   onCancel,
   onSubmit,
 }: {
@@ -3934,6 +3950,8 @@ function LineupSetupModal({
   /** Prefill from the saved lineup (position = pitcher / saved order). */
   initialPitcherId?: string | null;
   initialBattingOrder?: string[];
+  /** Toggles the team's plan allows; the others are hidden and recorded off. */
+  planTracking: PlanTracking;
   onCancel: () => void;
   onSubmit: (
     pitcherId: string,
@@ -4029,24 +4047,35 @@ function LineupSetupModal({
                 stay out of your way. You can still record the game without it.
               </Text>
               <View className="gap-2 pb-2">
-                <TrackingToggle
-                  label="Pitch type"
-                  hint="FB, CB, SL… tagged on each pitch"
-                  value={trackPitchType}
-                  onToggle={() => setTrackPitchType((v) => !v)}
-                />
-                <TrackingToggle
-                  label="Pitch location"
-                  hint="Where it crossed the zone, on a 3×3 grid"
-                  value={trackPitchLocation}
-                  onToggle={() => setTrackPitchLocation((v) => !v)}
-                />
-                <TrackingToggle
-                  label="Hit location"
-                  hint="Where each ball in play went, and who fielded it"
-                  value={trackHitLocation}
-                  onToggle={() => setTrackHitLocation((v) => !v)}
-                />
+                {planTracking.pitchTypeLocation && (
+                  <>
+                    <TrackingToggle
+                      label="Pitch type"
+                      hint="FB, CB, SL… tagged on each pitch"
+                      value={trackPitchType}
+                      onToggle={() => setTrackPitchType((v) => !v)}
+                    />
+                    <TrackingToggle
+                      label="Pitch location"
+                      hint="Where it crossed the zone, on a 3×3 grid"
+                      value={trackPitchLocation}
+                      onToggle={() => setTrackPitchLocation((v) => !v)}
+                    />
+                  </>
+                )}
+                {planTracking.sprayCharts && (
+                  <TrackingToggle
+                    label="Hit location"
+                    hint="Where each ball in play went, and who fielded it"
+                    value={trackHitLocation}
+                    onToggle={() => setTrackHitLocation((v) => !v)}
+                  />
+                )}
+                {!planTracking.pitchTypeLocation && !planTracking.sprayCharts && (
+                  <Text className="text-score-sm text-gray-500">
+                    Pitch type, pitch location and hit location aren&apos;t on this team&apos;s plan.
+                  </Text>
+                )}
               </View>
             </ScrollView>
           ) : roster.length === 0 ? (
@@ -4154,9 +4183,9 @@ function LineupSetupModal({
                   setStep('tracking');
                 } else if (pitcherId && battingOrder.length > 0) {
                   onSubmit(pitcherId, battingOrder, {
-                    pitchType: trackPitchType,
-                    pitchLocation: trackPitchLocation,
-                    hitLocation: trackHitLocation,
+                    pitchType: planTracking.pitchTypeLocation && trackPitchType,
+                    pitchLocation: planTracking.pitchTypeLocation && trackPitchLocation,
+                    hitLocation: planTracking.sprayCharts && trackHitLocation,
                   });
                 }
               }}

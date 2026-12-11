@@ -1,4 +1,4 @@
-import { practiceSummaryResponseSchema, practiceTemplatesResponseSchema } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier, practiceSummaryResponseSchema, practiceTemplatesResponseSchema } from '@baseball/shared';
 import { generatePracticeSummary, loadPracticeSummary } from '../practice-summary';
 import { applyPracticeTemplate, archivePracticeTemplate, duplicatePracticeTemplate, listPracticeTemplates } from '../practice-templates';
 import { fakeDb } from '../../__tests__/fake-db';
@@ -8,6 +8,10 @@ const mockLog = jest.fn();
 jest.mock('@/lib/ai/practice-summary', () => ({ summarizePractice: (...args: unknown[]) => mockSummarize(...args) }));
 jest.mock('@/lib/ai/log-generation', () => ({ logAiGeneration: (...args: unknown[]) => mockLog(...args) }));
 jest.mock('@/lib/ai/client', () => ({ AI_MODELS: { opus: 'opus', sonnet: 'sonnet' } }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 const mockGetSummary = jest.fn();
 const mockUpsertSummary = jest.fn();
 const mockAttendance = jest.fn();
@@ -38,6 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockLog.mockResolvedValue(undefined);
   mockAttendance.mockResolvedValue([]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
 });
 
 describe('practice summary', () => {
@@ -50,6 +55,18 @@ describe('practice summary', () => {
     expect(await loadPracticeSummary(fakeDb({ 'practices.select': practiceRow, 'team_members.select': member('parent') }).db, 'p', { practiceId: PRACTICE }))
       .toMatchObject({ ok: false, code: 'forbidden' });
     expect(mockGetSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('should refuse the summary on a plan without AI practice tools, before reading or generating it', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    const db = () => fakeDb({ 'practices.select': practiceRow, 'team_members.select': member('head_coach') }).db;
+    expect(await loadPracticeSummary(db(), 'c', { practiceId: PRACTICE }))
+      .toEqual({ ok: false, code: 'forbidden', error: "This team's plan doesn't include AI practice tools." });
+    expect(await generatePracticeSummary(db(), 'c', { practiceId: PRACTICE })).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(mockGetSummary).not.toHaveBeenCalled();
+    expect(mockSummarize).not.toHaveBeenCalled();
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(expect.anything(), TEAM);
+    expect(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier].has(Feature.AI_PRACTICE)).toBe(false);
   });
 
   it('should drop players the model made up before saving', async () => {

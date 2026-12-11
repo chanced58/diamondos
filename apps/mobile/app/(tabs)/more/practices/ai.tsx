@@ -5,12 +5,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, FormField } from '@baseball/ui';
 import {
   DEFAULT_AI_FIELD_SPACES,
+  Feature,
   FIELD_SPACE_LABELS,
   PracticeFieldSpace,
   type AiPracticePreviewInput,
   type AiPracticePreviewResponse,
 } from '@baseball/shared';
-import { useRole } from '../../../../src/providers/RoleProvider';
+import { useCan, useRole } from '../../../../src/providers/RoleProvider';
 import { DateTimeFields } from '../../../../src/features/forms/DateTimeFields';
 import { localDateFromParts } from '../../../../src/features/forms/date-parts';
 import { createAiPractice, previewAiPractice } from '../../../../src/features/practices/planning-api';
@@ -25,12 +26,13 @@ const inputClass = 'border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 
 /**
  * Generate a practice with AI (the web /practices/new/ai): describe the
  * practice, Claude drafts it from the team's drill library, then the coach
- * picks a time and saves it. Coaches only.
+ * picks a time and saves it. Coaches only, on a plan with AI practice tools.
  */
 export default function AiPracticeScreen() {
   const colors = useThemeColors();
   const keyboardAppearance = useKeyboardAppearance();
   const { activeTeam } = useRole();
+  const onPlan = useCan(Feature.AI_PRACTICE);
   const teamId = activeTeam?.teamId ?? '';
   const queryClient = useQueryClient();
   const [values, setValues] = useState<AiFormValues>({ prompt: '', duration: '90', players: '14', fieldSpaces: DEFAULT_AI_FIELD_SPACES });
@@ -61,6 +63,14 @@ export default function AiPracticeScreen() {
       <View className="flex-1 bg-gray-50">
         {header}
         <EmptyState title="Coaches only" message="Only coaches can generate AI practices." />
+      </View>
+    );
+  }
+  if (!onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="Not on your plan" message="AI practice tools aren't included in this team's plan." />
       </View>
     );
   }

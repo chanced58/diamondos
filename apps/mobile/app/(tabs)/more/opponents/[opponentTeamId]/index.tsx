@@ -3,8 +3,8 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOp
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import type { OpponentTeamPlayer } from '@baseball/shared';
-import { useRole } from '../../../../../src/providers/RoleProvider';
+import { Feature, type OpponentTeamPlayer } from '@baseball/shared';
+import { useCan, useRole } from '../../../../../src/providers/RoleProvider';
 import { ListGroup } from '../../../../../src/features/navigation/ListGroup';
 import { OpponentPlayerSheet } from '../../../../../src/features/opponents/OpponentPlayerSheet';
 import { positionLabel } from '../../../../../src/features/opponents/opponent-lineup-model';
@@ -32,6 +32,8 @@ function hands(player: OpponentTeamPlayer): string | null {
 export default function OpponentTeamScreen() {
   const { opponentTeamId = '' } = useLocalSearchParams<{ opponentTeamId: string }>();
   const { activeTeam } = useRole();
+  // AI scouting cards come with opponent tracking.
+  const canUseScoutingCards = useCan(Feature.OPPONENT_TRACKING);
   const query = useOpponentTeam(opponentTeamId);
   const queryClient = useQueryClient();
   // undefined: closed; null: adding; a player: editing.
@@ -116,15 +118,17 @@ export default function OpponentTeamScreen() {
           {[place, `${priorGames} ${priorGames === 1 ? 'game' : 'games'} against them`].filter(Boolean).join(' · ')}
         </Text>
 
-        <ListGroup>
-          <ListRow
-            title="Scouting card"
-            subtitle="AI read on their hitters and pitchers from your past games"
-            onPress={() =>
-              router.push({ pathname: '/(tabs)/more/opponents/[opponentTeamId]/card', params: { opponentTeamId } })
-            }
-          />
-        </ListGroup>
+        {canUseScoutingCards && (
+          <ListGroup>
+            <ListRow
+              title="Scouting card"
+              subtitle="AI read on their hitters and pitchers from your past games"
+              onPress={() =>
+                router.push({ pathname: '/(tabs)/more/opponents/[opponentTeamId]/card', params: { opponentTeamId } })
+              }
+            />
+          </ListGroup>
+        )}
 
         <SectionHeader title={`Roster (${players.length})`} />
         {players.length === 0 ? (

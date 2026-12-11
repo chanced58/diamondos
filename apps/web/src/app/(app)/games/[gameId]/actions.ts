@@ -14,6 +14,8 @@ import { upsertGameRsvp } from '@baseball/database';
 // mobile finalize API route shares the exact same logic as endGameAction.
 import { finalizeGame } from '@/lib/games/finalize';
 import { ensureDefaultOpponentLineup } from '@/lib/games/default-opponent-lineup';
+import { startGameTracking } from '@/lib/games/start-game-tracking';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { authorizeGameScorer, authorizeGameStart } from '@/lib/services/games/authorize';
 import { cancelGame } from '@/lib/services/games/cancel-game';
 import { updateGame } from '@/lib/services/games/update-game';
@@ -158,10 +160,9 @@ export async function startGameAction(_prevState: string | null | undefined, for
 
   const now = new Date().toISOString();
 
-  // Read scorekeeper config flags (default true if not provided)
-  const pitchTypeEnabled     = formData.get('pitchTypeEnabled')     !== 'false';
-  const pitchLocationEnabled = formData.get('pitchLocationEnabled') !== 'false';
-  const sprayChartEnabled    = formData.get('sprayChartEnabled')    !== 'false';
+  // Scorekeeper config flags (default true if not provided), forced off where
+  // the team's plan lacks pitch type & location or spray charts.
+  const tracking = startGameTracking(formData, await loadTeamFeatures(supabase, game.team_id));
 
   const nextSeq = (eventList.length > 0
     ? (eventList[eventList.length - 1].sequence_number as number)
@@ -190,9 +191,7 @@ export async function startGameAction(_prevState: string | null | undefined, for
             awayLeadoffBatterId: ourLeadoff?.player_id ?? null,
             homeLeadoffBatterId: opponentLeadoff?.opponent_player_id ?? null,
           }),
-      pitchTypeEnabled,
-      pitchLocationEnabled,
-      sprayChartEnabled,
+      ...tracking,
   };
 
   if (game.tournament_id) {

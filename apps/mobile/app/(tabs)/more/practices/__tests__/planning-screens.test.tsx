@@ -9,7 +9,11 @@ jest.mock('expo-router', () => ({
   router: { replace: (...args: unknown[]) => mockReplace(...args) },
   Stack: { Screen: () => null },
 }));
-jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => ({ activeTeam: { teamId: '11111111-1111-4111-8111-111111111111', isCoach: true } }) }));
+const mockUseCan = jest.fn();
+jest.mock('../../../../../src/providers/RoleProvider', () => ({
+  useRole: () => ({ activeTeam: { teamId: '11111111-1111-4111-8111-111111111111', isCoach: true } }),
+  useCan: (capability: string) => mockUseCan(capability),
+}));
 jest.mock('../../../../../src/lib/web-links', () => ({ webUrl: () => null, openOnWeb: jest.fn() }));
 
 const mockPreviewAi = jest.fn();
@@ -40,7 +44,25 @@ const TEAM = '11111111-1111-4111-8111-111111111111';
 const DRILL = '22222222-2222-4222-8222-222222222222';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUseCan.mockReturnValue(true);
+});
+
+describe('AI practice tools off the plan', () => {
+  it('should tell a coach the AI and prep screens are not on the plan, and load no preview', () => {
+    mockUseCan.mockReturnValue(false);
+    mockUsePrep.mockReturnValue({ data: undefined, isPending: true });
+    const ai = renderWithQuery(<AiPracticeScreen />);
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(screen.queryByLabelText('Practice focus')).toBeNull();
+    ai.unmount();
+
+    renderWithQuery(<PrepPracticeScreen />);
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(mockUsePrep).toHaveBeenCalledWith(undefined, 90);
+  });
+});
 
 describe('AiPracticeScreen', () => {
   it('should draft a plan, show it, and save it for the chosen time', async () => {

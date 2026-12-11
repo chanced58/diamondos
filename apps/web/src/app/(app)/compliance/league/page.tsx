@@ -6,7 +6,8 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getActiveLeague } from '@/lib/active-league';
-import type { StatTier } from '@baseball/shared';
+import { Feature, type StatTier } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { loadLeaguePlayerStats } from '@/lib/stats/league-stats';
 import { PitchingStatsTable } from '../PitchingStatsTable';
 import { BattingStatsTable } from '../BattingStatsTable';
@@ -36,8 +37,9 @@ export default async function LeagueStatsPage({
   const activeTeam = await getActiveTeam(auth, user.id);
   if (!activeTeam) redirect('/dashboard');
 
-  const league = await getActiveLeague(activeTeam.id);
-  if (!league) redirect('/compliance');
+  const [league, teamFeatures] = await Promise.all([getActiveLeague(activeTeam.id), getTeamFeatures(activeTeam.id)]);
+  // In a league, on a plan with league-wide stats, as the Stats page's link.
+  if (!league || !teamFeatures.has(Feature.LEAGUE_WIDE_STATS)) redirect('/compliance');
 
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

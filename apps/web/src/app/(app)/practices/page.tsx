@@ -29,6 +29,8 @@ export default async function PracticesPage(): Promise<JSX.Element | null> {
   ]);
 
   const canAccessPractices = teamFeatures ? teamFeatures.has(Feature.PRACTICE_PLANNING) : false;
+  const canUseAiPractice = teamFeatures?.has(Feature.AI_PRACTICE) ?? false;
+  const canUseBullpen = teamFeatures?.has(Feature.PITCH_COUNT_COMPLIANCE) ?? false;
 
   if (activeTeam && !canAccessPractices) {
     return (
@@ -60,18 +62,22 @@ export default async function PracticesPage(): Promise<JSX.Element | null> {
         </div>
         {isCoach && (
           <div className="flex items-center gap-2">
-            <Link
-              href="/practices/prep/new"
-              className="bg-amber-600 text-white font-semibold px-4 py-2 rounded-lg hover:bg-amber-700 transition-colors text-sm"
-            >
-              Prep for next game
-            </Link>
-            <Link
-              href="/bullpen"
-              className="bg-white text-gray-700 font-semibold px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition-colors text-sm"
-            >
-              Bullpen
-            </Link>
+            {canUseAiPractice && (
+              <Link
+                href="/practices/prep/new"
+                className="bg-amber-600 text-white font-semibold px-4 py-2 rounded-lg hover:bg-amber-700 transition-colors text-sm"
+              >
+                Prep for next game
+              </Link>
+            )}
+            {canUseBullpen && (
+              <Link
+                href="/bullpen"
+                className="bg-white text-gray-700 font-semibold px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition-colors text-sm"
+              >
+                Bullpen
+              </Link>
+            )}
             <Link
               href="/practices/plan"
               className="bg-brand-700 text-white font-semibold px-4 py-2 rounded-lg hover:bg-brand-800 transition-colors text-sm"

@@ -1,4 +1,6 @@
 import {
+  DEFAULT_TIER_FEATURES,
+  SubscriptionTier,
   bullpenResponseSchema,
   PitcherAvailabilityStatus,
   PitcherEligibilitySource,
@@ -11,6 +13,10 @@ const mockGetNextGameForTeam = jest.fn();
 jest.mock('@baseball/database', () => ({
   listPitchersWithUsage: (...args: unknown[]) => mockListPitchersWithUsage(...args),
   getNextGameForTeam: (...args: unknown[]) => mockGetNextGameForTeam(...args),
+}));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
 }));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -47,9 +53,21 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockListPitchersWithUsage.mockResolvedValue(plan);
   mockGetNextGameForTeam.mockResolvedValue(null);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
 });
 
 describe('loadBullpenPlan', () => {
+  it("should refuse a coach whose team's plan lacks pitch count compliance, before reading pitchers", async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
+    expect(await loadBullpenPlan(fakeDb(coach).db, 'c1', { teamId: TEAM, date: '2026-10-21' })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Pitch count compliance.",
+    });
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(expect.anything(), TEAM);
+    expect(mockListPitchersWithUsage).not.toHaveBeenCalled();
+  });
+
   it('should reject a malformed or impossible date as invalid, not a server error', async () => {
     const { db } = fakeDb(coach);
     expect(await loadBullpenPlan(db, 'c1', { teamId: TEAM, date: '10/21/2026' })).toMatchObject({ ok: false, code: 'invalid' });

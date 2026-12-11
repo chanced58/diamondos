@@ -7,7 +7,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getActiveLeague } from '@/lib/active-league';
 import type { Database } from '@baseball/database';
-import { winPct } from '@baseball/shared';
+import { Feature, winPct } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { loadTeamComparison } from '@/lib/stats/team-comparison';
 
 export const metadata: Metadata = { title: 'Team Comparison' };
@@ -20,8 +21,9 @@ export default async function TeamComparisonPage(): Promise<JSX.Element | null> 
   const activeTeam = await getActiveTeam(auth, user.id);
   if (!activeTeam) redirect('/dashboard');
 
-  const league = await getActiveLeague(activeTeam.id);
-  if (!league) redirect('/compliance');
+  const [league, teamFeatures] = await Promise.all([getActiveLeague(activeTeam.id), getTeamFeatures(activeTeam.id)]);
+  // In a league, on a plan with league-wide stats, as the Stats page's link.
+  if (!league || !teamFeatures.has(Feature.LEAGUE_WIDE_STATS)) redirect('/compliance');
 
   const db = createClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import type { SeasonStatsResponse } from '@baseball/shared';
+import { Feature, type SeasonStatsResponse } from '@baseball/shared';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -56,9 +56,12 @@ function stats(over: Partial<SeasonStatsResponse> = {}): SeasonStatsResponse {
   };
 }
 
-function given(data: SeasonStatsResponse, { coach = false } = {}) {
+function given(data: SeasonStatsResponse, { coach = false, pitchCountCompliance = true } = {}) {
   mockUseSeasonStats.mockReturnValue({ data, isPending: false, isRefetching: false, refetch: jest.fn() });
-  mockUseCan.mockImplementation((capability: string) => capability === 'team.coach' && coach);
+  mockUseCan.mockImplementation(
+    (capability: string) =>
+      (capability === 'team.coach' && coach) || (capability === Feature.PITCH_COUNT_COMPLIANCE && pitchCountCompliance),
+  );
 }
 
 beforeEach(() => {
@@ -113,6 +116,12 @@ it('should offer the bullpen planner to coaches only', () => {
   expect(mockPush).toHaveBeenCalledWith('/(tabs)/stats/bullpen');
 });
 
+it("should hide the bullpen planner from coaches whose plan lacks pitch count compliance", () => {
+  given(stats(), { coach: true, pitchCountCompliance: false });
+  render(<StatsScreen />);
+  expect(screen.queryByText('Bullpen planner')).toBeNull();
+});
+
 it('should show the Opponents tab only on plans with opponent tracking', () => {
   given(stats());
   const { unmount } = render(<StatsScreen />);
@@ -146,16 +155,28 @@ it('should sort the pitching table it falls back to when Opponents leaves the pl
   expect(screen.getByText('Pitcher ↑')).toBeTruthy();
 });
 
-it('should link to league stats only in a league on a plan with opponent tracking', () => {
+it('should link to league stats only in a league on a plan with league-wide stats', () => {
   given(stats({ hasLeague: true }));
   const { unmount } = render(<StatsScreen />);
   expect(screen.queryByText('League stats')).toBeNull();
   unmount();
 
-  given(stats({ hasLeague: true, features: { advancedBatting: true, advancedPitching: true, opponents: true }, opponents: [] }));
+  // Opponent tracking alone no longer opens it once the web sends `leagueWide`.
+  given(stats({ hasLeague: true, features: { advancedBatting: true, advancedPitching: true, opponents: true, leagueWide: false }, opponents: [] }));
+  const second = render(<StatsScreen />);
+  expect(screen.queryByText('League stats')).toBeNull();
+  second.unmount();
+
+  given(stats({ hasLeague: true, features: { advancedBatting: true, advancedPitching: true, opponents: false, leagueWide: true } }));
   render(<StatsScreen />);
   fireEvent.press(screen.getByText('League stats'));
   expect(mockPush).toHaveBeenCalledWith('/(tabs)/stats/league');
+});
+
+it('should fall back to opponent tracking for the league stats link when an older web sends no leagueWide', () => {
+  given(stats({ hasLeague: true, features: { advancedBatting: true, advancedPitching: true, opponents: true }, opponents: [] }));
+  render(<StatsScreen />);
+  expect(screen.getByText('League stats')).toBeTruthy();
 });
 
 it('should point to the roster when active players are missing a waiver', () => {

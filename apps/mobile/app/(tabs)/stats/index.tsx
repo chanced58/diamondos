@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, EmptyState, ErrorState, ListRow, SegmentedControl } from '@baseball/ui';
-import { ALL_SEASONS, type SeasonStatsResponse, type StatTier } from '@baseball/shared';
+import { ALL_SEASONS, Feature, type SeasonStatsResponse, type StatTier } from '@baseball/shared';
 import { useCan, useRole } from '../../../src/providers/RoleProvider';
 import { TeamSwitcher } from '../../../src/features/teams/TeamSwitcher';
 import { ListGroup } from '../../../src/features/navigation/ListGroup';
@@ -127,6 +127,8 @@ function SeasonStats({
   onRefresh,
 }: SeasonStatsProps) {
   const now = currentTime();
+  // The bullpen planner is part of pitch count compliance.
+  const canUseBullpen = useCan(Feature.PITCH_COUNT_COMPLIANCE);
   const sectionOptions = [
     { value: 'pitching', label: 'Pitching' },
     { value: 'hitting', label: 'Hitting' },
@@ -177,7 +179,7 @@ function SeasonStats({
         </TouchableOpacity>
       )}
 
-      {isCoach && (
+      {isCoach && canUseBullpen && (
         <View className="mb-3">
           <ListGroup>
             <ListRow
@@ -189,8 +191,9 @@ function SeasonStats({
         </View>
       )}
 
-      {/* Where the web shows its League Stats link: in a league, on a plan with opponent tracking. */}
-      {stats.hasLeague && stats.features.opponents && (
+      {/* Where the web shows its League Stats link: in a league, on a plan with league-wide stats
+          (older web deploys don't send `leagueWide`; they gated it on opponent tracking). */}
+      {stats.hasLeague && (stats.features.leagueWide ?? stats.features.opponents) && (
         <View className="mb-3">
           <ListGroup>
             <ListRow title="League stats" subtitle="Every player in the league" onPress={() => router.push('/(tabs)/stats/league')} />

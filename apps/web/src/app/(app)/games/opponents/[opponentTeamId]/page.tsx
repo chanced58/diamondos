@@ -6,6 +6,8 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
+import { Feature } from '@baseball/shared';
 import { OpponentRosterClient } from './OpponentRosterClient';
 
 export const metadata: Metadata = { title: 'Opponent Roster' };
@@ -24,8 +26,9 @@ export default async function OpponentTeamDetailPage({
   const activeTeam = await getActiveTeam(auth, user.id);
   if (!activeTeam) redirect('/dashboard');
 
-  const { isCoach } = await getUserAccess(activeTeam.id, user.id);
+  const [{ isCoach }, teamFeatures] = await Promise.all([getUserAccess(activeTeam.id, user.id), getTeamFeatures(activeTeam.id)]);
   if (!isCoach) redirect('/games/opponents');
+  const canUseScoutingCards = teamFeatures.has(Feature.OPPONENT_TRACKING);
 
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -67,12 +70,14 @@ export default async function OpponentTeamDetailPage({
         </Link>
         <div className="flex items-baseline justify-between mt-2 gap-3 flex-wrap">
           <h1 className="text-2xl font-bold text-gray-900">{team.name}</h1>
-          <Link
-            href={`/games/opponents/${opponentTeamId}/card`}
-            className="text-sm bg-brand-700 text-white font-semibold px-3 py-1.5 rounded-md hover:bg-brand-800"
-          >
-            Scouting card
-          </Link>
+          {canUseScoutingCards && (
+            <Link
+              href={`/games/opponents/${opponentTeamId}/card`}
+              className="text-sm bg-brand-700 text-white font-semibold px-3 py-1.5 rounded-md hover:bg-brand-800"
+            >
+              Scouting card
+            </Link>
+          )}
         </div>
         <p className="text-gray-500 text-sm">
           Opponent team roster

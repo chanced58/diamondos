@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { Feature } from '@baseball/shared';
 import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { serviceError, type ServiceResult } from '../result';
+import { planRefusal } from '../plan-gate';
 
 /**
  * Shared pieces of the practice services: the practice row an action
@@ -43,6 +44,17 @@ export async function loadPracticeRow(
 export async function requirePracticePlanning(db: SupabaseClient, teamId: string): Promise<ServiceResult<never> | null> {
   const features = await loadTeamFeatures(db, teamId);
   return features.has(Feature.PRACTICE_PLANNING) ? null : serviceError('forbidden', "Practice planning isn't on this team's plan.");
+}
+
+/**
+ * Refuses a team whose plan lacks practice planning or AI practice tools —
+ * the gate on AI-drafted practices, game prep and post-practice summaries,
+ * which need both. One feature read for the two checks.
+ */
+export async function requireAiPractice(db: SupabaseClient, teamId: string): Promise<ServiceResult<never> | null> {
+  const features = await loadTeamFeatures(db, teamId);
+  if (!features.has(Feature.PRACTICE_PLANNING)) return serviceError('forbidden', "Practice planning isn't on this team's plan.");
+  return features.has(Feature.AI_PRACTICE) ? null : planRefusal(Feature.AI_PRACTICE);
 }
 
 /** Logs the error with its context and returns the generic `failed` result, keeping database detail off the client. */

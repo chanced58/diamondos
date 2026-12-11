@@ -96,7 +96,7 @@ describe('loadSeasonStats', () => {
     expect(p.compliance).toMatchObject({ requiredRestDays: 1, pitches7d: 55 });
     expect(result.data.batting[0]).toMatchObject({ avg: null, obp: 1, qabPct: 1 });
     expect(result.data.opponents?.[0].pitching[0].era).toBeNull();
-    expect(result.data.features).toEqual({ advancedBatting: true, advancedPitching: true, opponents: true });
+    expect(result.data.features).toEqual({ advancedBatting: true, advancedPitching: true, opponents: true, leagueWide: true });
     expect(result.data.missingWaiverCount).toBe(2);
   });
 
@@ -107,7 +107,7 @@ describe('loadSeasonStats', () => {
     if (!result.ok) throw new Error(result.error);
 
     expect(result.data.opponents).toBeNull();
-    expect(result.data.features).toEqual({ advancedBatting: true, advancedPitching: true, opponents: false });
+    expect(result.data.features).toEqual({ advancedBatting: true, advancedPitching: true, opponents: false, leagueWide: false });
     expect(mockLoadTeamSeasonStats).toHaveBeenCalledWith(db, TEAM, expect.objectContaining({ includeOpponents: false }));
   });
 

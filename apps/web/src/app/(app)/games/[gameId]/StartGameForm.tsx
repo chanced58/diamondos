@@ -59,11 +59,28 @@ function ConfirmButton() {
   );
 }
 
-export function StartGameForm({ gameId }: { gameId: string }): JSX.Element | null {
+/**
+ * Start Game with its scoring options. A toggle the team's plan lacks
+ * (`pitch_type_location`, `spray_charts`) is hidden and recorded off; the
+ * start action forces it off on the server too.
+ */
+export function StartGameForm({
+  gameId,
+  allowPitchTypeLocation,
+  allowSprayCharts,
+}: {
+  gameId: string;
+  allowPitchTypeLocation: boolean;
+  allowSprayCharts: boolean;
+}): JSX.Element | null {
   const [configOpen, setConfigOpen] = useState(false);
-  const [pitchTypeEnabled, setPitchTypeEnabled] = useState(true);
-  const [pitchLocationEnabled, setPitchLocationEnabled] = useState(true);
-  const [sprayChartEnabled, setSprayChartEnabled] = useState(true);
+  const [pitchTypeChoice, setPitchTypeEnabled] = useState(true);
+  const [pitchLocationChoice, setPitchLocationEnabled] = useState(true);
+  const [sprayChartChoice, setSprayChartEnabled] = useState(true);
+  const pitchTypeEnabled = allowPitchTypeLocation && pitchTypeChoice;
+  const pitchLocationEnabled = allowPitchTypeLocation && pitchLocationChoice;
+  const sprayChartEnabled = allowSprayCharts && sprayChartChoice;
+  const hasOptions = allowPitchTypeLocation || allowSprayCharts;
   const [error, formAction] = useFormState(startGameAction, null);
 
   if (!configOpen) {
@@ -79,40 +96,52 @@ export function StartGameForm({ gameId }: { gameId: string }): JSX.Element | nul
 
   return (
     <div className="border border-brand-200 bg-brand-50 rounded-xl p-5 space-y-4 mt-3">
-      <div>
-        <h3 className="text-sm font-semibold text-gray-900">Scoring options</h3>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Choose which features the scorekeeper will track. These can be changed during the game.
-        </p>
-      </div>
+      {hasOptions ? (
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">Scoring options</h3>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Choose which features the scorekeeper will track. These can be changed during the game.
+          </p>
+        </div>
+      ) : (
+        <h3 className="text-sm font-semibold text-gray-900">Start this game?</h3>
+      )}
 
-      <div className="space-y-4">
-        <Toggle
-          id="toggle-pitch-type"
-          checked={pitchTypeEnabled}
-          onChange={setPitchTypeEnabled}
-          label="Track pitch type"
-          description="Record FB, CB, SL, CH and other pitch types"
-        />
-        <div className="border-t border-brand-200" />
-        <Toggle
-          id="toggle-pitch-location"
-          checked={pitchLocationEnabled}
-          onChange={setPitchLocationEnabled}
-          label="Track pitch location"
-          description="Show the 5×5 strike zone grid for each pitch"
-        />
-        <div className="border-t border-brand-200" />
-        <Toggle
-          id="toggle-spray-chart"
-          checked={sprayChartEnabled}
-          onChange={setSprayChartEnabled}
-          label="Batter spray chart"
-          description="Display season hit-location tendencies per batter"
-        />
-      </div>
+      {hasOptions && (
+        <div className="space-y-4">
+          {allowPitchTypeLocation && (
+            <>
+              <Toggle
+                id="toggle-pitch-type"
+                checked={pitchTypeEnabled}
+                onChange={setPitchTypeEnabled}
+                label="Track pitch type"
+                description="Record FB, CB, SL, CH and other pitch types"
+              />
+              <div className="border-t border-brand-200" />
+              <Toggle
+                id="toggle-pitch-location"
+                checked={pitchLocationEnabled}
+                onChange={setPitchLocationEnabled}
+                label="Track pitch location"
+                description="Show the 5×5 strike zone grid for each pitch"
+              />
+            </>
+          )}
+          {allowPitchTypeLocation && allowSprayCharts && <div className="border-t border-brand-200" />}
+          {allowSprayCharts && (
+            <Toggle
+              id="toggle-spray-chart"
+              checked={sprayChartEnabled}
+              onChange={setSprayChartEnabled}
+              label="Batter spray chart"
+              description="Display season hit-location tendencies per batter"
+            />
+          )}
+        </div>
+      )}
 
-      {(!pitchTypeEnabled || !pitchLocationEnabled) && (
+      {allowPitchTypeLocation && (!pitchTypeEnabled || !pitchLocationEnabled) && (
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           With pitch type or location disabled, pitch outcome buttons will always be enabled.
         </p>

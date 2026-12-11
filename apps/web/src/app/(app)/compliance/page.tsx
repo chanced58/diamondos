@@ -48,6 +48,7 @@ export default async function CompliancePage({
   ]);
 
   const canViewOpponents = teamFeatures.has(Feature.OPPONENT_TRACKING);
+  const canViewLeagueStats = teamFeatures.has(Feature.LEAGUE_WIDE_STATS);
   // Gate opponents tab to Pro tier
   if (tab === 'opponents' && !canViewOpponents) tab = 'pitching';
 
@@ -82,7 +83,7 @@ export default async function CompliancePage({
             seasons={allSeasons.map((s) => ({ id: s.id, name: s.name }))}
             currentSeasonId={season?.id ?? null}
           />
-          {league && canViewOpponents && (
+          {league && canViewLeagueStats && (
             <Link
               href="/compliance/league"
               className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg hover:bg-amber-100 transition-colors"

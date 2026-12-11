@@ -82,6 +82,22 @@ describe('deriveLeadoffFromOrder', () => {
 });
 
 describe('buildGameStartPayload', () => {
+  it("records every toggle the team's plan lacks as off, whatever the scorer chose", () => {
+    const tracking = { pitchType: true, pitchLocation: true, hitLocation: true };
+    const base = { isHome: true, pitcherId: 'p', battingOrder: ['b'], tracking };
+    expect(buildGameStartPayload({ ...base, plan: { pitchTypeLocation: false, sprayCharts: false } })).toMatchObject({
+      pitchTypeEnabled: false,
+      pitchLocationEnabled: false,
+      hitLocationEnabled: false,
+    });
+    expect(buildGameStartPayload({ ...base, plan: { pitchTypeLocation: true, sprayCharts: false } })).toMatchObject({
+      pitchTypeEnabled: true,
+      pitchLocationEnabled: true,
+      hitLocationEnabled: false,
+    });
+    expect(buildGameStartPayload(base)).toMatchObject({ pitchTypeEnabled: true, pitchLocationEnabled: true, hitLocationEnabled: true });
+  });
+
   it('derives homeLeadoffBatterId from slot 1 when scoring the home team', () => {
     const payload = buildGameStartPayload({
       isHome: true,
