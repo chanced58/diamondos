@@ -16,6 +16,12 @@ import {
   resolverByType,
 } from './helpers';
 
+// Every catalog feature is enforced today; the refusal is still tested on a stand-in.
+jest.mock('@baseball/shared', () => {
+  const actual = jest.requireActual('@baseball/shared');
+  return { ...actual, isFeatureEnforced: (feature: string) => feature !== actual.Feature.SPRAY_CHARTS };
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);

@@ -4,7 +4,9 @@ import { fakeDb, type FakeResult, type FakeResultFor } from '../../__tests__/fak
 const mockAccess = jest.fn();
 jest.mock('../authorize', () => ({
   loadDevelopmentAccess: (...args: unknown[]) => mockAccess(...args),
+  developmentPlanRefusal: (...args: unknown[]) => mockPlanRefusal(...args),
 }));
+const mockPlanRefusal = jest.fn();
 const mockReadNotes = jest.fn();
 jest.mock('../player-notes', () => ({
   readNotesPage: (...args: unknown[]) => mockReadNotes(...args),
@@ -96,6 +98,7 @@ const batting = { playerId: PLAYER, plateAppearances: 20, obp: 0.35 };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPlanRefusal.mockResolvedValue(null);
   mockReadNotes.mockResolvedValue({ notes: [], nextCursor: null });
   mockStats.mockResolvedValue({ batting: [batting], pitching: [], statInnings: 7 });
   as({ isCoach: true });
@@ -319,5 +322,26 @@ describe('loadPlayerDevelopment', () => {
     const { db } = setup({ 'seasons.select': { error: { message: 'boom' } } });
     expect(await loadPlayerDevelopment(db, ACTOR, input())).toMatchObject({ ok: false, code: 'failed' });
     expect(mockReportError).toHaveBeenCalledWith('player-development.read', expect.anything(), expect.objectContaining({ teamId: TEAM }));
+  });
+});
+
+describe('loadPlayerDevelopment plan gate', () => {
+  const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Goals & notes." } as const;
+
+  it('refuses a viewer when the team lacks goals and notes, reading nothing', async () => {
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db, calls } = setup();
+    expect(await loadPlayerDevelopment(db, ACTOR, input())).toEqual(refusal);
+    expect(mockPlanRefusal).toHaveBeenCalledWith(db, TEAM);
+    expect(calls).toHaveLength(0);
+    expect(mockReadNotes).not.toHaveBeenCalled();
+  });
+
+  it('answers not_found to a stranger without checking the plan', async () => {
+    as({ canView: false });
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db } = setup();
+    expect(await loadPlayerDevelopment(db, ACTOR, input())).toMatchObject({ code: 'not_found' });
+    expect(mockPlanRefusal).not.toHaveBeenCalled();
   });
 });

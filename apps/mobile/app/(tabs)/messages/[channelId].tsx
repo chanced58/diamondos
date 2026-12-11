@@ -17,6 +17,8 @@ import { deleteChannel, deleteMessage, useChannelDetail } from '../../../src/fea
 import { useChannelRealtime } from '../../../src/features/messaging/use-channel-realtime';
 import { removeChannelLocally } from '../../../src/features/messaging/local-channel';
 import { roleBadge } from '../../../src/features/messaging/role-badges';
+import { channelUnavailableReason, type ChannelUnavailableReason } from '../../../src/features/messaging/channel-access';
+import { useRole } from '../../../src/providers/RoleProvider';
 import { formatTime } from '@baseball/shared';
 import { useKeyboardAppearance, useScopeTheme, useThemeColors } from '../../../src/theme/ThemeScope';
 
@@ -37,6 +39,18 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
   const sendingRef = useRef(false);
   const detail = useChannelDetail(channelRemoteId);
   const { requestSync } = useChannelRealtime(channelRemoteId);
+  const { memberships } = useRole();
+
+  // A definitive refusal from the server, or a plan the device knows excludes
+  // this kind of channel, closes the thread even when the device still holds
+  // its messages. Offline and timeouts close nothing.
+  const unavailable = channelUnavailableReason({
+    detailError: detail.error,
+    detailLoaded: detail.data != null,
+    channelType: channel?.channelType ?? detail.data?.channel.channelType,
+    teamId: channel?.teamId ?? detail.data?.channel.teamId,
+    memberships,
+  });
 
   // The device's copy decides posting offline; a channel just created or
   // opened before its first sync falls back to the server's answer.
@@ -120,6 +134,8 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
       { text: 'Delete', style: 'destructive', onPress: () => removeChannel.mutate() },
     ]);
 
+  if (unavailable) return <ChannelUnavailable reason={unavailable} />;
+
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-gray-50"
@@ -195,6 +211,22 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
         </View>
       )}
     </KeyboardAvoidingView>
+  );
+}
+
+const UNAVAILABLE_MESSAGES: Record<ChannelUnavailableReason, string> = {
+  denied: "This channel isn't available. It may have been deleted, or your team's plan doesn't include it.",
+  plan: "Your team's plan doesn't include this channel.",
+};
+
+/** The thread's closed state: no messages, no composer, no channel actions. */
+function ChannelUnavailable({ reason }: { reason: ChannelUnavailableReason }) {
+  return (
+    <View className="flex-1 bg-gray-50 items-center justify-center px-8">
+      <Stack.Screen options={{ title: 'Channel', headerShown: true, headerRight: undefined }} />
+      <Text className="text-base font-semibold text-gray-900 text-center">Channel unavailable</Text>
+      <Text className="mt-2 text-sm text-gray-500 text-center">{UNAVAILABLE_MESSAGES[reason]}</Text>
+    </View>
   );
 }
 

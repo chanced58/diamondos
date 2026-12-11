@@ -13,7 +13,7 @@ import {
 import { reportError } from '@/lib/errors/report-error';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { STALE_EDIT_MESSAGE } from './messages';
-import { canActForPlayerLogin } from './authorize';
+import { canActForPlayerLogin, personalGoalsPlanRefusal } from './authorize';
 
 type GoalResult = ServiceResult<{ goalId: string }>;
 
@@ -97,6 +97,8 @@ export async function listPersonalGoals(
 
   const actor = await canActForPlayerLogin(db, actorUserId, playerUserId);
   if (!actor.allowed) return serviceError('not_found', 'Player not found.');
+  const planRefusal = await personalGoalsPlanRefusal(db, playerUserId);
+  if (planRefusal) return planRefusal;
 
   try {
     const { data: goalRows, error: goalsError } = await db
@@ -136,6 +138,8 @@ export async function createPersonalGoal(db: SupabaseClient, actorUserId: string
 
   const actor = await canActForPlayerLogin(db, actorUserId, playerUserId);
   if (!actor.allowed) return serviceError('forbidden', 'You can not add goals for this player.');
+  const planRefusal = await personalGoalsPlanRefusal(db, playerUserId);
+  if (planRefusal) return planRefusal;
 
   const { data: existing, error: existingError } = await db
     .from('player_personal_goals')
@@ -183,6 +187,8 @@ async function loadGoalForChange(
 ): Promise<Loaded> {
   const actor = await canActForPlayerLogin(db, actorUserId, playerUserId);
   if (!actor.allowed) return { ok: false, result: serviceError('forbidden', 'You can not change this goal.') };
+  const planRefusal = await personalGoalsPlanRefusal(db, playerUserId);
+  if (planRefusal) return { ok: false, result: planRefusal };
 
   const lookup = db.from('player_personal_goals').select(GOAL_COLUMNS).eq('id', goalId).eq('user_id', playerUserId);
   const { data, error } = await (deleted ? lookup.gte('deleted_at', undoCutoff()) : lookup.is('deleted_at', null)).maybeSingle();
@@ -303,6 +309,8 @@ export async function setPersonalGoalsHidden(
   if (!actor.allowed || !actor.isPlayer) {
     return serviceError('forbidden', 'Only the player can change who sees their personal goals.');
   }
+  const planRefusal = await personalGoalsPlanRefusal(db, playerUserId);
+  if (planRefusal) return planRefusal;
 
   let teams: Array<{ teamId: string }>;
   try {

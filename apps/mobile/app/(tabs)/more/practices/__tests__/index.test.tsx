@@ -9,7 +9,11 @@ jest.mock('expo-router', () => ({
   // Render the header's right button so tests can press it.
   Stack: { Screen: ({ options }: { options?: { headerRight?: () => JSX.Element } }) => options?.headerRight?.() ?? null },
 }));
-jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => ({ activeTeam: { teamId: 't1' }, loading: false }) }));
+const mockUseCan = jest.fn();
+jest.mock('../../../../../src/providers/RoleProvider', () => ({
+  useRole: () => ({ activeTeam: { teamId: 't1' }, loading: false }),
+  useCan: (capability: string) => mockUseCan(capability),
+}));
 jest.mock('../../../../../src/features/teams/TeamSwitcher', () => ({ TeamSwitcher: () => null }));
 const mockUsePractices = jest.fn();
 jest.mock('../../../../../src/features/practices/practices-api', () => ({ usePractices: (id: string) => mockUsePractices(id) }));
@@ -21,7 +25,10 @@ const practice = (id: string, scheduledAt: string, extra = {}) => ({
   id, scheduledAt, durationMinutes: 90, location: 'Field 2', runStatus: 'not_started', isPrep: false, ...extra,
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUseCan.mockReturnValue(true);
+});
 
 describe('PracticesIndex', () => {
   it('should list upcoming and past practices and open one', () => {
@@ -59,6 +66,17 @@ describe('PracticesIndex', () => {
     fireEvent.press(screen.getByText('Drill library'));
     expect(mockPush).toHaveBeenLastCalledWith('/(tabs)/more/practices/drills');
     expect(screen.getByText('Tap + to log a practice.')).toBeTruthy();
+  });
+
+  it('should leave AI and game prep out of the sheet on a plan without AI practice tools', () => {
+    mockUseCan.mockReturnValue(false);
+    mockUsePractices.mockReturnValue({ data: { teamId: 't1', isCoach: true, practices: [] } });
+    renderWithQuery(<PracticesIndex />);
+    fireEvent.press(screen.getByLabelText('New practice'));
+    expect(screen.getByText('Plan from drills')).toBeTruthy();
+    expect(screen.queryByText('Generate with AI')).toBeNull();
+    expect(screen.queryByText('Prep for next game')).toBeNull();
+    expect(mockUseCan).toHaveBeenCalledWith('ai_practice');
   });
 
   it('should explain a plan without practice planning', () => {

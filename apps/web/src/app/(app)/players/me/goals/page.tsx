@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { listPersonalGoals } from '@/lib/services/player-development/personal-goals';
 import { AccountGoals } from './AccountGoals';
+import { NotOnPlan } from './NotOnPlan';
 
 export const metadata: Metadata = { title: 'My Goals' };
 
@@ -16,6 +17,8 @@ export default async function MyGoalsPage(): Promise<JSX.Element> {
   const result = await listPersonalGoals(db, user.id, { playerUserId: user.id });
   if (!result.ok) {
     if (result.code === 'not_found') notFound();
+    // The only refusal for the login itself: none of their teams' plans includes goals and notes.
+    if (result.code === 'forbidden') return <NotOnPlan />;
     return <p className="text-sm text-red-600">{result.error}</p>;
   }
 

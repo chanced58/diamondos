@@ -362,9 +362,10 @@ export async function getChannelSidebarData(): Promise<ChannelSidebarData | null
   const teamFeatures = await getTeamFeatures(activeTeam.id);
   const canTopics = teamFeatures.has(Feature.TOPIC_CHANNELS);
   const canDMs = teamFeatures.has(Feature.DIRECT_MESSAGES);
+  const canAnnouncements = teamFeatures.has(Feature.ANNOUNCEMENT_CHANNELS);
 
   return {
-    announcements: channels.filter((c) => c.channel_type === 'announcement'),
+    announcements: canAnnouncements ? channels.filter((c) => c.channel_type === 'announcement') : [],
     topics: canTopics ? channels.filter((c) => c.channel_type === 'topic') : [],
     dms: canDMs ? channels.filter((c) => c.channel_type === 'direct') : [],
     leagueChannels,

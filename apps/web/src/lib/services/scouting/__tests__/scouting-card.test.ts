@@ -1,4 +1,4 @@
-import { scoutingCardResponseSchema } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, SubscriptionTier, scoutingCardResponseSchema } from '@baseball/shared';
 import { generateScoutingCard, loadScoutingCard } from '../scouting-card';
 import { fakeDb } from '../../__tests__/fake-db';
 
@@ -14,6 +14,10 @@ jest.mock('@/lib/ai/opponent-pitcher-stats', () => ({ computeOpponentPitcherStat
 const mockLog = jest.fn();
 jest.mock('@/lib/ai/log-generation', () => ({ logAiGeneration: (...args: unknown[]) => mockLog(...args) }));
 jest.mock('@/lib/ai/client', () => ({ AI_MODELS: { opus: 'claude-opus' } }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const OPP = '22222222-2222-4222-8222-222222222222';
@@ -38,9 +42,23 @@ const persisted = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   mockGetLatestScoutingCard.mockResolvedValue(null);
   mockGenerate.mockResolvedValue({ card: aiCard, model: 'claude-opus', usage: {} });
   mockInsertScoutingCard.mockResolvedValue(persisted);
+});
+
+describe('plan gate', () => {
+  it('should refuse reading and generating a card on a plan without opponent tracking, before any work', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    const db = () => fakeDb({ ...coach, ...ownedOpponent, 'games.select': { data: null, count: 2 } }).db;
+    const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Opponent tracking." };
+    expect(await loadScoutingCard(db(), 'coach-1', { opponentTeamId: OPP })).toEqual(refusal);
+    expect(await generateScoutingCard(db(), 'coach-1', { opponentTeamId: OPP })).toEqual(refusal);
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(expect.anything(), TEAM);
+    expect(mockGetLatestScoutingCard).not.toHaveBeenCalled();
+    expect(mockGenerate).not.toHaveBeenCalled();
+  });
 });
 
 describe('loadScoutingCard', () => {

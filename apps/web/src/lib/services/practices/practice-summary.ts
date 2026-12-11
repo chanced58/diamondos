@@ -16,7 +16,7 @@ import { logAiGeneration } from '@/lib/ai/log-generation';
 import { AI_MODELS } from '@/lib/ai/client';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
-import { failed } from './practice-lookup';
+import { failed, requireAiPractice } from './practice-lookup';
 
 /**
  * The AI post-practice summary (the web practice page's Summary section),
@@ -127,7 +127,7 @@ export async function generatePracticeSummary(
   }
 }
 
-/** The practice, when the actor coaches its team. */
+/** The practice, when the actor coaches its team and its plan includes practice planning and AI practice tools. */
 async function authorizeCoach(
   db: SupabaseClient,
   practiceId: string,
@@ -146,6 +146,8 @@ async function authorizeCoach(
 
   const viewer = await resolveGameViewer(db, actorUserId, practice.team_id);
   if (!viewer?.isCoach) return { result: serviceError('forbidden', refusal) };
+  const gate = await requireAiPractice(db, practice.team_id);
+  if (gate) return { result: gate };
   return { practice };
 }
 

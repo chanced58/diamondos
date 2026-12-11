@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   developmentPlayersResponseSchema,
   notesPageResponseSchema,
-  personalGoalsResponseSchema,
+  personalGoalsListResponseSchema,
   playerDevelopmentResponseSchema,
   type DevelopmentPlayer,
   type GoalCategory,
@@ -10,6 +10,8 @@ import {
   type GoalStatus,
   type NotesPage,
   type PersonalGoal,
+  type PersonalGoalsList,
+  type PersonalGoalsPlayer,
   type PlayerDevelopment,
 } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
@@ -22,7 +24,6 @@ import { apiClient, type ApiClient } from '../../lib/api-client';
  */
 
 export type NoteSection = 'shared' | 'coach';
-export type PersonalGoalsView = Awaited<ReturnType<typeof fetchPersonalGoals>>;
 
 const playerPath = (teamId: string, playerId: string) => `/teams/${encodeURIComponent(teamId)}/players/${encodeURIComponent(playerId)}`;
 const personalPath = (userId: string) => `/players/${encodeURIComponent(userId)}/personal-goals`;
@@ -45,13 +46,21 @@ export function fetchNotesPage(
   return client.get(`${playerPath(teamId, playerId)}/notes?section=${section}${cursorQuery}`, notesPageResponseSchema);
 }
 
-export function fetchPersonalGoals(userId: string, client: ApiClient = apiClient) {
-  return client.get(personalPath(userId), personalGoalsResponseSchema);
+/** A login's personal goals on their own, apart from any team: the goals, the login's teams with each one's hidden flag, and whether the caller may hide them. */
+export function fetchPersonalGoals(userId: string, client: ApiClient = apiClient): Promise<PersonalGoalsList> {
+  return client.get(personalPath(userId), personalGoalsListResponseSchema);
 }
 
-export async function fetchDevelopmentPlayers(client: ApiClient = apiClient): Promise<DevelopmentPlayer[]> {
-  const { players } = await client.get('/me/development-players', developmentPlayersResponseSchema);
-  return players;
+/** What More → Goals offers: team rows with goals and notes, and logins reached only for their personal goals. */
+export interface DevelopmentEntries {
+  players: DevelopmentPlayer[];
+  /** Empty from a web deploy that predates the field. */
+  personalGoalsOnly: PersonalGoalsPlayer[];
+}
+
+export async function fetchDevelopmentPlayers(client: ApiClient = apiClient): Promise<DevelopmentEntries> {
+  const { players, personalGoalsOnly } = await client.get('/me/development-players', developmentPlayersResponseSchema);
+  return { players, personalGoalsOnly: personalGoalsOnly ?? [] };
 }
 
 // ----------------------------------------------------------------- writes
@@ -167,6 +176,35 @@ export function useNotes(teamId: string, playerId: string, section: NoteSection,
 /** The players a player or parent login can open (self and children), for More → Goals. */
 export function useDevelopmentPlayers() {
   return useQuery({ queryKey: ['development-players'], queryFn: () => fetchDevelopmentPlayers() });
+}
+
+const personalGoalsKey = (userId: string) => ['personal-goals', userId] as const;
+
+/** A login's personal goals on their own, for a login no shared team's plan reaches (`personalGoalsOnly`). */
+export function usePersonalGoals(userId: string) {
+  return useQuery({ queryKey: personalGoalsKey(userId), queryFn: () => fetchPersonalGoals(userId), enabled: Boolean(userId) });
+}
+
+/** The writes of the personal-goals-only screen; each refreshes it and any open team view of the player's goals. */
+export function usePersonalGoalsMutations(userId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: personalGoalsKey(userId) }),
+      queryClient.invalidateQueries({ queryKey: ['development'] }),
+    ]);
+  return {
+    createPersonalGoal: useMutation({ mutationFn: (goal: NewPersonalGoal) => createPersonalGoal(userId, goal), onSettled: refresh }),
+    updatePersonalGoal: useMutation({
+      mutationFn: (v: { goalId: string; changes: PersonalGoalChanges }) => updatePersonalGoal(userId, v.goalId, v.changes),
+      onSettled: refresh,
+    }),
+    deletePersonalGoal: useMutation({ mutationFn: (goalId: string) => deletePersonalGoal(userId, goalId), onSettled: refresh }),
+    setPersonalGoalsHidden: useMutation({
+      mutationFn: (v: { teamId: string; hidden: boolean }) => setPersonalGoalsHidden(userId, v.teamId, v.hidden),
+      onSettled: refresh,
+    }),
+  };
 }
 
 export type { PersonalGoal };

@@ -3,6 +3,7 @@ import { ActivityIndicator, RefreshControl, ScrollView, Text, TouchableOpacity, 
 import { Stack } from 'expo-router';
 import { Badge, EmptyState, ErrorState } from '@baseball/ui';
 import {
+  Feature,
   PitcherAvailabilityStatus,
   PitcherEligibilitySource,
   type BullpenPitcher,
@@ -39,7 +40,8 @@ const DATE_SOURCE: Record<BullpenResponse['dateSource'], string> = {
 export default function BullpenScreen() {
   const { activeTeam } = useRole();
   const isCoach = useCan('team.coach');
-  const teamId = isCoach ? activeTeam?.teamId : undefined;
+  const onPlan = useCan(Feature.PITCH_COUNT_COMPLIANCE);
+  const teamId = isCoach && onPlan ? activeTeam?.teamId : undefined;
   const [date, setDate] = useState<string | undefined>(undefined);
   const query = useBullpenPlan(teamId, date);
 
@@ -51,6 +53,16 @@ export default function BullpenScreen() {
         {header}
         <TeamSwitcher />
         <EmptyState title="Coaches only" message="Only coaches can use the bullpen planner." />
+      </View>
+    );
+  }
+
+  if (!onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <TeamSwitcher />
+        <EmptyState title="Not on your plan" message="The bullpen planner comes with pitch count compliance, which this team's plan doesn't include." />
       </View>
     );
   }

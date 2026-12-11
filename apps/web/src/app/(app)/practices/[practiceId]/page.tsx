@@ -5,7 +5,8 @@ import { notFound } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
-import { formatDate, formatTime } from '@baseball/shared';
+import { Feature, formatDate, formatTime } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { PracticeNotesForm } from './PracticeNotesForm';
 import { PlayerPracticeView } from './PlayerPracticeView';
 import { CancelPracticeForm } from './CancelPracticeForm';
@@ -42,7 +43,7 @@ export default async function PracticeNotesPage({
   if (!practice) notFound();
 
   // Determine role + linked player record in parallel
-  const [membershipResult, playerResult, linkedPlayersResult, access] = await Promise.all([
+  const [membershipResult, playerResult, linkedPlayersResult, access, teamFeatures] = await Promise.all([
     db
       .from('team_members')
       .select('role')
@@ -63,7 +64,10 @@ export default async function PracticeNotesPage({
       .select('player_id, players(id, first_name, last_name, team_id)')
       .eq('parent_user_id', user.id),
     getUserAccess(practice.team_id, user.id),
+    getTeamFeatures(practice.team_id),
   ]);
+  // The AI summary needs AI practice tools on top of practice planning.
+  const canUseAiSummary = teamFeatures.has(Feature.PRACTICE_PLANNING) && teamFeatures.has(Feature.AI_PRACTICE);
 
   const role = membershipResult.data?.role;
   const isCoach = access.isCoach;
@@ -236,7 +240,7 @@ export default async function PracticeNotesPage({
         />
 
         {/* ── Tier 7 F2 — AI post-practice summary ──────────────────── */}
-        {practice.status !== 'cancelled' && (
+        {practice.status !== 'cancelled' && canUseAiSummary && (
           <div className="mt-6">
             <SummarySection
               practiceId={params.practiceId}

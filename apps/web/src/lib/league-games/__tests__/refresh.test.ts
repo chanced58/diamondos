@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { conflictKey, conflictPlayerId, type ScoreConflict } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, SubscriptionTier, conflictKey, conflictPlayerId, type ScoreConflict } from '@baseball/shared';
 import { refreshLeagueGame } from '../refresh';
 import { finalizeGame } from '@/lib/games/finalize';
 import { fakeDb, type FakeCall, type FakeResult } from '@/lib/services/__tests__/fake-db';
@@ -8,6 +8,10 @@ import { reportError } from '@/lib/errors/report-error';
 
 jest.mock('@/lib/league-snapshot/recompute', () => ({ recomputeLeagueSnapshot: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const LEAGUE = 'league-1';
 const SEASON = 'Spring 2027';
@@ -186,6 +190,7 @@ const writes = (calls: FakeCall[], table: string, op: string) => calls.filter((c
 let errorSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
   errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -257,6 +262,33 @@ describe('refreshLeagueGame', () => {
     // The league_members loop is skipped; the league game's own league is rebuilt.
     expect(calls.some((c) => c.table === 'league_members')).toBe(false);
     expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
+  });
+
+  it('should push only to a team whose plan has push notifications', async () => {
+    mockLoadTeamFeatures.mockImplementation(async (_db: unknown, teamId: string) =>
+      DEFAULT_TIER_FEATURES[(teamId === HOME_TEAM ? SubscriptionTier.FREE : SubscriptionTier.STARTER) as SubscriptionTier],
+    );
+    const { db, calls, invoke } = leagueGameDb({
+      leagueGameStatus: 'completed',
+      home: gameRow('home', { status: 'completed', home_score: 0, away_score: 1 }),
+      away: gameRow('away', { status: 'completed', result_source: 'paired', home_score: 0, away_score: 1 }),
+      events: { [HOME_GAME]: HOME_BOOK, [AWAY_GAME]: AWAY_BOOK },
+    });
+
+    await finalizeGame(db, {
+      gameId: AWAY_GAME,
+      userId: 'away-coach',
+      clientHomeScore: 0,
+      clientAwayScore: 2,
+      inning: 1,
+      isTopOfInning: true,
+      deviceId: 'device-1',
+    });
+
+    // The reconciliation (and its banners) still happen for both teams.
+    expect(writes(calls, 'game_reconciliations', 'upsert')).toHaveLength(1);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls[0][1].body).toMatchObject({ userIds: ['away-coach'], data: { gameId: AWAY_GAME } });
   });
 
   it('should not count a book still being scored on a row that carries the paired result', async () => {

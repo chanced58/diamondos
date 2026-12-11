@@ -74,6 +74,19 @@ describe('previewAiPractice', () => {
     expect(mockNextGame).not.toHaveBeenCalled();
   });
 
+  it('should refuse AI and prep on a plan with practice planning but without AI practice tools, before any work', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    const db = () => fakeDb({ 'team_members.select': coach }).db;
+    const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include AI practice tools." };
+    const scheduledAt = new Date(Date.now() + 86_400_000).toISOString();
+    expect(await previewAiPractice(db(), 'c', input)).toEqual(refusal);
+    expect(await createPracticeFromAiPlan(db(), 'c', { teamId: TEAM, scheduledAt, durationMinutes: 90, plan })).toEqual(refusal);
+    expect(await loadPrepPreview(db(), 'c', { teamId: TEAM })).toEqual(refusal);
+    expect(mockGenerate).not.toHaveBeenCalled();
+    expect(mockNextGame).not.toHaveBeenCalled();
+    expect(mockCreateAi).not.toHaveBeenCalled();
+  });
+
   it('should log a failed generation and hide its detail', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     mockGenerate.mockRejectedValue(new Error('anthropic exploded'));
@@ -137,6 +150,14 @@ describe('createPrepPracticeFromPlan', () => {
     expect(await createPrepPracticeFromPlan(db, 'c', input)).toEqual({ ok: true, data: { practiceId: 'p1' } });
     expect(calls.find((c) => c.table === 'games')?.filters).toMatchObject({ id: GAME, team_id: TEAM });
     expect(mockCreatePrep.mock.calls[0][1].blocks.map((b: { drillId?: string }) => b.drillId)).toEqual([DRILL, undefined]);
+  });
+
+  it('should refuse a plan without AI practice tools before reading the game', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    const { db, calls } = fakeDb({ 'team_members.select': coach, 'games.select': { data: { id: GAME } } });
+    expect(await createPrepPracticeFromPlan(db, 'c', input)).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(calls.some((c) => c.table === 'games')).toBe(false);
+    expect(mockCreatePrep).not.toHaveBeenCalled();
   });
 
   it("should refuse another team's game", async () => {

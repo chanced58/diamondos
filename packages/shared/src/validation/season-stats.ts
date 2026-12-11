@@ -188,6 +188,12 @@ export const seasonStatsResponseSchema = z.object({
     advancedBatting: z.boolean(),
     advancedPitching: z.boolean(),
     opponents: z.boolean(),
+    /**
+     * League stats and team comparison (`league_wide_stats`). Optional: web
+     * deploys before it don't send it, and the app then falls back to
+     * `opponents`, which gated them before.
+     */
+    leagueWide: z.boolean().optional(),
   }),
   /** The team is in a league (League Stats). */
   hasLeague: z.boolean(),

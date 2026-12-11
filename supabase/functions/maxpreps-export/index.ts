@@ -9,12 +9,18 @@
  *   { seasonId: string, format: 'txt' }            → 400 (batch TXT intentionally unsupported — use XML)
  *
  * Response: text/plain (TXT) or application/xml (XML) file download.
+ *
+ * Callers send their Supabase session as `Authorization: Bearer <jwt>` and must
+ * be an active head coach, assistant coach or athletic director of the game's
+ * (or season's) team, on a plan with `maxpreps_export` (401 / 403 otherwise).
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { formatBattingAverage } from './format.ts';
 import { aggregateStats, applyCorrections, type PlayerStats, type RawEvent } from './stats.ts';
 import { buildMaxPrepsXml, type AggregatedGame, type AggregatedPlayer } from './xml.ts';
+import { authorizeExportCaller } from './authorize.ts';
+import type { FeatureClient } from '../_shared/resolve-features.ts';
 
 type SupabaseClient = ReturnType<typeof createClient>;
 
@@ -186,10 +192,25 @@ Deno.serve(async (req: Request) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
 
+  // A signed-in user: the anon key alone (which passes verify_jwt) is not enough.
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) return jsonError(401, 'Unauthorized');
+  const anonClient = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: authHeader } } },
+  );
+  const { data: { user }, error: authError } = await anonClient.auth.getUser();
+  if (authError || !user) return jsonError(401, 'Invalid token');
+
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   );
+  const refuseCaller = async (teamId: string): Promise<Response | null> => {
+    const refusal = await authorizeExportCaller(supabase as unknown as FeatureClient, user.id, teamId);
+    return refusal ? jsonError(refusal.status, refusal.error) : null;
+  };
 
   let body: { gameId?: string; seasonId?: string; format?: 'txt' | 'xml' };
   try {
@@ -214,6 +235,8 @@ Deno.serve(async (req: Request) => {
   if (body.gameId) {
     const game = await fetchGame(supabase, body.gameId);
     if (!game) return jsonError(404, 'Game not found');
+    const refused = await refuseCaller(game.team_id);
+    if (refused) return refused;
     if (!game.opponent_name) {
       return jsonError(400, 'Cannot export a game with a TBD opponent — set the opponent first.');
     }
@@ -246,6 +269,19 @@ Deno.serve(async (req: Request) => {
   }
 
   // ─── Season-batch path (XML only) ────────────────────────────────────────
+  const { data: season, error: seasonError } = await supabase
+    .from('seasons')
+    .select('team_id')
+    .eq('id', body.seasonId!)
+    .maybeSingle();
+  if (seasonError) {
+    console.error('maxpreps-export: season lookup failed', { seasonId: body.seasonId, seasonError });
+    return jsonError(500, 'Could not load the season. Please try again.');
+  }
+  if (!season) return jsonError(404, 'Season not found');
+  const refused = await refuseCaller(season.team_id as string);
+  if (refused) return refused;
+
   const games = await fetchCompletedGamesForSeason(supabase, body.seasonId!);
   if (games.length === 0) {
     return jsonError(404, 'No completed games found for season');

@@ -5,12 +5,14 @@ import {
   playerAvailabilityResponseSchema,
   rosterPlayerResponseSchema,
   rosterPlayerWriteResponseSchema,
+  updateRosterPlayerResponseSchema,
   type CreateRosterPlayerResponse,
   type InjuryFlagWriteResponse,
   type PlayerAvailabilityResponse,
   type RosterPlayerFields,
   type RosterPlayerResponse,
   type RosterPlayerWriteResponse,
+  type UpdateRosterPlayerResponse,
 } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
 
@@ -47,8 +49,8 @@ export function updateRosterPlayer(
   playerId: string,
   fields: RosterPlayerFields,
   client: ApiClient = apiClient,
-): Promise<RosterPlayerWriteResponse> {
-  return client.patch(playerPath(teamId, playerId), fields, rosterPlayerWriteResponseSchema);
+): Promise<UpdateRosterPlayerResponse> {
+  return client.patch(playerPath(teamId, playerId), fields, updateRosterPlayerResponseSchema);
 }
 
 export function deactivateRosterPlayer(teamId: string, playerId: string, client: ApiClient = apiClient): Promise<RosterPlayerWriteResponse> {

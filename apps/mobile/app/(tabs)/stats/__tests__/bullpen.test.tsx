@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { PitcherAvailabilityStatus, PitcherEligibilitySource, type BullpenResponse } from '@baseball/shared';
+import { Feature, PitcherAvailabilityStatus, PitcherEligibilitySource, type BullpenResponse } from '@baseball/shared';
 
 jest.mock('expo-router', () => ({ __esModule: true, Stack: { Screen: () => null } }));
 
@@ -65,5 +65,13 @@ it('should keep the planner from anyone but coaches', () => {
   render(<BullpenScreen />);
 
   expect(screen.getByText('Only coaches can use the bullpen planner.')).toBeTruthy();
+  expect(mockUseBullpenPlan).toHaveBeenLastCalledWith(undefined, undefined);
+});
+
+it("should tell a coach the planner isn't on their plan without pitch count compliance, and load nothing", () => {
+  mockUseCan.mockImplementation((capability: string) => capability !== Feature.PITCH_COUNT_COMPLIANCE);
+  render(<BullpenScreen />);
+
+  expect(screen.getByText('Not on your plan')).toBeTruthy();
   expect(mockUseBullpenPlan).toHaveBeenLastCalledWith(undefined, undefined);
 });

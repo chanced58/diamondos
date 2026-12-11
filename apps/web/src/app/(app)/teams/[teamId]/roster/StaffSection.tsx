@@ -100,11 +100,14 @@ export function StaffSection({
   staff,
   pendingInvitations,
   canInvite,
+  staffLimit = null,
 }: {
   teamId: string;
   staff: StaffMember[];
   pendingInvitations: PendingInvitation[];
   canInvite: boolean;
+  /** The plan's staff limit (Free teams), or null when the team has unlimited staff. */
+  staffLimit?: number | null;
 }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [result, action] = useFormState(inviteStaffAction, null);
@@ -203,7 +206,9 @@ export function StaffSection({
         <div className="flex items-center gap-2">
           <h2 className="text-base font-semibold text-gray-900">Coaches &amp; Staff</h2>
           <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">
-            {staff.length + pendingInvitations.length}
+            {staffLimit === null
+              ? staff.length + pendingInvitations.length
+              : `${staff.length + pendingInvitations.length} of ${staffLimit} on the Free plan`}
           </span>
         </div>
         {canInvite && (

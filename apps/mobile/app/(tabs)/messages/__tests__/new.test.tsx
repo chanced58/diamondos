@@ -1,0 +1,62 @@
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { renderWithQuery } from '../../../../src/__tests__/render-with-query';
+
+jest.mock('expo-router', () => ({
+  __esModule: true,
+  router: { replace: jest.fn() },
+  Stack: { Screen: () => null },
+}));
+const mockUseCan = jest.fn((_capability: string) => false);
+jest.mock('../../../../src/providers/RoleProvider', () => ({
+  useRole: () => ({ activeTeam: { teamId: '11111111-1111-4111-8111-111111111111' } }),
+  useCan: (capability: string) => mockUseCan(capability),
+}));
+jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ triggerSync: jest.fn() }) }));
+const mockCreate = jest.fn();
+jest.mock('../../../../src/features/messaging/messaging-api', () => ({
+  createChannel: (...args: unknown[]) => mockCreate(...args),
+}));
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const NewChannelScreen = require('../new').default;
+
+const allow = (...capabilities: string[]) => mockUseCan.mockImplementation((c: string) => capabilities.includes(c));
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('NewChannelScreen', () => {
+  it('should create a topic channel when announcements are not on the plan', async () => {
+    allow('team.coach', 'topic_channels');
+    mockCreate.mockResolvedValue({ channelId: 'c1' });
+    renderWithQuery(<NewChannelScreen />);
+
+    expect(screen.queryByText('Announcement')).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Channel name'), 'Pitchers');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Create channel'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockCreate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ channelType: 'topic', name: 'Pitchers' }));
+  });
+
+  it('should create an announcement channel when topics are not on the plan', async () => {
+    allow('team.coach', 'announcement_channels');
+    mockCreate.mockResolvedValue({ channelId: 'c1' });
+    renderWithQuery(<NewChannelScreen />);
+
+    expect(screen.getByText('Coaches post; the whole team reads.')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Channel name'), 'News');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Create channel'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockCreate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ channelType: 'announcement' }));
+  });
+
+  it('should offer nothing to create on a plan with neither', () => {
+    allow('team.coach');
+    renderWithQuery(<NewChannelScreen />);
+    expect(screen.getByText("This team's plan doesn't include new channels.")).toBeTruthy();
+    expect(screen.queryByText('Create channel')).toBeNull();
+  });
+});

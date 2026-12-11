@@ -49,6 +49,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
           </Link>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Link href="/" className="btn btn-ghost btn-sm">Home</Link>
+            <Link href="/pricing" className="btn btn-ghost btn-sm">Pricing</Link>
             <Link href="/login" className="btn btn-ghost btn-sm">Sign in</Link>
           </div>
         </div>

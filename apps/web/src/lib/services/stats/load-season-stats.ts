@@ -38,6 +38,7 @@ export async function loadSeasonStats(
       advancedBatting: teamFeatures.has(Feature.ADVANCED_BATTING_STATS),
       advancedPitching: teamFeatures.has(Feature.ADVANCED_PITCHING_STATS),
       opponents: teamFeatures.has(Feature.OPPONENT_TRACKING),
+      leagueWide: teamFeatures.has(Feature.LEAGUE_WIDE_STATS),
     };
 
     const stats = await loadTeamSeasonStats(db, teamId, {

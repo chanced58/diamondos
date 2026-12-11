@@ -11,7 +11,7 @@ import {
 import { reportError } from '@/lib/errors/report-error';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { STALE_EDIT_MESSAGE } from './messages';
-import { loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
+import { developmentPlanRefusal, loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
 
 type Section = 'shared' | 'coach';
 type NoteResult = ServiceResult<{ noteId: string }>;
@@ -122,6 +122,8 @@ export async function listPlayerNotes(
   if (!access.canView || (section === 'coach' && !access.isCoach)) {
     return serviceError('not_found', 'Player not found.');
   }
+  const planRefusal = await developmentPlanRefusal(db, teamId);
+  if (planRefusal) return planRefusal;
 
   try {
     return serviceOk(await readNotesPage(db, access, teamId, playerId, section, cursor, actorUserId));
@@ -183,6 +185,8 @@ export async function createPlayerNote(db: SupabaseClient, actorUserId: string, 
   if (!access.canView) return serviceError('not_found', 'Player not found.');
   const authorRole = authorRoleFor(access);
   if (section === 'coach' && authorRole !== 'coach') return serviceError('not_found', 'Player not found.');
+  const planRefusal = await developmentPlanRefusal(db, teamId);
+  if (planRefusal) return planRefusal;
   if (!authorRole) return serviceError('forbidden', 'You can not add notes for this player.');
 
   const goal = await goalBelongsToPlayer(db, access, scope, { seasonGoalId, personalGoalId });
@@ -223,6 +227,8 @@ async function loadNoteForChange(
 ): Promise<Loaded> {
   const access = await loadDevelopmentAccess(db, scope.teamId, scope.playerId, actorUserId);
   if (!access.canView) return { ok: false, result: serviceError('not_found', 'Player not found.') };
+  const planRefusal = await developmentPlanRefusal(db, scope.teamId);
+  if (planRefusal) return { ok: false, result: planRefusal };
 
   const { data, error } = await db
     .from('player_notes')

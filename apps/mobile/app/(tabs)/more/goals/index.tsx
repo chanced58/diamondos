@@ -2,25 +2,49 @@ import { useEffect } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import type { DevelopmentPlayer } from '@baseball/shared';
+import type { DevelopmentPlayer, PersonalGoalsPlayer } from '@baseball/shared';
 import { ListGroup } from '../../../../src/features/navigation/ListGroup';
 import { useDevelopmentPlayers } from '../../../../src/features/player-development/development-api';
 import { describeApiError } from '../../../../src/lib/api-client';
 
-const openGoals = (method: 'push' | 'replace', player: DevelopmentPlayer) =>
-  router[method]({ pathname: '/(tabs)/more/goals/[teamId]/[playerId]', params: { teamId: player.teamId, playerId: player.playerId } });
+type Entry = { kind: 'team'; player: DevelopmentPlayer } | { kind: 'personal'; player: PersonalGoalsPlayer };
 
-/** The players a player or parent login can open goals for, by team; a single one opens straight away. */
+function openEntry(method: 'push' | 'replace', entry: Entry) {
+  if (entry.kind === 'team') {
+    router[method]({
+      pathname: '/(tabs)/more/goals/[teamId]/[playerId]',
+      params: { teamId: entry.player.teamId, playerId: entry.player.playerId },
+    });
+    return;
+  }
+  router[method]({
+    pathname: '/(tabs)/more/goals/personal/[userId]',
+    params: { userId: entry.player.userId, firstName: entry.player.firstName },
+  });
+}
+
+const relationLabel = (relation: DevelopmentPlayer['relation']) => (relation === 'self' ? 'You' : 'Your child');
+
+/**
+ * The players a player or parent login can open goals for, by team, then the logins reached only for their
+ * personal goals (no shared team's plan has goals and notes, another of the login's teams does). A single
+ * entry opens straight away.
+ */
 export default function GoalsIndexScreen() {
   const query = useDevelopmentPlayers();
-  const players = query.data ?? [];
-  const onlyPlayer = players.length === 1 ? players[0] : null;
+  const players = query.data?.players ?? [];
+  const personalOnly = query.data?.personalGoalsOnly ?? [];
+  const entries: Entry[] = [
+    ...players.map((player) => ({ kind: 'team' as const, player })),
+    ...personalOnly.map((player) => ({ kind: 'personal' as const, player })),
+  ];
+  const onlyEntry = entries.length === 1 ? entries[0] : null;
 
   useEffect(() => {
-    if (onlyPlayer) openGoals('replace', onlyPlayer);
-  }, [onlyPlayer]);
+    if (onlyEntry) openEntry('replace', onlyEntry);
+  }, [onlyEntry]);
 
-  if (query.isPending || onlyPlayer) {
+  if (query.isPending || onlyEntry) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">
         <ActivityIndicator />
@@ -28,7 +52,7 @@ export default function GoalsIndexScreen() {
     );
   }
   if (query.error) return <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />;
-  if (players.length === 0) return <EmptyState title="No goals yet" message="Goals appear for the players you are on the roster as, or a parent of." />;
+  if (entries.length === 0) return <EmptyState title="No goals yet" message="Goals appear for the players you are on the roster as, or a parent of." />;
 
   const teams = [...new Map(players.map((p) => [p.teamId, p.teamName])).entries()];
   return (
@@ -43,13 +67,28 @@ export default function GoalsIndexScreen() {
                 <ListRow
                   key={`${p.teamId}:${p.playerId}`}
                   title={`${p.firstName} ${p.lastName}`}
-                  subtitle={p.relation === 'self' ? 'You' : 'Your child'}
-                  onPress={() => openGoals('push', p)}
+                  subtitle={relationLabel(p.relation)}
+                  onPress={() => openEntry('push', { kind: 'team', player: p })}
                 />
               ))}
           </ListGroup>
         </View>
       ))}
+      {personalOnly.length > 0 && (
+        <View>
+          <SectionHeader title="Personal goals" />
+          <ListGroup>
+            {personalOnly.map((p) => (
+              <ListRow
+                key={p.userId}
+                title={`${p.firstName} ${p.lastName}`}
+                subtitle={`${relationLabel(p.relation)} · personal goals`}
+                onPress={() => openEntry('push', { kind: 'personal', player: p })}
+              />
+            ))}
+          </ListGroup>
+        </View>
+      )}
     </ScrollView>
   );
 }

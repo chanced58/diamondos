@@ -244,8 +244,29 @@ const developmentPlayerSchema = z.object({
   relation: z.enum(['self', 'child']),
 });
 
+/**
+ * A login whose personal goals the actor may open although no team they share is on a plan with goals and
+ * notes: personal goals follow the login's own teams (any of them with `player_development`), so they have
+ * an entry of their own, with no season goals or notes.
+ */
+const personalGoalsPlayerSchema = z.object({
+  userId: uuid,
+  firstName: z.string(),
+  lastName: z.string(),
+  relation: z.enum(['self', 'child']),
+});
+
 export const developmentPlayersResponseSchema = z.object({
   players: z.array(developmentPlayerSchema),
+  /** Optional: absent from web deploys before it; older apps ignore it (unknown keys are stripped). */
+  personalGoalsOnly: z.array(personalGoalsPlayerSchema).optional(),
+});
+
+/** `GET /api/m/v1/players/:userId/personal-goals`: the login's goals, its teams with each one's hidden flag, and whether the caller may hide them. */
+export const personalGoalsListResponseSchema = z.object({
+  goals: z.array(personalGoalSchema),
+  teams: z.array(z.object({ teamId: uuid, teamName: z.string(), hidden: z.boolean() })),
+  canHide: z.boolean(),
 });
 
 export type SeasonGoal = z.infer<typeof seasonGoalSchema>;
@@ -254,3 +275,5 @@ export type PlayerNote = z.infer<typeof noteSchema>;
 export type NotesPage = z.infer<typeof notesPageResponseSchema>;
 export type PlayerDevelopment = z.infer<typeof playerDevelopmentResponseSchema>;
 export type DevelopmentPlayer = z.infer<typeof developmentPlayerSchema>;
+export type PersonalGoalsPlayer = z.infer<typeof personalGoalsPlayerSchema>;
+export type PersonalGoalsList = z.infer<typeof personalGoalsListResponseSchema>;

@@ -5,10 +5,25 @@ import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
+import { Feature } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
+import { planRefusalMessage } from '@/lib/services/plan-gate';
 import { UploadDocumentForm } from './UploadDocumentForm';
 import { DocumentsTable } from './DocumentsTable';
 
 export const metadata: Metadata = { title: 'Player Documents' };
+
+function NotOnPlan({ teamId, playerId }: { teamId: string; playerId: string }): JSX.Element {
+  return (
+    <div className="p-8 max-w-5xl">
+      <Link href={`/teams/${teamId}/roster/${playerId}`} className="text-sm text-gray-500 hover:text-gray-700">
+        ← Back to player
+      </Link>
+      <h1 className="text-2xl font-bold text-gray-900 mt-2">Player documents</h1>
+      <p className="text-gray-500 mt-2">{planRefusalMessage(Feature.PLAYER_DOCUMENTS)}</p>
+    </div>
+  );
+}
 
 export default async function PlayerDocumentsPage({
   params,
@@ -23,6 +38,9 @@ export default async function PlayerDocumentsPage({
   if (!access.isCoach) {
     // Non-coaches (parents, players) have their own doc views; redirect them there.
     redirect(`/teams/${params.teamId}/roster/${params.playerId}`);
+  }
+  if (!(await getTeamFeatures(params.teamId)).has(Feature.PLAYER_DOCUMENTS)) {
+    return <NotOnPlan teamId={params.teamId} playerId={params.playerId} />;
   }
 
   const db = createClient(

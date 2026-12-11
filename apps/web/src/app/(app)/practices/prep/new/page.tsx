@@ -47,7 +47,8 @@ export default async function PrepNewPage({ searchParams }: PageProps): Promise<
   if (!result.ok) {
     return (
       <div className="p-8 text-gray-500">
-        {result.code === 'forbidden' ? 'Only coaches can generate prep practices.' : result.error}
+        {/* The service's own words: the coach refusal or the plan refusal. */}
+        {result.error}
       </div>
     );
   }

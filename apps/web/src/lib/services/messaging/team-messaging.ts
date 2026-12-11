@@ -11,6 +11,7 @@ import {
   type DmCandidatesResponse,
 } from '@baseball/shared';
 import { loadTeamFeatures } from '@/lib/features/effective-features';
+import { planRefusal } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 
@@ -51,6 +52,14 @@ export async function loadChannel(
     .maybeSingle();
   if (channelError) return failed('loadChannel', channelId, actorUserId, channelError);
   if (!channel) return serviceError('not_found', 'Channel not found.');
+  // A team without announcements keeps its channel (and its system posts) for
+  // an upgrade, but nobody opens it meanwhile: hidden like a channel you're not in.
+  if (
+    channel.channel_type === 'announcement' &&
+    !(await loadTeamFeatures(db, channel.team_id as string)).has(Feature.ANNOUNCEMENT_CHANNELS)
+  ) {
+    return serviceError('not_found', 'Channel not found.');
+  }
 
   const [viewer, rolesResult, readResult] = await Promise.all([
     resolveGameViewer(db, actorUserId, channel.team_id as string),
@@ -157,7 +166,8 @@ export async function deleteChannel(
 /**
  * A coach creates an announcement or topic channel; every active team member
  * joins, posting in an announcement only if they coach. Topic channels need a
- * plan with topic channels, as on the web.
+ * plan with topic channels, as on the web, and announcement channels one with
+ * team announcements.
  */
 export async function createTeamChannel(
   db: SupabaseClient,
@@ -173,6 +183,9 @@ export async function createTeamChannel(
   if (!viewer.isCoach) return serviceError('forbidden', 'Only coaches can create channels.');
   if (channelType === 'topic' && !(await loadTeamFeatures(db, teamId)).has(Feature.TOPIC_CHANNELS)) {
     return serviceError('forbidden', "Topic channels aren't on this team's plan.");
+  }
+  if (channelType === 'announcement' && !(await loadTeamFeatures(db, teamId)).has(Feature.ANNOUNCEMENT_CHANNELS)) {
+    return planRefusal(Feature.ANNOUNCEMENT_CHANNELS);
   }
 
   const { data: members, error: membersError } = await db

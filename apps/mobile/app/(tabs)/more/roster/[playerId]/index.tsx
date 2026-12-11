@@ -3,8 +3,8 @@ import { ActivityIndicator, Alert, Linking, ScrollView, Text, TextInput, View } 
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import type { RosterPlayer } from '@baseball/shared';
-import { useRole } from '../../../../../src/providers/RoleProvider';
+import { Feature, type RosterPlayer } from '@baseball/shared';
+import { useCan, useRole } from '../../../../../src/providers/RoleProvider';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { ListGroup } from '../../../../../src/features/navigation/ListGroup';
 import {
@@ -33,6 +33,8 @@ export default function PlayerScreen() {
   const { playerId = '' } = useLocalSearchParams<{ playerId: string }>();
   const { activeTeam } = useRole();
   const teamId = activeTeam?.teamId ?? null;
+  const hasDevelopment = useCan(Feature.PLAYER_DEVELOPMENT);
+  const hasPlayerDocuments = useCan(Feature.PLAYER_DOCUMENTS);
   const query = useRosterPlayer(teamId, playerId);
   const queryClient = useQueryClient();
   const { triggerSync } = useSyncContext();
@@ -131,14 +133,18 @@ export default function PlayerScreen() {
         </View>
       )}
 
-      <SectionHeader title="Development" />
-      <ListGroup>
-        <ListRow
-          title="Goals & notes"
-          subtitle="Season goals, personal goals and notes"
-          onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/goals', params: { playerId } })}
-        />
-      </ListGroup>
+      {hasDevelopment && (
+        <>
+          <SectionHeader title="Development" />
+          <ListGroup>
+            <ListRow
+              title="Goals & notes"
+              subtitle="Season goals, personal goals and notes"
+              onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/goals', params: { playerId } })}
+            />
+          </ListGroup>
+        </>
+      )}
 
       {(player.email || player.phone) && (
         <>
@@ -159,16 +165,20 @@ export default function PlayerScreen() {
               subtitle="Name, number, positions and contact"
               onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/edit', params: { playerId } })}
             />
-            <ListRow
-              title="Availability"
-              subtitle="Injury and availability flags"
-              onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/availability', params: { playerId } })}
-            />
-            <ListRow
-              title="Documents"
-              subtitle="Waivers, medical releases and other forms"
-              onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/documents', params: { playerId } })}
-            />
+            {hasPlayerDocuments && (
+              <ListRow
+                title="Availability"
+                subtitle="Injury and availability flags"
+                onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/availability', params: { playerId } })}
+              />
+            )}
+            {hasPlayerDocuments && (
+              <ListRow
+                title="Documents"
+                subtitle="Waivers, medical releases and other forms"
+                onPress={() => router.push({ pathname: '/(tabs)/more/roster/[playerId]/documents', params: { playerId } })}
+              />
+            )}
           </ListGroup>
           <View className="mt-4">
             <Button label="Deactivate player" variant="danger" loading={deactivate.isPending} onPress={confirmDeactivate} />

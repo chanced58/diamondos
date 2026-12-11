@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLatestScoutingCard, insertScoutingCard } from '@baseball/database';
 import {
+  Feature,
   computeOpponentBatting,
   filterResetAndReverted,
   scoutingCardInputSchema,
@@ -15,11 +16,13 @@ import { logAiGeneration } from '@/lib/ai/log-generation';
 import { AI_MODELS } from '@/lib/ai/client';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { PLAYED_GAME_STATUSES, authorizeOpponentTeam } from '../opponent-teams/opponent-teams';
+import { requireTeamFeature } from '../plan-gate';
 
 /**
  * An opponent's AI scouting card (the web /games/opponents/[id]/card page):
  * the latest one, or a new one generated from our past games against them.
- * Coaches of the team that owns the opponent team.
+ * Coaches of the team that owns the opponent team, on a plan with opponent
+ * tracking.
  */
 
 export async function loadScoutingCard(
@@ -34,6 +37,8 @@ export async function loadScoutingCard(
   const auth = await authorizeOpponentTeam(db, actorUserId, opponentTeamId);
   if (!auth.ok) return auth;
   const { teamId, ...opponentTeam } = auth.data;
+  const gate = await requireTeamFeature(db, teamId, Feature.OPPONENT_TRACKING);
+  if (gate) return gate;
 
   try {
     const [{ count, error }, card] = await Promise.all([
@@ -65,6 +70,8 @@ export async function generateScoutingCard(
   const auth = await authorizeOpponentTeam(db, actorUserId, opponentTeamId);
   if (!auth.ok) return auth;
   const { teamId, name, city } = auth.data;
+  const gate = await requireTeamFeature(db, teamId, Feature.OPPONENT_TRACKING);
+  if (gate) return gate;
 
   let context: ScoutingContext;
   try {

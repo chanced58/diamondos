@@ -1,7 +1,7 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderWithQuery } from '../../../../../src/__tests__/render-with-query';
-import type { OpponentTeamDetailResponse, OpponentTeamsResponse, ScoutingCardResponse } from '@baseball/shared';
+import { Feature, type OpponentTeamDetailResponse, type OpponentTeamsResponse, type ScoutingCardResponse } from '@baseball/shared';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -59,7 +59,7 @@ const detail: OpponentTeamDetailResponse = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseCan.mockImplementation((capability: string) => capability === 'team.coach');
+  mockUseCan.mockImplementation((capability: string) => capability === 'team.coach' || capability === Feature.OPPONENT_TRACKING);
 });
 
 describe('opponent teams list', () => {
@@ -109,6 +109,17 @@ describe('opponent team roster', () => {
     );
   });
 
+  it('should offer the scouting card only on a plan with opponent tracking', () => {
+    mockApi.useOpponentTeam.mockReturnValue(loaded(detail));
+    const first = renderWithQueries(<OpponentTeamScreen />);
+    expect(screen.getByText('Scouting card')).toBeTruthy();
+    first.unmount();
+
+    mockUseCan.mockImplementation((capability: string) => capability === 'team.coach');
+    renderWithQueries(<OpponentTeamScreen />);
+    expect(screen.queryByText('Scouting card')).toBeNull();
+  });
+
   it('should remove a player after confirming', async () => {
     mockApi.useOpponentTeam.mockReturnValue(loaded(detail));
     mockApi.removeOpponentTeamPlayer.mockResolvedValue({ playerId: 'p1' });
@@ -140,6 +151,15 @@ describe('scouting card', () => {
       keyMatchups: [],
     },
   };
+
+  it("should say the card isn't on the plan without opponent tracking, and fetch nothing", () => {
+    mockUseCan.mockImplementation((capability: string) => capability === 'team.coach');
+    mockApi.useScoutingCard.mockReturnValue({ data: undefined, isPending: true, isRefetching: false, refetch: jest.fn() });
+    renderWithQueries(<ScoutingCardScreen />);
+
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(mockApi.useScoutingCard).toHaveBeenCalledWith('');
+  });
 
   it('should explain why there is nothing to generate without prior games', () => {
     mockApi.useScoutingCard.mockReturnValue(loaded<ScoutingCardResponse>({ opponentTeam: team, priorGames: 0, card: null }));

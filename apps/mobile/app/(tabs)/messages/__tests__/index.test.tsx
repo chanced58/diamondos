@@ -92,6 +92,13 @@ describe('messages/index — starting a conversation', () => {
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages/new-dm');
   });
 
+  it('should not offer a coach a new channel when the plan has neither topics nor announcements', () => {
+    mockUseCan.mockImplementation((capability: string) => capability === 'team.coach' || capability === 'direct_messages');
+    render(<MessagesScreen />);
+    fireEvent.press(screen.getByLabelText('New conversation'));
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages/new-dm');
+  });
+
   it('should let a coach with direct messages pick a channel or a DM', () => {
     mockUseCan.mockReturnValue(true);
     render(<MessagesScreen />);

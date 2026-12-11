@@ -2,8 +2,8 @@ import { ActivityIndicator, Alert, Linking, ScrollView, Text, TouchableOpacity, 
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import { TEAM_ROLE_LABELS, UserRole, isHeadCoachOrAdRole, type TeamParent, type TeamStaffMember } from '@baseball/shared';
-import { useRole } from '../../../../src/providers/RoleProvider';
+import { Feature, TEAM_ROLE_LABELS, UserRole, isHeadCoachOrAdRole, type TeamParent, type TeamStaffMember } from '@baseball/shared';
+import { useCan, useRole } from '../../../../src/providers/RoleProvider';
 import { ListGroup } from '../../../../src/features/navigation/ListGroup';
 import { ChoiceChips } from '../../../../src/features/practices/ChoiceChips';
 import {
@@ -30,6 +30,8 @@ export default function MemberScreen() {
   const teamId = activeTeam?.teamId ?? null;
   const query = useTeamMembers(teamId);
   const queryClient = useQueryClient();
+  // Without parent access on the plan a coach can only unlink children, never link new ones.
+  const canLinkChildren = useCan(Feature.PARENT_ACCESS);
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: teamMembersQueryKey(teamId ?? '') });
   const changeRole = useMutation({
@@ -123,10 +125,16 @@ export default function MemberScreen() {
       {parent && (
         <>
           <SectionHeader title="Children" />
-          <Text className="text-sm text-gray-600 mb-2">Tap a player to link or unlink them. A parent sees their children’s schedule, RSVPs and notes.</Text>
+          <Text className="text-sm text-gray-600 mb-2">
+            {canLinkChildren
+              ? 'Tap a player to link or unlink them. A parent sees their children’s schedule, RSVPs and notes.'
+              : 'This team’s plan doesn’t include parent access. Tap a child to unlink them.'}
+          </Text>
           <ChildrenPicker
             parent={parent}
-            players={query.data.players.map((p) => ({ id: p.playerId, name: `${p.firstName} ${p.lastName}` }))}
+            players={query.data.players
+              .filter((p) => canLinkChildren || parent.children.some((c) => c.playerId === p.playerId))
+              .map((p) => ({ id: p.playerId, name: `${p.firstName} ${p.lastName}` }))}
             busy={link.isPending}
             onToggle={(playerId, linked) => link.mutate({ parentUserId: parent.userId, playerId, linked })}
           />

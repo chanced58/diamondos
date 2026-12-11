@@ -3,8 +3,8 @@ import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, FormField, SegmentedControl } from '@baseball/ui';
-import { formatInTimeZone } from '@baseball/shared';
-import { useRole } from '../../../../src/providers/RoleProvider';
+import { Feature, formatInTimeZone } from '@baseball/shared';
+import { useCan, useRole } from '../../../../src/providers/RoleProvider';
 import { DateTimeFields } from '../../../../src/features/forms/DateTimeFields';
 import { localDateFromParts } from '../../../../src/features/forms/date-parts';
 import { createPrepPractice, usePrepPreview } from '../../../../src/features/practices/planning-api';
@@ -22,14 +22,16 @@ const DURATIONS = [
 /**
  * Prep for next game (the web /practices/prep/new): a practice aimed at the
  * next game, from the weaknesses in the last game and the opponent's
- * tendencies. The coach picks a length and a time, then saves it. Coaches only.
+ * tendencies. The coach picks a length and a time, then saves it. Coaches
+ * only, on a plan with AI practice tools.
  */
 export default function PrepPracticeScreen() {
   const { activeTeam } = useRole();
+  const onPlan = useCan(Feature.AI_PRACTICE);
   const teamId = activeTeam?.teamId ?? '';
   const queryClient = useQueryClient();
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]['value']>('90');
-  const query = usePrepPreview(activeTeam?.isCoach ? teamId : undefined, Number(duration));
+  const query = usePrepPreview(activeTeam?.isCoach && onPlan ? teamId : undefined, Number(duration));
   const [start, setStart] = useState<{ date: string; time: string } | null>(null);
 
   const nextGame = query.data?.nextGame ?? null;
@@ -59,6 +61,14 @@ export default function PrepPracticeScreen() {
       <View className="flex-1 bg-gray-50">
         {header}
         <EmptyState title="Coaches only" message="Only coaches can generate prep practices." />
+      </View>
+    );
+  }
+  if (!onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="Not on your plan" message="AI practice tools aren't included in this team's plan." />
       </View>
     );
   }

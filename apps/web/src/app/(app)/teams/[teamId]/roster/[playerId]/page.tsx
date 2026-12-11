@@ -2,12 +2,14 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getPlayerAccess } from '@/lib/roster-access';
 import { canEditRecruitingProfile } from '@/lib/player-profile-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
+  Feature,
   POSITION_ABBREVIATIONS,
   formatDate,
   derivePitchingStats,
@@ -21,8 +23,11 @@ import {
 import type { PitchingStats, BattingStats, GameEvent } from '@baseball/shared';
 import { EditPlayerForm, DeactivatePlayerForm, ReactivatePlayerForm } from './EditPlayerForm';
 import { DrillRecommendations } from './DrillRecommendations';
+import { PlayerInviteCard } from './PlayerInviteCard';
+import { INVITE_NOT_SENT_PARAM } from './invite-notice';
 import { GoalsAndNotes } from '@/components/player-development/GoalsAndNotes';
 import { loadPlayerDevelopment } from '@/lib/services/player-development/load-development';
+import { personalGoalsPlanRefusal } from '@/lib/services/player-development/authorize';
 import { RELEVANT_EVENT_TYPES } from '../../../../compliance/constants';
 import { buildLineupsByGameId } from '@/lib/stats/lineups';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
@@ -43,8 +48,10 @@ type CategoryKey = typeof CATEGORIES[number]['key'];
 
 export default async function PlayerPage({
   params,
+  searchParams = {},
 }: {
   params: { teamId: string; playerId: string };
+  searchParams?: Record<string, string | string[] | undefined>;
 }): Promise<JSX.Element | null> {
   const auth = createServerClient();
   const { data: { user } } = await auth.auth.getUser();
@@ -58,7 +65,7 @@ export default async function PlayerPage({
   // Every read below uses the service role, so this is the only gate.
   if (!(await getPlayerAccess(db, params.teamId, params.playerId, user.id)).canView) notFound();
 
-  const [playerResult, notesResult, access] = await Promise.all([
+  const [playerResult, notesResult, access, teamFeatures] = await Promise.all([
     db
       .from('players')
       .select('*')
@@ -77,15 +84,26 @@ export default async function PlayerPage({
       .eq('player_id', params.playerId)
       .order('created_at', { ascending: false }),
     getUserAccess(params.teamId, user.id),
+    getTeamFeatures(params.teamId),
   ]);
 
   if (!playerResult.data) notFound();
   const player = playerResult.data;
 
+  // Plan features: goals & notes, and the documents and availability pages, are left out when the team's plan lacks them.
+  const hasDevelopment = teamFeatures.has(Feature.PLAYER_DEVELOPMENT);
+  const hasPlayerDocuments = teamFeatures.has(Feature.PLAYER_DOCUMENTS);
+
   // Goals & notes decides its own access (and the coach-only section) from the viewer's team role.
-  const development = await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId });
+  const development = hasDevelopment
+    ? await loadPlayerDevelopment(db, user.id, { teamId: params.teamId, playerId: params.playerId })
+    : null;
 
   const isCoach = access.isCoach;
+
+  // A coach can send (or resend) the app invitation of an active player with an email and no account.
+  const invitable = isCoach && player.is_active && !player.user_id && Boolean(player.email);
+  const pendingInvite = invitable ? await loadPendingPlayerInvite(db, params.teamId, params.playerId) : null;
 
   // A linked parent of a player with a login edits that player's recruiting page and personal goals.
   const parentProfileLogin =
@@ -97,6 +115,19 @@ export default async function PlayerPage({
             return null;
           })
       : null;
+
+  // Personal goals follow the login's own teams, not this one: a Free team still links them when another of
+  // the child's teams has goals and notes. A failed check keeps the link; the goals page answers for itself.
+  const parentGoalsLink =
+    parentProfileLogin !== null &&
+    (hasDevelopment ||
+      (await personalGoalsPlanRefusal(db, parentProfileLogin).then(
+        (refusal) => refusal === null,
+        (err: unknown) => {
+          console.error(`[roster-player] goals plan check failed player=${params.playerId} user=${user.id}:`, err);
+          return true;
+        },
+      )));
 
   // If this player row has been claimed by a Pro user, link to their public profile
   let claimedProfile: { handle: string; isPublic: boolean } | null = null;
@@ -261,9 +292,11 @@ export default async function PlayerPage({
               <Link href={`/players/profile/${parentProfileLogin}`} className="text-brand-700 hover:underline">
                 Recruiting page →
               </Link>
-              <Link href={`/players/profile/${parentProfileLogin}/goals`} className="text-brand-700 hover:underline">
-                Personal goals →
-              </Link>
+              {parentGoalsLink && (
+                <Link href={`/players/profile/${parentProfileLogin}/goals`} className="text-brand-700 hover:underline">
+                  Personal goals →
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -304,6 +337,17 @@ export default async function PlayerPage({
           <p className="text-lg font-bold text-gray-900">{totalPractices}</p>
         </div>
       </div>
+
+      {/* ── App invitation (coaches; a player with an email and no account) ── */}
+      {invitable && (
+        <PlayerInviteCard
+          teamId={params.teamId}
+          playerId={params.playerId}
+          email={player.email as string}
+          pendingSince={pendingInvite ? new Date(pendingInvite.invited_at).toLocaleDateString() : null}
+          notSent={searchParams[INVITE_NOT_SENT_PARAM] === '1'}
+        />
+      )}
 
       {/* ── Contact info ──────────────────────────────────────────────── */}
       {(player.email || player.phone) && (
@@ -475,7 +519,7 @@ export default async function PlayerPage({
         <DrillRecommendations teamId={params.teamId} playerId={params.playerId} />
       )}
 
-      {development.ok && (
+      {development?.ok && (
         <GoalsAndNotes initial={development.data} teamId={params.teamId} playerId={params.playerId} />
       )}
 
@@ -525,8 +569,8 @@ export default async function PlayerPage({
         )}
       </section>
 
-      {/* ── Availability & compliance (coaches only) ──────────────────── */}
-      {isCoach && (
+      {/* ── Availability & compliance (coaches only, on plans with player documents) ── */}
+      {isCoach && hasPlayerDocuments && (
         <section className="mb-6 grid grid-cols-1 md:grid-cols-2 gap-3">
           <Link
             href={`/teams/${params.teamId}/roster/${params.playerId}/availability`}
@@ -586,4 +630,29 @@ export default async function PlayerPage({
       )}
     </div>
   );
+}
+
+/**
+ * The pending player invitation that records this player, if one is waiting
+ * (at most one: sending one cancels the others). A failed read shows none,
+ * which only changes the button's label.
+ */
+async function loadPendingPlayerInvite(
+  db: SupabaseClient,
+  teamId: string,
+  playerId: string,
+): Promise<{ invited_at: string } | null> {
+  const { data, error } = await db
+    .from('team_invitations')
+    .select('invited_at, player_ids')
+    .eq('team_id', teamId)
+    .eq('role', 'player')
+    .eq('status', 'pending')
+    .order('invited_at', { ascending: false });
+  if (error) {
+    console.error(`[roster-player] pending invitation lookup failed team=${teamId} player=${playerId}:`, error);
+    return null;
+  }
+  const rows = (data ?? []) as Array<{ invited_at: string; player_ids: string[] | null }>;
+  return rows.find((row) => (row.player_ids ?? []).includes(playerId)) ?? null;
 }

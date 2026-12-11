@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { isHeadCoachOrAdRole, isTeamRole } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { cancelTeamInvitationsForUser } from '@/lib/membership-self-heal';
+import { STAFF_LIMIT_MESSAGE, isStaffLimitError, isStaffRole, refuseStaffOverLimit } from '@/lib/services/members/staff-limit';
 
 function serviceClient() {
   return createClient(
@@ -146,6 +147,11 @@ export async function updateStaffMemberAction(
   const current = await currentRole(db, 'team_members', teamId, memberId);
   if (!current) return LOOKUP_FAILED;
   if (!mayTouchRoles(callerRole, current.role, data.role)) return LEADERSHIP_REFUSAL;
+  // A player or parent made staff takes a seat under the Free staff limit.
+  if (current.role !== null && !isStaffRole(current.role) && isStaffRole(data.role)) {
+    const overLimit = await refuseStaffOverLimit(db, teamId);
+    if (overLimit && !overLimit.ok) return overLimit.error;
+  }
 
   // Update role and jersey_number in team_members. Scoping to this team and
   // user also proves userId belongs to the team before its profile is edited.
@@ -158,6 +164,8 @@ export async function updateStaffMemberAction(
     .eq('is_active', true);
   if (!isHeadCoachOrAdRole(callerRole)) memberUpdate = memberUpdate.not('role', 'in', NOT_LEADERSHIP);
   const { data: updatedMembers, error: roleErr } = await memberUpdate.select('id');
+  // The database refuses a seat past the Free limit taken since the count above.
+  if (roleErr && isStaffLimitError(roleErr)) return STAFF_LIMIT_MESSAGE;
   if (roleErr) return roleErr.message;
   if (!updatedMembers?.length) return 'Member not found on this team.';
 
@@ -218,6 +226,11 @@ export async function updateInvitationAction(
   const current = await currentRole(db, 'team_invitations', teamId, invitationId);
   if (!current) return LOOKUP_FAILED;
   if (!mayTouchRoles(callerRole, current.role, data.role)) return LEADERSHIP_REFUSAL;
+  // A parent or player invitation turned into a staff one takes a seat.
+  if (data.role && current.role !== null && !isStaffRole(current.role) && isStaffRole(data.role)) {
+    const overLimit = await refuseStaffOverLimit(db, teamId);
+    if (overLimit && !overLimit.ok) return overLimit.error;
+  }
   const update: Record<string, string | number | null> = {
     first_name: data.firstName || null,
     last_name: data.lastName || null,
@@ -229,5 +242,6 @@ export async function updateInvitationAction(
   let invitationUpdate = db.from('team_invitations').update(update).eq('id', invitationId).eq('team_id', teamId);
   if (!isHeadCoachOrAdRole(callerRole)) invitationUpdate = invitationUpdate.not('role', 'in', NOT_LEADERSHIP);
   const { error } = await invitationUpdate;
+  if (error && isStaffLimitError(error)) return STAFF_LIMIT_MESSAGE;
   return error ? error.message : null;
 }

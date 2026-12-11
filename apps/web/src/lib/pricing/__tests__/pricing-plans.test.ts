@@ -1,0 +1,103 @@
+import { DEFAULT_TIER_FEATURES, Feature, FEATURE_CATALOG } from '@baseball/shared';
+import { buildPricingModel, buildPricingSections, tierFeatureMapFromRows } from '../pricing-plans';
+
+const DEFAULTS = {
+  free: DEFAULT_TIER_FEATURES.free,
+  starter: DEFAULT_TIER_FEATURES.starter,
+  pro: DEFAULT_TIER_FEATURES.pro,
+};
+
+describe('buildPricingModel', () => {
+  it('should offer Free, Starter and Pro, featuring Starter, each pointing at the contact page', () => {
+    const { plans } = buildPricingModel(DEFAULTS);
+    expect(plans.map((p) => [p.name, p.featured, p.ctaHref])).toEqual([
+      ['Free', false, '/contact?plan=free'],
+      ['Starter', true, '/contact?plan=starter'],
+      ['Pro', false, '/contact?plan=pro'],
+    ]);
+    expect(plans.map((p) => p.buildsOn)).toEqual([null, 'Free', 'Starter']);
+  });
+
+  it('should show $0 for Free and a placeholder for the paid plans', () => {
+    const { plans } = buildPricingModel(DEFAULTS);
+    expect(plans[0].price.amount).toBe('$0');
+    expect(plans[1].price.amount).toBeNull();
+    expect(plans[2].price.amount).toBeNull();
+  });
+
+  it('should list on each card only what that plan adds over the one before', () => {
+    const [free, starter, pro] = buildPricingModel(DEFAULTS).plans;
+    expect(free.highlights).toEqual(expect.arrayContaining(['Player logins', 'Up to 3 coaching staff', 'Parent access']));
+    expect(starter.highlights).toEqual(
+      expect.arrayContaining(['Team announcements', 'Direct messages', 'Practice planning', 'Unlimited coaching staff', 'Goals & notes']),
+    );
+    expect(starter.highlights).not.toContain('Parent access');
+    expect(pro.highlights).toEqual(['Opponent tracking', 'League-wide stats', 'AI practice tools', 'Custom branding', 'League management']);
+  });
+
+  it('should follow the tier map it is given, not the defaults', () => {
+    const custom = { free: new Set<string>(), starter: new Set<string>([Feature.CUSTOM_BRANDING]), pro: new Set<string>([Feature.CUSTOM_BRANDING]) };
+    const [free, starter, pro] = buildPricingModel(custom).plans;
+    expect(free.highlights).not.toContain('Parent access');
+    expect(starter.highlights).toEqual(['Custom branding']);
+    expect(pro.highlights).toEqual([]);
+  });
+
+  it('should list everything a tier includes when it lacks a feature of the tier before it', () => {
+    const pro = new Set<string>(DEFAULT_TIER_FEATURES.pro);
+    pro.delete(Feature.DIRECT_MESSAGES);
+    const plans = buildPricingModel({ ...DEFAULTS, pro }).plans;
+    expect(plans[2].buildsOn).toBeNull();
+    expect(plans[2].highlights).toEqual(expect.arrayContaining(['Player logins', 'Unlimited coaching staff', 'Team announcements', 'Opponent tracking']));
+    expect(plans[2].highlights).not.toContain('Direct messages');
+    expect(plans[1].buildsOn).toBe('Free');
+  });
+
+  it('should give Free one staff line that follows the tier map', () => {
+    const free = new Set<string>([...DEFAULT_TIER_FEATURES.free, Feature.UNLIMITED_STAFF]);
+    const [freeCard, starterCard] = buildPricingModel({ ...DEFAULTS, free }).plans;
+    expect(freeCard.highlights).toContain('Unlimited coaching staff');
+    expect(freeCard.highlights).not.toContain('Up to 3 coaching staff');
+    expect(freeCard.highlights.filter((line) => line.includes('coaching staff'))).toHaveLength(1);
+    expect(starterCard.highlights).not.toContain('Unlimited coaching staff');
+  });
+});
+
+describe('buildPricingSections', () => {
+  it('should put every team feature in one section, after the core every team gets', () => {
+    const sections = buildPricingSections(DEFAULTS);
+    expect(sections[0]).toMatchObject({ key: 'core', title: 'Every team' });
+    expect(sections[0].rows.every((row) => row.cells.free === true && row.cells.pro === true)).toBe(true);
+    const keys = sections.slice(1).flatMap((s) => s.rows.map((r) => r.key));
+    const teamKeys = FEATURE_CATALOG.filter((e) => e.scope === 'team').map((e) => e.key);
+    expect(keys.sort()).toEqual([...teamKeys].sort());
+    expect(keys).not.toContain(Feature.PLAYER_PRO);
+  });
+
+  it('should show the staff limit as a note instead of a check', () => {
+    const staff = buildPricingSections(DEFAULTS)
+      .flatMap((s) => s.rows)
+      .find((row) => row.key === Feature.UNLIMITED_STAFF);
+    expect(staff).toMatchObject({ label: 'Coaching staff', cells: { free: 'Up to 3', starter: 'Unlimited', pro: 'Unlimited' } });
+  });
+
+  it('should mark announcements as paid and parent access as on every plan', () => {
+    const rows = buildPricingSections(DEFAULTS).flatMap((s) => s.rows);
+    expect(rows.find((r) => r.key === Feature.ANNOUNCEMENT_CHANNELS)?.cells).toEqual({ free: false, starter: true, pro: true });
+    expect(rows.find((r) => r.key === Feature.PARENT_ACCESS)?.cells).toEqual({ free: true, starter: true, pro: true });
+  });
+});
+
+describe('tierFeatureMapFromRows', () => {
+  it('should read enterprise as Pro and drop unknown tiers and features', () => {
+    const map = tierFeatureMapFromRows([
+      { tier: 'enterprise', feature: Feature.CUSTOM_BRANDING },
+      { tier: 'starter', feature: 'multi_team_billing' },
+      { tier: 'platinum', feature: Feature.SPRAY_CHARTS },
+      { tier: 'free', feature: Feature.PARENT_ACCESS },
+    ]);
+    expect([...map.pro]).toEqual([Feature.CUSTOM_BRANDING]);
+    expect([...map.starter]).toEqual([]);
+    expect([...map.free]).toEqual([Feature.PARENT_ACCESS]);
+  });
+});

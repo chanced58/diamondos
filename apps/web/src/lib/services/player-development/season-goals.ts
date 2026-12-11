@@ -11,7 +11,7 @@ import {
 import { reportError } from '@/lib/errors/report-error';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { STALE_EDIT_MESSAGE } from './messages';
-import { loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
+import { developmentPlanRefusal, loadDevelopmentAccess, type DevelopmentAccess } from './authorize';
 
 type GoalResult = ServiceResult<{ goalId: string }>;
 
@@ -66,6 +66,8 @@ async function loadGoalForChange(
 ): Promise<Loaded> {
   const access = await loadDevelopmentAccess(db, scope.teamId, scope.playerId, actorUserId);
   if (!access.canView) return { ok: false, result: serviceError('not_found', 'Player not found.') };
+  const planRefusal = await developmentPlanRefusal(db, scope.teamId);
+  if (planRefusal) return { ok: false, result: planRefusal };
 
   const lookup = db
     .from('player_season_goals')
@@ -93,6 +95,8 @@ export async function createSeasonGoal(db: SupabaseClient, actorUserId: string, 
 
   const access = await loadDevelopmentAccess(db, teamId, playerId, actorUserId);
   if (!access.canView) return serviceError('not_found', 'Player not found.');
+  const planRefusal = await developmentPlanRefusal(db, teamId);
+  if (planRefusal) return planRefusal;
   if (!access.isCoach && !access.isPlayer) return serviceError('forbidden', 'You can not add goals for this player.');
 
   const { data: season, error: seasonError } = await db

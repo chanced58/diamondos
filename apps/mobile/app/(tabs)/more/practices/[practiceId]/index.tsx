@@ -3,7 +3,8 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TextInput, 
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import { formatDate, type PracticeDetailResponse } from '@baseball/shared';
+import { Feature, formatDate, type PracticeDetailResponse } from '@baseball/shared';
+import { useRole } from '../../../../../src/providers/RoleProvider';
 import { ListGroup } from '../../../../../src/features/navigation/ListGroup';
 import {
   cancelPractice,
@@ -32,6 +33,7 @@ export default function PracticeScreen() {
   const { practiceId = '' } = useLocalSearchParams<{ practiceId: string }>();
   const queryClient = useQueryClient();
   const query = usePractice(practiceId);
+  const { memberships } = useRole();
   const refresh = () => void queryClient.invalidateQueries({ queryKey: practiceQueryKey(practiceId) });
 
   const header = <Stack.Screen options={{ title: 'Practice' }} />;
@@ -55,6 +57,9 @@ export default function PracticeScreen() {
 
   const detail = query.data;
   const { practice, coach } = detail;
+  // The AI summary needs practice planning and AI practice tools on the plan
+  // of the team that owns this practice, which may not be the active team.
+  const canUseAiSummary = teamHasAiSummary(memberships, practice.teamId);
   const cancelled = practice.status === 'cancelled';
 
   return (
@@ -103,8 +108,12 @@ export default function PracticeScreen() {
               <SectionHeader title="Batting practice" />
               <RepLogger practiceId={practiceId} players={coach.players} onLogged={refresh} />
               <HittersPanel hitters={coach.hitters} players={coach.players} />
-              <SectionHeader title="Summary" />
-              <SummaryCard practiceId={practiceId} players={coach.players} />
+              {canUseAiSummary && (
+                <>
+                  <SectionHeader title="Summary" />
+                  <SummaryCard practiceId={practiceId} players={coach.players} />
+                </>
+              )}
             </>
           )}
           {!cancelled && <CancelButton practiceId={practiceId} teamId={practice.teamId} scheduledAt={practice.scheduledAt} />}
@@ -198,6 +207,12 @@ function Actions({ detail }: { detail: PracticeDetailResponse }) {
 }
 
 /** The notes row's subtitle: whether overall notes exist, and how many players have notes. */
+/** Whether the practice's own team plan includes what the summary endpoint requires. */
+function teamHasAiSummary(memberships: readonly { teamId: string; features: readonly Feature[] }[], teamId: string): boolean {
+  const features = memberships.find((m) => m.teamId === teamId)?.features ?? [];
+  return features.includes(Feature.PRACTICE_PLANNING) && features.includes(Feature.AI_PRACTICE);
+}
+
 function notesSummary(detail: PracticeDetailResponse): string {
   const written = Object.keys(detail.coach?.playerNotes ?? {}).length;
   const overall = detail.overallNotes ? 'Overall notes written' : 'No overall notes yet';

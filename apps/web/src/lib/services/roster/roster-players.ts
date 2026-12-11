@@ -7,14 +7,16 @@ import {
   rosterPlayerIdInputSchema,
   updateRosterPlayerInputSchema,
   type CreateRosterPlayerResponse,
+  type InviteResult,
   type RosterPlayer,
   type RosterPlayerFields,
   type RosterPlayerResponse,
   type RosterPlayerWriteResponse,
+  type UpdateRosterPlayerResponse,
 } from '@baseball/shared';
 import { getPlayerAccess, getRosterAccess, type RosterAccess } from '@/lib/roster-access';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
-import { invitePlayerToApp } from '../members/team-invitations';
+import { invitePlayerToApp, retirePlayerInvitations } from '../members/team-invitations';
 
 /**
  * A team's roster players (the web /teams/:teamId/roster pages), shared by the
@@ -30,7 +32,7 @@ import { invitePlayerToApp } from '../members/team-invitations';
 
 const UNIQUE_VIOLATION = '23505';
 const PLAYER_COLUMNS =
-  'id, team_id, first_name, last_name, jersey_number, primary_position, secondary_positions, bats, throws, graduation_year, email, phone, is_active, disabled_at';
+  'id, team_id, first_name, last_name, jersey_number, primary_position, secondary_positions, bats, throws, graduation_year, email, phone, is_active, disabled_at, user_id';
 
 type PlayerRow = {
   id: string;
@@ -47,6 +49,7 @@ type PlayerRow = {
   phone: string | null;
   is_active: boolean;
   disabled_at: string | null;
+  user_id: string | null;
 };
 
 type DbError = { code?: string; message: string };
@@ -190,12 +193,18 @@ async function invitePlayer(
   return result.ok;
 }
 
-/** Replaces every editable field of an active player, keeping the active membership's jersey in step. */
+/**
+ * Replaces every editable field of an active player, keeping the active
+ * membership's jersey in step. Changing the email of a player with no account
+ * cancels their invitations to other addresses, and a new email invites them,
+ * as adding them with one does (best effort: the edit stands, and `invited`
+ * says whether the invitation went out).
+ */
 export async function updateRosterPlayer(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<RosterPlayerWriteResponse>> {
+): Promise<ServiceResult<UpdateRosterPlayerResponse>> {
   const parsed = updateRosterPlayerInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const { teamId, playerId, ...fields } = parsed.data;
@@ -224,7 +233,56 @@ export async function updateRosterPlayer(
     if (revert.error) console.error(`[roster] updateRosterPlayer revert failed player=${playerId}:`, revert.error);
     return failed('updateRosterPlayer', teamId, playerId, actorUserId, error);
   }
-  return serviceOk({ playerId });
+
+  if (!emailChangedWithoutAccount(current as PlayerRow, fields.email)) return serviceOk({ playerId });
+
+  // Invitations to the old address go first: accepting one claims the player
+  // it records, so it would hand them to whoever holds the address they no longer use.
+  const retired = await retirePlayerInvitations(db, teamId, playerId, fields.email);
+  if (retired.error) {
+    console.error(`[roster] updateRosterPlayer invitation retire failed team=${teamId} player=${playerId} actor=${actorUserId}:`, retired.error);
+  }
+  if (!fields.email) return serviceOk({ playerId });
+  if (retired.error) return serviceOk({ playerId, invited: false });
+
+  const invited = await invitePlayer(db, actorUserId, teamId, playerId, fields, isHeadCoachOrAdRole(authorized.data.role));
+  return serviceOk({ playerId, invited });
+}
+
+/**
+ * An edit of a player with no account that changes (or removes) their email:
+ * their old invitations are retired, and a new address is invited.
+ */
+function emailChangedWithoutAccount(current: PlayerRow, nextEmail: string | null): boolean {
+  if (current.user_id) return false;
+  return nextEmail !== (current.email?.trim().toLowerCase() || null);
+}
+
+/**
+ * Sends (or sends again) a player with no account the invitation to the team
+ * at their roster email, replacing any invitation still waiting for them: the
+ * roster player page's Send invitation, for when the one an edit or Add Player
+ * sent didn't go out. Roster managers only; an existing account at that
+ * address is connected at once.
+ */
+export async function sendRosterPlayerInvite(
+  db: SupabaseClient,
+  actorUserId: string,
+  rawInput: unknown,
+): Promise<ServiceResult<InviteResult>> {
+  const parsed = rosterPlayerIdInputSchema.safeParse(rawInput);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const { teamId, playerId } = parsed.data;
+
+  const authorized = await authorizeManager(db, actorUserId, teamId);
+  if (!authorized.ok) return authorized;
+
+  const { data: current, error: readError } = await readPlayer(db, teamId, playerId);
+  if (readError) return failed('sendRosterPlayerInvite', teamId, playerId, actorUserId, readError);
+  if (!current) return serviceError('not_found', 'Player not found.');
+  if (!(current as PlayerRow).is_active) return serviceError('conflict', 'Reactivate the player before inviting them.');
+
+  return invitePlayerToApp(db, actorUserId, teamId, playerId, null, isHeadCoachOrAdRole(authorized.data.role));
 }
 
 async function setActiveMembershipJersey(

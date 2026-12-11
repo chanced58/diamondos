@@ -6,7 +6,9 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveLeague } from '@/lib/active-league';
 import { getUserAccess } from '@/lib/user-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
+  Feature,
   formatDate,
   formatTime,
   utcToZonedDateTime,
@@ -61,7 +63,12 @@ export default async function GameDetailPage({
 
   if (!game) notFound();
 
-  const { isCoach, isPlatformAdmin, role } = await getUserAccess(game.team_id, user.id);
+  const [{ isCoach, isPlatformAdmin, role }, teamFeatures] = await Promise.all([
+    getUserAccess(game.team_id, user.id),
+    getTeamFeatures(game.team_id),
+  ]);
+  // Prep practices are an AI practice tool (and live under practice planning).
+  const canUseAiPractice = teamFeatures.has(Feature.PRACTICE_PLANNING) && teamFeatures.has(Feature.AI_PRACTICE);
   // Coaches and scorekeepers run the book: set the lineup and start the game.
   const canScore = isCoach || isScorerRole(role);
 
@@ -301,14 +308,16 @@ export default async function GameDetailPage({
       {isCompleted && isCoach && weaknesses.length > 0 && (
         <>
           <GameTakeaways weaknesses={weaknesses} lostGame={lostGame} />
-          <div className="mb-6">
-            <Link
-              href={`/practices/prep/new?sourceGameId=${game.id}`}
-              className="inline-block bg-amber-600 text-white font-semibold px-4 py-2 rounded-lg hover:bg-amber-700 transition-colors text-sm"
-            >
-              Create prep practice from these takeaways
-            </Link>
-          </div>
+          {canUseAiPractice && (
+            <div className="mb-6">
+              <Link
+                href={`/practices/prep/new?sourceGameId=${game.id}`}
+                className="inline-block bg-amber-600 text-white font-semibold px-4 py-2 rounded-lg hover:bg-amber-700 transition-colors text-sm"
+              >
+                Create prep practice from these takeaways
+              </Link>
+            </div>
+          )}
         </>
       )}
       {isCompleted && isCoach && weaknessesUnavailable && (
@@ -481,7 +490,13 @@ export default async function GameDetailPage({
                   </Link>
                 )}
               </div>
-              {hasLineup && <StartGameForm gameId={game.id} />}
+              {hasLineup && (
+                <StartGameForm
+                  gameId={game.id}
+                  allowPitchTypeLocation={teamFeatures.has(Feature.PITCH_TYPE_LOCATION)}
+                  allowSprayCharts={teamFeatures.has(Feature.SPRAY_CHARTS)}
+                />
+              )}
             </>
           )}
         </div>

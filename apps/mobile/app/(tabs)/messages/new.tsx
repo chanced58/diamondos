@@ -14,8 +14,9 @@ const inputClass = 'border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 
 
 /**
  * A coach adds a channel to the active team (the web New Channel form):
- * announcements are coach-posted; topic channels, open to everyone, need a
- * plan with topic channels. Every active member joins.
+ * announcements, coach-posted, need a plan with team announcements; topic
+ * channels, open to everyone, a plan with topic channels. Every active member
+ * joins.
  */
 export default function NewChannelScreen() {
   const colors = useThemeColors();
@@ -23,11 +24,12 @@ export default function NewChannelScreen() {
   const { activeTeam } = useRole();
   const isCoach = useCan('team.coach');
   const canTopics = useCan(Feature.TOPIC_CHANNELS);
+  const canAnnouncements = useCan(Feature.ANNOUNCEMENT_CHANNELS);
   const { triggerSync } = useSyncContext();
   const [chosenType, setChannelType] = useState<NewChannelFields['channelType']>('topic');
-  // Topic access can arrive after the first render (or go, on a team switch):
-  // without it the only valid choice is an announcement channel.
-  const channelType = canTopics ? chosenType : 'announcement';
+  // Plan access can arrive after the first render (or go, on a team switch):
+  // with only one type on the plan, that is the choice.
+  const channelType = !canTopics ? 'announcement' : !canAnnouncements ? 'topic' : chosenType;
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -50,9 +52,18 @@ export default function NewChannelScreen() {
     );
   }
 
+  if (!canTopics && !canAnnouncements) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        <Stack.Screen options={{ title: 'New channel' }} />
+        <EmptyState title="Not on this plan" message="This team's plan doesn't include new channels." />
+      </View>
+    );
+  }
+
   const typeOptions = [
     ...(canTopics ? [{ value: 'topic' as const, label: 'Topic' }] : []),
-    { value: 'announcement' as const, label: 'Announcement' },
+    ...(canAnnouncements ? [{ value: 'announcement' as const, label: 'Announcement' }] : []),
   ];
 
   const submit = () => {

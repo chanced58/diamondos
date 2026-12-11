@@ -15,10 +15,17 @@ import {
   type PlayerNote,
   type SeasonGoal,
 } from '@baseball/shared';
-import { describeApiError } from '../../lib/api-client';
+import { describeApiError, isApiError } from '../../lib/api-client';
 import { useKeyboardAppearance, useScrollIndicatorStyle, useThemeColors } from '../../theme/ThemeScope';
 import { ChoiceChips } from '../practices/ChoiceChips';
-import { useDevelopment, useDevelopmentMutations, useNotes, type NoteSection } from './development-api';
+import {
+  useDevelopment,
+  useDevelopmentMutations,
+  useNotes,
+  usePersonalGoals,
+  usePersonalGoalsMutations,
+  type NoteSection,
+} from './development-api';
 import { goalTargetText, isPercentMetric, parseGoalTarget } from './goal-target';
 
 type Segment = 'goals' | 'shared' | 'coach';
@@ -63,7 +70,13 @@ export function GoalsScreen({ teamId, playerId }: { teamId: string | null; playe
       </View>
     );
   }
-  if (!query.data) return <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />;
+  if (!query.data) {
+    // Past the access check the only refusal is the plan: the team's plan lacks goals and notes.
+    if (isApiError(query.error) && query.error.kind === 'forbidden') {
+      return <EmptyState title="Not on your plan" message={describeApiError(query.error)} />;
+    }
+    return <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />;
+  }
 
   const data = query.data;
   const segments = [
@@ -92,6 +105,107 @@ export function GoalsScreen({ teamId, playerId }: { teamId: string | null; playe
         )}
       </ScrollView>
       {editing && <EditorSheet teamId={teamId} playerId={playerId} data={data} editing={editing} onClose={() => setEditing(null)} />}
+    </View>
+  );
+}
+
+/**
+ * A login's personal goals on their own, for a player or parent whose shared team's plan lacks goals and notes
+ * while another of the login's teams has them (`personalGoalsOnly` from `/me/development-players`). There are
+ * no season goals, Player section or coach notes here: the shared team's plan would refuse them. The player
+ * also chooses which of their teams' coaches see the goals.
+ */
+export function PersonalGoalsScreen({ userId, firstName }: { userId: string; firstName?: string }) {
+  const [editing, setEditing] = useState<{ goal: PersonalGoal | null } | null>(null);
+  const query = usePersonalGoals(userId);
+  const mutations = usePersonalGoalsMutations(userId);
+  const indicator = useScrollIndicatorStyle();
+
+  if (query.isPending) {
+    return (
+      <View className="flex-1 items-center justify-center bg-gray-50">
+        <ActivityIndicator />
+      </View>
+    );
+  }
+  if (!query.data) {
+    // Past the access check the only refusal is the plan: none of the login's teams has goals and notes any more.
+    if (isApiError(query.error) && query.error.kind === 'forbidden') {
+      return <EmptyState title="Not on your plan" message={describeApiError(query.error)} />;
+    }
+    return <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />;
+  }
+
+  const { goals, teams, canHide } = query.data;
+  const owner = firstName?.trim() ? `${firstName.trim()}’s` : 'your player’s';
+  const confirmDelete = (goal: PersonalGoal) =>
+    Alert.alert(`Delete “${goal.title}”?`, 'This can’t be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => mutations.deletePersonalGoal.mutate(goal.id, { onError: fail('Couldn’t delete the goal') }),
+      },
+    ]);
+  const close = () => setEditing(null);
+
+  return (
+    <View className="flex-1 bg-gray-50">
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled" indicatorStyle={indicator}>
+        <SectionHeader title="Personal goals" />
+        <Text className="text-xs text-gray-500 mb-3">
+          {canHide ? 'Your goals, apart from any one team’s season.' : `Goals that are ${owner}, apart from any one team’s season.`}
+        </Text>
+        {goals.length === 0 && <Text className="text-sm text-gray-500 mb-3">No personal goals yet.</Text>}
+        {goals.map((goal) => (
+          <PersonalGoalCard
+            key={goal.id}
+            goal={goal}
+            onActions={() => itemActions(goal.title, goal.canEdit, goal.canEdit, () => setEditing({ goal }), () => confirmDelete(goal))}
+          />
+        ))}
+        <Button label="Add a personal goal" variant="secondary" onPress={() => setEditing({ goal: null })} />
+
+        {canHide && teams.length > 0 && (
+          <>
+            <SectionHeader title="Teams that see them" />
+            {teams.map((team) => (
+              <View key={team.teamId} className="bg-white rounded-xl border border-gray-200 p-4 mb-3 flex-row items-center justify-between gap-2">
+                <View className="flex-1">
+                  <Text className="text-base text-gray-900">{team.teamName}</Text>
+                  <Text className="text-xs text-gray-500 mt-0.5">{team.hidden ? 'Hidden from coaches' : 'Coaches can see them'}</Text>
+                </View>
+                <Button
+                  label={team.hidden ? 'Show' : 'Hide'}
+                  size="sm"
+                  variant="ghost"
+                  accessibilityLabel={`${team.hidden ? 'Show personal goals to' : 'Hide personal goals from'} ${team.teamName}`}
+                  onPress={() =>
+                    mutations.setPersonalGoalsHidden.mutate(
+                      { teamId: team.teamId, hidden: !team.hidden },
+                      { onError: fail('Couldn’t change who sees them') },
+                    )
+                  }
+                />
+              </View>
+            ))}
+          </>
+        )}
+      </ScrollView>
+      {editing && (
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 bg-gray-50">
+            <GoalForm
+              title={editing.goal ? 'Edit personal goal' : 'New personal goal'}
+              season={false}
+              goal={editing.goal}
+              saving={mutations.createPersonalGoal.isPending || mutations.updatePersonalGoal.isPending}
+              onCancel={close}
+              onSave={(values) => savePersonalGoal(mutations, editing.goal, values, close)}
+            />
+          </KeyboardAvoidingView>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -461,26 +575,7 @@ function EditorSheet({
             goal={editing.goal}
             saving={mutations.createPersonalGoal.isPending || mutations.updatePersonalGoal.isPending}
             onCancel={onClose}
-            onSave={(values) => {
-              const onError = fail('Couldn’t save the goal');
-              if (editing.goal) {
-                mutations.updatePersonalGoal.mutate(
-                  {
-                    goalId: editing.goal.id,
-                    changes: {
-                      expectedUpdatedAt: editing.goal.updatedAt,
-                      title: values.title,
-                      details: values.details,
-                      targetDate: values.targetDate,
-                      status: values.status,
-                    },
-                  },
-                  { ...done, onError },
-                );
-              } else {
-                mutations.createPersonalGoal.mutate({ title: values.title, details: values.details, targetDate: values.targetDate }, { ...done, onError });
-              }
-            }}
+            onSave={(values) => savePersonalGoal(mutations, editing.goal, values, onClose)}
           />
         )}
         {editing.kind === 'note' && (
@@ -498,6 +593,30 @@ function EditorSheet({
         )}
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+type PersonalGoalWrites = Pick<ReturnType<typeof usePersonalGoalsMutations>, 'createPersonalGoal' | 'updatePersonalGoal'>;
+
+/** Adds a personal goal, or saves an edit of `goal` with the `updatedAt` it was opened with; `onSaved` closes the sheet. */
+function savePersonalGoal(writes: PersonalGoalWrites, goal: PersonalGoal | null, values: GoalFormValues, onSaved: () => void) {
+  const options = { onSuccess: onSaved, onError: fail('Couldn’t save the goal') };
+  if (!goal) {
+    writes.createPersonalGoal.mutate({ title: values.title, details: values.details, targetDate: values.targetDate }, options);
+    return;
+  }
+  writes.updatePersonalGoal.mutate(
+    {
+      goalId: goal.id,
+      changes: {
+        expectedUpdatedAt: goal.updatedAt,
+        title: values.title,
+        details: values.details,
+        targetDate: values.targetDate,
+        status: values.status,
+      },
+    },
+    options,
   );
 }
 

@@ -3,8 +3,8 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import { playerDocumentStatus, type PlayerDocument } from '@baseball/shared';
-import { useRole } from '../../../../../../src/providers/RoleProvider';
+import { Feature, playerDocumentStatus, type PlayerDocument } from '@baseball/shared';
+import { useCan, useRole } from '../../../../../../src/providers/RoleProvider';
 import { ListGroup } from '../../../../../../src/features/navigation/ListGroup';
 import {
   deletePlayerDocument,
@@ -31,7 +31,8 @@ export default function PlayerDocumentsScreen() {
   const { playerId = '' } = useLocalSearchParams<{ playerId: string }>();
   const { activeTeam } = useRole();
   const teamId = activeTeam?.teamId ?? null;
-  const query = usePlayerDocuments(teamId, playerId);
+  const onPlan = useCan(Feature.PLAYER_DOCUMENTS);
+  const query = usePlayerDocuments(onPlan ? teamId : null, playerId);
   const queryClient = useQueryClient();
   const today = localToday();
 
@@ -61,6 +62,14 @@ export default function PlayerDocumentsScreen() {
       }}
     />
   );
+  if (teamId && !onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="Not on your plan" message="Player documents and availability aren't on this team's plan." />
+      </View>
+    );
+  }
   if (query.isPending && teamId) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">

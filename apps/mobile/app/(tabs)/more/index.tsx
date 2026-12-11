@@ -24,10 +24,15 @@ export default function MoreScreen() {
   const offersTraining = memberships.some((m) => TRAINING_ROLES.includes(m.role));
   // As on the web, the league page is on plans with league management.
   const hasLeague = useCan(Feature.LEAGUE_MANAGEMENT);
+  // As the web sidebar, Practices is on plans with practice planning; scouting
+  // cards come with opponent tracking.
+  const hasPractices = useCan(Feature.PRACTICE_PLANNING);
+  const hasScoutingCards = useCan(Feature.OPPONENT_TRACKING);
   const hasWeb = webUrl('/') !== null;
   const { themePreference } = useThemePreference();
   // Hidden while loading or on error: a coach with no player of their own has no goals to open.
-  const offersGoals = (useDevelopmentPlayers().data?.length ?? 0) > 0;
+  const developmentEntries = useDevelopmentPlayers().data;
+  const offersGoals = (developmentEntries?.players.length ?? 0) + (developmentEntries?.personalGoalsOnly.length ?? 0) > 0;
 
   return (
     <ScrollView className="flex-1 bg-gray-50" contentContainerStyle={{ padding: 16, paddingTop: 0 }}>
@@ -38,11 +43,13 @@ export default function MoreScreen() {
           subtitle="Players and positions"
           onPress={() => router.push('/(tabs)/more/roster')}
         />
-        <ListRow
-          title="Practices"
-          subtitle="Upcoming practices and attendance"
-          onPress={() => router.push('/(tabs)/more/practices')}
-        />
+        {hasPractices && (
+          <ListRow
+            title="Practices"
+            subtitle="Upcoming practices and attendance"
+            onPress={() => router.push('/(tabs)/more/practices')}
+          />
+        )}
         {hasLeague && (
           <ListRow
             title="League"
@@ -63,7 +70,7 @@ export default function MoreScreen() {
         {isCoach && (
           <ListRow
             title="Opponents"
-            subtitle="Opponent rosters and scouting cards"
+            subtitle={hasScoutingCards ? 'Opponent rosters and scouting cards' : 'Opponent rosters'}
             onPress={() => router.push('/(tabs)/more/opponents')}
           />
         )}

@@ -1,7 +1,8 @@
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button, ErrorState } from '@baseball/ui';
+import { Button, EmptyState, ErrorState } from '@baseball/ui';
+import { Feature } from '@baseball/shared';
 import type {
   AiHitterProfile,
   AiPitcherTendency,
@@ -16,6 +17,7 @@ import {
   useScoutingCard,
 } from '../../../../../src/features/opponents/opponent-teams-api';
 import { describeApiError } from '../../../../../src/lib/api-client';
+import { useCan } from '../../../../../src/providers/RoleProvider';
 
 /**
  * An opponent's AI scouting card (the web /games/opponents/[id]/card): the
@@ -25,7 +27,9 @@ import { describeApiError } from '../../../../../src/lib/api-client';
  */
 export default function ScoutingCardScreen() {
   const { opponentTeamId = '' } = useLocalSearchParams<{ opponentTeamId: string }>();
-  const query = useScoutingCard(opponentTeamId);
+  // AI scouting cards come with opponent tracking; without it nothing is fetched.
+  const onPlan = useCan(Feature.OPPONENT_TRACKING);
+  const query = useScoutingCard(onPlan ? opponentTeamId : '');
   const queryClient = useQueryClient();
   const generate = useMutation({
     mutationFn: () => generateScoutingCard(opponentTeamId),
@@ -39,6 +43,14 @@ export default function ScoutingCardScreen() {
   const name = query.data?.opponentTeam.name;
   const header = <Stack.Screen options={{ title: name ? `Scouting · ${name}` : 'Scouting card' }} />;
 
+  if (!onPlan) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="Not on your plan" message="AI scouting cards come with opponent tracking, which this team's plan doesn't include." />
+      </View>
+    );
+  }
   if (query.isPending) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">

@@ -5,7 +5,9 @@ import { fakeDb, type FakeResult, type FakeResultFor } from '../../__tests__/fak
 const mockAccess = jest.fn();
 jest.mock('../authorize', () => ({
   loadDevelopmentAccess: (...args: unknown[]) => mockAccess(...args),
+  developmentPlanRefusal: (...args: unknown[]) => mockPlanRefusal(...args),
 }));
+const mockPlanRefusal = jest.fn();
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
@@ -71,6 +73,7 @@ function setup(results: Record<string, FakeResult | FakeResult[] | FakeResultFor
 beforeEach(() => {
   mockAccess.mockReset();
   mockReportError.mockReset();
+  mockPlanRefusal.mockReset().mockResolvedValue(null);
 });
 
 const listInput = (section: 'shared' | 'coach', cursor?: string) => ({ teamId: TEAM, playerId: PLAYER, section, cursor });
@@ -360,5 +363,32 @@ describe('deletePlayerNote', () => {
     const { db, calls } = setup({ 'player_notes.select': { data: noteRow({ section: 'coach' }) } });
     expect(await deletePlayerNote(db, ACTOR, changeInput)).toMatchObject({ ok: false, code: 'not_found' });
     expect(calls.some((c) => c.op === 'delete')).toBe(false);
+  });
+});
+
+describe('plan gate (goals & notes)', () => {
+  const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Goals & notes." } as const;
+
+  it('refuses a coach every note read and write when the team lacks goals and notes, touching no note', async () => {
+    asCoach();
+    mockPlanRefusal.mockResolvedValue(refusal);
+    const { db, calls } = setup({ 'player_notes.select': { data: noteRow() } });
+    expect(await listPlayerNotes(db, ACTOR, listInput('coach'))).toEqual(refusal);
+    expect(await createPlayerNote(db, ACTOR, createInput('shared'))).toEqual(refusal);
+    expect(await updatePlayerNote(db, ACTOR, { ...changeInput, expectedUpdatedAt: UPDATED, body: 'x' })).toEqual(refusal);
+    expect(await deletePlayerNote(db, ACTOR, changeInput)).toEqual(refusal);
+    expect(mockPlanRefusal).toHaveBeenCalledWith(db, TEAM);
+    expect(calls.filter((c) => c.table === 'player_notes')).toHaveLength(0);
+  });
+
+  it('keeps not_found for a stranger and for a non-coach asking for coach notes, without checking the plan', async () => {
+    mockPlanRefusal.mockResolvedValue(refusal);
+    asOutsider();
+    const { db } = setup();
+    expect(await listPlayerNotes(db, ACTOR, listInput('shared'))).toMatchObject({ code: 'not_found' });
+    asParent();
+    expect(await listPlayerNotes(db, ACTOR, listInput('coach'))).toMatchObject({ code: 'not_found' });
+    expect(await createPlayerNote(db, ACTOR, createInput('coach'))).toMatchObject({ code: 'not_found' });
+    expect(mockPlanRefusal).not.toHaveBeenCalled();
   });
 });

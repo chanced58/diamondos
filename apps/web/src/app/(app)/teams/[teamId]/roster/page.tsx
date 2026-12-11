@@ -7,8 +7,11 @@ import { notFound } from 'next/navigation';
 import { getUserAccess } from '@/lib/user-access';
 import { getRosterAccess, seesEveryPlayer } from '@/lib/roster-access';
 import { addToTeamChannels } from '@/lib/team-channels';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
   CURRICULUM_VERSION,
+  FREE_STAFF_LIMIT,
+  Feature,
   POSITION_ABBREVIATIONS,
   deriveBattingStats,
   derivePitchingStats,
@@ -264,7 +267,10 @@ export default async function RosterPage({ params }: { params: { teamId: string 
   }));
   const season = seasonResult.data;
   const role = membershipResult.data?.role;
-  const { isCoach: hasCoachAccess, isPlatformAdmin } = await getUserAccess(params.teamId, user.id);
+  const [{ isCoach: hasCoachAccess, isPlatformAdmin }, teamFeatures] = await Promise.all([
+    getUserAccess(params.teamId, user.id),
+    getTeamFeatures(params.teamId),
+  ]);
   const isCoach =
     hasCoachAccess ||
     role === 'scorekeeper' ||
@@ -607,6 +613,7 @@ export default async function RosterPage({ params }: { params: { teamId: string 
         staff={staff}
         pendingInvitations={pendingStaff}
         canInvite={isCoach}
+        staffLimit={teamFeatures.has(Feature.UNLIMITED_STAFF) ? null : FREE_STAFF_LIMIT}
       />
 
       {/* ── Parents ──────────────────────────────────────────────── */}
@@ -622,6 +629,7 @@ export default async function RosterPage({ params }: { params: { teamId: string 
           jerseyNumber: p.jersey_number,
         }))}
         canInvite={isCoach}
+        canAddParents={teamFeatures.has(Feature.PARENT_ACCESS)}
       />
 
       {canInviteStaff && (

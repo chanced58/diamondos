@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { PlayerDevelopment } from '@baseball/shared';
-import { GoalsScreen } from '../GoalsScreen';
+import { GoalsScreen, PersonalGoalsScreen } from '../GoalsScreen';
+import { ApiError } from '../../../lib/api-client';
 
 jest.mock('../../../lib/supabase', () => ({ getSupabaseClient: jest.fn() }));
 jest.mock('expo-router', () => ({ useNavigation: () => ({ addListener: () => () => {} }) }));
@@ -14,7 +15,16 @@ jest.mock('../development-api', () => ({
   useNotes: () => ({ data: undefined, hasNextPage: false, fetchNextPage: jest.fn(), isFetchingNextPage: false }),
   useDevelopmentMutations: () =>
     new Proxy({}, { get: (_target, name) => (name === 'createNote' ? { mutate: mockCreateNote, isPending: false } : mutation()) }),
+  usePersonalGoals: (...args: unknown[]) => mockUsePersonalGoals(...args),
+  usePersonalGoalsMutations: () => mockPersonalMutations,
 }));
+const mockUsePersonalGoals = jest.fn();
+const mockPersonalMutations = {
+  createPersonalGoal: { mutate: jest.fn(), isPending: false },
+  updatePersonalGoal: { mutate: jest.fn(), isPending: false },
+  deletePersonalGoal: { mutate: jest.fn(), isPending: false },
+  setPersonalGoalsHidden: { mutate: jest.fn(), isPending: false },
+};
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const emptyPage = { notes: [], nextCursor: null };
@@ -164,5 +174,80 @@ describe('GoalsScreen note drafts', () => {
     fireEvent.press(screen.getByRole('tab', { name: 'Coach notes' }));
 
     expect(screen.getByLabelText('New note').props.value).toBe('');
+  });
+});
+
+describe('GoalsScreen plan refusal', () => {
+  it('should say goals and notes are not on the plan when the server refuses for the plan', () => {
+    mockUseDevelopment.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      error: new ApiError('forbidden', "This team's plan doesn't include Goals & notes.", { status: 403 }),
+      refetch: jest.fn(),
+    });
+    render(<GoalsScreen teamId="t1" playerId={id(1)} />);
+
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
+    expect(screen.getByText("This team's plan doesn't include Goals & notes.")).toBeTruthy();
+  });
+});
+
+describe('PersonalGoalsScreen', () => {
+  const goal = {
+    id: id(7), title: 'Run a 6.8 sixty', details: null, targetDate: '2027-05-01', status: 'active' as const,
+    updatedAt: '2027-03-01T15:00:00.000Z', canEdit: true,
+  };
+  const showPersonal = (data: { goals: typeof goal[]; teams: Array<{ teamId: string; teamName: string; hidden: boolean }>; canHide: boolean }) => {
+    mockUsePersonalGoals.mockReturnValue({ data, isPending: false, error: null, refetch: jest.fn() });
+    return render(<PersonalGoalsScreen userId={id(2)} firstName="Amy" />);
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('should show only personal goals, with no season goals or note segments', () => {
+    showPersonal({ goals: [goal], teams: [], canHide: false });
+
+    expect(mockUsePersonalGoals).toHaveBeenCalledWith(id(2));
+    expect(screen.getByText('Run a 6.8 sixty')).toBeTruthy();
+    expect(screen.getByText(/Amy’s, apart from any one team’s season/)).toBeTruthy();
+    expect(screen.queryByText('Season goals')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Player section' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Coach notes' })).toBeNull();
+    expect(mockUseDevelopment).not.toHaveBeenCalled();
+  });
+
+  it('should add a personal goal for the login', () => {
+    showPersonal({ goals: [], teams: [], canHide: false });
+    fireEvent.press(screen.getByText('Add a personal goal'));
+    fireEvent.changeText(screen.getByLabelText('Goal title'), 'Read a book a month');
+    fireEvent.press(screen.getByText('Save'));
+
+    expect(mockPersonalMutations.createPersonalGoal.mutate).toHaveBeenCalledWith(
+      { title: 'Read a book a month', details: null, targetDate: null },
+      expect.anything(),
+    );
+  });
+
+  it('should let the player hide their goals from one team, and not show the switches to a parent', () => {
+    const teams = [{ teamId: id(4), teamName: 'Varsity', hidden: false }];
+    const { unmount } = showPersonal({ goals: [goal], teams, canHide: true });
+    fireEvent.press(screen.getByLabelText('Hide personal goals from Varsity'));
+    expect(mockPersonalMutations.setPersonalGoalsHidden.mutate).toHaveBeenCalledWith({ teamId: id(4), hidden: true }, expect.anything());
+    unmount();
+
+    showPersonal({ goals: [goal], teams, canHide: false });
+    expect(screen.queryByText('Teams that see them')).toBeNull();
+  });
+
+  it('should say goals are not on the plan when the server refuses for the plan', () => {
+    mockUsePersonalGoals.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      error: new ApiError('forbidden', "Goals & notes aren't on any of this player's team plans.", { status: 403 }),
+      refetch: jest.fn(),
+    });
+    render(<PersonalGoalsScreen userId={id(2)} />);
+
+    expect(screen.getByText('Not on your plan')).toBeTruthy();
   });
 });

@@ -87,6 +87,14 @@ export type RosterPlayerWriteResponse = z.infer<typeof rosterPlayerWriteResponse
 export const createRosterPlayerResponseSchema = rosterPlayerWriteResponseSchema.extend({ invited: z.boolean() });
 export type CreateRosterPlayerResponse = z.infer<typeof createRosterPlayerResponseSchema>;
 
+/**
+ * An edit that gives a player with no account a new email also emails them an
+ * invite: `invited` says whether that worked, and is absent when no invite was
+ * due (optional, so older web deploys still parse).
+ */
+export const updateRosterPlayerResponseSchema = rosterPlayerWriteResponseSchema.extend({ invited: z.boolean().optional() });
+export type UpdateRosterPlayerResponse = z.infer<typeof updateRosterPlayerResponseSchema>;
+
 // ── Injury and availability flags ────────────────────────────────────────────
 
 export const addInjuryFlagInputSchema = rosterPlayerIdInputSchema

@@ -4,6 +4,8 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
+import { Feature } from '@baseball/shared';
 import { MessageThread } from './MessageThread';
 import { DeleteChannelButton } from './DeleteChannelButton';
 
@@ -60,6 +62,12 @@ export default async function ChannelPage({
     .single();
 
   if (!channel) redirect('/messages');
+
+  // The announcement channel stays (with its history) for an upgrade, but a
+  // team without announcements doesn't open it, as the sidebar doesn't list it.
+  if (channel.channel_type === 'announcement' && !(await getTeamFeatures(channel.team_id)).has(Feature.ANNOUNCEMENT_CHANNELS)) {
+    redirect('/messages');
+  }
 
   const { isCoach } = await getUserAccess(channel.team_id, user.id);
 

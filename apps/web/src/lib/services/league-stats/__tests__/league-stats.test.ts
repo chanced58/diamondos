@@ -1,4 +1,9 @@
-import { leagueComparisonResponseSchema, leagueStatsResponseSchema } from '@baseball/shared';
+import {
+  DEFAULT_TIER_FEATURES,
+  SubscriptionTier,
+  leagueComparisonResponseSchema,
+  leagueStatsResponseSchema,
+} from '@baseball/shared';
 import { loadLeagueComparison, loadLeagueStats } from '../league-stats';
 import { fakeDb } from '../../__tests__/fake-db';
 
@@ -11,6 +16,10 @@ jest.mock('@/lib/stats/league-stats', () => ({
 const mockLoadTeamComparison = jest.fn();
 jest.mock('@/lib/stats/team-comparison', () => ({
   loadTeamComparison: (...args: unknown[]) => mockLoadTeamComparison(...args),
+}));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
 }));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -25,6 +34,7 @@ const batter = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   mockGetLeagueForTeam.mockResolvedValue({ id: 'l1', name: 'Metro', slug: 'metro' });
   mockLoadLeaguePlayerStats.mockResolvedValue({ teamCount: 4, gameCount: 30, pitching: [], batting: [batter], statInnings: 9 });
   mockLoadTeamComparison.mockResolvedValue([
@@ -38,6 +48,17 @@ describe('loadLeagueStats', () => {
     expect(await loadLeagueStats(fakeDb().db, 'stranger', { teamId: TEAM })).toMatchObject({ ok: false, code: 'not_found' });
     expect(await loadLeagueStats(fakeDb(member).db, 'u1', { teamId: 'x' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(mockLoadLeaguePlayerStats).not.toHaveBeenCalled();
+  });
+
+  it('should refuse both pages on a plan without league-wide stats, before reading the league', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include League-wide stats." };
+    expect(await loadLeagueStats(fakeDb(member).db, 'parent-1', { teamId: TEAM })).toEqual(refusal);
+    expect(await loadLeagueComparison(fakeDb(member).db, 'parent-1', { teamId: TEAM })).toEqual(refusal);
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(expect.anything(), TEAM);
+    expect(mockGetLeagueForTeam).not.toHaveBeenCalled();
+    expect(mockLoadLeaguePlayerStats).not.toHaveBeenCalled();
+    expect(mockLoadTeamComparison).not.toHaveBeenCalled();
   });
 
   it('should say when the team is not in a league', async () => {

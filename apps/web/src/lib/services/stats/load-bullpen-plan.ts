@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getNextGameForTeam, listPitchersWithUsage } from '@baseball/database';
-import { bullpenInputSchema, utcToZonedDateTime, type BullpenResponse } from '@baseball/shared';
+import { Feature, bullpenInputSchema, utcToZonedDateTime, type BullpenResponse } from '@baseball/shared';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { requireTeamFeature } from '../plan-gate';
 import { resolveGameViewer } from '../games/authorize';
 
 /**
@@ -11,6 +12,8 @@ import { resolveGameViewer } from '../games/authorize';
  *
  * Without a requested date the plan is for the next game's day in the game's
  * time zone, else the device's `today` (UTC today when it sends none).
+ * The planner is part of pitch count compliance: a team whose plan lacks it
+ * is refused.
  */
 export async function loadBullpenPlan(
   db: SupabaseClient,
@@ -24,6 +27,8 @@ export async function loadBullpenPlan(
   const viewer = await resolveGameViewer(db, actorUserId, teamId);
   if (!viewer) return serviceError('not_found', 'Team not found.');
   if (!viewer.isCoach) return serviceError('forbidden', 'Only coaches can use the bullpen planner.');
+  const gate = await requireTeamFeature(db, teamId, Feature.PITCH_COUNT_COMPLIANCE);
+  if (gate) return gate;
 
   try {
     const target = date

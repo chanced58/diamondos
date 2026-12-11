@@ -5,7 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
-import { PitcherAvailabilityStatus, PitcherEligibilitySource } from '@baseball/shared';
+import { Feature, PitcherAvailabilityStatus, PitcherEligibilitySource } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { listPitchersWithUsage, getNextGameForTeam } from '@baseball/database';
 import { BullpenDateControl } from './BullpenDateControl';
 
@@ -56,9 +57,17 @@ export default async function BullpenPage({ searchParams }: PageProps): Promise<
     return <div className="p-8 text-gray-500">No active team.</div>;
   }
 
-  const { isCoach } = await getUserAccess(activeTeam.id, user.id);
+  const [{ isCoach }, teamFeatures] = await Promise.all([getUserAccess(activeTeam.id, user.id), getTeamFeatures(activeTeam.id)]);
   if (!isCoach) {
     return <div className="p-8 text-gray-500">Only coaches can access the bullpen planner.</div>;
+  }
+  if (!teamFeatures.has(Feature.PITCH_COUNT_COMPLIANCE)) {
+    return (
+      <div className="p-8">
+        <h1 className="text-2xl font-bold text-gray-900">Bullpen Planner</h1>
+        <p className="text-gray-500 mt-2">Pitch count compliance, which includes the bullpen planner, isn&apos;t included in this team&apos;s plan.</p>
+      </div>
+    );
   }
 
   const db = createClient(

@@ -3,8 +3,8 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOp
 import { Stack, router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Badge, EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import { TEAM_ROLE_LABELS, isHeadCoachOrAdRole, type TeamInvitation, type TeamPlayerAccount } from '@baseball/shared';
-import { useRole } from '../../../../src/providers/RoleProvider';
+import { Feature, TEAM_ROLE_LABELS, isHeadCoachOrAdRole, type TeamInvitation, type TeamPlayerAccount } from '@baseball/shared';
+import { useCan, useRole } from '../../../../src/providers/RoleProvider';
 import { TeamSwitcher } from '../../../../src/features/teams/TeamSwitcher';
 import { ListGroup } from '../../../../src/features/navigation/ListGroup';
 import { OptionSheet } from '../../../../src/features/opponents/OptionSheet';
@@ -32,6 +32,8 @@ export default function MembersScreen() {
   const query = useTeamMembers(teamId);
   const queryClient = useQueryClient();
   const [choosing, setChoosing] = useState(false);
+  // Parent access can be turned off for a team (an override); its parents stay, but no new ones.
+  const canInviteParents = useCan(Feature.PARENT_ACCESS);
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: teamMembersQueryKey(teamId ?? '') });
   const resend = useMutation({
@@ -124,7 +126,7 @@ export default function MembersScreen() {
         title={choosing ? 'Invite' : null}
         options={[
           { key: 'staff', label: 'Invite staff', onPress: go('/(tabs)/more/members/invite-staff') },
-          { key: 'parent', label: 'Invite a parent', onPress: go('/(tabs)/more/members/invite-parent') },
+          ...(canInviteParents ? [{ key: 'parent', label: 'Invite a parent', onPress: go('/(tabs)/more/members/invite-parent') }] : []),
         ]}
         onClose={() => setChoosing(false)}
       />
