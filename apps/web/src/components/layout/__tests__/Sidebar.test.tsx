@@ -74,6 +74,7 @@ function menuInput(overrides: Partial<SidebarMenuInput> = {}): SidebarMenuInput 
     leagueFeatures: undefined,
     leagueSchedulesGames: false,
     organizationLeagues: [],
+    heldLeagueIds: ['L1', 'L2'],
     isPlatformAdmin: false,
     showTraining: false,
     isCertified: false,

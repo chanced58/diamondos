@@ -274,6 +274,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     leagueFeatures,
     leagueSchedulesGames,
     organizationLeagues,
+    heldLeagueIds: staffSeats.map((seat) => seat.id),
     isPlatformAdmin,
     showTraining,
     isCertified: trainingProgress.isCertified,

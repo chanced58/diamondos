@@ -21,8 +21,13 @@ export interface SidebarMenuInput {
   /** The shown league's features in league context, else the team league's. */
   leagueFeatures: Feature[] | undefined;
   leagueSchedulesGames: boolean;
-  /** Organization context only. */
+  /** Organization context only: the organization's leagues. */
   organizationLeagues: Array<{ id: string; name: string }>;
+  /**
+   * The leagues the user holds a seat in. The organization menu lists only
+   * these, since switching to any other league is refused.
+   */
+  heldLeagueIds: string[];
   isPlatformAdmin: boolean;
   showTraining: boolean;
   isCertified: boolean;
@@ -35,8 +40,13 @@ export interface SidebarMenuInput {
   singleWorkspace: boolean;
 }
 
-function link(href: string, label: string, icon: MenuIcon, extra: Partial<MenuItem> = {}): MenuItem {
-  return { type: 'link', href, label, icon, ...extra } as MenuItem;
+function link(
+  href: string,
+  label: string,
+  icon: MenuIcon,
+  extra: { external?: boolean; badge?: string } = {},
+): MenuItem {
+  return { type: 'link', href, label, icon, ...extra };
 }
 
 /** Items today's single list puts inside the team items. */
@@ -78,10 +88,8 @@ function leagueMenu(
   workspace: Extract<Workspace, { kind: 'league' }>,
 ): MenuItem[] {
   const { league, automaticOrganization } = workspace;
-  const canLeague = canShowLeagueNav(
-    input.teamFeatures ? new Set(input.teamFeatures) : undefined,
-    input.leagueFeatures ? new Set(input.leagueFeatures) : undefined,
-  );
+  // Only the shown league's plan: a paid team in another league unlocks nothing here.
+  const canLeague = input.leagueFeatures?.includes(Feature.LEAGUE_MANAGEMENT) === true;
   const isAdmin = league.role === 'league_admin';
   const at = (path: string): string => `${path}?leagueId=${league.id}`;
   return [
@@ -97,7 +105,7 @@ function leagueMenu(
     ...(isAdmin && canLeague ? [link(at('/league/admin/announcements'), 'Announcements & sponsors', 'msg')] : []),
     ...(isAdmin ? [link(at('/league/admin/awards'), 'Awards', 'stats')] : []),
     ...(isAdmin && canLeague ? [link(at('/league/admin/import'), 'Import Data', 'plus')] : []),
-    ...(isAdmin && canLeague && league.slug
+    ...(canLeague && league.slug
       ? [link(`/l/${league.slug}`, 'League Home', 'stats', { external: true })]
       : []),
     ...(automaticOrganization
@@ -106,17 +114,21 @@ function leagueMenu(
   ];
 }
 
+const LEAGUES_HEADING: MenuItem = { type: 'heading', label: 'Leagues' };
+
 function organizationMenu(
   input: SidebarMenuInput,
   workspace: Extract<Workspace, { kind: 'organization' }>,
 ): MenuItem[] {
   const slug = workspace.organization.slug;
+  const held = new Set(input.heldLeagueIds);
+  const leagues = input.organizationLeagues.filter((league) => held.has(league.id));
   return [
     link(`/organization/${slug}`, 'Overview', 'dash'),
     link(`/organization/${slug}/home`, 'Home page', 'stats'),
     link(`/o/${slug}`, 'Public page', 'stats', { external: true }),
-    { type: 'heading', label: 'Leagues' },
-    ...input.organizationLeagues.map(
+    ...(leagues.length > 0 ? [LEAGUES_HEADING] : []),
+    ...leagues.map(
       (league): MenuItem => ({
         type: 'switch',
         key: `league:${league.id}`,

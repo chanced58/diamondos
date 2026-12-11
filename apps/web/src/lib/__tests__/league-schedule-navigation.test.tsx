@@ -43,6 +43,7 @@ function renderFor(workspace: Workspace): string {
     leagueFeatures: [Feature.LEAGUE_MANAGEMENT],
     leagueSchedulesGames: true,
     organizationLeagues: [],
+    heldLeagueIds: [],
     isPlatformAdmin: false,
     showTraining: false,
     isCertified: false,

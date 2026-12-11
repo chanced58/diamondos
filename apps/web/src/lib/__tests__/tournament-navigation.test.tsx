@@ -19,6 +19,7 @@ it('shows tournament navigation to every team member', () => {
     leagueFeatures: undefined,
     leagueSchedulesGames: false,
     organizationLeagues: [],
+    heldLeagueIds: [],
     isPlatformAdmin: false,
     showTraining: false,
     isCertified: false,

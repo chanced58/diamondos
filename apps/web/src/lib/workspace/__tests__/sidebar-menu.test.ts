@@ -28,6 +28,7 @@ function input(over: Partial<Input> = {}): Input {
     leagueFeatures: [],
     leagueSchedulesGames: false,
     organizationLeagues: [],
+    heldLeagueIds: [],
     isPlatformAdmin: false,
     showTraining: false,
     isCertified: false,
@@ -118,13 +119,44 @@ describe('buildSidebarMenu', () => {
     ]);
   });
 
-  it('should give a manager seat only League Admin and League Players', () => {
+  it('should give a manager seat League Admin, League Players and League Home on a paid plan', () => {
     const h = hrefs(
       buildSidebarMenu(
-        input({ workspace: leagueWs('league_manager'), leagueFeatures: paid, leagueSchedulesGames: true }),
+        input({
+          workspace: leagueWs('league_manager'),
+          leagueFeatures: paid,
+          leagueSchedulesGames: true,
+        }),
       ).context,
     );
+    expect(h).toEqual([
+      '/league/admin?leagueId=L1',
+      '/league/admin/players?leagueId=L1',
+      '/l/msbl',
+    ]);
+  });
+
+  it('should hide League Home from a manager seat on a free plan', () => {
+    const h = hrefs(buildSidebarMenu(input({ workspace: leagueWs('league_manager') })).context);
     expect(h).toEqual(['/league/admin?leagueId=L1', '/league/admin/players?leagueId=L1']);
+  });
+
+  it("should not unlock a free league's plan-gated items with the user's paid team plan", () => {
+    const h = hrefs(
+      buildSidebarMenu(
+        input({
+          workspace: leagueWs(),
+          teamFeatures: paid,
+          leagueFeatures: [],
+          leagueSchedulesGames: true,
+        }),
+      ).context,
+    );
+    expect(h).toEqual([
+      '/league/admin?leagueId=L1',
+      '/league/admin/players?leagueId=L1',
+      '/league/admin/awards?leagueId=L1',
+    ]);
   });
 
   it('should add an Organization link to a league reached through its automatic organization', () => {
@@ -144,7 +176,14 @@ describe('buildSidebarMenu', () => {
       organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
     };
     const { context } = buildSidebarMenu(
-      input({ workspace: ws, organizationLeagues: [{ id: 'L1', name: 'A' }, { id: 'L2', name: 'B' }] }),
+      input({
+        workspace: ws,
+        organizationLeagues: [
+          { id: 'L1', name: 'A' },
+          { id: 'L2', name: 'B' },
+        ],
+        heldLeagueIds: ['L1', 'L2'],
+      }),
     );
     expect(hrefs(context)).toEqual(['/organization/boise', '/organization/boise/home', '/o/boise']);
     expect(context.find((i) => i.type === 'link' && i.href === '/o/boise')).toMatchObject({ external: true });
@@ -153,6 +192,29 @@ describe('buildSidebarMenu', () => {
       { label: 'A', target: { kind: 'league', id: 'L1' } },
       { label: 'B', target: { kind: 'league', id: 'L2' } },
     ]);
+  });
+
+  it('should list only the organization leagues the user holds a seat in', () => {
+    const ws: Workspace = {
+      kind: 'organization',
+      organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
+    };
+    const leagues = [
+      { id: 'L1', name: 'A' },
+      { id: 'L2', name: 'B' },
+    ];
+    const some = buildSidebarMenu(
+      input({ workspace: ws, organizationLeagues: leagues, heldLeagueIds: ['L2', 'L9'] }),
+    ).context;
+    expect(some.filter((i) => i.type === 'switch')).toMatchObject([
+      { label: 'B', target: { kind: 'league', id: 'L2' } },
+    ]);
+
+    const none = buildSidebarMenu(
+      input({ workspace: ws, organizationLeagues: leagues, heldLeagueIds: [] }),
+    ).context;
+    expect(none.some((i) => i.type === 'switch')).toBe(false);
+    expect(none.some((i) => i.type === 'heading')).toBe(false);
   });
 
   it('should keep Messages, Tournaments and Admin in league and organization menus for a user with no team', () => {
