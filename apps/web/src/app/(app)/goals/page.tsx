@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
-import { Feature } from '@baseball/shared';
+import { Feature, POSITION_ABBREVIATIONS } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getTeamFeatures } from '@/lib/features/effective-features';
@@ -72,6 +72,7 @@ export default async function GoalsPage(): Promise<JSX.Element> {
                 <span className="font-medium">
                   {choice.lastName}, {choice.firstName}
                 </span>
+                <span className="text-gray-500">{(choice.position && POSITION_ABBREVIATIONS[choice.position]) || ''}</span>
                 <span className="ml-auto text-xs text-brand-700">Open →</span>
               </Link>
             </li>

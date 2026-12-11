@@ -3,9 +3,10 @@ import { loadMinimalRoster } from '../minimal-roster';
 
 type Rows = Record<string, unknown[]>;
 
-/** A client whose reads answer each table's rows and record every select string. */
-function fakeDb(rows: Rows): { db: SupabaseClient; selects: string[] } {
+/** A client whose reads answer each table's rows and record every select string and equality filter. */
+function fakeDb(rows: Rows): { db: SupabaseClient; selects: string[]; filters: string[] } {
   const selects: string[] = [];
+  const filters: string[] = [];
   const db = {
     from(table: string) {
       const chain = {
@@ -13,7 +14,10 @@ function fakeDb(rows: Rows): { db: SupabaseClient; selects: string[] } {
           selects.push(columns);
           return chain;
         },
-        eq: () => chain,
+        eq(column: string, value: unknown) {
+          filters.push(`${table}.${column}=${String(value)}`);
+          return chain;
+        },
         in: () => chain,
         order: () => chain,
         then(resolve: (value: { data: unknown[]; error: null }) => unknown) {
@@ -23,7 +27,7 @@ function fakeDb(rows: Rows): { db: SupabaseClient; selects: string[] } {
       return chain;
     },
   };
-  return { db: db as unknown as SupabaseClient, selects };
+  return { db: db as unknown as SupabaseClient, selects, filters };
 }
 
 const ROWS: Rows = {
@@ -53,6 +57,20 @@ describe('loadMinimalRoster', () => {
     for (const columns of selects) {
       expect(columns).not.toMatch(/email|phone/);
     }
+  });
+
+  it('should scope every read to the team, active rows and the viewer', async () => {
+    const { db, filters } = fakeDb(ROWS);
+    await loadMinimalRoster(db, 'team-1', 'viewer');
+    expect(filters).toEqual(
+      expect.arrayContaining([
+        'players.team_id=team-1',
+        'players.is_active=true',
+        'team_members.team_id=team-1',
+        'team_members.is_active=true',
+        'parent_player_links.parent_user_id=viewer',
+      ]),
+    );
   });
 
   it('should let the viewer open only their own row and their linked children', async () => {

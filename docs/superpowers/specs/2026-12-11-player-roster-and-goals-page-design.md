@@ -84,7 +84,10 @@ stats for the whole team.
   from, then `GoalsAndNotes` fed by `loadPlayerDevelopment` with the active
   team, exactly as the roster player page does now. `not_found` or
   `forbidden` from the loader answers 404, so a player id doesn't reveal
-  whether that player exists.
+  whether that player exists. The roster player page links with `?teamId=`, and
+  the page loads that team when given: a league admin opening another team's
+  roster keeps their own active team. "← All players" shows only on the
+  active team, whose list `/goals` is.
 - **Server actions**: reuse `roster/[playerId]/development-actions.ts`
   (move them to a shared place if that reads cleaner); every write also
   revalidates `/goals/[playerId]`.
@@ -108,8 +111,10 @@ minimal view:
 - **Coaches & staff**: name and role only. No email, phone, training status,
   pending invitations or invite/edit controls.
 - **Not shown**: the Parents section, Disabled players, "Manage users".
-- **Not queried**: pending invitations, parent rows and links, profile
-  emails and phones, season stats, disabled players.
+- **Not queried**: pending invitations, parent rows, other parents' links,
+  profile emails and phones, season stats, disabled players. The one parent
+  link read is the viewer's own (`parent_user_id` = the viewer), to know which
+  children's names they may open.
 
 Viewers who see every player keep today's page unchanged.
 

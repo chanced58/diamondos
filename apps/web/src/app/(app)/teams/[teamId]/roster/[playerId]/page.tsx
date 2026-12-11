@@ -521,7 +521,7 @@ export default async function PlayerPage({
       {development?.ok && (
         <section className="mb-8">
           <Link
-            href={`/goals/${params.playerId}`}
+            href={`/goals/${params.playerId}?teamId=${params.teamId}`}
             className="flex items-center justify-between bg-white border border-gray-200 rounded-xl px-5 py-4 hover:border-gray-300 transition-colors"
           >
             <span>

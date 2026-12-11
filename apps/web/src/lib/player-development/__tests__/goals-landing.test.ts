@@ -5,6 +5,7 @@ const choice = (playerId: string, firstName: string, lastName: string): GoalsCho
   firstName,
   lastName,
   jerseyNumber: null,
+  position: null,
 });
 
 describe('goalsLanding', () => {

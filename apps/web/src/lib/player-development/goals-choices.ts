@@ -24,7 +24,7 @@ export async function loadGoalsChoices(
   if (seesEveryPlayer(access)) {
     const { data, error } = await db
       .from('players')
-      .select('id, first_name, last_name, jersey_number')
+      .select('id, first_name, last_name, jersey_number, primary_position')
       .eq('team_id', teamId)
       .eq('is_active', true)
       .order('last_name');
@@ -37,6 +37,7 @@ export async function loadGoalsChoices(
       firstName: row.first_name as string,
       lastName: row.last_name as string,
       jerseyNumber: row.jersey_number === null || row.jersey_number === undefined ? null : String(row.jersey_number),
+      position: (row.primary_position as string | null) ?? null,
     }));
     return { choices, seesEveryPlayer: true };
   }
@@ -50,6 +51,7 @@ export async function loadGoalsChoices(
       firstName: player.firstName,
       lastName: player.lastName,
       jerseyNumber: null,
+      position: null,
     }));
   return { choices, seesEveryPlayer: false };
 }

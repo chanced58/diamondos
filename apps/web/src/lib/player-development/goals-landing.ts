@@ -4,6 +4,8 @@ export interface GoalsChoice {
   firstName: string;
   lastName: string;
   jerseyNumber: string | null;
+  /** Primary position; null when unknown or not read (a player's or parent's own list). */
+  position: string | null;
 }
 
 export type GoalsLanding =
