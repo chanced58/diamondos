@@ -4,10 +4,11 @@
 -- registration_match_candidates(ids)   for each registration, up to five players
 --                                      with the same first and last name (case,
 --                                      accents and outer spaces ignored), the same
---                                      birthdate or none on file, not guest-only,
---                                      and tied to the organization of the
---                                      registration's league: registered in one of
---                                      its leagues or on one's imported history
+--                                      birthdate or none on file, tied to the
+--                                      organization of the registration's league
+--                                      (registered in one of its leagues or on one's
+--                                      imported history), and that accept would
+--                                      take (registration_match_refusal is null)
 -- accept_registration(...)             turns a pending registration into a free
 --                                      agent of its league: a new player, or the
 --                                      matched returning player, whose last team
@@ -16,7 +17,12 @@
 --
 -- A matched record may now be registered in several leagues of one
 -- organization (a child moving up from 10U to 12U keeps one record), never in
--- leagues of two organizations. fn_register_historical_league_player keeps its
+-- leagues of two organizations, and is never taken off a team outside the
+-- organization: a record on another organization's team or on a team in none
+-- of the organization's leagues (an independent team, or one that left) is
+-- refused. A record combined into another player for all seasons in a league
+-- of the organization is refused too, so its stats don't split again.
+-- fn_register_historical_league_player keeps its
 -- one-league rule. league_players_name_managed gives no league the name of a
 -- record registered in two leagues, so a shared record is renamed by none.
 --
@@ -54,7 +60,76 @@ $$;
 
 revoke execute on function private.player_tied_to_organization(uuid, uuid) from public, anon, authenticated;
 
--- 2) Match candidates --------------------------------------------------------------
+-- 2) Why a record can't be matched -------------------------------------------------
+-- The HINT accept_registration refuses the record with, or null when it may be
+-- matched (an in-progress game aside, which passes). Candidates are only records
+-- with null, so every suggestion can be accepted. The record's teams are its
+-- players.team_id and its active memberships' teams.
+create or replace function private.registration_match_refusal(
+  p_player_id uuid,
+  p_organization_id uuid
+)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with player_teams as (
+    select p.team_id
+      from public.players p
+     where p.id = p_player_id and p.team_id is not null
+    union
+    select m.team_id
+      from public.player_team_memberships m
+     where m.player_id = p_player_id and m.is_active
+  )
+  select case
+    when not exists (select 1 from public.players where id = p_player_id)
+      then 'player_not_found'
+    when (select is_guest_only from public.players where id = p_player_id)
+      then 'registration_match_guest'
+    when exists (
+           select 1
+             from public.league_players lp
+             join public.leagues l on l.id = lp.league_id
+            where lp.player_id = p_player_id
+              and l.organization_id <> p_organization_id)
+      or exists (
+           select 1
+             from player_teams pt
+             join public.league_members lm on lm.team_id = pt.team_id and lm.is_active
+             join public.leagues l on l.id = lm.league_id
+            where l.organization_id <> p_organization_id)
+      then 'player_in_other_organization'
+    when exists (
+           select 1
+             from player_teams pt
+            where not exists (
+                    select 1
+                      from public.league_members lm
+                      join public.leagues l on l.id = lm.league_id
+                     where lm.team_id = pt.team_id
+                       and lm.is_active
+                       and l.organization_id = p_organization_id))
+      then 'player_on_team_outside_organization'
+    when not private.player_tied_to_organization(p_player_id, p_organization_id)
+      then 'player_not_in_organization'
+    when exists (
+           select 1
+             from public.league_player_merges lpm
+             join public.leagues l on l.id = lpm.league_id
+            where lpm.source_player_id = p_player_id
+              and lpm.seasons is null
+              and lpm.undone_at is null
+              and l.organization_id = p_organization_id)
+      then 'player_combined_away'
+  end;
+$$;
+
+revoke execute on function private.registration_match_refusal(uuid, uuid) from public, anon, authenticated;
+
+-- 3) Match candidates --------------------------------------------------------------
 create or replace function public.registration_match_candidates(p_registration_ids uuid[])
 returns table (
   registration_id uuid,
@@ -118,7 +193,7 @@ as $$
          and (p.date_of_birth = reg.date_of_birth or p.date_of_birth is null)
          and lower(extensions.unaccent(btrim(p.first_name))) = reg.first_key
          and lower(extensions.unaccent(btrim(p.last_name))) = reg.last_key
-         and private.player_tied_to_organization(p.id, reg.organization_id)
+         and private.registration_match_refusal(p.id, reg.organization_id) is null
        order by (p.date_of_birth is not null) desc, lower(p.last_name), lower(p.first_name), p.id
        limit 5
     ) c
@@ -127,15 +202,17 @@ $$;
 
 comment on function public.registration_match_candidates(uuid[]) is
   'For each registration, up to five players who may be the same child: same first and last name (case, accents '
-  'and outer spaces ignored), the same birthdate or none on file, not guest-only, and registered in a league of '
-  'the registration''s league''s organization or on one''s imported history. Same-birthdate candidates first. '
+  'and outer spaces ignored), the same birthdate or none on file, not guest-only, registered in a league of '
+  'the registration''s league''s organization or on one''s imported history, and that accept_registration would '
+  'take: none registered in or on a team of another organization''s league, on a team outside the organization, '
+  'or combined into another player for all seasons there. Same-birthdate candidates first. '
   'league_name is one such league (newest registration, else newest imported season); team_name the record''s '
   'current team. Service role only.';
 
 revoke all on function public.registration_match_candidates(uuid[]) from public, anon, authenticated;
 grant execute on function public.registration_match_candidates(uuid[]) to service_role;
 
--- 3) Accept ------------------------------------------------------------------------
+-- 4) Accept ------------------------------------------------------------------------
 create or replace function public.accept_registration(
   p_registration_id uuid,
   p_player_id uuid,
@@ -154,6 +231,7 @@ declare
   v_player public.players%rowtype;
   v_old_team_id uuid;
   v_release_league_id uuid;
+  v_refusal text;
 begin
   -- 1) The registration, locked, as the admin saw it and still undecided.
   select * into v_registration
@@ -193,23 +271,25 @@ begin
       raise exception 'This player doesn''t exist.'
         using errcode = 'P0001', hint = 'player_not_found';
     end if;
-    if v_player.is_guest_only then
+    v_refusal := private.registration_match_refusal(p_player_id, v_organization_id);
+    if v_refusal = 'registration_match_guest' then
       raise exception 'A guest-only player can''t be matched.'
-        using errcode = 'P0001', hint = 'registration_match_guest';
-    end if;
-    if exists (
-      select 1
-        from public.league_players lp
-        join public.leagues l on l.id = lp.league_id
-       where lp.player_id = p_player_id
-         and l.organization_id is distinct from v_organization_id
-    ) then
+        using errcode = 'P0001', hint = v_refusal;
+    elsif v_refusal = 'player_in_other_organization' then
       raise exception 'This player belongs to a league outside this organization.'
-        using errcode = 'P0001', hint = 'player_in_other_organization';
-    end if;
-    if not private.player_tied_to_organization(p_player_id, v_organization_id) then
+        using errcode = 'P0001', hint = v_refusal;
+    elsif v_refusal = 'player_on_team_outside_organization' then
+      raise exception 'This player is on a team outside this organization.'
+        using errcode = 'P0001', hint = v_refusal;
+    elsif v_refusal = 'player_not_in_organization' then
       raise exception 'This player isn''t in any league of this organization.'
-        using errcode = 'P0001', hint = 'player_not_in_organization';
+        using errcode = 'P0001', hint = v_refusal;
+    elsif v_refusal = 'player_combined_away' then
+      raise exception 'This player was combined into another player.'
+        using errcode = 'P0001', hint = v_refusal;
+    elsif v_refusal is not null then
+      raise exception 'This player can''t be matched.'
+        using errcode = 'P0001', hint = v_refusal;
     end if;
     if exists (
       select 1
@@ -222,7 +302,8 @@ begin
         using errcode = 'P0001', hint = 'player_in_progress_game';
     end if;
 
-    -- Last season's team spot ends, as fn_release_player ends one.
+    -- Last season's team spot ends, as fn_release_player ends one. Every team the
+    -- record is on is in a league of this organization (checked above).
     v_old_team_id := v_player.team_id;
     if v_old_team_id is null then
       select m.team_id into v_old_team_id
@@ -240,7 +321,7 @@ begin
        where player_id = p_player_id
          and is_active;
 
-      -- Logged in a league of this organization the old team is in, if any.
+      -- Logged in a league of this organization the old team is in.
       select lm.league_id into v_release_league_id
         from public.league_members lm
         join public.leagues l on l.id = lm.league_id
@@ -284,12 +365,14 @@ $$;
 
 comment on function public.accept_registration(uuid, uuid, uuid, timestamptz) is
   'Accepts a pending registration as a free agent of its league: p_player_id null creates the player; a matched '
-  'player ends any team spot (a release logged in the old team''s league of this organization, else none), is '
+  'player ends any team spot (a release logged in the old team''s league of this organization), is '
   'activated, gets the registration''s birthdate when none is on file and is registered in the league (kept if '
   'there). Returns the player id. P0001 HINTs: registration_not_found, registration_changed (updated_at is not '
   'p_expected_updated_at), registration_not_pending, player_not_found, registration_match_guest, '
-  'player_in_other_organization (registered in another organization''s league), player_not_in_organization, '
-  'player_in_progress_game. Service role only.';
+  'player_in_other_organization (registered in, or on a team of, another organization''s league), '
+  'player_on_team_outside_organization (on a team in none of the organization''s leagues), '
+  'player_not_in_organization, player_combined_away (combined into another player for all seasons in a league of '
+  'the organization), player_in_progress_game. Service role only.';
 
 revoke all on function public.accept_registration(uuid, uuid, uuid, timestamptz) from public, anon, authenticated;
 grant execute on function public.accept_registration(uuid, uuid, uuid, timestamptz) to service_role;

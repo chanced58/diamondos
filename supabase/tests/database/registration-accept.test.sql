@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(41);
+SELECT plan(47);
 
 -- Accepting registrations (20261224000002): accept_registration turns a pending
 -- registration into a free agent, new or a matched returning player, and
@@ -51,12 +51,17 @@ INSERT INTO public.leagues (id, name, slug, created_by, organization_id, setup_c
   ('ac300000-0000-4000-8000-000000000003', 'Accept B1', 'registration-accept-b1-test',
    'ac100000-0000-4000-8000-000000000001', 'ac200000-0000-4000-8000-000000000002', NULL);
 
--- Teams: Old Hawks played in A2 last season; Game Jays have a game in progress.
+-- Teams: Old Hawks played in A2 last season; Game Jays (A2) have a game in progress;
+-- B Bears play in B1 (another organization); Indie Owls are in no league.
 INSERT INTO public.teams (id, name, created_by) VALUES
   ('ac400000-0000-4000-8000-000000000001', 'Old Hawks', 'ac100000-0000-4000-8000-000000000001'),
-  ('ac400000-0000-4000-8000-000000000002', 'Game Jays', 'ac100000-0000-4000-8000-000000000001');
+  ('ac400000-0000-4000-8000-000000000002', 'Game Jays', 'ac100000-0000-4000-8000-000000000001'),
+  ('ac400000-0000-4000-8000-000000000003', 'B Bears', 'ac100000-0000-4000-8000-000000000001'),
+  ('ac400000-0000-4000-8000-000000000004', 'Indie Owls', 'ac100000-0000-4000-8000-000000000001');
 INSERT INTO public.league_members (league_id, team_id) VALUES
-  ('ac300000-0000-4000-8000-000000000002', 'ac400000-0000-4000-8000-000000000001');
+  ('ac300000-0000-4000-8000-000000000002', 'ac400000-0000-4000-8000-000000000001'),
+  ('ac300000-0000-4000-8000-000000000002', 'ac400000-0000-4000-8000-000000000002'),
+  ('ac300000-0000-4000-8000-000000000003', 'ac400000-0000-4000-8000-000000000003');
 
 -- Players for accept:
 --   PR Rex Returning: on Old Hawks (inactive record, no birthdate), registered in A2.
@@ -65,22 +70,36 @@ INSERT INTO public.league_members (league_id, team_id) VALUES
 --   PG Gary Game: registered in A2, in an in-progress game's lineup.
 --   PN Ned Nowhere: no tie to any league.
 --   PU Gus Guest: guest-only, registered in A1.
+--   PX Xena Xorg: registered in A2, on B Bears (a team of another organization's league).
+--   PI Ivy Indie: registered in A2, on Indie Owls (a team in no league).
+--   PM Max Merged: registered in A2, combined into Sal for all seasons there.
 INSERT INTO public.players (id, team_id, first_name, last_name, date_of_birth, is_active, is_guest_only) VALUES
   ('ac500000-0000-4000-8000-000000000001', 'ac400000-0000-4000-8000-000000000001', 'Rex', 'Returning', NULL, false, false),
   ('ac500000-0000-4000-8000-000000000002', NULL, 'Sal', 'Same', '2015-02-02', true, false),
   ('ac500000-0000-4000-8000-000000000003', NULL, 'Ollie', 'Other', NULL, true, false),
   ('ac500000-0000-4000-8000-000000000004', 'ac400000-0000-4000-8000-000000000002', 'Gary', 'Game', NULL, true, false),
   ('ac500000-0000-4000-8000-000000000005', NULL, 'Ned', 'Nowhere', NULL, true, false),
-  ('ac500000-0000-4000-8000-000000000006', NULL, 'Gus', 'Guest', NULL, true, true);
+  ('ac500000-0000-4000-8000-000000000006', NULL, 'Gus', 'Guest', NULL, true, true),
+  ('ac500000-0000-4000-8000-000000000007', 'ac400000-0000-4000-8000-000000000003', 'Xena', 'Xorg', NULL, true, false),
+  ('ac500000-0000-4000-8000-000000000008', 'ac400000-0000-4000-8000-000000000004', 'Ivy', 'Indie', NULL, true, false),
+  ('ac500000-0000-4000-8000-000000000009', NULL, 'Max', 'Merged', NULL, false, false);
 INSERT INTO public.player_team_memberships (player_id, team_id, is_active) VALUES
-  ('ac500000-0000-4000-8000-000000000001', 'ac400000-0000-4000-8000-000000000001', true);
+  ('ac500000-0000-4000-8000-000000000001', 'ac400000-0000-4000-8000-000000000001', true),
+  ('ac500000-0000-4000-8000-000000000007', 'ac400000-0000-4000-8000-000000000003', true),
+  ('ac500000-0000-4000-8000-000000000008', 'ac400000-0000-4000-8000-000000000004', true);
 INSERT INTO public.league_players (league_id, player_id) VALUES
   ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000001'),
   ('ac300000-0000-4000-8000-000000000001', 'ac500000-0000-4000-8000-000000000002'),
   ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000003'),
   ('ac300000-0000-4000-8000-000000000003', 'ac500000-0000-4000-8000-000000000003'),
   ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000004'),
-  ('ac300000-0000-4000-8000-000000000001', 'ac500000-0000-4000-8000-000000000006');
+  ('ac300000-0000-4000-8000-000000000001', 'ac500000-0000-4000-8000-000000000006'),
+  ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000007'),
+  ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000008'),
+  ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000009');
+INSERT INTO public.league_player_merges (league_id, source_player_id, target_player_id, seasons, created_by)
+VALUES ('ac300000-0000-4000-8000-000000000002', 'ac500000-0000-4000-8000-000000000009',
+        'ac500000-0000-4000-8000-000000000002', NULL, 'ac100000-0000-4000-8000-000000000001');
 
 INSERT INTO public.seasons (id, team_id, name, start_date) VALUES
   ('ac600000-0000-4000-8000-000000000001', 'ac400000-0000-4000-8000-000000000002', 'Spring 2027', '2027-03-01');
@@ -97,19 +116,35 @@ INSERT INTO public.game_lineups (game_id, player_id, batting_order) VALUES
 --   C4 guest-only, registered in A1.                  (excluded)
 --   C5 no birthdate, no tie to any league.            (excluded)
 --   C6 no birthdate, registered only in B1.           (excluded)
+--   C7 registered in A1, on B Bears (another organization's team).       (excluded)
+--   C8 registered in A1, on Indie Owls (a team in no league).            (excluded)
+--   C9 registered in A1, combined into C1 for all seasons in A1.         (excluded)
+--   C10 registered in A1 and in B1 (another organization's league).      (excluded)
 INSERT INTO public.players (id, team_id, first_name, last_name, date_of_birth, is_active, is_guest_only) VALUES
   ('ac800000-0000-4000-8000-000000000001', 'ac400000-0000-4000-8000-000000000001', 'Jose', 'Alvarez', '2014-04-04', true, false),
   ('ac800000-0000-4000-8000-000000000002', NULL, ' JOSE ', 'alvarez', NULL, false, false),
   ('ac800000-0000-4000-8000-000000000003', NULL, 'Jose', 'Alvarez', '2013-01-01', true, false),
   ('ac800000-0000-4000-8000-000000000004', NULL, 'Jose', 'Alvarez', NULL, true, true),
   ('ac800000-0000-4000-8000-000000000005', NULL, 'Jose', 'Alvarez', NULL, true, false),
-  ('ac800000-0000-4000-8000-000000000006', NULL, 'Jose', 'Alvarez', NULL, true, false);
+  ('ac800000-0000-4000-8000-000000000006', NULL, 'Jose', 'Alvarez', NULL, true, false),
+  ('ac800000-0000-4000-8000-000000000007', 'ac400000-0000-4000-8000-000000000003', 'Jose', 'Alvarez', NULL, true, false),
+  ('ac800000-0000-4000-8000-000000000008', 'ac400000-0000-4000-8000-000000000004', 'Jose', 'Alvarez', NULL, true, false),
+  ('ac800000-0000-4000-8000-000000000009', NULL, 'Jose', 'Alvarez', NULL, false, false),
+  ('ac800000-0000-4000-8000-000000000010', NULL, 'Jose', 'Alvarez', NULL, true, false);
 INSERT INTO public.league_players (league_id, player_id, registered_at) VALUES
   ('ac300000-0000-4000-8000-000000000002', 'ac800000-0000-4000-8000-000000000001', '2025-03-01'),
   ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000001', '2026-03-01'),
   ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000003', '2026-03-01'),
   ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000004', '2026-03-01'),
-  ('ac300000-0000-4000-8000-000000000003', 'ac800000-0000-4000-8000-000000000006', '2026-03-01');
+  ('ac300000-0000-4000-8000-000000000003', 'ac800000-0000-4000-8000-000000000006', '2026-03-01'),
+  ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000007', '2026-03-01'),
+  ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000008', '2026-03-01'),
+  ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000009', '2026-03-01'),
+  ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000010', '2026-03-01'),
+  ('ac300000-0000-4000-8000-000000000003', 'ac800000-0000-4000-8000-000000000010', '2026-03-01');
+INSERT INTO public.league_player_merges (league_id, source_player_id, target_player_id, seasons, created_by)
+VALUES ('ac300000-0000-4000-8000-000000000001', 'ac800000-0000-4000-8000-000000000009',
+        'ac800000-0000-4000-8000-000000000001', NULL, 'ac100000-0000-4000-8000-000000000001');
 
 INSERT INTO public.opponent_teams (id, team_id, league_id, name, is_historical)
 VALUES ('ac900000-0000-4000-8000-000000000001', NULL, 'ac300000-0000-4000-8000-000000000002', 'Old Comets', true);
@@ -137,7 +172,7 @@ VALUES ('acd00000-0000-4000-8000-000000000001', 'acb00000-0000-4000-8000-0000000
         'Em Contact', '555-0101', '0f0f');
 
 -- Registrations: R1 new, R2 Rex, R3 Sal (another birthdate), R4 Ollie, R5 Gary, R6 Ned, R7 José,
--- R8 Jose (matched to the imported C2).
+-- R8 Jose (matched to the imported C2), R9 Xena, R10 Ivy, R11 Max.
 INSERT INTO public.registrations (id, submission_id, period_league_id, first_name, last_name, date_of_birth) VALUES
   ('ace00000-0000-4000-8000-000000000001', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Nina', 'New', '2016-01-01'),
   ('ace00000-0000-4000-8000-000000000002', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Rex', 'Returning', '2015-06-06'),
@@ -146,7 +181,10 @@ INSERT INTO public.registrations (id, submission_id, period_league_id, first_nam
   ('ace00000-0000-4000-8000-000000000005', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Gary', 'Game', '2015-01-01'),
   ('ace00000-0000-4000-8000-000000000006', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Ned', 'Nowhere', '2015-01-01'),
   ('ace00000-0000-4000-8000-000000000007', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'José', 'Álvarez', '2014-04-04'),
-  ('ace00000-0000-4000-8000-000000000008', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Jose', 'Alvarez', '2015-01-01');
+  ('ace00000-0000-4000-8000-000000000008', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Jose', 'Alvarez', '2015-01-01'),
+  ('ace00000-0000-4000-8000-000000000009', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Xena', 'Xorg', '2015-01-01'),
+  ('ace00000-0000-4000-8000-000000000010', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Ivy', 'Indie', '2015-01-01'),
+  ('ace00000-0000-4000-8000-000000000011', 'acd00000-0000-4000-8000-000000000001', 'acc00000-0000-4000-8000-000000000001', 'Max', 'Merged', '2015-01-01');
 
 -- ── Access ──────────────────────────────────────────────────────────────────
 SELECT ok(NOT has_function_privilege('authenticated', 'public.accept_registration(uuid, uuid, uuid, timestamptz)', 'EXECUTE'),
@@ -176,6 +214,12 @@ SELECT is(
     WHERE player_id IN ('ac800000-0000-4000-8000-000000000003', 'ac800000-0000-4000-8000-000000000004',
                         'ac800000-0000-4000-8000-000000000005', 'ac800000-0000-4000-8000-000000000006')),
   0, 'another birthdate, a guest-only record and records with no tie to the organization are not candidates');
+SELECT is(
+  (SELECT count(*)::int FROM public.registration_match_candidates(ARRAY['ace00000-0000-4000-8000-000000000007'::uuid])
+    WHERE player_id IN ('ac800000-0000-4000-8000-000000000007', 'ac800000-0000-4000-8000-000000000008',
+                        'ac800000-0000-4000-8000-000000000009', 'ac800000-0000-4000-8000-000000000010')),
+  0, 'records on another organization''s team or a team outside it, combined away, or registered in another '
+     'organization''s league are not candidates');
 SELECT results_eq(
   $$ SELECT registration_id, player_id
        FROM public.registration_match_candidates(ARRAY['ace00000-0000-4000-8000-000000000002'::uuid,
@@ -231,6 +275,39 @@ SELECT is(
     'ac500000-0000-4000-8000-000000000005', 'ac100000-0000-4000-8000-000000000001',
     pg_temp.seen('ace00000-0000-4000-8000-000000000006')) $$),
   'P0001 player_not_in_organization', 'a match to a player with no tie to the organization is refused');
+SELECT is(
+  pg_temp.error_of($$ SELECT public.accept_registration('ace00000-0000-4000-8000-000000000009',
+    'ac500000-0000-4000-8000-000000000007', 'ac100000-0000-4000-8000-000000000001',
+    pg_temp.seen('ace00000-0000-4000-8000-000000000009')) $$),
+  'P0001 player_in_other_organization', 'a match to a player on a team of another organization''s league is refused');
+SELECT is(
+  (SELECT p.team_id::text
+          || '/' || (SELECT count(*) FROM public.player_team_memberships m WHERE m.player_id = p.id AND m.is_active)
+          || '/' || (SELECT count(*) FROM public.player_transfers t WHERE t.player_id = p.id)
+          || '/' || (SELECT count(*) FROM public.league_players lp WHERE lp.player_id = p.id)
+          || '/' || (SELECT status FROM public.registrations WHERE id = 'ace00000-0000-4000-8000-000000000009')
+     FROM public.players p WHERE p.id = 'ac500000-0000-4000-8000-000000000007'),
+  'ac400000-0000-4000-8000-000000000003/1/0/1/pending',
+  'the player on another organization''s team keeps his team and nothing is written');
+SELECT is(
+  pg_temp.error_of($$ SELECT public.accept_registration('ace00000-0000-4000-8000-000000000010',
+    'ac500000-0000-4000-8000-000000000008', 'ac100000-0000-4000-8000-000000000001',
+    pg_temp.seen('ace00000-0000-4000-8000-000000000010')) $$),
+  'P0001 player_on_team_outside_organization', 'a match to a player on a team in none of the organization''s leagues is refused');
+SELECT is(
+  (SELECT p.team_id::text
+          || '/' || (SELECT count(*) FROM public.player_team_memberships m WHERE m.player_id = p.id AND m.is_active)
+          || '/' || (SELECT count(*) FROM public.player_transfers t WHERE t.player_id = p.id)
+          || '/' || (SELECT count(*) FROM public.league_players lp WHERE lp.player_id = p.id)
+          || '/' || (SELECT status FROM public.registrations WHERE id = 'ace00000-0000-4000-8000-000000000010')
+     FROM public.players p WHERE p.id = 'ac500000-0000-4000-8000-000000000008'),
+  'ac400000-0000-4000-8000-000000000004/1/0/1/pending',
+  'the player on an independent team keeps his team and nothing is written');
+SELECT is(
+  pg_temp.error_of($$ SELECT public.accept_registration('ace00000-0000-4000-8000-000000000011',
+    'ac500000-0000-4000-8000-000000000009', 'ac100000-0000-4000-8000-000000000001',
+    pg_temp.seen('ace00000-0000-4000-8000-000000000011')) $$),
+  'P0001 player_combined_away', 'a match to a record combined into another player for all seasons is refused');
 
 -- ── A new player ────────────────────────────────────────────────────────────
 CREATE TEMP TABLE accepted_new AS
