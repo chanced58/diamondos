@@ -38,6 +38,8 @@ interface Choice {
 
 interface ChoiceGroup {
   label: string;
+  /** The group's accessible name; a league group's names its section too. */
+  ariaLabel: string;
   choices: Choice[];
 }
 
@@ -87,6 +89,7 @@ function menuSections(options: WorkspaceOptions): MenuSection[] {
       groups: [
         {
           label: 'Teams',
+          ariaLabel: 'Teams',
           choices: options.teams.map((team) => ({ key: `team:${team.id}`, kind: 'team', id: team.id, name: team.name })),
         },
       ],
@@ -98,6 +101,7 @@ function menuSections(options: WorkspaceOptions): MenuSection[] {
       groups: [
         {
           label: 'Organizations',
+          ariaLabel: 'Organizations',
           choices: options.organizations.map((org) => ({
             key: `organization:${org.id}`,
             kind: 'organization',
@@ -114,6 +118,7 @@ function menuSections(options: WorkspaceOptions): MenuSection[] {
       heading: 'Leagues',
       groups: leagueGroups.map((group) => ({
         label: group.label,
+        ariaLabel: `Leagues · ${group.label}`,
         choices: group.leagues.map((league) => ({
           key: `league:${league.id}`,
           kind: 'league',
@@ -126,11 +131,23 @@ function menuSections(options: WorkspaceOptions): MenuSection[] {
   return sections;
 }
 
+/**
+ * An uploaded logo sits on `.logo-chip` (white in Dark and Dugout, nothing in
+ * Light), carried by the image itself: the wrapper only drops `.sb-logo`'s
+ * gradient, so Light stays as it was.
+ */
 function WorkspaceLogo({ url, alt }: { url: string | null; alt: string }): JSX.Element {
   if (!url) return <BrandMark />;
   return (
     <div className="sb-logo" style={{ padding: 0, background: 'transparent', boxShadow: 'none' }}>
-      <Image src={url} alt={alt} width={34} height={34} className="rounded-[10px] object-contain" unoptimized />
+      <Image
+        src={url}
+        alt={alt}
+        width={34}
+        height={34}
+        className="logo-chip rounded-[10px] object-contain"
+        unoptimized
+      />
     </div>
   );
 }
@@ -334,7 +351,7 @@ export function WorkspaceSelector({
                 {section.heading}
               </div>
               {section.groups.map((group) => (
-                <div key={group.label} role="group" aria-label={group.label}>
+                <div key={group.label} role="group" aria-label={group.ariaLabel}>
                   {section.groups.length > 1 || group.label !== section.heading ? (
                     <div aria-hidden="true" className="px-3 pb-0.5 pt-1 text-[11px] font-semibold" style={headingStyle}>
                       {group.label}

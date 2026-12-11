@@ -92,6 +92,58 @@ describe('WorkspaceSelector markup', () => {
     expect(markup).toContain('lions.png');
   });
 
+  it('should put an uploaded logo on .logo-chip with the wrapper keeping a transparent sb-logo', () => {
+    const markup = renderToStaticMarkup(
+      <WorkspaceSelector
+        workspace={teamWorkspace}
+        options={{ teams: [lions], organizations: [], leagueGroups: [] }}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />,
+    );
+    expect(markup).toMatch(/<img[^>]*class="logo-chip rounded-\[10px\] object-contain"/);
+    expect(markup).toContain('class="sb-logo" style="padding:0;background:transparent;box-shadow:none"');
+  });
+
+  it('should put league and organization logos on .logo-chip too', () => {
+    const league = renderToStaticMarkup(
+      <WorkspaceSelector
+        workspace={{
+          kind: 'league',
+          league: seat('L3', 'Hill League', null, '/hill.png'),
+          automaticOrganization: null,
+        }}
+        options={options}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />,
+    );
+    expect(league).toMatch(/<img[^>]*alt="League logo"[^>]*class="logo-chip /);
+    const organization = renderToStaticMarkup(
+      <WorkspaceSelector
+        workspace={{ kind: 'organization', organization: { ...boise, logoUrl: '/boise.png' } }}
+        options={options}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />,
+    );
+    expect(organization).toMatch(/<img[^>]*alt="Organization logo"[^>]*class="logo-chip /);
+  });
+
+  it('should keep the brand mark, with no logo chip, when there is no uploaded logo', () => {
+    const markup = renderToStaticMarkup(
+      <WorkspaceSelector
+        workspace={{ kind: 'team', team: tigers }}
+        options={{ teams: [tigers], organizations: [], leagueGroups: [] }}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />,
+    );
+    expect(markup).toContain('class="sb-logo"');
+    expect(markup).not.toContain('logo-chip');
+    expect(markup).not.toContain('<img');
+  });
+
   it("should keep today's Coach dashboard sub-line for a sole team with no subtitle", () => {
     const markup = renderToStaticMarkup(
       <WorkspaceSelector
@@ -135,6 +187,15 @@ describe('WorkspaceSelector markup', () => {
     const checked = items.filter((item) => item.getAttribute('aria-checked') === 'true');
     expect(checked).toHaveLength(1);
     expect(checked[0].textContent).toContain('Lions');
+  });
+
+  it('should name each league group with its section for screen readers', () => {
+    renderSelector();
+    fireEvent.click(screen.getByRole('button', { name: /Lions/ }));
+    expect(screen.getByRole('group', { name: 'Leagues · Boise Mens Baseball' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Leagues · Other leagues' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Organizations' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Teams' })).toBeTruthy();
   });
 
   it('should leave out empty sections', () => {
