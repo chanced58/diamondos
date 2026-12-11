@@ -27,42 +27,57 @@ export enum Feature {
   OPPONENT_TRACKING = 'opponent_tracking',
   LEAGUE_WIDE_STATS = 'league_wide_stats',
 
-  // Roster
+  // Roster and players
   UNLIMITED_STAFF = 'unlimited_staff',
   PARENT_ACCESS = 'parent_access',
+  PLAYER_DOCUMENTS = 'player_documents',
+  PLAYER_DEVELOPMENT = 'player_development',
 
   // Communication
+  ANNOUNCEMENT_CHANNELS = 'announcement_channels',
   TOPIC_CHANNELS = 'topic_channels',
   DIRECT_MESSAGES = 'direct_messages',
   PUSH_NOTIFICATIONS = 'push_notifications',
 
-  // Compliance & planning
-  PITCH_COUNT_COMPLIANCE = 'pitch_count_compliance',
+  // Practices
   PRACTICE_PLANNING = 'practice_planning',
+  AI_PRACTICE = 'ai_practice',
+
+  // Compliance
+  PITCH_COUNT_COMPLIANCE = 'pitch_count_compliance',
   MAXPREPS_EXPORT = 'maxpreps_export',
 
   // Pro-only
   CUSTOM_BRANDING = 'custom_branding',
   LEAGUE_MANAGEMENT = 'league_management',
-  MULTI_TEAM_BILLING = 'multi_team_billing',
 
   // Player (user-scoped; in no tier by default)
   PLAYER_PRO = 'player_pro',
 }
 
-/** Features available at each tier. Higher tiers include all lower-tier features. */
+/**
+ * The plan matrix (docs/superpowers/specs/2026-12-11-plan-matrix-and-pricing-design.md).
+ * Everything with no feature key (roster, schedule, scoring, basic stats,
+ * RSVPs, player invitations and logins, tournaments, facilities, the calendar
+ * feed, coach training) is on every plan, Free included.
+ */
+const FREE_FEATURES = new Set<Feature>([Feature.PARENT_ACCESS]);
+
 const STARTER_FEATURES = new Set<Feature>([
+  ...FREE_FEATURES,
   Feature.PITCH_TYPE_LOCATION,
   Feature.SPRAY_CHARTS,
   Feature.ADVANCED_BATTING_STATS,
   Feature.ADVANCED_PITCHING_STATS,
   Feature.UNLIMITED_STAFF,
-  Feature.PARENT_ACCESS,
+  Feature.PLAYER_DOCUMENTS,
+  Feature.PLAYER_DEVELOPMENT,
+  Feature.ANNOUNCEMENT_CHANNELS,
   Feature.TOPIC_CHANNELS,
   Feature.DIRECT_MESSAGES,
   Feature.PUSH_NOTIFICATIONS,
-  Feature.PITCH_COUNT_COMPLIANCE,
   Feature.PRACTICE_PLANNING,
+  Feature.PITCH_COUNT_COMPLIANCE,
   Feature.MAXPREPS_EXPORT,
 ]);
 
@@ -70,17 +85,23 @@ const PRO_FEATURES = new Set<Feature>([
   ...STARTER_FEATURES,
   Feature.OPPONENT_TRACKING,
   Feature.LEAGUE_WIDE_STATS,
+  Feature.AI_PRACTICE,
   Feature.CUSTOM_BRANDING,
   Feature.LEAGUE_MANAGEMENT,
-  Feature.MULTI_TEAM_BILLING,
 ]);
 
 /** Default features per tier; `player_pro` is in no tier. */
 export const DEFAULT_TIER_FEATURES: Readonly<Record<SubscriptionTier, ReadonlySet<Feature>>> = {
-  [SubscriptionTier.FREE]: new Set<Feature>(),
+  [SubscriptionTier.FREE]: FREE_FEATURES,
   [SubscriptionTier.STARTER]: STARTER_FEATURES,
   [SubscriptionTier.PRO]: PRO_FEATURES,
 };
+
+/**
+ * Coaching staff a team without `unlimited_staff` may have: active members and
+ * pending invitations in any role but player and parent.
+ */
+export const FREE_STAFF_LIMIT = 3;
 
 /** Check whether a subscription tier grants access to a specific feature. */
 export function hasFeature(tier: SubscriptionTier, feature: Feature): boolean {

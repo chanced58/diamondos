@@ -16,6 +16,12 @@ import {
   resolverByType,
 } from './helpers';
 
+// Every catalog feature is enforced today; the refusal is still tested on a stand-in.
+jest.mock('@baseball/shared', () => {
+  const actual = jest.requireActual('@baseball/shared');
+  return { ...actual, isFeatureEnforced: (feature: string) => feature !== actual.Feature.SPRAY_CHARTS };
+});
+
 /** Postgres keeps microseconds; the service must hand them back untouched. */
 const UPDATED_AT = '2026-12-03T15:04:05.123456+00:00';
 

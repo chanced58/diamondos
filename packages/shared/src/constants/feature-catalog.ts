@@ -5,6 +5,7 @@ export type FeatureCategory =
   | 'stats'
   | 'roster'
   | 'communication'
+  | 'practice'
   | 'compliance'
   | 'league'
   | 'player';
@@ -32,38 +33,33 @@ type CatalogRow = [Feature, string, FeatureCategory, string];
 
 /**
  * Features with no check in the app yet: forcing them on or off, or moving
- * them between tiers, would change nothing. Scoring takes pitch type, location
- * and spray charts from the game's own settings; nothing reads the others.
+ * them between tiers, would change nothing. Empty since the plan matrix
+ * (2026-12-11) wired every feature; keep it for the next feature added ahead
+ * of its check.
  */
-const UNENFORCED_FEATURES: ReadonlySet<Feature> = new Set([
-  Feature.PITCH_TYPE_LOCATION,
-  Feature.SPRAY_CHARTS,
-  Feature.LEAGUE_WIDE_STATS,
-  Feature.UNLIMITED_STAFF,
-  Feature.PARENT_ACCESS,
-  Feature.PUSH_NOTIFICATIONS,
-  Feature.MAXPREPS_EXPORT,
-  Feature.MULTI_TEAM_BILLING,
-]);
+const UNENFORCED_FEATURES: ReadonlySet<Feature> = new Set<Feature>();
 
 const ROWS: CatalogRow[] = [
   [Feature.PITCH_TYPE_LOCATION, 'Pitch type & location', 'scoring', 'Record pitch type and location on every pitch.'],
   [Feature.SPRAY_CHARTS, 'Spray charts', 'scoring', 'Record and view where each ball was hit.'],
   [Feature.ADVANCED_BATTING_STATS, 'Advanced batting stats', 'stats', 'Advanced batting statistics beyond the basic line.'],
   [Feature.ADVANCED_PITCHING_STATS, 'Advanced pitching stats', 'stats', 'Advanced pitching statistics beyond the basic line.'],
-  [Feature.OPPONENT_TRACKING, 'Opponent tracking', 'stats', 'Track opponent players and tendencies across games.'],
-  [Feature.LEAGUE_WIDE_STATS, 'League-wide stats', 'league', 'Stats and comparisons across every team in the league.'],
-  [Feature.UNLIMITED_STAFF, 'Unlimited staff', 'roster', 'Add any number of coaching staff to a team.'],
+  [Feature.OPPONENT_TRACKING, 'Opponent tracking', 'stats', 'Track opponent players and tendencies across games, with AI scouting cards.'],
+  [Feature.LEAGUE_WIDE_STATS, 'League-wide stats', 'league', 'League stats and team comparisons across every team in the league.'],
+  [Feature.UNLIMITED_STAFF, 'Unlimited staff', 'roster', 'Add any number of coaching staff to a team (Free teams have up to 3).'],
   [Feature.PARENT_ACCESS, 'Parent access', 'roster', 'Invite parents and link them to their children.'],
+  [Feature.PLAYER_DOCUMENTS, 'Player documents & availability', 'roster', 'Waivers, medical releases, and injury and availability flags for each player.'],
+  [Feature.PLAYER_DEVELOPMENT, 'Goals & notes', 'roster', 'Season goals, personal goals, and player and coach notes.'],
+  [Feature.ANNOUNCEMENT_CHANNELS, 'Team announcements', 'communication', 'Post announcements to everyone on the team.'],
   [Feature.TOPIC_CHANNELS, 'Topic channels', 'communication', 'Create threaded topic channels for a team.'],
   [Feature.DIRECT_MESSAGES, 'Direct messages', 'communication', 'One-to-one messages between team members.'],
   [Feature.PUSH_NOTIFICATIONS, 'Push notifications', 'communication', 'Push notifications for games, messages and practices.'],
-  [Feature.PITCH_COUNT_COMPLIANCE, 'Pitch count compliance', 'compliance', 'Pitch count limits and required rest tracking.'],
-  [Feature.PRACTICE_PLANNING, 'Practice planning', 'compliance', 'Plan and run practices with drills and templates.'],
+  [Feature.PRACTICE_PLANNING, 'Practice planning', 'practice', 'Plan and run practices with drills and templates.'],
+  [Feature.AI_PRACTICE, 'AI practice tools', 'practice', 'AI-drafted practices, next-game prep plans and post-practice summaries.'],
+  [Feature.PITCH_COUNT_COMPLIANCE, 'Pitch count compliance', 'compliance', 'Pitch count limits, required rest tracking and the bullpen planner.'],
   [Feature.MAXPREPS_EXPORT, 'MaxPreps export', 'compliance', 'Export game data for MaxPreps.'],
   [Feature.CUSTOM_BRANDING, 'Custom branding', 'roster', 'Use the team or organization logo and colors.'],
   [Feature.LEAGUE_MANAGEMENT, 'League management', 'league', 'Run a league: teams, schedules, standings and promotions.'],
-  [Feature.MULTI_TEAM_BILLING, 'Multi-team billing', 'roster', 'One plan covering several teams.'],
   [Feature.PLAYER_PRO, 'Player Pro', 'player', "A player's recruiting profile, highlights and photo gallery."],
 ];
 

@@ -81,10 +81,12 @@ describe('PlanMatrix', () => {
   });
 
   it('should label a feature the app does not check yet and lock its cells', () => {
-    render(<PlanMatrix matrix={matrix({ tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [] } })} />);
-    expect(screen.getAllByText('Not enforced yet').length).toBe(
-      FEATURE_CATALOG.filter((entry) => !entry.enforced).length,
+    // Every catalog feature is enforced today; mark one as not to test the lock.
+    const features = FEATURE_CATALOG.map((entry) =>
+      entry.key === Feature.SPRAY_CHARTS ? { ...entry, enforced: false } : entry,
     );
+    render(<PlanMatrix matrix={matrix({ features, tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [] } })} />);
+    expect(screen.getAllByText('Not enforced yet').length).toBe(1);
     expect(cell('Starter', 'Spray charts').disabled).toBe(true);
     fireEvent.click(cell('Starter', 'Spray charts'));
     expect(preview).not.toHaveBeenCalled();

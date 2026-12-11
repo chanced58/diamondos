@@ -20,6 +20,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   stats: 'Stats',
   roster: 'Roster',
   communication: 'Communication',
+  practice: 'Practices',
   compliance: 'Compliance',
   league: 'League',
   player: 'Player',

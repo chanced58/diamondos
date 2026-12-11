@@ -97,28 +97,33 @@ INSERT INTO public.subscriptions (entity_type, team_id, league_id, organization_
   ('league', NULL, 'fa300000-0000-4000-8000-000000000005', NULL, 'pro', 'active'),
   ('organization', NULL, NULL, 'fa200000-0000-4000-8000-000000000002', 'pro', 'active');
 
--- 1. The seed reproduces today's map.
-SELECT is((SELECT count(*)::int FROM public.plan_features), 18, 'the catalog has 18 features');
+-- 1. The catalog and tier map match the plan matrix (20261223000000_plan_matrix.sql).
+SELECT is((SELECT count(*)::int FROM public.plan_features), 21, 'the catalog has 21 features');
 SELECT results_eq(
   $$SELECT key, category, scope, sort_order FROM public.plan_features ORDER BY sort_order$$,
   $$VALUES ('pitch_type_location', 'scoring', 'team', 10), ('spray_charts', 'scoring', 'team', 20),
            ('advanced_batting_stats', 'stats', 'team', 30), ('advanced_pitching_stats', 'stats', 'team', 40),
            ('opponent_tracking', 'stats', 'team', 50), ('league_wide_stats', 'league', 'team', 60),
            ('unlimited_staff', 'roster', 'team', 70), ('parent_access', 'roster', 'team', 80),
-           ('topic_channels', 'communication', 'team', 90), ('direct_messages', 'communication', 'team', 100),
-           ('push_notifications', 'communication', 'team', 110), ('pitch_count_compliance', 'compliance', 'team', 120),
-           ('practice_planning', 'compliance', 'team', 130), ('maxpreps_export', 'compliance', 'team', 140),
-           ('custom_branding', 'roster', 'team', 150), ('league_management', 'league', 'team', 160),
-           ('multi_team_billing', 'roster', 'team', 170), ('player_pro', 'player', 'user', 180)$$,
+           ('player_documents', 'roster', 'team', 90), ('player_development', 'roster', 'team', 100),
+           ('announcement_channels', 'communication', 'team', 110), ('topic_channels', 'communication', 'team', 120),
+           ('direct_messages', 'communication', 'team', 130), ('push_notifications', 'communication', 'team', 140),
+           ('practice_planning', 'practice', 'team', 150), ('ai_practice', 'practice', 'team', 160),
+           ('pitch_count_compliance', 'compliance', 'team', 170), ('maxpreps_export', 'compliance', 'team', 180),
+           ('custom_branding', 'roster', 'team', 190), ('league_management', 'league', 'team', 200),
+           ('player_pro', 'player', 'user', 210)$$,
   'the catalog matches FEATURE_CATALOG');
-SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'starter'), 12, 'Starter has 12 features');
-SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'pro'), 17, 'Pro has 17 features');
-SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'free'), 0, 'Free has none');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'starter'), 15, 'Starter has 15 features');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'pro'), 20, 'Pro has 20 features');
+SELECT results_eq(
+  $$SELECT feature FROM public.plan_tier_features WHERE tier = 'free' ORDER BY 1$$,
+  $$VALUES ('parent_access')$$,
+  'Free has parent access');
 SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE feature = 'player_pro'), 0, 'no tier includes Player Pro');
 SELECT results_eq(
   $$SELECT feature FROM public.plan_tier_features WHERE tier = 'pro'
     EXCEPT SELECT feature FROM public.plan_tier_features WHERE tier = 'starter' ORDER BY 1$$,
-  $$VALUES ('custom_branding'), ('league_management'), ('league_wide_stats'), ('multi_team_billing'), ('opponent_tracking')$$,
+  $$VALUES ('ai_practice'), ('custom_branding'), ('league_management'), ('league_wide_stats'), ('opponent_tracking')$$,
   'Pro adds the five Pro-only features to Starter');
 
 -- 2. A team's own plan decides its features.
@@ -127,7 +132,7 @@ SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000001', 'practice_
 SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000001', 'opponent_tracking'), false, 'a Starter team has no opponent tracking');
 SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000001', 'opponent_tracking'), 'none', 'and nothing gives it');
 SELECT is((SELECT count(*)::int FROM public.resolve_entity_features('team', ARRAY['fa400000-0000-4000-8000-000000000001'::uuid])),
-  18, 'a team resolves every catalog feature');
+  21, 'a team resolves every catalog feature');
 SELECT is((SELECT count(*)::int FROM public.resolve_entity_features('team', ARRAY['fa4fffff-0000-4000-8000-000000000001'::uuid])),
   0, 'an unknown team resolves nothing');
 
@@ -140,12 +145,12 @@ UPDATE public.league_members SET is_active = false
 WHERE team_id = 'fa400000-0000-4000-8000-000000000002';
 SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000002', 'opponent_tracking'), false,
   'an inactive membership gives no league plan');
-SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000001', 'parent_access', true);
-SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000002', 'parent_access'), false,
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000001', 'topic_channels', true);
+SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000002', 'topic_channels'), false,
   'nor the league''s overrides');
-SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000003', 'parent_access'), 'inherited_override',
+SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000003', 'topic_channels'), 'inherited_override',
   'which an active member does inherit');
-SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000001', 'parent_access', NULL);
+SELECT pg_temp.force('league', 'fa300000-0000-4000-8000-000000000001', 'topic_channels', NULL);
 
 -- 4. Leagues and organizations.
 SELECT is(pg_temp.tier('league', 'fa300000-0000-4000-8000-000000000003'), 'pro'::public.subscription_tier,
