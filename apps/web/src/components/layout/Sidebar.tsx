@@ -28,6 +28,8 @@ interface SidebarProps {
   workspaceOptions: WorkspaceOptions;
   /** The shown workspace's menu and the items below it (`buildSidebarMenu`). */
   menu: { context: MenuItem[]; always: MenuItem[] };
+  /** The automatic organizations the user admins, whose pages show their league's workspace. */
+  automaticOrganizations?: Array<{ id: string; slug: string }>;
   userInitials?: string;
   userName?: string;
   userRole?: string;
@@ -116,6 +118,7 @@ export function Sidebar({
   workspace,
   workspaceOptions,
   menu,
+  automaticOrganizations = [],
   userInitials,
   userName = 'Coach',
   userRole,
@@ -130,6 +133,7 @@ export function Sidebar({
   useWorkspacePageSync({
     workspace,
     options: workspaceOptions,
+    automaticOrganizations,
     isPlatformAdmin: isPlatformAdmin === true,
     disabled: isAdminPanel === true,
   });
@@ -150,6 +154,9 @@ export function Sidebar({
   function renderItem(item: MenuItem, index: number): JSX.Element | null {
     if (item.type === 'link') {
       return <MenuLink key={`${item.href}:${item.label}`} item={item} active={item.href === activeHref} />;
+    }
+    if (item.type === 'divider') {
+      return <div key={`divider:${index}`} style={DIVIDER_STYLE} />;
     }
     if (item.type === 'heading') {
       if (collapsed) return null;

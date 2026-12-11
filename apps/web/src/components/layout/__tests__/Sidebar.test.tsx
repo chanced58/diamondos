@@ -3,7 +3,7 @@ import { TextEncoder } from 'util';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Feature } from '@baseball/shared';
 import type { LeagueSeat } from '@baseball/database';
-import type { Workspace, WorkspaceOptions } from '@/lib/workspace/resolve-workspace';
+import { workspaceCount, type Workspace, type WorkspaceOptions } from '@/lib/workspace/resolve-workspace';
 import { buildSidebarMenu, type SidebarMenuInput } from '@/lib/workspace/sidebar-menu';
 import { Sidebar } from '../Sidebar';
 
@@ -79,6 +79,7 @@ function menuInput(overrides: Partial<SidebarMenuInput> = {}): SidebarMenuInput 
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    singleWorkspace: false,
     ...overrides,
   };
 }
@@ -94,7 +95,7 @@ function sidebarProps(
     userRole: 'head_coach',
     workspace,
     workspaceOptions: options,
-    menu: buildSidebarMenu(menuInput({ workspace, ...input })),
+    menu: buildSidebarMenu(menuInput({ workspace, singleWorkspace: workspaceCount(options) < 2, ...input })),
   };
 }
 
@@ -232,5 +233,60 @@ describe('Sidebar workspaces', () => {
     mockSearch = '';
     render(<Sidebar {...sidebarProps(teamWorkspace, everything)} />);
     expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('should refresh on an automatic organization page while another workspace shows', () => {
+    const solo = seat('L3', 'Solo League');
+    const withSolo: WorkspaceOptions = {
+      ...everything,
+      leagueGroups: [...everything.leagueGroups, { label: 'Solo', leagues: [{ ...solo, organization_id: 'O2' }] }],
+    };
+    mockPathname = '/organization/solo';
+    render(
+      <Sidebar
+        {...sidebarProps(teamWorkspace, withSolo)}
+        automaticOrganizations={[{ id: 'O2', slug: 'solo' }]}
+      />,
+    );
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Sidebar for a one-team user", () => {
+  const DIVIDER = 'height:1px';
+
+  it("should keep today's single list with no divider before the always items", () => {
+    const markup = renderToStaticMarkup(
+      <Sidebar
+        {...sidebarProps(teamWorkspace, oneTeam, {
+          showTraining: true,
+          hasPlayerProfile: true,
+          teamFeatures: [Feature.PRACTICE_PLANNING],
+        })}
+      />,
+    );
+    expect(markup).not.toContain(DIVIDER);
+    const order = ['/dashboard', '/practices', '/compliance', '/training', '/messages', '/players/me', '"/admin"', '/settings/appearance'];
+    let cursor = -1;
+    for (const href of order) {
+      const at = markup.indexOf(href.startsWith('"') ? `href=${href}` : `href="${href}"`, cursor + 1);
+      expect(at).toBeGreaterThan(cursor);
+      cursor = at;
+    }
+  });
+
+  it("should keep today's one divider before Platform Admin for a platform admin", () => {
+    const markup = renderToStaticMarkup(
+      <Sidebar {...sidebarProps(teamWorkspace, oneTeam, { isPlatformAdmin: true })} isPlatformAdmin />,
+    );
+    expect(markup.split(DIVIDER)).toHaveLength(2);
+    expect(markup.indexOf(DIVIDER)).toBeLessThan(markup.indexOf('aria-label="Platform Admin"'));
+    expect(markup.indexOf(DIVIDER)).toBeGreaterThan(markup.indexOf('aria-label="Roster"'));
+  });
+
+  it('should keep the divider before the always items with two or more workspaces', () => {
+    const markup = renderToStaticMarkup(<Sidebar {...sidebarProps(teamWorkspace, everything, { showTraining: true })} />);
+    expect(markup.indexOf(DIVIDER)).toBeGreaterThan(markup.indexOf('aria-label="Admin"'));
+    expect(markup.indexOf(DIVIDER)).toBeLessThan(markup.indexOf('aria-label="Training"'));
   });
 });

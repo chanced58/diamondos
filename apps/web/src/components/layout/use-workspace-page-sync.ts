@@ -14,10 +14,11 @@ import { workspaceMatchesPage } from '@/lib/workspace/workspace-page-match';
 export function useWorkspacePageSync(input: {
   workspace: Workspace | null;
   options: WorkspaceOptions;
+  automaticOrganizations: Array<{ id: string; slug: string }>;
   isPlatformAdmin: boolean;
   disabled: boolean;
 }): void {
-  const { workspace, options, isPlatformAdmin, disabled } = input;
+  const { workspace, options, automaticOrganizations, isPlatformAdmin, disabled } = input;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -28,11 +29,14 @@ export function useWorkspacePageSync(input: {
 
   useEffect(() => {
     if (disabled) return;
-    if (workspaceMatchesPage(workspace, options, { pathname, leagueId, isPlatformAdmin })) return;
+    if (workspaceMatchesPage(workspace, options, { pathname, leagueId, isPlatformAdmin, automaticOrganizations })) {
+      return;
+    }
     const pageKey = `${pathname}?${search}`;
     if (refreshedFor.current === pageKey) return;
     refreshedFor.current = pageKey;
     router.refresh();
-    // `workspace` and `options` are server props, compared by key and page.
+    // `workspace`, `options` and `automaticOrganizations` are server props,
+    // compared by key and page.
   }, [disabled, shownKey, pathname, search, leagueId, isPlatformAdmin, router]);
 }

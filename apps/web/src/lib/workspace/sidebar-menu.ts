@@ -7,7 +7,8 @@ export type MenuIcon = 'dash' | 'sched' | 'prac' | 'stats' | 'msg' | 'admin' | '
 export type MenuItem =
   | { type: 'link'; href: string; label: string; icon: MenuIcon; external?: boolean; badge?: string }
   | { type: 'switch'; key: string; label: string; icon: MenuIcon; target: { kind: 'league'; id: string } }
-  | { type: 'heading'; label: string };
+  | { type: 'heading'; label: string }
+  | { type: 'divider' };
 
 export interface SidebarMenuInput {
   workspace: Workspace | null;
@@ -27,13 +28,26 @@ export interface SidebarMenuInput {
   isCertified: boolean;
   hasPlayerProfile: boolean;
   childProfiles: Array<{ userId: string; firstName: string }>;
+  /**
+   * The user has fewer than two workspaces (no selector). In a team
+   * workspace, or with none, they keep today's single list.
+   */
+  singleWorkspace: boolean;
 }
 
 function link(href: string, label: string, icon: MenuIcon, extra: Partial<MenuItem> = {}): MenuItem {
   return { type: 'link', href, label, icon, ...extra } as MenuItem;
 }
 
-function teamMenu(input: SidebarMenuInput): MenuItem[] {
+/** Items today's single list puts inside the team items. */
+interface TeamMenuInserts {
+  afterStats: MenuItem[];
+  beforeAdmin: MenuItem[];
+}
+
+const NO_INSERTS: TeamMenuInserts = { afterStats: [], beforeAdmin: [] };
+
+function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS): MenuItem[] {
   const { teamId, teamLeague, teamFeatures, leagueFeatures } = input;
   const canLeague = canShowLeagueNav(
     teamFeatures ? new Set(teamFeatures) : undefined,
@@ -45,6 +59,7 @@ function teamMenu(input: SidebarMenuInput): MenuItem[] {
     link('/games', 'Schedule', 'sched'),
     ...(teamFeatures?.includes(Feature.PRACTICE_PLANNING) ? [link('/practices', 'Practices', 'prac')] : []),
     link('/compliance', 'Stats', 'stats'),
+    ...inserts.afterStats,
     link('/messages', 'Messages', 'msg'),
     link('/tournaments', 'Tournaments', 'admin'),
     link(teamId ? `/teams/${teamId}/admin` : '/teams', 'Roster', 'team'),
@@ -53,6 +68,7 @@ function teamMenu(input: SidebarMenuInput): MenuItem[] {
     ...(showLeague && teamLeague.slug
       ? [link(`/l/${teamLeague.slug}`, 'League Home', 'stats', { external: true })]
       : []),
+    ...inserts.beforeAdmin,
     ...(input.isPlatformAdmin ? [] : [link('/admin', 'Admin', 'gear')]),
   ];
 }
@@ -122,17 +138,43 @@ function teamlessExtras(input: SidebarMenuInput): MenuItem[] {
   ];
 }
 
-function alwaysMenu(input: SidebarMenuInput): MenuItem[] {
+function trainingItems(input: SidebarMenuInput): MenuItem[] {
+  return input.showTraining
+    ? [link('/training', 'Training', 'dash', input.isCertified ? {} : { badge: '!' })]
+    : [];
+}
+
+function profileItems(input: SidebarMenuInput): MenuItem[] {
   return [
-    ...(input.showTraining
-      ? [link('/training', 'Training', 'dash', input.isCertified ? {} : { badge: '!' })]
-      : []),
     ...(input.hasPlayerProfile ? [link('/players/me', 'My Profile', 'team')] : []),
     ...input.childProfiles.map((child) =>
       link(`/players/profile/${child.userId}`, `Recruiting: ${child.firstName}`, 'team'),
     ),
-    ...(input.isPlatformAdmin ? [link('/admin', 'Platform Admin', 'gear')] : []),
-    link('/settings/appearance', 'Appearance', 'gear'),
+  ];
+}
+
+const APPEARANCE = link('/settings/appearance', 'Appearance', 'gear');
+const PLATFORM_ADMIN = link('/admin', 'Platform Admin', 'gear');
+const DIVIDER: MenuItem = { type: 'divider' };
+
+function alwaysMenu(input: SidebarMenuInput): MenuItem[] {
+  return [
+    ...trainingItems(input),
+    ...profileItems(input),
+    ...(input.isPlatformAdmin ? [PLATFORM_ADMIN] : []),
+    APPEARANCE,
+  ];
+}
+
+/**
+ * Today's sidebar, one list: Training after Stats, the profile items before
+ * Admin, and a divider only before Platform Admin.
+ */
+function singleTeamMenu(input: SidebarMenuInput): MenuItem[] {
+  return [
+    ...teamMenu(input, { afterStats: trainingItems(input), beforeAdmin: profileItems(input) }),
+    ...(input.isPlatformAdmin ? [DIVIDER, PLATFORM_ADMIN] : []),
+    APPEARANCE,
   ];
 }
 
@@ -143,6 +185,8 @@ export function buildSidebarMenu(input: SidebarMenuInput): { context: MenuItem[]
     context = [...leagueMenu(input, workspace), ...teamlessExtras(input)];
   } else if (workspace?.kind === 'organization') {
     context = [...organizationMenu(input, workspace), ...teamlessExtras(input)];
+  } else if (input.singleWorkspace) {
+    return { context: singleTeamMenu(input), always: [] };
   } else {
     context = teamMenu(input);
   }

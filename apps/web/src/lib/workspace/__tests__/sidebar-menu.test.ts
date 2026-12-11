@@ -33,6 +33,7 @@ function input(over: Partial<Input> = {}): Input {
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    singleWorkspace: false,
     ...over,
   };
 }
@@ -188,5 +189,67 @@ describe('buildSidebarMenu', () => {
   it('should show Platform Admin only to platform admins', () => {
     expect(hrefs(buildSidebarMenu(input()).always)).not.toContain('/admin');
     expect(hrefs(buildSidebarMenu(input({ isPlatformAdmin: true })).always)).toContain('/admin');
+  });
+
+  describe('with a single workspace', () => {
+    const teamLeague = { id: 'L1', name: 'MSBL', slug: 'msbl' };
+    const kinds = (items: MenuItem[]): string[] => items.map((i) => (i.type === 'link' ? i.href : i.type));
+
+    it("should keep today's one list for a one-team user, in today's order", () => {
+      const menu = buildSidebarMenu(
+        input({
+          singleWorkspace: true,
+          teamFeatures: [Feature.PRACTICE_PLANNING],
+          teamLeague,
+          leagueFeatures: paid,
+          showTraining: true,
+          hasPlayerProfile: true,
+          childProfiles: [{ userId: 'u9', firstName: 'Sam' }],
+        }),
+      );
+      expect(kinds(menu.context)).toEqual([
+        '/dashboard',
+        '/games',
+        '/practices',
+        '/compliance',
+        '/training',
+        '/messages',
+        '/tournaments',
+        '/teams/t1/admin',
+        '/league',
+        '/l/msbl',
+        '/players/me',
+        '/players/profile/u9',
+        '/admin',
+        '/settings/appearance',
+      ]);
+      expect(menu.always).toEqual([]);
+    });
+
+    it("should keep today's divider before Platform Admin for a platform admin", () => {
+      const menu = buildSidebarMenu(input({ singleWorkspace: true, isPlatformAdmin: true }));
+      expect(kinds(menu.context)).toEqual([
+        '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/admin',
+        'divider', '/admin', '/settings/appearance',
+      ]);
+      expect(menu.always).toEqual([]);
+    });
+
+    it("should keep today's list with no workspace at all", () => {
+      const menu = buildSidebarMenu(
+        input({ singleWorkspace: true, workspace: null, hasTeam: false, teamId: null, showTraining: true }),
+      );
+      expect(kinds(menu.context)).toEqual([
+        '/dashboard', '/games', '/compliance', '/training', '/messages', '/tournaments', '/teams', '/admin',
+        '/settings/appearance',
+      ]);
+      expect(menu.always).toEqual([]);
+    });
+
+    it('should keep the always group for a single league or organization workspace', () => {
+      const menu = buildSidebarMenu(input({ singleWorkspace: true, workspace: leagueWs(), showTraining: true }));
+      expect(hrefs(menu.always)).toEqual(['/training', '/settings/appearance']);
+      expect(kinds(menu.context)).not.toContain('divider');
+    });
   });
 });

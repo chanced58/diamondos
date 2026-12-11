@@ -48,6 +48,7 @@ function renderFor(workspace: Workspace): string {
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    singleWorkspace: false,
   };
   return renderToStaticMarkup(
     <Sidebar

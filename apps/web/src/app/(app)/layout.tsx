@@ -28,6 +28,7 @@ import {
 import {
   buildWorkspaceOptions,
   resolveWorkspace,
+  workspaceCount,
   type WorkspaceOrganization,
   type WorkspaceTeam,
 } from '@/lib/workspace/resolve-workspace';
@@ -278,7 +279,11 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     isCertified: trainingProgress.isCertified,
     hasPlayerProfile: showMyProfile,
     childProfiles,
+    singleWorkspace: workspaceCount(workspaceOptions) < 2,
   });
+  const automaticOrganizations = organizations
+    .filter((org) => org.autoCreated)
+    .map((org) => ({ id: org.id, slug: org.slug }));
 
   return (
     <div className="app">
@@ -291,6 +296,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         workspace={workspace}
         workspaceOptions={workspaceOptions}
         menu={menu}
+        automaticOrganizations={automaticOrganizations}
         userName={userName}
         userRole={userRole}
         userInitials={userInitials}
