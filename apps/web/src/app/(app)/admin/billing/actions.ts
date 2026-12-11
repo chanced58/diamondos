@@ -6,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import type { AdminDatabase } from '../database-types';
 import { setPlan } from '@/lib/services/billing/plans';
 import { billingDetails } from './billing-details';
+import { newSubscriptionRefusal } from './new-subscription-eligibility';
 
 async function getAdminClient() {
   const authClient = createServerClient();
@@ -69,8 +70,11 @@ export async function createSubscription(formData: FormData) {
     // Team, league and organization plans go through set_subscription_plan,
     // which holds the organization plan rules.
     if (entityType !== 'player') {
-      const entityId = entityType === 'team' ? teamId : entityType === 'league' ? leagueId : organizationId;
-      const result = await setPlan(supabase as unknown as SupabaseClient, actorUserId, {
+      const entityId = (entityType === 'team' ? teamId : entityType === 'league' ? leagueId : organizationId)!;
+      const db = supabase as unknown as SupabaseClient;
+      const refusal = await newSubscriptionRefusal(db, entityType, entityId);
+      if (refusal) return { error: refusal };
+      const result = await setPlan(db, actorUserId, {
         entityType,
         entityId,
         tier,
