@@ -7733,6 +7733,28 @@ export type Database = {
         }
         Returns: Json
       }
+      accept_registration: {
+        Args: {
+          p_actor: string
+          p_expected_updated_at: string
+          p_player_id: string | null
+          p_registration_id: string
+        }
+        Returns: string
+      }
+      registration_match_candidates: {
+        Args: { p_registration_ids: string[] }
+        Returns: {
+          date_of_birth: string | null
+          first_name: string
+          last_name: string
+          league_name: string | null
+          player_id: string
+          registration_id: string
+          same_birthdate: boolean
+          team_name: string | null
+        }[]
+      }
       replace_league_import_snapshot: {
         Args: {
           p_league_id: string
