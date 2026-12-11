@@ -36,7 +36,7 @@ export async function loadGoalsChoices(
       playerId: row.id as string,
       firstName: row.first_name as string,
       lastName: row.last_name as string,
-      jerseyNumber: row.jersey_number === null || row.jersey_number === undefined ? null : String(row.jersey_number),
+      jerseyNumber: jerseyText(row.jersey_number),
       position: (row.primary_position as string | null) ?? null,
     }));
     return { choices, seesEveryPlayer: true };
@@ -44,14 +44,34 @@ export async function loadGoalsChoices(
 
   const result = await listDevelopmentPlayers(db, userId);
   if (!result.ok) return null;
-  const choices = result.data.players
-    .filter((player) => player.teamId === teamId)
-    .map((player) => ({
+  const ownPlayers = result.data.players.filter((player) => player.teamId === teamId);
+  if (ownPlayers.length === 0) return { choices: [], seesEveryPlayer: false };
+
+  // The rows above are already authorized: read just their jersey and
+  // position on this team, so a parent choosing between children sees both.
+  const { data, error } = await db
+    .from('players')
+    .select('id, jersey_number, primary_position')
+    .eq('team_id', teamId)
+    .in('id', ownPlayers.map((player) => player.playerId));
+  if (error) {
+    console.error(`[goals] own players read failed team=${teamId} user=${userId}:`, error.message);
+    return null;
+  }
+  const details = new Map((data ?? []).map((row) => [row.id as string, row]));
+  const choices = ownPlayers.map((player) => {
+    const row = details.get(player.playerId);
+    return {
       playerId: player.playerId,
       firstName: player.firstName,
       lastName: player.lastName,
-      jerseyNumber: null,
-      position: null,
-    }));
+      jerseyNumber: jerseyText(row?.jersey_number),
+      position: (row?.primary_position as string | null | undefined) ?? null,
+    };
+  });
   return { choices, seesEveryPlayer: false };
+}
+
+function jerseyText(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
 }
