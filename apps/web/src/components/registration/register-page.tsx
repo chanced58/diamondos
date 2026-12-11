@@ -2,7 +2,6 @@ import 'server-only';
 import type { JSX } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
-  loadOpenRegistrationBanner,
   loadPublicRegistrationForm,
   type PublicRegistrationForm,
 } from '@/lib/services/registration/public-registration';
@@ -42,17 +41,6 @@ export async function findLeagueForRegistration(
   if (error) throw new Error('Failed to load league. Please try again.');
   const row = data as { name: string; visibility: string; organization_id: string | null } | null;
   return row ? { name: row.name, visibility: row.visibility, organizationId: row.organization_id } : null;
-}
-
-/** The banner's season for an organization, only while a period is open; never throws. */
-export async function loadRegisterBanner(organizationId: string | null | undefined): Promise<{ seasonName: string } | null> {
-  if (!organizationId) return null;
-  try {
-    return await loadOpenRegistrationBanner(serviceDb(), organizationId);
-  } catch (error) {
-    console.error(`[registration] banner read failed organization=${organizationId}:`, error);
-    return null;
-  }
 }
 
 function formatOpening(iso: string, timeZone: string): string {

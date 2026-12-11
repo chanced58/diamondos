@@ -1,7 +1,7 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { loadOrganizationPromotions, type LeaguePromotionBlocks } from '@/lib/league-home/promotions';
-import { loadOpenRegistrationBanner } from '@/lib/services/registration/public-registration';
+import { loadOpenRegistrationBanner } from '@/lib/services/registration/open-banner';
 import { visibleHomeLeagues, type OrganizationHomeLeague, type OrganizationLeagueRow } from './leagues';
 
 /**

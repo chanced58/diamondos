@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { loadOpenRegistrationBanner, loadPublicRegistrationForm, submitRegistration } from '../public-registration';
+import { loadOpenRegistrationBanner } from '../open-banner';
+import { loadPublicRegistrationForm, submitRegistration } from '../public-registration';
 import { awardFakeDb, type Row } from '../../league-admin/__tests__/award-fake-db';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));

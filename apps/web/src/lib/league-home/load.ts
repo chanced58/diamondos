@@ -24,7 +24,7 @@ import { fetchAllPlayerSnapshots } from './player-snapshots';
 import { loadSeasonView, type SeasonOption, type SeasonView } from './season-view';
 import { compareStandings } from './standings-order';
 import { loadLeaguePromotions, type LeaguePromotionBlocks } from './promotions';
-import { loadOpenRegistrationBanner } from '@/lib/services/registration/public-registration';
+import { loadOpenRegistrationBanner } from '@/lib/services/registration/open-banner';
 import { loadLeagueOrganizationLink, type LeagueOrganizationLink } from './organization-link';
 import { loadLeagueAwardsPublic, type PublicAwardSeasonBlock } from './awards-public';
 import { pickSectionSeason } from '../league-awards/seasons';
