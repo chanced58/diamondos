@@ -50,6 +50,7 @@ export enum Feature {
   // Pro-only
   CUSTOM_BRANDING = 'custom_branding',
   LEAGUE_MANAGEMENT = 'league_management',
+  CUSTOM_REGISTRATION_FORM = 'custom_registration_form',
 
   // Player (user-scoped; in no tier by default)
   PLAYER_PRO = 'player_pro',
@@ -79,6 +80,7 @@ const STARTER_FEATURES = new Set<Feature>([
   Feature.PRACTICE_PLANNING,
   Feature.PITCH_COUNT_COMPLIANCE,
   Feature.MAXPREPS_EXPORT,
+  Feature.CUSTOM_REGISTRATION_FORM,
 ]);
 
 const PRO_FEATURES = new Set<Feature>([

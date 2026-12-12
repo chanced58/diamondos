@@ -1,19 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { NextRequest, NextResponse } from 'next/server';
+import { escapeHtml } from '@/lib/email/escape-html';
 import { leadInputSchema, type LeadInput } from '@/lib/leads/lead-input';
 import { leadSummaryRows, saveLead } from '@/lib/leads/save-lead';
 
 const SALES_EMAIL = 'sales@diamondos.app';
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 /**
  * Lead capture endpoint for the home page form and /contact: stores the lead

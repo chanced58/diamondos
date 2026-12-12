@@ -141,6 +141,20 @@ describe('buildSidebarMenu', () => {
     expect(home).toMatchObject({ external: true });
   });
 
+  it('should show Registration right after Awards to league admins on any plan', () => {
+    const h = hrefs(buildSidebarMenu(input({ workspace: leagueWs() })).context);
+    expect(h[h.indexOf('/league/admin/awards?leagueId=L1') + 1]).toBe('/league/admin/registration?leagueId=L1');
+    const item = buildSidebarMenu(input({ workspace: leagueWs() })).context.find(
+      (i) => i.type === 'link' && i.href === '/league/admin/registration?leagueId=L1',
+    );
+    expect(item).toMatchObject({ label: 'Registration', icon: 'team' });
+  });
+
+  it('should leave Registration out of a manager seat', () => {
+    const h = hrefs(buildSidebarMenu(input({ workspace: leagueWs('league_manager'), leagueFeatures: paid })).context);
+    expect(h).not.toContain('/league/admin/registration?leagueId=L1');
+  });
+
   it('should add League Games, Fields and Schedule Builder only when the league schedules games', () => {
     const base = { workspace: leagueWs(), leagueFeatures: paid };
     const off = hrefs(buildSidebarMenu(input(base)).context);
@@ -155,7 +169,7 @@ describe('buildSidebarMenu', () => {
     );
   });
 
-  it('should show League Admin, League Players and Awards on a free plan but hide plan-gated items', () => {
+  it('should show League Admin, League Players, Awards and Registration on a free plan but hide plan-gated items', () => {
     const h = hrefs(
       buildSidebarMenu(input({ workspace: leagueWs(), leagueSchedulesGames: true })).context,
     );
@@ -163,6 +177,7 @@ describe('buildSidebarMenu', () => {
       '/league/admin?leagueId=L1',
       '/league/admin/players?leagueId=L1',
       '/league/admin/awards?leagueId=L1',
+      '/league/admin/registration?leagueId=L1',
     ]);
   });
 
@@ -203,6 +218,7 @@ describe('buildSidebarMenu', () => {
       '/league/admin?leagueId=L1',
       '/league/admin/players?leagueId=L1',
       '/league/admin/awards?leagueId=L1',
+      '/league/admin/registration?leagueId=L1',
     ]);
   });
 
@@ -217,7 +233,7 @@ describe('buildSidebarMenu', () => {
     );
   });
 
-  it('should give an organization Overview, Home page, Public page and a switch per league', () => {
+  it('should give an organization Overview, Home page, Registration, Public page and a switch per league', () => {
     const ws: Workspace = {
       kind: 'organization',
       organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
@@ -232,13 +248,32 @@ describe('buildSidebarMenu', () => {
         heldLeagueIds: ['L1', 'L2'],
       }),
     );
-    expect(hrefs(context)).toEqual(['/organization/boise', '/organization/boise/home', '/o/boise']);
+    expect(hrefs(context)).toEqual([
+      '/organization/boise',
+      '/organization/boise/home',
+      '/organization/boise/registration',
+      '/o/boise',
+    ]);
     expect(context.find((i) => i.type === 'link' && i.href === '/o/boise')).toMatchObject({ external: true });
     expect(context.some((i) => i.type === 'heading' && i.label === 'Leagues')).toBe(true);
     expect(context.filter((i) => i.type === 'switch')).toMatchObject([
       { label: 'A', target: { kind: 'league', id: 'L1' } },
       { label: 'B', target: { kind: 'league', id: 'L2' } },
     ]);
+  });
+
+  it('should put Registration right after Home page in the organization menu', () => {
+    const ws: Workspace = {
+      kind: 'organization',
+      organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
+    };
+    const { context } = buildSidebarMenu(input({ workspace: ws }));
+    const h = hrefs(context);
+    expect(h[h.indexOf('/organization/boise/home') + 1]).toBe('/organization/boise/registration');
+    expect(context.find((i) => i.type === 'link' && i.href === '/organization/boise/registration')).toMatchObject({
+      label: 'Registration',
+      icon: 'team',
+    });
   });
 
   it('should list only the organization leagues the user holds a seat in', () => {

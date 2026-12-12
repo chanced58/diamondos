@@ -197,6 +197,22 @@ describe('league player writes', () => {
     expect(free.rpc).toHaveBeenCalledWith('fn_release_player', expect.objectContaining({ p_reason: 'Moved away', p_actor: 'u1' }));
   });
 
+  it('should refuse moving a player who plays in another league', async () => {
+    const other = { error: { message: 'PLAYS_IN_OTHER_LEAGUE', code: 'P0001', hint: 'player_plays_in_other_league' } };
+    const released = withRpc({ 'league_staff.select': staff('league_admin') }, other);
+    expect(await releaseLeaguePlayer(released.db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This player plays in another league.',
+    });
+    const traded = withRpc({ 'league_staff.select': staff('league_admin') }, other);
+    expect(await transferLeaguePlayer(traded.db, 'u1', { leagueId: LEAGUE, playerId: PLAYER, toTeamId: TEAM })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: 'This player plays in another league.',
+    });
+  });
+
   it('should hide an unexpected database error', async () => {
     const { db } = withRpc({ 'league_staff.select': staff('league_admin') }, { error: { message: 'connection reset' } });
     expect(await releaseLeaguePlayer(db, 'u1', { leagueId: LEAGUE, playerId: PLAYER })).toEqual({

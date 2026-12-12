@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { FEATURE_CATALOG, type Feature } from '@baseball/shared';
-import { loadTeamFeatures } from '@/lib/features/effective-features';
+import { loadOrganizationFeatures, loadTeamFeatures } from '@/lib/features/effective-features';
 import { serviceError, type ServiceResult } from './result';
 
 /**
@@ -29,4 +29,19 @@ export async function requireTeamFeature(
 ): Promise<ServiceResult<never> | null> {
   const features = await loadTeamFeatures(db, teamId);
   return features.has(feature) ? null : planRefusal(feature);
+}
+
+/**
+ * Null when the organization's effective features include `feature`, else a
+ * `forbidden` naming it (`phrase` is the label with its article, e.g. "a
+ * custom registration form"). Call it once the actor is authorized.
+ */
+export async function requireOrganizationFeature(
+  db: SupabaseClient,
+  organizationId: string,
+  feature: Feature,
+  phrase: string,
+): Promise<ServiceResult<never> | null> {
+  const features = await loadOrganizationFeatures(db, organizationId);
+  return features.has(feature) ? null : serviceError('forbidden', `This organization's plan doesn't include ${phrase}.`);
 }

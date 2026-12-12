@@ -34,6 +34,7 @@ export const ADMIN_ONLY_LEAGUE_PATHS: readonly string[] = [
   '/league/admin/announcements',
   '/league/admin/awards',
   '/league/admin/import',
+  '/league/admin/registration',
 ];
 
 function normalize(pathname: string): string {

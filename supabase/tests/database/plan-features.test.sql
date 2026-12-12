@@ -97,8 +97,9 @@ INSERT INTO public.subscriptions (entity_type, team_id, league_id, organization_
   ('league', NULL, 'fa300000-0000-4000-8000-000000000005', NULL, 'pro', 'active'),
   ('organization', NULL, NULL, 'fa200000-0000-4000-8000-000000000002', 'pro', 'active');
 
--- 1. The catalog and tier map match the plan matrix (20261223000000_plan_matrix.sql).
-SELECT is((SELECT count(*)::int FROM public.plan_features), 21, 'the catalog has 21 features');
+-- 1. The catalog and tier map match the plan matrix (20261223000000_plan_matrix.sql),
+--    with the custom registration form (20261224000000) in Starter and Pro.
+SELECT is((SELECT count(*)::int FROM public.plan_features), 22, 'the catalog has 22 features');
 SELECT results_eq(
   $$SELECT key, category, scope, sort_order FROM public.plan_features ORDER BY sort_order$$,
   $$VALUES ('pitch_type_location', 'scoring', 'team', 10), ('spray_charts', 'scoring', 'team', 20),
@@ -111,10 +112,10 @@ SELECT results_eq(
            ('practice_planning', 'practice', 'team', 150), ('ai_practice', 'practice', 'team', 160),
            ('pitch_count_compliance', 'compliance', 'team', 170), ('maxpreps_export', 'compliance', 'team', 180),
            ('custom_branding', 'roster', 'team', 190), ('league_management', 'league', 'team', 200),
-           ('player_pro', 'player', 'user', 210)$$,
+           ('custom_registration_form', 'league', 'team', 210), ('player_pro', 'player', 'user', 220)$$,
   'the catalog matches FEATURE_CATALOG');
-SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'starter'), 15, 'Starter has 15 features');
-SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'pro'), 20, 'Pro has 20 features');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'starter'), 16, 'Starter has 16 features');
+SELECT is((SELECT count(*)::int FROM public.plan_tier_features WHERE tier = 'pro'), 21, 'Pro has 21 features');
 SELECT results_eq(
   $$SELECT feature FROM public.plan_tier_features WHERE tier = 'free' ORDER BY 1$$,
   $$VALUES ('parent_access')$$,
@@ -132,7 +133,7 @@ SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000001', 'practice_
 SELECT is(pg_temp.has('team', 'fa400000-0000-4000-8000-000000000001', 'opponent_tracking'), false, 'a Starter team has no opponent tracking');
 SELECT is(pg_temp.src('team', 'fa400000-0000-4000-8000-000000000001', 'opponent_tracking'), 'none', 'and nothing gives it');
 SELECT is((SELECT count(*)::int FROM public.resolve_entity_features('team', ARRAY['fa400000-0000-4000-8000-000000000001'::uuid])),
-  21, 'a team resolves every catalog feature');
+  22, 'a team resolves every catalog feature');
 SELECT is((SELECT count(*)::int FROM public.resolve_entity_features('team', ARRAY['fa4fffff-0000-4000-8000-000000000001'::uuid])),
   0, 'an unknown team resolves nothing');
 

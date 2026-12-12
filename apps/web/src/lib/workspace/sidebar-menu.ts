@@ -137,6 +137,7 @@ function leagueMenu(
       : []),
     ...(isAdmin && canLeague ? [link(at('/league/admin/announcements'), 'Announcements & sponsors', 'msg')] : []),
     ...(isAdmin ? [link(at('/league/admin/awards'), 'Awards', 'stats')] : []),
+    ...(isAdmin ? [link(at('/league/admin/registration'), 'Registration', 'team')] : []),
     ...(isAdmin && canLeague ? [link(at('/league/admin/import'), 'Import Data', 'plus')] : []),
     ...(canLeague && league.slug
       ? [link(`/l/${league.slug}`, 'League Home', 'stats', { external: true })]
@@ -159,6 +160,7 @@ function organizationMenu(
   return [
     link(`/organization/${slug}`, 'Overview', 'dash'),
     link(`/organization/${slug}/home`, 'Home page', 'stats'),
+    link(`/organization/${slug}/registration`, 'Registration', 'team'),
     link(`/o/${slug}`, 'Public page', 'stats', { external: true }),
     ...(leagues.length > 0 ? [LEAGUES_HEADING] : []),
     ...leagues.map(

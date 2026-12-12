@@ -6,6 +6,7 @@ import { Sponsors } from '@/app/l/[slug]/_components/Sponsors';
 import { PromotionRefresh } from '@/app/l/[slug]/_components/PromotionRefresh';
 import { OrganizationHero } from './_components/OrganizationHero';
 import { LeagueButtons } from './_components/LeagueButtons';
+import { RegisterBanner } from '@/components/registration/RegisterBanner';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export default async function OrganizationHomePage({ params }: { params: { slug:
   return (
     <main className="mx-auto max-w-5xl space-y-8 p-4 md:p-8">
       <OrganizationHero name={data.organization.name} logoUrl={data.organization.logoUrl} stateCode={data.organization.stateCode} />
+      {data.registerSeasonName ? <RegisterBanner href={`/o/${params.slug}/register`} seasonName={data.registerSeasonName} /> : null}
       <Announcements block={data.announcements} />
       <section>
         <h2 className="display mb-3 text-xl font-bold">Leagues</h2>
