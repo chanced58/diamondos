@@ -56,21 +56,58 @@ describe('registrationsCsv', () => {
     expect(csv).toContain('"x\ny"');
   });
 
-  it('joins multi-choice answers, writes Yes/No and matches by id then label', () => {
-    const questions = [q('m', 'Days', 'multi_choice'), q('y', 'Photos', 'yes_no'), q('new-id', 'Notes')];
+  it('joins multi-choice answers and writes Yes/No', () => {
+    const questions = [q('m', 'Days', 'multi_choice'), q('y', 'Photos', 'yes_no')];
     const csv = registrationsCsv(
       [
         row({
           answers: [
             { questionId: 'm', label: 'Days', value: ['Mon', 'Wed'] },
             { questionId: 'y', label: 'Photos', value: false },
-            { questionId: 'old-id', label: 'Notes', value: 'hello' },
           ],
         }),
       ],
       questions,
     );
-    expect(csv.split('\n')[1].endsWith(',Mon; Wed,No,hello')).toBe(true);
+    expect(csv.split('\n')[1].endsWith(',Mon; Wed,No')).toBe(true);
+  });
+
+  it('keeps the answers to a removed question in a column after the current ones', () => {
+    const csv = registrationsCsv(
+      [
+        row({ answers: [{ questionId: 'gone', label: 'Bus pickup', value: 'Yes please' }] }),
+        row({ id: 'r2', answers: [{ questionId: 'a', label: 'Shirt size', value: 'M' }] }),
+      ],
+      [q('a', 'Shirt size')],
+    );
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe(`${HEADER},Shirt size,Bus pickup`);
+    expect(lines[1].endsWith(',,Yes please')).toBe(true);
+    expect(lines[2].endsWith(',M,')).toBe(true);
+  });
+
+  it('puts an answer given under an older wording under that wording, and new answers under the current one', () => {
+    const csv = registrationsCsv(
+      [
+        row({ answers: [{ questionId: 'a', label: 'Shirt', value: 'S' }] }),
+        row({ id: 'r2', answers: [{ questionId: 'a', label: 'Shirt size', value: 'L' }] }),
+      ],
+      [q('a', 'Shirt size')],
+    );
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe(`${HEADER},Shirt size,Shirt`);
+    expect(lines[1].endsWith(',,S')).toBe(true);
+    expect(lines[2].endsWith(',L,')).toBe(true);
+  });
+
+  it('marks an added column whose label another column has as earlier', () => {
+    const csv = registrationsCsv(
+      [row({ answers: [{ questionId: 'old-id', label: 'Notes', value: 'hello' }] })],
+      [q('new-id', 'Notes')],
+    );
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe(`${HEADER},Notes,Notes (earlier)`);
+    expect(lines[1].endsWith(',,hello')).toBe(true);
   });
 
   it('leaves an unanswered question blank', () => {
