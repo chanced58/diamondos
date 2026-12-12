@@ -52,8 +52,10 @@ export const registrationSubmissionSchema = z.object({
   emergency: z.object({ name: z.string().trim().min(1).max(120), phone }),
   players: z.array(registrationPlayerSchema).min(1).max(REGISTRATION_MAX_PLAYERS),
   waiverAccepted: z.literal(true),
-  /** Hex SHA-256 of the waiver text the form showed; optional for older pages. */
-  waiverSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  /** Hex SHA-256 of the waiver text the form showed; the submit is refused when the waiver changed since. */
+  waiverSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The period's questions revision the form showed; the submit is refused when the questions changed since. */
+  questionsRevision: z.number().int().min(0),
   /** Honeypot: real visitors leave it empty. */
   website: z.string().optional(),
 });

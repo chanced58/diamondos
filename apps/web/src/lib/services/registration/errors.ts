@@ -1,5 +1,6 @@
 import type { PostgrestError } from '@supabase/supabase-js';
 import { reportError } from '@/lib/errors/report-error';
+import { QUESTIONS_CHANGED, WAIVER_CHANGED } from '@/lib/registration/registration-messages';
 import { STALE_EDIT_MESSAGE } from '../player-development/messages';
 import { serviceError, type ServiceResult } from '../result';
 import { concurrentWriteRefusal } from '../write-conflict';
@@ -12,6 +13,8 @@ const CHOOSE_SUGGESTED = 'Choose one of the suggested players.';
 const FIXED: Record<string, [Parameters<typeof serviceError>[0], string]> = {
   registration_closed: ['conflict', 'Registration is closed.'],
   registration_rate_limited: ['conflict', 'Too many registrations from this connection. Try again in an hour.'],
+  registration_waiver_changed: ['conflict', WAIVER_CHANGED],
+  registration_questions_changed: ['conflict', QUESTIONS_CHANGED],
   registration_changed: ['conflict', STALE_EDIT_MESSAGE],
   registration_not_pending: ['conflict', 'This registration was already decided.'],
   player_in_other_organization: ['conflict', 'This player belongs to a league outside this organization.'],

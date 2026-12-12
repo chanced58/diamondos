@@ -12,6 +12,7 @@ import {
 import { reportError } from '@/lib/errors/report-error';
 import { loadOrganizationFeatures } from '@/lib/features/effective-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
+import { QUESTIONS_CHANGED, WAIVER_CHANGED } from '@/lib/registration/registration-messages';
 import { REGISTRATION_GENERIC_FAILURE, registrationRpcFailure } from './errors';
 import { sendRegistrationConfirmation } from './registration-email';
 
@@ -39,6 +40,10 @@ export interface PublicRegistrationForm {
     waiverText: string;
     contactEmail: string;
     contactPhone: string | null;
+    /** Sent back with the submit: the database refuses it once the questions were replaced. */
+    questionsRevision: number;
+    /** Hex SHA-256 of `waiverText`, sent back when the browser can't hash the waiver itself. */
+    waiverSha256: string;
   } | null;
   leagues: {
     periodLeagueId: string;
@@ -53,10 +58,21 @@ export interface PublicRegistrationForm {
   questions: RegistrationQuestion[];
 }
 
+/** One submitted registration with its league's fee and payment instructions, by period league id. */
+export interface SubmittedRegistrationLine {
+  id: string;
+  periodLeagueId: string;
+  leagueName: string;
+  playerName: string;
+  feeCents: number | null;
+  paymentInstructions: string | null;
+  waitlisted: boolean;
+}
+
 export interface SubmittedRegistration {
   submissionId: string;
   duplicate: boolean;
-  registrations: { id: string; leagueName: string; playerName: string; feeCents: number | null; waitlisted: boolean }[];
+  registrations: SubmittedRegistrationLine[];
 }
 
 interface PeriodRow {
@@ -71,6 +87,7 @@ interface PeriodRow {
   waiver_text: string;
   contact_email: string;
   contact_phone: string | null;
+  questions_revision: number;
 }
 
 interface PeriodLeagueRow {
@@ -92,7 +109,7 @@ interface LeagueRow {
 }
 
 const PERIOD_COLUMNS =
-  'id, organization_id, season_name, opens_at, closes_at, time_zone, age_as_of, intro_text, waiver_text, contact_email, contact_phone';
+  'id, organization_id, season_name, opens_at, closes_at, time_zone, age_as_of, intro_text, waiver_text, contact_email, contact_phone, questions_revision';
 const PERIOD_LEAGUE_COLUMNS = 'id, league_id, is_offered, fee_cents, payment_instructions, capacity, sort_order';
 
 function failure<T>(error: unknown, details: Record<string, unknown>): ServiceResult<T> {
@@ -232,10 +249,17 @@ export async function loadPublicRegistrationForm(
       waiverText: period.waiver_text,
       contactEmail: period.contact_email,
       contactPhone: period.contact_phone,
+      questionsRevision: period.questions_revision,
+      waiverSha256: waiverHash(period.waiver_text),
     },
     leagues,
     questions,
   });
+}
+
+/** Hex SHA-256 of the waiver's UTF-8 text, as the browser and `submit_registration` hash it. */
+function waiverHash(waiverText: string): string {
+  return createHash('sha256').update(waiverText, 'utf8').digest('hex');
 }
 
 function todayMinusYears(years: number): string {
@@ -283,9 +307,11 @@ async function storedSubmissionResult(
       const pl = pls.get(r.period_league_id);
       return {
         id: r.id,
+        periodLeagueId: r.period_league_id,
         leagueName: (pl && leagueRead.leagues.get(pl.league_id)?.name) ?? '',
         playerName: `${r.first_name} ${r.last_name}`,
         feeCents: pl?.fee_cents ?? null,
+        paymentInstructions: pl?.payment_instructions ?? null,
         waitlisted: r.waitlisted,
       };
     }),
@@ -317,7 +343,7 @@ async function answerStoredRetry(
   return storedSubmissionResult(db, answer.submissionId, ctx);
 }
 
-export const WAIVER_CHANGED = 'The waiver changed. Review it and submit again.';
+export { QUESTIONS_CHANGED, WAIVER_CHANGED };
 
 /**
  * Stores a family's submission (`submit_registration`), then emails the parent
@@ -358,9 +384,11 @@ export async function submitRegistration(
     return serviceError('conflict', 'Registration is closed.');
   }
 
-  // The family accepts the waiver the form showed: a waiver edited since is refused, not recorded as accepted.
-  const waiverSha256 = createHash('sha256').update(period.waiver_text).digest('hex');
-  if (v.waiverSha256 !== undefined && v.waiverSha256 !== waiverSha256) return serviceError('conflict', WAIVER_CHANGED);
+  // The family accepts the waiver and answers the questions the form showed: a waiver edited or questions
+  // replaced since are refused, not recorded. An early answer; submit_registration checks both again in
+  // its transaction.
+  if (v.waiverSha256 !== waiverHash(period.waiver_text)) return serviceError('conflict', WAIVER_CHANGED);
+  if (v.questionsRevision !== period.questions_revision) return serviceError('conflict', QUESTIONS_CHANGED);
 
   const chosenIds = [...new Set(v.players.map((p) => p.periodLeagueId))];
   const plRead = await db
@@ -415,7 +443,8 @@ export async function submitRegistration(
       parentPhone: v.parent.phone,
       emergencyName: v.emergency.name,
       emergencyPhone: v.emergency.phone,
-      waiverSha256,
+      waiverSha256: v.waiverSha256,
+      questionsRevision: v.questionsRevision,
     },
     p_players: v.players.map((p, i) => ({
       periodLeagueId: p.periodLeagueId,
@@ -436,16 +465,17 @@ export async function submitRegistration(
   // The same key committed by a concurrent request: its stored rows, not this payload, are the answer.
   if (result.duplicate) return storedSubmissionResult(db, result.submissionId, ctx);
 
-  const registrations = result.registrations.map((r, i) => {
+  const registrations = result.registrations.map((r, i): SubmittedRegistrationLine => {
     const pl = periodLeagues.get(r.periodLeagueId);
     const player = v.players[i];
     return {
       id: r.id,
+      periodLeagueId: r.periodLeagueId,
       leagueName: (pl && leagueRead.leagues.get(pl.league_id)?.name) ?? '',
       playerName: player ? `${player.firstName} ${player.lastName}` : '',
       feeCents: pl?.fee_cents ?? null,
-      waitlisted: r.waitlisted,
       paymentInstructions: pl?.payment_instructions ?? null,
+      waitlisted: r.waitlisted,
     };
   });
 
@@ -469,15 +499,5 @@ export async function submitRegistration(
     reportError('registration.email', err, { details: { ...ctx, submissionId: result.submissionId } });
   }
 
-  return serviceOk({
-    submissionId: result.submissionId,
-    duplicate: false,
-    registrations: registrations.map(({ id, leagueName, playerName, feeCents, waitlisted }) => ({
-      id,
-      leagueName,
-      playerName,
-      feeCents,
-      waitlisted,
-    })),
-  });
+  return serviceOk({ submissionId: result.submissionId, duplicate: false, registrations });
 }

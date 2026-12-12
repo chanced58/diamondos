@@ -14,8 +14,10 @@ const submission = {
   periodId: ID, idempotencyKey: ID,
   parent: { firstName: 'Pat', lastName: 'Lee', email: 'pat@example.com', phone: '555-123-4567' },
   emergency: { name: 'Kim Lee', phone: '555-123-4567' },
-  players: [player], waiverAccepted: true,
+  players: [player], waiverAccepted: true, waiverSha256: 'a'.repeat(64), questionsRevision: 0,
 };
+
+const without = (value: object, key: string) => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key));
 
 describe('registrationSubmissionSchema', () => {
   it('should accept a valid submission and default answers', () => {
@@ -32,10 +34,17 @@ describe('registrationSubmissionSchema', () => {
     expect(registrationSubmissionSchema.safeParse({ ...submission, players: Array(6).fill(player) }).success).toBe(true);
     expect(registrationSubmissionSchema.safeParse({ ...submission, players: Array(7).fill(player) }).success).toBe(false);
   });
-  it('should take an optional lowercase hex SHA-256 of the waiver shown', () => {
+  it('should require a lowercase hex SHA-256 of the waiver shown', () => {
     expect(registrationSubmissionSchema.safeParse({ ...submission, waiverSha256: 'a'.repeat(64) }).success).toBe(true);
     expect(registrationSubmissionSchema.safeParse({ ...submission, waiverSha256: 'A'.repeat(64) }).success).toBe(false);
     expect(registrationSubmissionSchema.safeParse({ ...submission, waiverSha256: 'abc' }).success).toBe(false);
+    expect(registrationSubmissionSchema.safeParse(without(submission, 'waiverSha256')).success).toBe(false);
+  });
+  it('should require the questions revision the form showed, a whole number from 0', () => {
+    expect(registrationSubmissionSchema.safeParse({ ...submission, questionsRevision: 3 }).success).toBe(true);
+    expect(registrationSubmissionSchema.safeParse({ ...submission, questionsRevision: -1 }).success).toBe(false);
+    expect(registrationSubmissionSchema.safeParse({ ...submission, questionsRevision: 1.5 }).success).toBe(false);
+    expect(registrationSubmissionSchema.safeParse(without(submission, 'questionsRevision')).success).toBe(false);
   });
   it('should refuse an unaccepted waiver', () => {
     expect(registrationSubmissionSchema.safeParse({ ...submission, waiverAccepted: false }).success).toBe(false);

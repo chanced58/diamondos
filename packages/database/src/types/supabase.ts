@@ -6087,6 +6087,7 @@ export type Database = {
           intro_text: string | null
           opens_at: string
           organization_id: string
+          questions_revision: number
           season_name: string
           status: string
           time_zone: string
@@ -6104,6 +6105,7 @@ export type Database = {
           intro_text?: string | null
           opens_at: string
           organization_id: string
+          questions_revision?: number
           season_name: string
           status?: string
           time_zone: string
@@ -6121,6 +6123,7 @@ export type Database = {
           intro_text?: string | null
           opens_at?: string
           organization_id?: string
+          questions_revision?: number
           season_name?: string
           status?: string
           time_zone?: string

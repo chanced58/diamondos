@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type FormEvent, type JSX } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   checkAnswers,
   eligibleLeagueIds,
@@ -8,6 +9,7 @@ import {
   REGISTRATION_MAX_PLAYERS,
   type RegistrationQuestion,
 } from '@baseball/shared';
+import { QUESTIONS_CHANGED, WAIVER_CHANGED } from '@/lib/registration/registration-messages';
 import type { PublicRegistrationForm, SubmittedRegistration } from '@/lib/services/registration/public-registration';
 import { RegistrationConfirmation } from './RegistrationConfirmation';
 import { feeLabel, formatFee } from './money';
@@ -82,7 +84,7 @@ function TextField({
   );
 }
 
-/** Hex SHA-256 of the waiver text as shown; null where the browser can't hash (the server then takes its own). */
+/** Hex SHA-256 of the waiver text as shown; null where the browser can't hash (the form then sends the server's). */
 async function waiverHash(text: string): Promise<string | null> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle || typeof TextEncoder === 'undefined') return null;
@@ -185,6 +187,7 @@ function QuestionInput({
 
 export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
   const { period } = form;
+  const router = useRouter();
   // Kept across a network error or a server failure (the first submit may have been stored, and a
   // retry returns its result); replaced after a refusal, which stored nothing, so the corrected
   // form isn't answered with an earlier result.
@@ -199,13 +202,15 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SubmittedRegistration | null>(null);
+  // The waiver or the questions changed since the form loaded: the family loads the latest form
+  // (their entries are kept) and reviews it before submitting again.
+  const [outdated, setOutdated] = useState<'waiver' | 'questions' | null>(null);
 
   if (result) {
     return (
       <RegistrationConfirmation
         result={result}
         seasonName={period.seasonName}
-        leagues={form.leagues}
         contactEmail={period.contactEmail}
         contactPhone={period.contactPhone}
       />
@@ -242,6 +247,7 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setOutdated(null);
 
     const playerBodies = [];
     for (const [index, player] of players.entries()) {
@@ -268,7 +274,7 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
 
     setSubmitting(true);
     try {
-      const waiverSha256 = await waiverHash(period.waiverText);
+      const waiverSha256 = (await waiverHash(period.waiverText)) ?? period.waiverSha256;
       const response = await fetch('/api/registrations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -279,7 +285,8 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
           emergency,
           players: playerBodies,
           waiverAccepted,
-          ...(waiverSha256 ? { waiverSha256 } : {}),
+          waiverSha256,
+          questionsRevision: period.questionsRevision,
           website,
         }),
       });
@@ -288,6 +295,8 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
         // A refusal (4xx) stored nothing: the next submit is a new one.
         if (!response.ok && response.status < 500) idempotencyKey.current = crypto.randomUUID();
         setError(body?.error ?? 'Something went wrong. Please try again.');
+        if (body?.error === WAIVER_CHANGED) setOutdated('waiver');
+        else if (body?.error === QUESTIONS_CHANGED) setOutdated('questions');
         return;
       }
       setResult(body);
@@ -296,6 +305,14 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function loadLatestForm() {
+    // A changed waiver must be accepted again; the refreshed props carry the new text and questions.
+    if (outdated === 'waiver') setWaiverAccepted(false);
+    setOutdated(null);
+    setError(null);
+    router.refresh();
   }
 
   return (
@@ -447,9 +464,14 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </p>
+        <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <p>{error}</p>
+          {outdated ? (
+            <button type="button" onClick={loadLatestForm} className="font-semibold underline">
+              Load the latest form
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <button

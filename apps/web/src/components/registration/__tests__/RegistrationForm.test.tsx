@@ -4,6 +4,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PublicRegistrationForm } from '@/lib/services/registration/public-registration';
 import { RegistrationForm } from '../RegistrationForm';
 
+const mockRefresh = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+
 const KEY = '11111111-1111-4111-8111-111111111111';
 const SECOND_KEY = '11111111-1111-4111-8111-111111111112';
 const THIRD_KEY = '11111111-1111-4111-8111-111111111113';
@@ -26,6 +29,8 @@ const PERIOD = {
   waiverText: 'Waiver text',
   contactEmail: 'rec@example.com',
   contactPhone: null,
+  questionsRevision: 4,
+  waiverSha256: 'cd'.repeat(32),
 };
 
 const leagues: PublicRegistrationForm['leagues'] = [
@@ -79,7 +84,9 @@ const registered = {
   json: async () => ({
     submissionId: 's',
     duplicate: false,
-    registrations: [{ id: 'r', leagueName: 'Minors', playerName: 'Kid Lee', feeCents: 7500, waitlisted: false }],
+    registrations: [
+      { id: 'r', periodLeagueId: 'pl-m', leagueName: 'Minors', playerName: 'Kid Lee', feeCents: 7500, paymentInstructions: null, waitlisted: false },
+    ],
   }),
 };
 
@@ -188,6 +195,47 @@ describe('RegistrationForm', () => {
     expect(digest).toHaveBeenCalledWith('SHA-256', expect.anything());
     expect(new NodeTextDecoder().decode(digest.mock.calls[0][1])).toBe('Waiver text');
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).waiverSha256).toBe('ab'.repeat(32));
+  });
+
+  it('sends the questions revision it shows', async () => {
+    fetchMock.mockResolvedValueOnce(registered);
+    render(<RegistrationForm form={makeForm()} />);
+    fillBasics();
+    fillPlayer(1, '2018-01-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I am the parent/ }));
+    submit();
+    await screen.findByText(/You're registered for Spring 2027/);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).questionsRevision).toBe(4);
+  });
+
+  it('sends the server\'s waiver hash when the browser cannot hash', async () => {
+    digest.mockRejectedValueOnce(new Error('no subtle crypto'));
+    fetchMock.mockResolvedValueOnce(registered);
+    render(<RegistrationForm form={makeForm()} />);
+    fillBasics();
+    fillPlayer(1, '2018-01-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I am the parent/ }));
+    submit();
+    await screen.findByText(/You're registered for Spring 2027/);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).waiverSha256).toBe('cd'.repeat(32));
+  });
+
+  it.each([
+    ['The waiver changed. Review it and submit again.', false],
+    ["The form's questions changed. Review them and submit again.", true],
+  ])('offers to load the latest form after %j', async (message, waiverStaysAccepted) => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: message, code: 'conflict' }) });
+    mockRefresh.mockClear();
+    render(<RegistrationForm form={makeForm()} />);
+    fillBasics();
+    fillPlayer(1, '2018-01-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I am the parent/ }));
+    submit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Load the latest form' }));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByRole('checkbox', { name: /I am the parent/ }) as HTMLInputElement).checked).toBe(waiverStaysAccepted);
+    expect((screen.getByLabelText('Player 1 first name') as HTMLInputElement).value).toBe('Kid');
   });
 
   it('shows the contact on the confirmation and moves focus to its heading', async () => {

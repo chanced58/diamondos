@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { loadOpenRegistrationBanner } from '../open-banner';
-import { loadPublicRegistrationForm, submitRegistration, WAIVER_CHANGED } from '../public-registration';
+import { loadPublicRegistrationForm, QUESTIONS_CHANGED, submitRegistration, WAIVER_CHANGED } from '../public-registration';
 import { awardFakeDb, type Row } from '../../league-admin/__tests__/award-fake-db';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
@@ -22,7 +22,9 @@ const PL3 = '44444444-4444-4444-8444-444444444443';
 const Q1 = '55555555-5555-4555-8555-555555555551';
 const KEY = '66666666-6666-4666-8666-666666666666';
 const DAY = 86_400_000;
-const WAIVER = 'I agree.';
+const WAIVER = 'I agree — signé.';
+const WAIVER_SHA256 = createHash('sha256').update(Buffer.from(WAIVER, 'utf8')).digest('hex');
+const REVISION = 2;
 
 const tables = (period: Partial<Row> = {}): Record<string, Row[]> => ({
   organizations: [{ id: ORG, name: 'Org', slug: 'org', auto_created: false }],
@@ -40,6 +42,7 @@ const tables = (period: Partial<Row> = {}): Record<string, Row[]> => ({
       waiver_text: WAIVER,
       contact_email: 'org@x.co',
       contact_phone: null,
+      questions_revision: REVISION,
       ...period,
     },
   ],
@@ -74,6 +77,8 @@ const submission = (players = [player()]) => ({
   emergency: { name: 'Gran', phone: '5557654321' },
   players,
   waiverAccepted: true,
+  waiverSha256: WAIVER_SHA256,
+  questionsRevision: REVISION,
 });
 
 const okRpc = (duplicate = false) => () => ({
@@ -124,6 +129,11 @@ describe('loadPublicRegistrationForm', () => {
     expect(result.data.leagues[0]).toMatchObject({ periodLeagueId: PL1, waitlistOnly: true, feeCents: 8500 });
   });
 
+  it('returns the questions revision and the waiver\'s SHA-256 with the open period', async () => {
+    const result = await loadPublicRegistrationForm(awardFakeDb(tables()).db, ORG);
+    expect(result).toMatchObject({ ok: true, data: { period: { questionsRevision: REVISION, waiverSha256: WAIVER_SHA256 } } });
+  });
+
   it('returns no questions without the custom form feature, and the questions with it', async () => {
     const without = await loadPublicRegistrationForm(awardFakeDb(tables()).db, ORG);
     if (!without.ok) throw new Error('expected ok');
@@ -170,7 +180,7 @@ describe('submitRegistration', () => {
     const args = rpcCalls[0][1] as { p_players: { answers: unknown[] }[]; p_ip_hash: string; p_contact: Record<string, string> };
     expect(args.p_players[0].answers).toEqual([]);
     expect(args.p_ip_hash).toBe('h');
-    expect(args.p_contact.waiverSha256).toBe(createHash('sha256').update(WAIVER).digest('hex'));
+    expect(args.p_contact.waiverSha256).toBe(WAIVER_SHA256);
   });
 
   it('sends checked answers with the feature', async () => {
@@ -206,8 +216,8 @@ describe('submitRegistration', () => {
       data: {
         submissionId: 's1',
         registrations: [
-          { id: 'reg1', playerName: 'Sam Lee', leagueName: 'Minors', feeCents: 8500, waitlisted: true },
-          { id: 'reg2', playerName: 'Kim Lee', leagueName: 'Majors', feeCents: null, waitlisted: false },
+          { id: 'reg1', periodLeagueId: PL1, playerName: 'Sam Lee', leagueName: 'Minors', feeCents: 8500, paymentInstructions: 'Venmo', waitlisted: true },
+          { id: 'reg2', periodLeagueId: PL2, playerName: 'Kim Lee', leagueName: 'Majors', feeCents: null, paymentInstructions: null, waitlisted: false },
         ],
       },
     });
@@ -231,7 +241,9 @@ describe('submitRegistration', () => {
       data: {
         submissionId: 's1',
         duplicate: true,
-        registrations: [{ id: 'reg1', leagueName: 'Minors', playerName: 'Sam Lee', feeCents: 8500, waitlisted: false }],
+        registrations: [
+          { id: 'reg1', periodLeagueId: PL1, leagueName: 'Minors', playerName: 'Sam Lee', feeCents: 8500, paymentInstructions: 'Venmo', waitlisted: false },
+        ],
       },
     });
     expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
@@ -250,22 +262,54 @@ describe('submitRegistration', () => {
       data: {
         submissionId: 's1',
         duplicate: true,
-        registrations: [{ id: 'reg1', leagueName: 'Minors', playerName: 'Sam Lee', feeCents: 8500, waitlisted: false }],
+        registrations: [
+          { id: 'reg1', periodLeagueId: PL1, leagueName: 'Minors', playerName: 'Sam Lee', feeCents: 8500, paymentInstructions: 'Venmo', waitlisted: false },
+        ],
       },
     });
     expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
   });
 
-  it('takes the hash of the waiver shown when it matches and refuses one for an edited waiver', async () => {
-    const shown = createHash('sha256').update(WAIVER).digest('hex');
+  it('sends the family\'s waiver hash and questions revision, and refuses either when it changed', async () => {
     const same = awardFakeDb(tables(), { rpc: okRpc() });
-    expect(await submitRegistration(same.db, { ...submission(), waiverSha256: shown }, { ipHash: null })).toMatchObject({ ok: true });
-    expect((same.rpcCalls[0][1] as { p_contact: Record<string, string> }).p_contact.waiverSha256).toBe(shown);
+    expect(await submitRegistration(same.db, submission(), { ipHash: null })).toMatchObject({ ok: true });
+    const contact = (same.rpcCalls[0][1] as { p_contact: Record<string, unknown> }).p_contact;
+    expect(contact).toMatchObject({ waiverSha256: WAIVER_SHA256, questionsRevision: REVISION });
 
     const edited = awardFakeDb(tables({ waiver_text: 'A new waiver.' }), { rpc: okRpc() });
-    const result = await submitRegistration(edited.db, { ...submission(), waiverSha256: shown }, { ipHash: null });
-    expect(result).toEqual({ ok: false, code: 'conflict', error: WAIVER_CHANGED });
+    expect(await submitRegistration(edited.db, submission(), { ipHash: null })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: WAIVER_CHANGED,
+    });
     expect(edited.rpcCalls).toHaveLength(0);
+
+    const replaced = awardFakeDb(tables({ questions_revision: REVISION + 1 }), { rpc: okRpc() });
+    expect(await submitRegistration(replaced.db, submission(), { ipHash: null })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: QUESTIONS_CHANGED,
+    });
+    expect(replaced.rpcCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ['registration_waiver_changed', WAIVER_CHANGED],
+    ['registration_questions_changed', QUESTIONS_CHANGED],
+  ])('answers the database\'s %s as a conflict, unreported', async (hint, message) => {
+    const { db } = awardFakeDb(tables(), { rpc: () => ({ data: null, error: { code: 'P0001', message: 'changed', hint } }) });
+    expect(await submitRegistration(db, submission(), { ipHash: null })).toEqual({ ok: false, code: 'conflict', error: message });
+    expect(reportError).not.toHaveBeenCalled();
+    expect(sendRegistrationConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('refuses a submission without the waiver hash or the questions revision', async () => {
+    const without = (key: string) => Object.fromEntries(Object.entries(submission()).filter(([k]) => k !== key));
+    for (const body of [without('waiverSha256'), without('questionsRevision')]) {
+      const { db, rpcCalls } = awardFakeDb(tables(), { rpc: okRpc() });
+      expect(await submitRegistration(db, body, { ipHash: null })).toMatchObject({ ok: false, code: 'invalid' });
+      expect(rpcCalls).toHaveLength(0);
+    }
   });
 
   it('answers a stored retry even after the period was archived', async () => {

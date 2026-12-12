@@ -4,26 +4,21 @@ import { useEffect, useRef, type JSX } from 'react';
 import type { SubmittedRegistration } from '@/lib/services/registration/public-registration';
 import { feeLabel, formatFee } from './money';
 
-export interface ConfirmationLeague {
-  name: string;
-  paymentInstructions: string | null;
-}
-
 /**
  * What the family sees after a successful submit, with the organization's
- * contact. Waitlisted players stay out of the total due. The heading takes
+ * contact. Each registration carries its own league's fee and payment
+ * instructions (by period league, never by league name, which two leagues may
+ * share). Waitlisted players stay out of the total due. The heading takes
  * focus and scrolls into view, so keyboard and screen reader users land on it.
  */
 export function RegistrationConfirmation({
   result,
   seasonName,
-  leagues,
   contactEmail,
   contactPhone,
 }: {
   result: SubmittedRegistration;
   seasonName: string;
-  leagues: ConfirmationLeague[];
   contactEmail: string;
   contactPhone: string | null;
 }): JSX.Element {
@@ -36,12 +31,11 @@ export function RegistrationConfirmation({
   }, []);
 
   const totalDue = result.registrations.reduce((sum, r) => sum + (r.waitlisted ? 0 : (r.feeCents ?? 0)), 0);
-  const instructionsByLeague = new Map(leagues.map((l) => [l.name, l.paymentInstructions]));
   const instructions = Array.from(
     new Set(
       result.registrations
         .filter((r) => !r.waitlisted && (r.feeCents ?? 0) > 0)
-        .map((r) => instructionsByLeague.get(r.leagueName))
+        .map((r) => r.paymentInstructions)
         .filter((text): text is string => !!text),
     ),
   );
