@@ -22,13 +22,20 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$;
 
-CREATE FUNCTION pg_temp.contact()
+-- The contact a family sends, with the waiver hash and questions revision the period
+-- has now (20261224000004 checks both); PA's by default.
+CREATE FUNCTION pg_temp.contact(p_period_id uuid DEFAULT 'ab400000-0000-4000-8000-000000000001')
 RETURNS jsonb
 LANGUAGE sql
 AS $$
   SELECT '{"parentFirstName":"Pat","parentLastName":"Parent","parentEmail":"pat@example.test",
-           "parentPhone":"555-0100","emergencyName":"Em Contact","emergencyPhone":"555-0101",
-           "waiverSha256":"0f0f"}'::jsonb
+           "parentPhone":"555-0100","emergencyName":"Em Contact","emergencyPhone":"555-0101"}'::jsonb
+    || jsonb_build_object(
+         'waiverSha256', coalesce(
+           (SELECT encode(sha256(convert_to(waiver_text, 'UTF8')), 'hex')
+              FROM public.registration_periods WHERE id = p_period_id), '0f0f'),
+         'questionsRevision', coalesce(
+           (SELECT questions_revision FROM public.registration_periods WHERE id = p_period_id), 0))
 $$;
 
 CREATE FUNCTION pg_temp.player(p_period_league_id uuid, p_first_name text)
@@ -236,9 +243,10 @@ SELECT is(
   'pending/false/2016-05-01/female/Shirt size',
   'a registration is stored pending and unpaid with its details and answers');
 SELECT is(
-  (SELECT parent_email || '/' || emergency_name || '/' || ip_hash || '/' || waiver_sha256 || '/' || (waiver_accepted_at = now())
+  (SELECT parent_email || '/' || emergency_name || '/' || ip_hash || '/'
+          || (waiver_sha256 = encode(sha256(convert_to('Waiver A', 'UTF8')), 'hex')) || '/' || (waiver_accepted_at = now())
      FROM public.registration_submissions WHERE idempotency_key = 'ab700000-0000-4000-8000-000000000001'),
-  'pat@example.test/Em Contact/ip-a/0f0f/true',
+  'pat@example.test/Em Contact/ip-a/true/true',
   'the submission stores the contacts, the address hash and the waiver accepted');
 
 SELECT is(
