@@ -5,6 +5,12 @@ import {
   registrationQuestionInputSchema,
   registrationSubmissionSchema,
 } from '../registration';
+import {
+  REGISTRATION_MAX_BODY_BYTES,
+  REGISTRATION_MAX_PLAYERS,
+  REGISTRATION_MAX_QUESTIONS,
+  REGISTRATION_MAX_TEXT_ANSWER_LENGTH,
+} from '../../utils/registration';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const player = {
@@ -48,6 +54,27 @@ describe('registrationSubmissionSchema', () => {
   });
   it('should refuse an unaccepted waiver', () => {
     expect(registrationSubmissionSchema.safeParse({ ...submission, waiverAccepted: false }).success).toBe(false);
+  });
+});
+
+describe('REGISTRATION_MAX_BODY_BYTES', () => {
+  it('should hold the largest valid submission, every answer escaped at 6 bytes a character', () => {
+    // U+0001 survives trimming and JSON-escapes to \u0001, the most bytes a character takes.
+    const longest = '\u0001'.repeat(REGISTRATION_MAX_TEXT_ANSWER_LENGTH);
+    const answers = Object.fromEntries(
+      Array.from({ length: REGISTRATION_MAX_QUESTIONS }, (_, i) => [`11111111-1111-4111-8111-${String(i).padStart(12, '0')}`, longest]),
+    );
+    const fullName = 'x'.repeat(60);
+    const fullPlayer = { ...player, firstName: fullName, lastName: fullName, gender: 'female', answers };
+    const largest = {
+      ...submission,
+      parent: { firstName: fullName, lastName: fullName, email: `${'a'.repeat(188)}@example.com`, phone: '5'.repeat(30) },
+      emergency: { name: 'x'.repeat(120), phone: '5'.repeat(30) },
+      players: Array(REGISTRATION_MAX_PLAYERS).fill(fullPlayer),
+      website: '',
+    };
+    expect(registrationSubmissionSchema.safeParse(largest).success).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(largest), 'utf8')).toBeLessThanOrEqual(REGISTRATION_MAX_BODY_BYTES);
   });
 });
 

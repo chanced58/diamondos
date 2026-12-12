@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { REGISTRATION_MAX_BODY_BYTES } from '@baseball/shared';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { noStoreFetch } from '@/lib/api/bearer-auth';
@@ -33,16 +34,17 @@ function hashClientIp(request: NextRequest): string | null {
  *
  * POST /api/registrations
  * Body: registrationSubmissionSchema (`website` is a honeypot: a submission
- * that fills it is accepted and dropped).
+ * that fills it is accepted and dropped). The body cap (REGISTRATION_MAX_BODY_BYTES)
+ * holds the largest valid form: six players answering thirty questions at the
+ * longest text answer.
  */
-const MAX_BODY_BYTES = 256 * 1024;
 
 export async function POST(request: NextRequest) {
   // Refuse an oversized or unsized body before reading it: this endpoint is public.
   const lengthHeader = request.headers.get('content-length');
   if (!lengthHeader) return NextResponse.json({ error: 'Send the registration as JSON.', code: 'invalid' }, { status: 411 });
   const declaredLength = Number(lengthHeader);
-  if (!Number.isFinite(declaredLength) || declaredLength > MAX_BODY_BYTES) {
+  if (!Number.isFinite(declaredLength) || declaredLength > REGISTRATION_MAX_BODY_BYTES) {
     return NextResponse.json({ error: 'That registration is too large.', code: 'invalid' }, { status: 413 });
   }
 

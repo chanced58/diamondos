@@ -1,3 +1,4 @@
+import { REGISTRATION_MAX_BODY_BYTES } from '@baseball/shared';
 import { NextRequest } from 'next/server';
 import { POST } from '../route';
 
@@ -58,12 +59,19 @@ describe('POST /api/registrations', () => {
     expect(mockSubmit.mock.calls[1][2]).toEqual({ ipHash: null });
   });
 
-  it('answers 411 without a content length and 413 over 256 KB', async () => {
+  it('answers 411 without a content length and 413 over the registration body cap', async () => {
     const noLength = new NextRequest('http://localhost/api/registrations', { method: 'POST', body: '{}' });
     noLength.headers.delete('content-length');
     expect((await POST(noLength)).status).toBe(411);
-    expect((await POST(request('{}', { 'content-length': String(256 * 1024 + 1) }))).status).toBe(413);
+    expect((await POST(request('{}', { 'content-length': String(REGISTRATION_MAX_BODY_BYTES + 1) }))).status).toBe(413);
     expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('takes a body past the old 256 KB cap, as a form with long answers sends', async () => {
+    const body = JSON.stringify({ players: [{ answers: { q: 'x'.repeat(1024 * 1024) } }] });
+    expect(Buffer.byteLength(body)).toBeLessThan(REGISTRATION_MAX_BODY_BYTES);
+    expect((await POST(request(body))).status).toBe(200);
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('answers 400 for invalid JSON', async () => {

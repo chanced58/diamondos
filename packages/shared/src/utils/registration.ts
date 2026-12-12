@@ -36,7 +36,17 @@ export interface AgeRange {
   ageMax: number | null;
 }
 
-const MAX_TEXT_ANSWER_LENGTH = 2000;
+/** Longest text answer (after trimming) a question takes. */
+export const REGISTRATION_MAX_TEXT_ANSWER_LENGTH = 2000;
+
+/**
+ * Largest public registration request body: every player answering every
+ * question with the longest text, at 6 bytes a character (a JSON \uXXXX escape,
+ * more than any UTF-8 character takes), plus 64 KB for the contacts, names and
+ * the rest of the JSON.
+ */
+export const REGISTRATION_MAX_BODY_BYTES =
+  REGISTRATION_MAX_PLAYERS * REGISTRATION_MAX_QUESTIONS * REGISTRATION_MAX_TEXT_ANSWER_LENGTH * 6 + 64 * 1024;
 
 function parseIsoDate(value: string): [number, number, number] {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number);
@@ -88,7 +98,7 @@ function checkOne(question: RegistrationQuestion, input: unknown): AnswerCheck {
       if (typeof input !== 'string') return missing;
       const text = input.trim();
       if (text === '') return skipOrMissing;
-      if (text.length > MAX_TEXT_ANSWER_LENGTH) return missing;
+      if (text.length > REGISTRATION_MAX_TEXT_ANSWER_LENGTH) return missing;
       return { ok: true, value: text };
     }
     case 'single_choice': {
