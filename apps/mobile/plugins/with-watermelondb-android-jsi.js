@@ -58,6 +58,10 @@ const PROJECT_BUILD_BLOCK = [
   "    def reactNativeDir = new File(['node', '--print', \"require.resolve('react-native/package.json')\"].execute(null, rootDir).text.trim()).getParentFile()",
   // Quoted so a checkout path with spaces stays one compiler argument.
   '    subproject.android.defaultConfig.externalNativeBuild.cmake.cppFlags "-I\\"${reactNativeDir}/ReactCommon/jsi\\""',
+  // React Native 0.81 removed JSIModulePackage; WatermelonDB 0.27's own package class
+  // implements it and no longer compiles. The app installs JSI through this plugin's
+  // module instead, so that one file is left out of the library's Java build.
+  "    subproject.tasks.withType(JavaCompile).configureEach { exclude '**/jsi/WatermelonDBJSIPackage.java' }",
   '  }',
   '}',
 ].join('\n');
