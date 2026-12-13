@@ -20,6 +20,7 @@
     "@baseball/ui": "workspace:*",
     "@expo/vector-icons": "^14.0.0",
     "@nozbe/simdjson": "3.1.0-wmelon1",
+    "@nozbe/sqlite": "3.40.1",
     "@nozbe/watermelondb": "^0.27.1",
     "@nozbe/with-observables": "^1.6.0",
     "@react-native-community/datetimepicker": "8.0.1",

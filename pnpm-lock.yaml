@@ -47,6 +47,9 @@ importers:
       '@nozbe/simdjson':
         specifier: 3.1.0-wmelon1
         version: 3.1.0-wmelon1
+      '@nozbe/sqlite':
+        specifier: 3.40.1
+        version: 3.40.1
       '@nozbe/watermelondb':
         specifier: ^0.27.1
         version: 0.27.1
