@@ -56,7 +56,8 @@ const PROJECT_BUILD_BLOCK = [
   `  if (subproject.path != '${JSI_PROJECT}') return`,
   "  subproject.plugins.withId('com.android.library') {",
   "    def reactNativeDir = new File(['node', '--print', \"require.resolve('react-native/package.json')\"].execute(null, rootDir).text.trim()).getParentFile()",
-  '    subproject.android.defaultConfig.externalNativeBuild.cmake.cppFlags "-I${reactNativeDir}/ReactCommon/jsi"',
+  // Quoted so a checkout path with spaces stays one compiler argument.
+  '    subproject.android.defaultConfig.externalNativeBuild.cmake.cppFlags "-I\\"${reactNativeDir}/ReactCommon/jsi\\""',
   '  }',
   '}',
 ].join('\n');
@@ -131,11 +132,21 @@ public class ${MODULE_CLASS} extends ReactContextBaseJavaModule {
   public boolean install() {
     try {
       JavaScriptContextHolder jsContext = getReactApplicationContext().getJavaScriptContextHolder();
-      if (jsContext == null || jsContext.get() == 0) {
+      if (jsContext == null) {
         Log.w(NAME, "No JavaScript runtime to install WatermelonDB JSI into");
         return false;
       }
-      JSIInstaller.install(getReactApplicationContext(), jsContext.get());
+      // Hold the holder's lock, as React Native's teardown does when it clears it, so
+      // the runtime can't be cleared between the check and the install (which
+      // dereferences it and would crash on 0).
+      synchronized (jsContext) {
+        long runtime = jsContext.get();
+        if (runtime == 0) {
+          Log.w(NAME, "No JavaScript runtime to install WatermelonDB JSI into");
+          return false;
+        }
+        JSIInstaller.install(getReactApplicationContext(), runtime);
+      }
       return true;
     } catch (Throwable error) {
       Log.e(NAME, "Failed to install WatermelonDB JSI", error);

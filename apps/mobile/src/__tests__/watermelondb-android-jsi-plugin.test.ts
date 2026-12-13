@@ -56,7 +56,8 @@ describe('with-watermelondb-android-jsi', () => {
     expect(result.startsWith(rootBuild.trimEnd())).toBe(true);
     expect(result).toContain("if (subproject.path != ':watermelondb-jsi') return");
     expect(result).toContain("subproject.plugins.withId('com.android.library')");
-    expect(result).toContain('cmake.cppFlags "-I${reactNativeDir}/ReactCommon/jsi"');
+    // Quoted so a checkout path with spaces stays one compiler argument.
+    expect(result).toContain('cmake.cppFlags "-I\\"${reactNativeDir}/ReactCommon/jsi\\""');
     expect(plugin.addJsiHeadersToProjectBuild(result)).toBe(result);
   });
 
@@ -116,7 +117,10 @@ describe('with-watermelondb-android-jsi', () => {
       expect(moduleSource).toContain('package com.nozbe.watermelondb.jsi;');
       expect(moduleSource).toContain(`"${plugin.MODULE_NAME}"`);
       expect(plugin.MODULE_NAME).toBe('WMDatabaseJSIBridge');
-      expect(moduleSource).toContain('JSIInstaller.install(');
+      // The runtime is read, checked and used under the lock React Native clears it with.
+      expect(moduleSource).toMatch(
+        /synchronized \(jsContext\) \{\s+long runtime = jsContext\.get\(\);\s+if \(runtime == 0\) \{[\s\S]+?JSIInstaller\.install\(getReactApplicationContext\(\), runtime\);\s+\}/,
+      );
       expect(packageSource).toContain('new WatermelonJSIInstallerModule(reactContext)');
     } finally {
       fs.rmSync(androidRoot, { recursive: true, force: true });
