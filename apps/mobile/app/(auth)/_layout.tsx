@@ -8,7 +8,7 @@ export default function AuthLayout() {
 
   // If already signed in, go to the main app
   if (user) {
-    return <Redirect href="/(tabs)" />;
+    return <Redirect href="/" />;
   }
 
   return (
