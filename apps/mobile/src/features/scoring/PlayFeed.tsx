@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Alert, Modal } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, Alert } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import type { PlayFeedRow } from './use-play-feed';
 
 type FeedItem =
@@ -147,7 +148,7 @@ export function PlayFeedSheet({
   onVoid?: (eventId: string) => void;
 }) {
   return (
-    <Modal
+    <AppModal
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
@@ -171,6 +172,6 @@ export function PlayFeedSheet({
         </View>
         <PlayFeed rows={rows} onVoid={onVoid} />
       </View>
-    </Modal>
+    </AppModal>
   );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
@@ -9,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { Q } from '@nozbe/watermelondb';
 import { database, GameLineup, LeaguePlayer, Player } from '../../db';
 import {
@@ -209,7 +209,7 @@ export function GuestPlayerModal({
     : poolCandidates;
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       transparent
       animationType="slide"
@@ -221,8 +221,8 @@ export function GuestPlayerModal({
       }}
     >
       {/* Keeps the sheet above the keyboard — without it the keyboard covers the
-          whole sheet on an iPad in landscape. Android's Modal window already
-          resizes for the keyboard (adjustResize), so it needs no behavior. */}
+          whole sheet on an iPad in landscape. On Android, AppModal keeps
+          the sheet above the keyboard, so it needs no behavior here. */}
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 justify-end bg-black/50"
@@ -392,6 +392,6 @@ export function GuestPlayerModal({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }

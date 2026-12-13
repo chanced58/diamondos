@@ -62,7 +62,7 @@ function AuthCallbackContent() {
       });
   }, [code]);
 
-  if (user) return <Redirect href="/(tabs)" />;
+  if (user) return <Redirect href="/" />;
 
   const message = result.kind === 'error'
     ? result.message

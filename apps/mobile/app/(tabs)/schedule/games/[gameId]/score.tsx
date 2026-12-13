@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Modal,
   ScrollView,
   Alert,
   TextInput,
@@ -12,6 +11,7 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
+import { AppModal } from '../../../../../src/navigation/AppModal';
 import { useLocalSearchParams, useRouter, Stack, type ErrorBoundaryProps } from 'expo-router';
 import { ErrorFallback } from '../../../../../src/features/errors/ErrorFallback';
 import { useGameIdentity } from '../../../../../src/features/scoring/use-game-identity';
@@ -3021,7 +3021,7 @@ function BatterPickerModal({
 }) {
   const sorted = [...slots].sort((a, b) => a.battingOrder - b.battingOrder);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5" style={{ maxHeight: '75%' }}>
           <Text className="text-score-lg font-bold text-gray-900 mb-1">Now Batting</Text>
@@ -3066,7 +3066,7 @@ function BatterPickerModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -3224,7 +3224,7 @@ function CaughtStealingModal({
   const presets = CS_PRESETS[runner.base];
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
+    <AppModal visible transparent animationType="slide" onRequestClose={onCancel}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5" style={{ maxHeight: '90%' }}>
           <Text className="text-score-lg font-bold text-gray-900 mb-1">
@@ -3297,7 +3297,7 @@ function CaughtStealingModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -3321,7 +3321,7 @@ function PickoffOutcomeModal({
   const nextBase =
     runner && runner.base < 3 ? BASE_ABBREV[(runner.base + 1) as 2 | 3] : '';
   return (
-    <Modal visible={!!runner} transparent animationType="slide" onRequestClose={onCancel}>
+    <AppModal visible={!!runner} transparent animationType="slide" onRequestClose={onCancel}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5">
           <Text className="text-score-lg font-bold text-gray-900 mb-1">
@@ -3362,7 +3362,7 @@ function PickoffOutcomeModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -3517,7 +3517,7 @@ function OpponentBatterPickerModal({
   onCancel: () => void;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5" style={{ maxHeight: '75%' }}>
           <Text className="text-score-lg font-bold text-gray-900 mb-1">Opponent at the plate</Text>
@@ -3562,7 +3562,7 @@ function OpponentBatterPickerModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -3593,7 +3593,7 @@ function RemoveBatterModal({
   onCancel: () => void;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5" style={{ maxHeight: '75%' }}>
           <Text className="text-score-lg font-bold text-gray-900 mb-1">Drop a batter</Text>
@@ -3645,7 +3645,7 @@ function RemoveBatterModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -3759,10 +3759,10 @@ function AddBatterModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       {/* Keeps the sheet above the keyboard — without it the keyboard covers the
-          whole sheet on an iPad in landscape. Android's Modal window already
-          resizes for the keyboard (adjustResize), so it needs no behavior. */}
+          whole sheet on an iPad in landscape. On Android, AppModal keeps
+          the sheet above the keyboard, so it needs no behavior here. */}
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 justify-end bg-black/50"
@@ -3892,7 +3892,7 @@ function AddBatterModal({
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -4004,7 +4004,7 @@ function LineupSetupModal({
   const pitcher = roster.find((p) => p.id === pitcherId);
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       transparent
       animationType="slide"
@@ -4197,6 +4197,6 @@ function LineupSetupModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }

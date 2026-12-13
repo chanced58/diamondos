@@ -9,7 +9,7 @@ const mockParams = jest.fn();
 jest.mock('expo-router', () => ({
   __esModule: true,
   router: { push: (...args: unknown[]) => mockPush(...args), back: () => mockBack() },
-  Stack: { Screen: ({ options }: { options?: { headerRight?: () => JSX.Element } }) => options?.headerRight?.() ?? null },
+  Stack: { Screen: ({ options }: { options?: { headerRight?: () => import('react').JSX.Element } }) => options?.headerRight?.() ?? null },
   useLocalSearchParams: () => mockParams(),
   useNavigation: () => ({ addListener: () => () => undefined, dispatch: jest.fn() }),
 }));

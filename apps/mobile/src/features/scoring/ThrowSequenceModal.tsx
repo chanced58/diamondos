@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import {
   FIELDING_POSITION_NUMBERS,
   MAX_FIELDING_SEQUENCE,
@@ -58,7 +59,7 @@ export function ThrowSequenceModal({
   }
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       transparent
       animationType="slide"
@@ -108,6 +109,6 @@ export function ThrowSequenceModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }

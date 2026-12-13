@@ -160,7 +160,9 @@ export function createApiClient(config: ApiClientConfig) {
         },
         body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
         signal: controller.signal,
-      });
+        // React Native 0.79's FormData and AbortSignal globals don't match the DOM
+        // lib's RequestInit; fetch accepts them at runtime, so the options are cast.
+      } as Parameters<typeof fetchImpl>[1]);
       body = await response.json().catch((err: unknown) => {
         // An unparseable body is just absent; an aborted read is a failure.
         if (controller.signal.aborted) throw err;

@@ -62,7 +62,7 @@ it('adopts the frozen rules pulled after reconnect without requiring the scorer 
 
 it('keeps two offline games on the same team on their own downloaded rules', async () => {
   cache('one', 12); cache('two', 10);
-  const { result, rerender } = renderHook(({ id }) => useGameScoringSettings(id), { initialProps: { id: 'one' } });
+  const { result, rerender } = renderHook(({ id }: { id: string }) => useGameScoringSettings(id), { initialProps: { id: 'one' } });
   await waitFor(() => expect(result.current.settings?.lineup.maxBatters).toBe(12));
   rerender({ id: 'two' });
   await waitFor(() => expect(result.current.settings?.lineup.maxBatters).toBe(10));

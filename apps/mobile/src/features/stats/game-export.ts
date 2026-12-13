@@ -1,4 +1,5 @@
-import * as FileSystem from 'expo-file-system';
+// SDK 54 made a new file-system API the default; these calls are the legacy API.
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { ApiError, kindForStatus, MOBILE_API_PREFIX } from '../../lib/api-client';
 import { getSupabaseClient } from '../../lib/supabase';
@@ -27,7 +28,7 @@ export interface GameExportDeps {
   share: (uri: string) => Promise<void>;
 }
 
-const defaultDeps: GameExportDeps = {
+export const defaultGameExportDeps: GameExportDeps = {
   baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL,
   getAccessToken: async () => {
     const { data } = await getSupabaseClient().auth.getSession();
@@ -62,7 +63,7 @@ function header(headers: Record<string, string>, name: string): string | undefin
   return key ? headers[key] : undefined;
 }
 
-export async function shareGameExport(gameId: string, deps: GameExportDeps = defaultDeps): Promise<void> {
+export async function shareGameExport(gameId: string, deps: GameExportDeps = defaultGameExportDeps): Promise<void> {
   const baseUrl = deps.baseUrl?.trim().replace(/\/+$/, '');
   if (!baseUrl) throw new ApiError('not_configured', 'EXPO_PUBLIC_API_BASE_URL is not set');
   if (!deps.cacheDirectory) throw new ApiError('server', 'No cache directory on this device.');

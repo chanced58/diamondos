@@ -58,7 +58,7 @@ jest.mock('expo-router', () => ({
   __esModule: true,
   router: { back: () => mockBack() },
   // Render the header's right button so tests can press it.
-  Stack: { Screen: ({ options }: { options?: { headerRight?: () => JSX.Element } }) => options?.headerRight?.() ?? null },
+  Stack: { Screen: ({ options }: { options?: { headerRight?: () => import('react').JSX.Element } }) => options?.headerRight?.() ?? null },
   useLocalSearchParams: () => ({ channelId: 'channel-123' }),
 }));
 

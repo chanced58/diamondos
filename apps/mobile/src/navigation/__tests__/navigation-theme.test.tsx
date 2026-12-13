@@ -26,6 +26,11 @@ describe('navigationThemeFor', () => {
     expect(navigationThemeFor('dark').colors.notification).toBe(DarkTheme.colors.notification);
   });
 
+  it("should carry React Navigation 7's dark theme fonts for Dark and Dugout", () => {
+    expect(navigationThemeFor('dark').fonts).toBe(DarkTheme.fonts);
+    expect(navigationThemeFor('dugout').fonts).toBe(DarkTheme.fonts);
+  });
+
   it('should use the dugout tokens for Dugout', () => {
     const theme = navigationThemeFor('dugout');
 

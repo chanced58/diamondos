@@ -1,4 +1,6 @@
 import '../global.css';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { AndroidKeyboardResize } from '../src/navigation/AndroidKeyboardResize';
 import { useEffect } from 'react';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
@@ -67,18 +69,22 @@ function RootLayoutNav() {
 
 export default function RootLayout() {
   return (
-    <ThemeProvider>
-      <DatabaseProvider database={database}>
-        <AuthProvider>
-          <QueryProvider>
-            <RoleProvider>
-              <SyncProvider>
-                <RootLayoutNav />
-              </SyncProvider>
-            </RoleProvider>
-          </QueryProvider>
-        </AuthProvider>
-      </DatabaseProvider>
-    </ThemeProvider>
+    <KeyboardProvider>
+      <AndroidKeyboardResize>
+        <ThemeProvider>
+          <DatabaseProvider database={database}>
+            <AuthProvider>
+              <QueryProvider>
+                <RoleProvider>
+                  <SyncProvider>
+                    <RootLayoutNav />
+                  </SyncProvider>
+                </RoleProvider>
+              </QueryProvider>
+            </AuthProvider>
+          </DatabaseProvider>
+        </ThemeProvider>
+      </AndroidKeyboardResize>
+    </KeyboardProvider>
   );
 }

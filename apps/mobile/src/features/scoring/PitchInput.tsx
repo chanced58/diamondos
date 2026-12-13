@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes, EventType, requiresThrowStep } from '@baseball/shared';
 import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall } from '@baseball/shared';
 import { DefensiveDiamond } from './DefensiveDiamond';
@@ -215,7 +216,7 @@ interface PitchInputProps {
 // there's room, and standard flexbox shrink distributes 100% of any
 // negative free space onto it alone, down to 0 if the screen genuinely
 // can't fit it, precisely because it's the sole `flexShrink` participant.
-// The primary outcome buttons (`flexShrink: 0` via RN's default, `mt-auto`)
+// The primary outcome buttons (`flexShrink: 0` via RN's default, packed to the bottom by `flex-end`)
 // can therefore never be displaced — there is nothing left in this column
 // that could push them, once the modifiers pane has nothing left to give.
 //
@@ -698,7 +699,21 @@ export function PitchInput({
     // Fills its pane from its content size (basis auto), not `flex-1` (basis
     // 0): on phones the pane is sized by its content, and a basis of 0 gave it
     // none, squeezing the outcome buttons on top of each other.
-    <View testID="pitch-input-root" className="bg-slate-50" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }}>
+    //
+    // `flex-end`: when runners on base leave a phone's pane shorter than these
+    // buttons, the overflow goes up, over the read-only pitch strip, and never
+    // down onto the End Inning row below. The buttons used to sit at the
+    // bottom through `mt-auto`, whose margin went negative on overflow under
+    // React Native 0.74's Yoga; 0.81's clamps it at 0, and Yoga ignores
+    // `justifyContent` while any child has an auto margin. So no child has
+    // one: the modifiers pane grows into free space instead (keeping the
+    // buttons at the bottom when there is room), and `flex-end` decides where
+    // an overflow goes.
+    <View
+      testID="pitch-input-root"
+      className="bg-slate-50"
+      style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto', justifyContent: 'flex-end' }}
+    >
       {/* Modifiers — only rendered when the scorer opted in at game start.
           Placed directly above the outcome buttons so the thumb travels
           modifier → outcome in the order a pitch is actually observed.
@@ -719,7 +734,7 @@ export function PitchInput({
           looking complete now — it fires off this pane's *actual*
           rendered height in every case, not a static budget. */}
       {(trackPitchType || trackPitchLocation) && (
-        <View style={{ flexShrink: 1 }}>
+        <View testID="modifiers-pane" style={{ flexGrow: 1, flexShrink: 1 }}>
           <ScrollView
             testID="modifiers-scroll-view"
             className="px-4 pt-3"
@@ -806,7 +821,7 @@ export function PitchInput({
           scrolls. Ball/strike/foul is the overwhelming majority of taps in
           a live game, so it stays one tap away and inside thumb reach.
           Everything a batted ball can become lives behind "In play". */}
-      <View className="mt-auto px-3 pt-2">
+      <View testID="primary-outcomes" className="px-3 pt-2">
         <View className="flex-row gap-2 mb-2">
           <PrimaryAction
             label="Ball"
@@ -947,7 +962,7 @@ export function PitchInput({
       </ActionSheet>
 
       {/* Dropped third strike outcome modal */}
-      <Modal
+      <AppModal
         visible={showD3KModal}
         transparent
         animationType="slide"
@@ -1037,10 +1052,10 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Double-play runner picker: which runner was also retired? */}
-      <Modal
+      <AppModal
         visible={showDPModal}
         transparent
         animationType="slide"
@@ -1070,10 +1085,10 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Error fielder picker: OBR 9.12 — error must be charged to a position */}
-      <Modal
+      <AppModal
         visible={showErrorModal}
         transparent
         animationType="slide"
@@ -1105,10 +1120,10 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Substitution / pitching change / defensive sub / position change */}
-      <Modal
+      <AppModal
         visible={subModal !== null}
         transparent
         animationType="slide"
@@ -1278,14 +1293,14 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Out picker — two-step:
        *   Step 1: trajectory of the batted-ball out
        *   Step 2: was it a sacrifice (fly / bunt) or a regular out?
        *  Step 2 lets the scorer upgrade the play after seeing how it unfolded
        *  (e.g. tapped Flyout, then realized the runner from 3rd scored). */}
-      <Modal
+      <AppModal
         visible={showOutModal}
         transparent
         animationType="slide"
@@ -1385,10 +1400,10 @@ export function PitchInput({
             })()}
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Fielder's choice: scorer picks which runner was forced out */}
-      <Modal
+      <AppModal
         visible={showFCModal}
         transparent
         animationType="slide"
@@ -1425,12 +1440,12 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Runner thrown out advancing — records BASERUNNER_OUT for the
        *  picked runner. Use after a play (hit, sac, wild pitch, etc.)
        *  when a runner was thrown out trying to take an extra base. */}
-      <Modal
+      <AppModal
         visible={showRunnerOutModal}
         transparent
         animationType="slide"
@@ -1467,13 +1482,13 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Per-runner outcomes prompt for a single, double or triple with runners on base.
        *  Records the HIT plus any linked BASERUNNER_OUT / BASERUNNER_ADVANCE
        *  events (via relatedEventId) so the platform shows e.g.
        *  "Double (Runner from 2nd held at 3B)" in the play feed. */}
-      <Modal
+      <AppModal
         visible={pendingHitWithRunners !== null}
         transparent
         animationType="slide"
@@ -1584,7 +1599,7 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       <FieldLocationModal
         visible={fieldRequest !== null}
@@ -1700,7 +1715,7 @@ function ActionSheet({
   children: ReactNode;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl" style={{ maxHeight: '85%' }}>
           <View className="px-5 pt-5 pb-3">
@@ -1722,7 +1737,7 @@ function ActionSheet({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

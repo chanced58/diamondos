@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from 'react';
-import { FlatList, Text, TextInput, View } from 'react-native';
+import { FlatList, Text, TextInput, View, type RefreshControlProps } from 'react-native';
 import { Badge, EmptyState, ListRow, SegmentedControl } from '@baseball/ui';
 import { PracticeSkillCategory, SKILL_CATEGORY_LABELS, type PracticeDrill } from '@baseball/shared';
 import { ChoiceChips } from './ChoiceChips';
@@ -18,7 +18,7 @@ interface DrillBrowserProps {
   /** Picking drills: each picked drill shows its place in the order instead of a chevron. */
   pickedIds?: readonly string[];
   /** Pull-to-refresh for the list. */
-  refreshControl?: ReactElement;
+  refreshControl?: ReactElement<RefreshControlProps>;
 }
 
 /**

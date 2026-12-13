@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { Badge, Button, EmptyState, ErrorState, FormField, SectionHeader, SegmentedControl } from '@baseball/ui';
 import {
   GOAL_CATEGORIES,
@@ -193,7 +194,7 @@ export function PersonalGoalsScreen({ userId, firstName }: { userId: string; fir
         )}
       </ScrollView>
       {editing && (
-        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+        <AppModal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 bg-gray-50">
             <GoalForm
               title={editing.goal ? 'Edit personal goal' : 'New personal goal'}
@@ -204,7 +205,7 @@ export function PersonalGoalsScreen({ userId, firstName }: { userId: string; fir
               onSave={(values) => savePersonalGoal(mutations, editing.goal, values, close)}
             />
           </KeyboardAvoidingView>
-        </Modal>
+        </AppModal>
       )}
     </View>
   );
@@ -525,7 +526,7 @@ function EditorSheet({
   const mutations = useDevelopmentMutations(teamId, playerId, data.player.userId);
   const done = { onSuccess: onClose };
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <AppModal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 bg-gray-50">
         {editing.kind === 'season' && (
           <GoalForm
@@ -592,7 +593,7 @@ function EditorSheet({
           />
         )}
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 

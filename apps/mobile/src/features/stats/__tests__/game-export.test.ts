@@ -1,7 +1,8 @@
 import { ApiError } from '../../../lib/api-client';
-import { exportFilename, shareGameExport, type GameExportDeps } from '../game-export';
+import { defaultGameExportDeps, exportFilename, shareGameExport, type GameExportDeps } from '../game-export';
 
-jest.mock('expo-file-system', () => ({ cacheDirectory: 'file:///cache/' }));
+// SDK 54 moved the API game-export uses to expo-file-system/legacy.
+jest.mock('expo-file-system/legacy', () => ({ cacheDirectory: 'file:///cache/' }));
 jest.mock('expo-sharing', () => ({}));
 jest.mock('../../../lib/supabase', () => ({ getSupabaseClient: jest.fn() }));
 
@@ -70,5 +71,11 @@ describe('exportFilename', () => {
     expect(exportFilename('attachment; filename="../../evil.zip"', 'g1')).toBe('..-..-evil.zip');
     expect(exportFilename(undefined, 'g1')).toBe('game-g1.zip');
     expect(exportFilename('attachment; filename="notes.txt"', 'g1')).toBe('game-g1.zip');
+  });
+});
+
+describe('default game export deps', () => {
+  it('should take the cache directory from the expo-file-system/legacy API', () => {
+    expect(defaultGameExportDeps.cacheDirectory).toBe('file:///cache/');
   });
 });
