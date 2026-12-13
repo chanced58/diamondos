@@ -49,3 +49,23 @@ it('should fill its pane from its content size so a content-sized pane keeps the
   expect(style.flexShrink).toBe(1);
   expect(style.flex).toBeUndefined();
 });
+
+it('should push any overflow upward, keeping the bottom buttons clear of the End Inning row, when two runners leave no room', () => {
+  // With runners on, a phone's action pane can be shorter than its fixed
+  // buttons. React Native 0.81's Yoga no longer lets the `mt-auto` margin go
+  // negative, so the buttons spilled downward onto the End Inning / End Game
+  // row (the Runners, Subs and Undo taps sat under it). Anchoring the content
+  // to the bottom makes the overflow go up, over the read-only pitch strip,
+  // as it did on React Native 0.74.
+  render(<PitchInput {...baseProps()} trackPitchType />);
+  const style = StyleSheet.flatten(screen.getByTestId('pitch-input-root').props.style);
+  expect(style.justifyContent).toBe('flex-end');
+  // Yoga ignores justifyContent while any child has an auto margin, so the
+  // outcome buttons must not use one: the modifiers pane takes the free space
+  // instead, which keeps the buttons at the bottom when there is room.
+  expect(screen.getByTestId('primary-outcomes').props.className ?? '').not.toMatch(/\bm[ty]?-auto\b/);
+  expect(StyleSheet.flatten(screen.getByTestId('modifiers-pane').props.style)).toMatchObject({
+    flexGrow: 1,
+    flexShrink: 1,
+  });
+});

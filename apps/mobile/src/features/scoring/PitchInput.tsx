@@ -215,7 +215,7 @@ interface PitchInputProps {
 // there's room, and standard flexbox shrink distributes 100% of any
 // negative free space onto it alone, down to 0 if the screen genuinely
 // can't fit it, precisely because it's the sole `flexShrink` participant.
-// The primary outcome buttons (`flexShrink: 0` via RN's default, `mt-auto`)
+// The primary outcome buttons (`flexShrink: 0` via RN's default, packed to the bottom by `flex-end`)
 // can therefore never be displaced — there is nothing left in this column
 // that could push them, once the modifiers pane has nothing left to give.
 //
@@ -698,7 +698,21 @@ export function PitchInput({
     // Fills its pane from its content size (basis auto), not `flex-1` (basis
     // 0): on phones the pane is sized by its content, and a basis of 0 gave it
     // none, squeezing the outcome buttons on top of each other.
-    <View testID="pitch-input-root" className="bg-slate-50" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }}>
+    //
+    // `flex-end`: when runners on base leave a phone's pane shorter than these
+    // buttons, the overflow goes up, over the read-only pitch strip, and never
+    // down onto the End Inning row below. The buttons used to sit at the
+    // bottom through `mt-auto`, whose margin went negative on overflow under
+    // React Native 0.74's Yoga; 0.81's clamps it at 0, and Yoga ignores
+    // `justifyContent` while any child has an auto margin. So no child has
+    // one: the modifiers pane grows into free space instead (keeping the
+    // buttons at the bottom when there is room), and `flex-end` decides where
+    // an overflow goes.
+    <View
+      testID="pitch-input-root"
+      className="bg-slate-50"
+      style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto', justifyContent: 'flex-end' }}
+    >
       {/* Modifiers — only rendered when the scorer opted in at game start.
           Placed directly above the outcome buttons so the thumb travels
           modifier → outcome in the order a pitch is actually observed.
@@ -719,7 +733,7 @@ export function PitchInput({
           looking complete now — it fires off this pane's *actual*
           rendered height in every case, not a static budget. */}
       {(trackPitchType || trackPitchLocation) && (
-        <View style={{ flexShrink: 1 }}>
+        <View testID="modifiers-pane" style={{ flexGrow: 1, flexShrink: 1 }}>
           <ScrollView
             testID="modifiers-scroll-view"
             className="px-4 pt-3"
@@ -806,7 +820,7 @@ export function PitchInput({
           scrolls. Ball/strike/foul is the overwhelming majority of taps in
           a live game, so it stays one tap away and inside thumb reach.
           Everything a batted ball can become lives behind "In play". */}
-      <View className="mt-auto px-3 pt-2">
+      <View testID="primary-outcomes" className="px-3 pt-2">
         <View className="flex-row gap-2 mb-2">
           <PrimaryAction
             label="Ball"
