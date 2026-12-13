@@ -13,6 +13,9 @@
 -- by accident.
 -- ============================================================================
 
+-- Held until the drop, so no insert can land between the check and the drop.
+lock table public.practice_reps in access exclusive mode;
+
 do $$
 begin
   if exists (select 1 from public.practice_reps) then
