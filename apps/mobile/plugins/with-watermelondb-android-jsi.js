@@ -63,6 +63,7 @@ const PROJECT_BUILD_BLOCK = [
 
 const DEPENDENCY_LINE = `    implementation project('${JSI_PROJECT}') ${MARKER}`;
 const PACKAGES_ANCHOR = 'PackageList(this).packages';
+const JAVA_PACKAGES_ANCHOR = 'List<ReactPackage> packages = new PackageList(this).getPackages();';
 
 function addJsiProjectToSettings(contents) {
   if (contents.includes(MARKER)) return contents;
@@ -87,21 +88,17 @@ function addJsiDependency(contents) {
 
 function addJsiPackage(contents, language) {
   if (contents.includes(PACKAGE_CLASS)) return contents;
-  if (!contents.includes(PACKAGES_ANCHOR)) {
-    throw new Error(
-      `with-watermelondb-android-jsi: \`${PACKAGES_ANCHOR}\` not found in MainApplication`,
-    );
-  }
   const packageClass = `${JAVA_PACKAGE}.${PACKAGE_CLASS}`;
-  if (language === 'java') {
-    // The Java template assigns the list to `packages` before returning it.
-    const javaAnchor = `List<ReactPackage> packages = ${PACKAGES_ANCHOR};`;
-    if (!contents.includes(javaAnchor)) {
-      throw new Error(`with-watermelondb-android-jsi: \`${javaAnchor}\` not found in MainApplication`);
-    }
-    return contents.replace(javaAnchor, `${javaAnchor}\n      packages.add(new ${packageClass}());`);
+  const isJava = language === 'java';
+  // The Java template assigns the list to `packages`; the Kotlin one returns it.
+  const anchor = isJava ? JAVA_PACKAGES_ANCHOR : PACKAGES_ANCHOR;
+  if (!contents.includes(anchor)) {
+    throw new Error(`with-watermelondb-android-jsi: \`${anchor}\` not found in MainApplication`);
   }
-  return contents.replace(PACKAGES_ANCHOR, `${PACKAGES_ANCHOR}.apply { add(${packageClass}()) }`);
+  const replacement = isJava
+    ? `${anchor}\n      packages.add(new ${packageClass}());`
+    : `${anchor}.apply { add(${packageClass}()) }`;
+  return contents.replace(anchor, replacement);
 }
 
 const MODULE_SOURCE = `package ${JAVA_PACKAGE};

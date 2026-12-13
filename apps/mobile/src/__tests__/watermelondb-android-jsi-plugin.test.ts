@@ -82,15 +82,12 @@ describe('with-watermelondb-android-jsi', () => {
   });
 
   it('should register the installer package in a Java MainApplication', () => {
-    const java = JAVA_MAIN_APPLICATION.replace(
-      'new PackageList(this).getPackages()',
-      'PackageList(this).packages',
-    );
-    const result = plugin.addJsiPackage(java, 'java');
+    const result = plugin.addJsiPackage(JAVA_MAIN_APPLICATION, 'java');
 
     expect(result).toContain(
-      'packages.add(new com.nozbe.watermelondb.jsi.WatermelonJSIInstallerPackage());',
+      'List<ReactPackage> packages = new PackageList(this).getPackages();\n      packages.add(new com.nozbe.watermelondb.jsi.WatermelonJSIInstallerPackage());',
     );
+    expect(plugin.addJsiPackage(result, 'java')).toBe(result);
   });
 
   it('should refuse a MainApplication it cannot find the package list in', () => {
