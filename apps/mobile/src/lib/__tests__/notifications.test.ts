@@ -4,9 +4,12 @@ const mockPush = jest.fn();
 let mockListener: ((resp: unknown) => void) | null = null;
 const mockGetLastResponse = jest.fn();
 const mockDeleteEq = jest.fn();
+let mockForegroundHandler: { handleNotification: () => Promise<unknown> } | null = null;
 
 jest.mock('expo-notifications', () => ({
-  setNotificationHandler: jest.fn(),
+  setNotificationHandler: (handler: { handleNotification: () => Promise<unknown> }) => {
+    mockForegroundHandler = handler;
+  },
   addNotificationResponseReceivedListener: (listener: (resp: unknown) => void) => {
     mockListener = listener;
     return { remove: jest.fn() };
@@ -28,6 +31,17 @@ jest.mock('../supabase', () => ({
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { notificationHref, setupNotificationDeepLinks, unregisterPushToken } = require('../notifications');
+
+describe('foreground notification handler', () => {
+  it('should show a foreground notification as a banner and in the list, with sound and no badge', async () => {
+    await expect(mockForegroundHandler!.handleNotification()).resolves.toEqual({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    });
+  });
+});
 
 function response(id: string, data: Record<string, string>) {
   return {

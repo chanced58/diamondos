@@ -22,7 +22,7 @@ describe('useDashboard', () => {
       return Promise.resolve(dashboard(path.split('/')[2], 'team'));
     });
 
-    const { result, rerender } = renderHook(({ teamId, view }) => useDashboard(teamId, view), {
+    const { result, rerender } = renderHook(({ teamId, view }: { teamId: string; view: 'team' | 'league' }) => useDashboard(teamId, view), {
       wrapper,
       initialProps: { teamId: 't1', view: 'team' as 'team' | 'league' },
     });

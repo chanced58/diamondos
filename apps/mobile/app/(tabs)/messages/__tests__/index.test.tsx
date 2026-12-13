@@ -36,7 +36,7 @@ jest.mock('expo-router', () => ({
   __esModule: true,
   router: { push: (...args: unknown[]) => mockPush(...args) },
   // Render the header's right button so tests can press it.
-  Stack: { Screen: ({ options }: { options?: { headerRight?: () => JSX.Element } }) => options?.headerRight?.() ?? null },
+  Stack: { Screen: ({ options }: { options?: { headerRight?: () => import('react').JSX.Element } }) => options?.headerRight?.() ?? null },
 }));
 
 // Required after the mocks so `withObservables` captures the producer.

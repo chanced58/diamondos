@@ -11,7 +11,9 @@ const PUSH_TOKEN_KEY = 'diamondos.pushToken';
 // Configure how notifications are shown when the app is in the foreground
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
+    // expo-notifications 0.31 replaced shouldShowAlert with these two.
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
   }),

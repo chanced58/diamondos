@@ -19,7 +19,7 @@ jest.mock('expo-router', () => ({
     push: (...args: unknown[]) => mockPush(...args),
   },
   // Render the header's right button so the test can press it.
-  Stack: { Screen: ({ options }: { options?: { headerRight?: () => JSX.Element } }) => options?.headerRight?.() ?? null },
+  Stack: { Screen: ({ options }: { options?: { headerRight?: () => import('react').JSX.Element } }) => options?.headerRight?.() ?? null },
 }));
 jest.mock('../../../../src/features/games/GamesList', () => {
   const { Text } = jest.requireActual('react-native');

@@ -78,7 +78,7 @@ describe('useGameIdentity — stale row after gameId changes (F7)', () => {
   });
 
   it('exposes the row once the lookup for the current gameId resolves', async () => {
-    const { result } = renderHook(({ gameId }) => useGameIdentity(gameId), {
+    const { result } = renderHook(({ gameId }: { gameId: string }) => useGameIdentity(gameId), {
       initialProps: { gameId: 'game-1' },
     });
 
@@ -91,7 +91,7 @@ describe('useGameIdentity — stale row after gameId changes (F7)', () => {
   });
 
   it('does not show the previous game\'s row after gameId changes, before the new lookup resolves', async () => {
-    const { result, rerender } = renderHook(({ gameId }) => useGameIdentity(gameId), {
+    const { result, rerender } = renderHook(({ gameId }: { gameId: string }) => useGameIdentity(gameId), {
       initialProps: { gameId: 'game-1' },
     });
     resolveLookup('game-1', [mkGameRow({ opponentName: 'Ravens' })]);
@@ -109,7 +109,7 @@ describe('useGameIdentity — stale row after gameId changes (F7)', () => {
   });
 
   it('does not fall back to the previous game\'s row when the new lookup fails', async () => {
-    const { result, rerender } = renderHook(({ gameId }) => useGameIdentity(gameId), {
+    const { result, rerender } = renderHook(({ gameId }: { gameId: string }) => useGameIdentity(gameId), {
       initialProps: { gameId: 'game-1' },
     });
     resolveLookup('game-1', [mkGameRow({ opponentName: 'Ravens' })]);
