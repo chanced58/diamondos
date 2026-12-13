@@ -18,6 +18,7 @@
     "@baseball/database": "workspace:*",
     "@baseball/shared": "workspace:*",
     "@baseball/ui": "workspace:*",
+    "@expo/metro-runtime": "~6.1.2",
     "@expo/vector-icons": "^15.1.1",
     "@nozbe/simdjson": "3.1.0-wmelon1",
     "@nozbe/sqlite": "3.40.1",
