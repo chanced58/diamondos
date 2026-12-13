@@ -21,3 +21,11 @@ jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),
 }));
+
+// jest-expo 52's stub for the native font loader returns undefined from
+// getLoadedFonts, which expo-font 13 iterates when @expo/vector-icons checks
+// whether its font is loaded. Report fonts as loaded so icons render in tests.
+jest.mock('expo-font', () => ({
+  ...jest.requireActual('expo-font'),
+  isLoaded: () => true,
+}));

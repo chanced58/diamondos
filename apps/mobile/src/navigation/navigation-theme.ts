@@ -5,6 +5,7 @@ function themedNavigationTheme(theme: Exclude<ResolvedTheme, 'light'>): Theme {
   const tokens = SEMANTIC_TOKENS[theme];
   return {
     dark: true,
+    fonts: DarkTheme.fonts,
     colors: {
       ...DarkTheme.colors,
       primary: tokens['brand-2'],
