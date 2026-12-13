@@ -1,5 +1,7 @@
+import { NativeModules, Platform } from 'react-native';
 import { Database } from '@nozbe/watermelondb';
 import SQLiteAdapter from '@nozbe/watermelondb/adapters/sqlite';
+import { installAndroidWatermelonJsi } from './android-jsi';
 import { schema } from './schema';
 import { migrations } from './migrations';
 import { Game } from './models/Game';
@@ -11,6 +13,9 @@ import { GameLineup } from './models/GameLineup';
 import { LeaguePlayer } from './models/LeaguePlayer';
 import { OpponentPlayer } from './models/OpponentPlayer';
 import { OpponentGameLineup } from './models/OpponentGameLineup';
+
+// Must run before the adapter below picks its dispatcher.
+installAndroidWatermelonJsi(Platform.OS, NativeModules);
 
 const adapter = new SQLiteAdapter({
   schema,

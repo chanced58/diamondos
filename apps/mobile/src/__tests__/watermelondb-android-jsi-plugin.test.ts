@@ -1,0 +1,128 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const plugin = require('../../plugins/with-watermelondb-android-jsi');
+
+const SETTINGS = `rootProject.name = 'DiamondOS'
+
+include ':app'
+`;
+
+const APP_BUILD_GRADLE = `android {
+    namespace 'com.baseballcoachesapp'
+}
+
+dependencies {
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+}
+`;
+
+const KOTLIN_MAIN_APPLICATION = `class MainApplication : Application(), ReactApplication {
+  override val reactNativeHost: ReactNativeHost = ReactNativeHostWrapper(
+        this,
+        object : DefaultReactNativeHost(this) {
+          override fun getPackages(): List<ReactPackage> {
+            return PackageList(this).packages
+          }
+      }
+  )
+}
+`;
+
+const JAVA_MAIN_APPLICATION = `  protected List<ReactPackage> getPackages() {
+      List<ReactPackage> packages = new PackageList(this).getPackages();
+      return packages;
+  }
+`;
+
+describe('with-watermelondb-android-jsi', () => {
+  it('should include the JSI library from the app node_modules link in settings.gradle', () => {
+    const result = plugin.addJsiProjectToSettings(SETTINGS);
+
+    expect(result).toContain("include ':watermelondb-jsi'");
+    expect(result).toContain(
+      "project(':watermelondb-jsi').projectDir = new File(rootProject.projectDir, '../node_modules/@nozbe/watermelondb/native/android-jsi')",
+    );
+    expect(result.startsWith(SETTINGS.trimEnd())).toBe(true);
+  });
+
+  it("should give only the JSI library React Native's JSI headers in the root build.gradle", () => {
+    const rootBuild = 'apply plugin: "com.facebook.react.rootproject"\n';
+    const result = plugin.addJsiHeadersToProjectBuild(rootBuild);
+
+    expect(result.startsWith(rootBuild.trimEnd())).toBe(true);
+    expect(result).toContain("if (subproject.path != ':watermelondb-jsi') return");
+    expect(result).toContain("subproject.plugins.withId('com.android.library')");
+    expect(result).toContain('cmake.cppFlags "-I${reactNativeDir}/ReactCommon/jsi"');
+    expect(plugin.addJsiHeadersToProjectBuild(result)).toBe(result);
+  });
+
+  it('should add the JSI library as the first app dependency', () => {
+    const result = plugin.addJsiDependency(APP_BUILD_GRADLE);
+
+    expect(result).toContain(
+      "dependencies {\n    implementation project(':watermelondb-jsi')",
+    );
+    expect(result).toContain('implementation("com.facebook.react:react-android")');
+  });
+
+  it('should refuse an app build.gradle with no top-level dependencies block', () => {
+    expect(() => plugin.addJsiDependency('android {\n}\n')).toThrow(/dependencies/);
+  });
+
+  it('should register the installer package in a Kotlin MainApplication', () => {
+    const result = plugin.addJsiPackage(KOTLIN_MAIN_APPLICATION, 'kt');
+
+    expect(result).toContain(
+      'return PackageList(this).packages.apply { add(com.nozbe.watermelondb.jsi.WatermelonJSIInstallerPackage()) }',
+    );
+  });
+
+  it('should register the installer package in a Java MainApplication', () => {
+    const java = JAVA_MAIN_APPLICATION.replace(
+      'new PackageList(this).getPackages()',
+      'PackageList(this).packages',
+    );
+    const result = plugin.addJsiPackage(java, 'java');
+
+    expect(result).toContain(
+      'packages.add(new com.nozbe.watermelondb.jsi.WatermelonJSIInstallerPackage());',
+    );
+  });
+
+  it('should refuse a MainApplication it cannot find the package list in', () => {
+    expect(() => plugin.addJsiPackage('class MainApplication {}', 'kt')).toThrow(/PackageList/);
+  });
+
+  it('should leave already-patched files unchanged when prebuild runs again', () => {
+    const settings = plugin.addJsiProjectToSettings(SETTINGS);
+    const gradle = plugin.addJsiDependency(APP_BUILD_GRADLE);
+    const mainApplication = plugin.addJsiPackage(KOTLIN_MAIN_APPLICATION, 'kt');
+
+    expect(plugin.addJsiProjectToSettings(settings)).toBe(settings);
+    expect(plugin.addJsiDependency(gradle)).toBe(gradle);
+    expect(plugin.addJsiPackage(mainApplication, 'kt')).toBe(mainApplication);
+  });
+
+  it('should write the installer module into the WatermelonDB JSI package under the name its JS looks for', () => {
+    const androidRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wmelon-jsi-'));
+    try {
+      plugin.writeInstallerSources(androidRoot);
+
+      const dir = path.join(androidRoot, 'app/src/main/java/com/nozbe/watermelondb/jsi');
+      const moduleSource = fs.readFileSync(path.join(dir, 'WatermelonJSIInstallerModule.java'), 'utf8');
+      const packageSource = fs.readFileSync(path.join(dir, 'WatermelonJSIInstallerPackage.java'), 'utf8');
+
+      expect(moduleSource).toContain('package com.nozbe.watermelondb.jsi;');
+      expect(moduleSource).toContain(`"${plugin.MODULE_NAME}"`);
+      expect(plugin.MODULE_NAME).toBe('WMDatabaseJSIBridge');
+      expect(moduleSource).toContain('JSIInstaller.install(');
+      expect(packageSource).toContain('new WatermelonJSIInstallerModule(reactContext)');
+    } finally {
+      fs.rmSync(androidRoot, { recursive: true, force: true });
+    }
+  });
+});
