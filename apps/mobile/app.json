@@ -3,7 +3,7 @@
     "name": "DiamondOS",
     "slug": "baseball-coaches-app",
     "owner": "cd5813s-team",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -67,7 +67,8 @@
         }
       ],
       "./plugins/with-watermelondb-android-jsi",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-web-browser"
     ],
     "scheme": "baseballcoaches",
     "experiments": {

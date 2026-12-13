@@ -10,7 +10,7 @@
       "pnpm": "9.0.0",
       "android": {
         "buildType": "apk",
-        "image": "ubuntu-22.04-jdk-17-ndk-r26b"
+        "image": "ubuntu-24.04-jdk-17-ndk-r27b"
       }
     },
     "production": {
@@ -22,7 +22,7 @@
       },
       "android": {
         "buildType": "app-bundle",
-        "image": "ubuntu-22.04-jdk-17-ndk-r26b"
+        "image": "ubuntu-24.04-jdk-17-ndk-r27b"
       }
     }
   },
