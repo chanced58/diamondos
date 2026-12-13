@@ -71,7 +71,7 @@ export function DrillRecommendations({ teamId, playerId }: Props): JSX.Element {
 
       {!result && !loading && !error && (
         <p className="text-sm text-gray-500">
-          Let Claude analyze this player&apos;s recent reps and stats, then rank up
+          Let Claude analyze this player&apos;s stats, then rank up
           to 10 drills from your library by expected development impact.
         </p>
       )}

@@ -1,20 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   PRACTICE_NOTE_CATEGORIES,
-  PRACTICE_REP_OUTCOME_DEFAULT_CATEGORY,
-  logPracticeRepInputSchema,
   savePracticeNotesInputSchema,
   savePracticePlanInputSchema,
   savePracticeSelfNotesInputSchema,
 } from '@baseball/shared';
-import { insertPracticeReps } from '@baseball/database';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 import { failed, loadPracticeRow } from './practice-lookup';
 
 /**
  * What coaches and players write on a practice — the plan text, the coach's
- * notes, a player's own reflection, and BP reps — shared by the web practice
+ * notes and a player's own reflection — shared by the web practice
  * page and the mobile routes. Every action authorizes against the practice's
  * own team, never a team the caller names.
  */
@@ -128,45 +125,6 @@ export async function savePracticeSelfNotes(
   );
   if (error) return failed('savePracticeSelfNotes', practiceId, actorUserId, error);
   return serviceOk({ practiceId });
-}
-
-/** One BP rep for a hitter on the team; the outcome's default bucket (positive / neutral / negative) is applied. */
-export async function logPracticeRep(
-  db: SupabaseClient,
-  actorUserId: string,
-  rawInput: unknown,
-): Promise<ServiceResult<{ practiceId: string }>> {
-  const parsed = logPracticeRepInputSchema.safeParse(rawInput);
-  if (!parsed.success) return invalidInput(parsed.error);
-  const input = parsed.data;
-
-  const coach = await authorizeCoach(db, 'logPracticeRep', input.practiceId, actorUserId, 'Only coaches can log reps.');
-  if ('result' in coach) return coach.result;
-  if (coach.practice.status === 'cancelled') return serviceError('conflict', 'Cannot log reps on a cancelled practice.');
-
-  // RLS on practice_reps only checks the practice's team, so check the player's here.
-  const { data: player, error: playerError } = await db.from('players').select('team_id').eq('id', input.playerId).maybeSingle();
-  if (playerError) return failed('logPracticeRep', input.practiceId, actorUserId, playerError);
-  if (!player || player.team_id !== coach.practice.team_id) return serviceError('invalid', 'Player is not on this team.');
-
-  try {
-    await insertPracticeReps(
-      db as never,
-      [
-        {
-          practiceId: input.practiceId,
-          playerId: input.playerId,
-          outcome: input.outcome,
-          outcomeCategory: PRACTICE_REP_OUTCOME_DEFAULT_CATEGORY[input.outcome],
-          coachTag: input.coachTag ?? undefined,
-        },
-      ],
-      actorUserId,
-    );
-  } catch (error) {
-    return failed('logPracticeRep', input.practiceId, actorUserId, error);
-  }
-  return serviceOk({ practiceId: input.practiceId });
 }
 
 /** The practice, when the actor coaches its own team; otherwise the not_found or forbidden result. */

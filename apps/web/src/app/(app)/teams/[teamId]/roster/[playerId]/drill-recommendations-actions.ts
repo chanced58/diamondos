@@ -147,69 +147,14 @@ async function loadPlayerContext(
   teamId: string,
   player: { id: string; first_name: string; last_name: string },
 ): Promise<PlayerContext> {
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
-
-  const [repsResult, drillsResult, seasonResult] = await Promise.all([
-    db
-      .from('practice_reps')
-      .select('drill_id, outcome, outcome_category, coach_tag, recorded_at')
-      .eq('player_id', player.id)
-      .gt('recorded_at', thirtyDaysAgo)
-      .order('recorded_at', { ascending: false })
-      .limit(200),
-    db.from('practice_drills').select('id, name'),
-    db
-      .from('seasons')
-      .select('id')
-      .eq('team_id', teamId)
-      .eq('is_active', true)
-      .maybeSingle(),
-  ]);
-
-  if (repsResult.error) throw new Error(repsResult.error.message);
-  if (drillsResult.error) throw new Error(drillsResult.error.message);
-
-  const drillNameById = new Map<string, string>();
-  for (const d of (drillsResult.data ?? []) as Array<{ id: string; name: string }>) {
-    drillNameById.set(d.id, d.name);
-  }
-
-  const reps = (repsResult.data ?? []) as Array<{
-    drill_id: string | null;
-    outcome: string;
-    outcome_category: 'positive' | 'neutral' | 'negative';
-    coach_tag: 'hot' | 'cold' | 'improved' | 'form_break' | null;
-  }>;
-
-  // Build focus signals from coach tags and outcome distribution.
-  const taggedCounts = new Map<string, number>();
-  let totalReps = 0;
-  let negativeReps = 0;
-  for (const r of reps) {
-    totalReps += 1;
-    if (r.outcome_category === 'negative') negativeReps += 1;
-    if (r.coach_tag) {
-      taggedCounts.set(r.coach_tag, (taggedCounts.get(r.coach_tag) ?? 0) + 1);
-    }
-  }
+  const seasonResult = await db
+    .from('seasons')
+    .select('id')
+    .eq('team_id', teamId)
+    .eq('is_active', true)
+    .maybeSingle();
 
   const focusSignals: PlayerFocusSignal[] = [];
-  for (const [tag, count] of taggedCounts.entries()) {
-    if (tag === 'form_break' || tag === 'cold') {
-      focusSignals.push({
-        source: 'rep_tag',
-        label: tag === 'form_break' ? 'Mechanical form breaks' : 'Cold streak',
-        detail: `${count} flagged reps in the last 30 days`,
-      });
-    }
-  }
-  if (totalReps > 10 && negativeReps / totalReps > 0.5) {
-    focusSignals.push({
-      source: 'stat_gap',
-      label: 'Low rep success rate',
-      detail: `${negativeReps} of ${totalReps} reps in the last 30 days were negative-outcome`,
-    });
-  }
 
   // Season stats for the baseline line.
   let recentBattingLine: string | null = null;

@@ -104,8 +104,8 @@ export function SummarySection({ practiceId, players }: Props): JSX.Element {
       {!loading && !summary && !error && (
         <p className="text-sm text-gray-500">
           No summary yet. Click <strong>Generate summary</strong> to have
-          Claude draft a recap of this practice from the blocks, reps, and
-          notes.
+          Claude draft a recap of this practice from the blocks, attendance
+          and notes.
         </p>
       )}
 

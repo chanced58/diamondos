@@ -5,7 +5,6 @@ import { PATCH as planRoute } from '../[practiceId]/plan/route';
 import { PUT as notesRoute } from '../[practiceId]/notes/route';
 import { PUT as selfNotesRoute } from '../[practiceId]/self-notes/route';
 import { POST as cancelRoute } from '../[practiceId]/cancel/route';
-import { POST as repsRoute } from '../[practiceId]/reps/route';
 import { GET as runReadRoute, POST as runRoute } from '../[practiceId]/run/route';
 
 const mockRequireApiUser = jest.fn();
@@ -17,7 +16,6 @@ const mockServices = {
   savePracticePlan: jest.fn(),
   savePracticeNotes: jest.fn(),
   savePracticeSelfNotes: jest.fn(),
-  logPracticeRep: jest.fn(),
   loadPracticeRun: jest.fn(),
   runPractice: jest.fn(),
 };
@@ -40,7 +38,6 @@ jest.mock('@/lib/services/practices/practice-notes', () => ({
   savePracticePlan: forward('savePracticePlan'),
   savePracticeNotes: forward('savePracticeNotes'),
   savePracticeSelfNotes: forward('savePracticeSelfNotes'),
-  logPracticeRep: forward('logPracticeRep'),
 }));
 jest.mock('@/lib/services/practices/practice-run', () => ({
   loadPracticeRun: forward('loadPracticeRun'),
@@ -74,7 +71,6 @@ describe('practice routes', () => {
       notesRoute(request('PUT', {}), practice),
       selfNotesRoute(request('PUT', {}), practice),
       cancelRoute(request('POST', {}), practice),
-      repsRoute(request('POST', {}), practice),
       runReadRoute(request('GET'), practice),
       runRoute(request('POST', {}), practice),
     ]);

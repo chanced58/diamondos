@@ -1,11 +1,5 @@
-import { logPracticeRep, savePracticeNotes, savePracticePlan, savePracticeSelfNotes } from '../practice-notes';
+import { savePracticeNotes, savePracticePlan, savePracticeSelfNotes } from '../practice-notes';
 import { fakeDb } from '../../__tests__/fake-db';
-
-const mockInsertReps = jest.fn();
-jest.mock('@baseball/database', () => ({
-  ...jest.requireActual('@baseball/database'),
-  insertPracticeReps: (...args: unknown[]) => mockInsertReps(...args),
-}));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const PRACTICE = '22222222-2222-4222-8222-222222222222';
@@ -18,7 +12,6 @@ const practiceRow = (status = 'scheduled') => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockInsertReps.mockResolvedValue(undefined);
 });
 
 describe('savePracticePlan', () => {
@@ -116,26 +109,5 @@ describe('savePracticeSelfNotes', () => {
     expect(await savePracticeSelfNotes(elsewhere.db, 'me', { practiceId: PRACTICE, playerId: PLAYER }))
       .toMatchObject({ ok: false, code: 'not_found' });
     expect(elsewhere.calls.some((c) => c.op === 'upsert')).toBe(false);
-  });
-});
-
-describe('logPracticeRep', () => {
-  it("should log the rep with the outcome's default bucket", async () => {
-    const { db } = fakeDb({ 'practices.select': practiceRow(), 'team_members.select': role('assistant_coach'), 'players.select': { data: { team_id: TEAM } } });
-    expect(await logPracticeRep(db, 'c', { practiceId: PRACTICE, playerId: PLAYER, outcome: 'swing_miss', coachTag: 'cold' })).toMatchObject({ ok: true });
-    expect(mockInsertReps).toHaveBeenCalledWith(
-      db,
-      [{ practiceId: PRACTICE, playerId: PLAYER, outcome: 'swing_miss', outcomeCategory: 'negative', coachTag: 'cold' }],
-      'c',
-    );
-  });
-
-  it("should refuse a cancelled practice and another team's player", async () => {
-    const cancelled = fakeDb({ 'practices.select': practiceRow('cancelled'), 'team_members.select': role('head_coach') });
-    expect(await logPracticeRep(cancelled.db, 'c', { practiceId: PRACTICE, playerId: PLAYER, outcome: 'walk' })).toMatchObject({ ok: false, code: 'conflict' });
-
-    const stranger = fakeDb({ 'practices.select': practiceRow(), 'team_members.select': role('head_coach'), 'players.select': { data: { team_id: 'x' } } });
-    expect(await logPracticeRep(stranger.db, 'c', { practiceId: PRACTICE, playerId: PLAYER, outcome: 'walk' })).toMatchObject({ ok: false, code: 'invalid' });
-    expect(mockInsertReps).not.toHaveBeenCalled();
   });
 });

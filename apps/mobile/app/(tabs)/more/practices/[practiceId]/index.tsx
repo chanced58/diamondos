@@ -14,8 +14,6 @@ import {
   usePractice,
 } from '../../../../../src/features/practices/practices-api';
 import { practiceWhen } from '../../../../../src/features/practices/practice-format';
-import { RepLogger } from '../../../../../src/features/practices/RepLogger';
-import { HittersPanel } from '../../../../../src/features/practices/HittersPanel';
 import { PlayerNotesCard } from '../../../../../src/features/practices/PlayerNotesCard';
 import { SummaryCard } from '../../../../../src/features/practices/SummaryCard';
 import { deviceTimeZone } from '../../../../../src/features/games/game-form-model';
@@ -25,8 +23,7 @@ import { useKeyboardAppearance, useThemeColors } from '../../../../../src/theme/
 
 /**
  * One practice, shown by role as on the web practice page. Coaches run it,
- * take attendance, edit the plan, write notes, log BP reps and see hot/cold
- * hitters, and can cancel it; a player sees their notes and writes their own;
+ * take attendance, edit the plan, write notes and can cancel it; a player sees their notes and writes their own;
  * a parent reads each child's.
  */
 export default function PracticeScreen() {
@@ -103,17 +100,10 @@ export default function PracticeScreen() {
               onPress={() => router.push({ pathname: '/(tabs)/more/practices/[practiceId]/notes', params: { practiceId } })}
             />
           </ListGroup>
-          {!cancelled && (
+          {!cancelled && canUseAiSummary && (
             <>
-              <SectionHeader title="Batting practice" />
-              <RepLogger practiceId={practiceId} players={coach.players} onLogged={refresh} />
-              <HittersPanel hitters={coach.hitters} players={coach.players} />
-              {canUseAiSummary && (
-                <>
-                  <SectionHeader title="Summary" />
-                  <SummaryCard practiceId={practiceId} players={coach.players} />
-                </>
-              )}
+              <SectionHeader title="Summary" />
+              <SummaryCard practiceId={practiceId} players={coach.players} />
             </>
           )}
           {!cancelled && <CancelButton practiceId={practiceId} teamId={practice.teamId} scheduledAt={practice.scheduledAt} />}

@@ -23,16 +23,6 @@ export interface PracticeSummaryBlock {
   notes?: string | null;
 }
 
-export interface PracticeSummaryRep {
-  playerId?: string | null;
-  outcomeCategory: string;
-  outcome: string;
-  coachTag?: string | null;
-  drillName?: string | null;
-  /** ISO timestamp — used to order reps newest-first before summarization. */
-  recordedAt: string;
-}
-
 export interface SummarizePracticeInput {
   scheduledAt: string;
   durationMinutes?: number | null;
@@ -40,7 +30,6 @@ export interface SummarizePracticeInput {
   overallNotes?: string | null;
   coachNotes?: string | null;
   blocks: PracticeSummaryBlock[];
-  reps: PracticeSummaryRep[];
   /** All active team players at the time of the practice. */
   players: PracticeSummaryPlayer[];
   /** Subset of `players` that attended. */
@@ -64,13 +53,13 @@ const SYSTEM_PROMPT = `You are a baseball coaching assistant writing a post-prac
 
 OUTPUT
 - coachRecap: 2–4 short paragraphs (keep under 300 words total). What was covered, how it went, what to carry into the next practice. No filler.
-- standoutPlayers: up to 5 players with a one-sentence reason each, citing a rep outcome, coach tag, or note where possible.
+- standoutPlayers: up to 5 players with a one-sentence reason each, citing a block or note where possible.
 - concerns: up to 5 items. Set playerId when a specific player is involved, null for team-wide concerns.
 - playerSummaries: one short paragraph per attended player, player-facing (no harsh judgment; actionable and specific). Max 3–4 sentences per player.
 
 RULES
 1. Only reference players who appear in the attendedPlayerIds list. Use their exact UUID as the playerSummaries key.
-2. Ground every claim in the provided data — blocks, reps, notes. Do not invent events.
+2. Ground every claim in the provided data — blocks, attendance, notes. Do not invent events.
 3. Player-facing summaries should be encouraging and specific; mention what they did (not assumed internal states).
 4. Be concise. Coaches read fast.`;
 
@@ -110,13 +99,6 @@ export async function summarizePractice(
   };
 }
 
-function repPriority(r: PracticeSummaryRep): number {
-  // Coach tags carry the most signal; negative outcomes next; neutral/positive last.
-  if (r.coachTag) return 3;
-  if (r.outcomeCategory === 'negative') return 2;
-  return 1;
-}
-
 function formatPracticeContext(input: SummarizePracticeInput): string {
   const lines: string[] = [];
   lines.push(
@@ -150,32 +132,6 @@ function formatPracticeContext(input: SummarizePracticeInput): string {
       `- [${b.status}] ${b.title} (${b.blockType}, ${b.plannedDurationMinutes}m planned${actual})${drill}`,
     );
     if (b.notes) lines.push(`  notes: ${b.notes}`);
-  }
-  lines.push('');
-
-  lines.push('REPS (per-player rep outcomes, newest first):');
-  if (input.reps.length === 0) lines.push('(no reps logged)');
-  // Rank reps by (a) priority — coach-tagged or negative outcomes first — then
-  // by recency. The summarizer only sees the top 200 after this sort, so we
-  // surface the most signal-rich reps even if the total is deep.
-  const prioritized = [...input.reps].sort((a, b) => {
-    const priorityA = repPriority(a);
-    const priorityB = repPriority(b);
-    if (priorityA !== priorityB) return priorityB - priorityA;
-    return b.recordedAt.localeCompare(a.recordedAt);
-  });
-  const TOP = 200;
-  for (const r of prioritized.slice(0, TOP)) {
-    const tag = r.coachTag ? ` [${r.coachTag}]` : '';
-    const drill = r.drillName ? ` in ${r.drillName}` : '';
-    lines.push(
-      `- player=${r.playerId ?? 'unknown'} · ${r.outcomeCategory}: ${r.outcome}${tag}${drill}`,
-    );
-  }
-  if (prioritized.length > TOP) {
-    lines.push(
-      `  (${prioritized.length - TOP} lower-signal reps omitted — coach-tagged and negative-outcome reps kept first, then most-recent)`,
-    );
   }
   lines.push('');
 

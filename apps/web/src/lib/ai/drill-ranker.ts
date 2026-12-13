@@ -9,7 +9,7 @@ import { AI_MODELS, getAnthropicClient } from './client';
 import { formatDrillCatalog } from './drill-catalog';
 
 export interface PlayerFocusSignal {
-  source: 'weakness' | 'rep_tag' | 'stat_gap';
+  source: 'weakness' | 'stat_gap';
   label: string;
   detail?: string;
 }
@@ -41,12 +41,12 @@ export interface RankDrillsResult {
   };
 }
 
-const SYSTEM_PROMPT = `You are a baseball player development assistant. Given a specific player's recent signals (coach-flagged weaknesses, practice rep tags, game stats) and the team's drill library, rank up to 10 drills by expected development impact.
+const SYSTEM_PROMPT = `You are a baseball player development assistant. Given a specific player's recent signals (coach-flagged weaknesses, game stats) and the team's drill library, rank up to 10 drills by expected development impact.
 
 RULES
 1. Reference drills only by the exact UUID from the drill catalog.
 2. Rank by development impact for THIS player's focus signals — not generic quality.
-3. Each rationale: 1–2 sentences tying the drill to a specific signal ("addresses the two-strike chase flagged in 2 recent reps").
+3. Each rationale: 1–2 sentences tying the drill to a specific signal ("addresses the 34% strikeout rate this season").
 4. addressesDeficits: short labels pulled from the focus signals, e.g. "two-strike approach", "first-step quickness". Max 3 labels per drill.
 5. expectedImpact: "high" when the drill directly targets the player's top signal, "medium" when it addresses a secondary signal, "low" for supplementary work.
 6. Do NOT include drills whose position / age-level constraints exclude this player.
