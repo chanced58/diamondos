@@ -68,7 +68,8 @@
       ],
       "./plugins/with-watermelondb-android-jsi",
       "@react-native-community/datetimepicker",
-      "expo-web-browser"
+      "expo-web-browser",
+      "./plugins/with-ios-pod-build-fixes"
     ],
     "scheme": "baseballcoaches",
     "experiments": {
