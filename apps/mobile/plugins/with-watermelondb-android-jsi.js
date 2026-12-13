@@ -58,6 +58,10 @@ const PROJECT_BUILD_BLOCK = [
   "    def reactNativeDir = new File(['node', '--print', \"require.resolve('react-native/package.json')\"].execute(null, rootDir).text.trim()).getParentFile()",
   // Quoted so a checkout path with spaces stays one compiler argument.
   '    subproject.android.defaultConfig.externalNativeBuild.cmake.cppFlags "-I\\"${reactNativeDir}/ReactCommon/jsi\\""',
+  // Google Play requires 16 KB page-size support for apps targeting API 35 and
+  // later. React Native's own libraries are built for it, but this is a separate
+  // CMake project, which NDK r27 still links with 4 KB-aligned LOAD segments.
+  '    subproject.android.defaultConfig.externalNativeBuild.cmake.arguments "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"',
   // React Native 0.81 removed JSIModulePackage; WatermelonDB 0.27's own package class
   // implements it and no longer compiles. The app installs JSI through this plugin's
   // module instead, so that one file is left out of the library's Java build.

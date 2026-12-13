@@ -72,6 +72,16 @@ describe('with-watermelondb-android-jsi', () => {
     );
   });
 
+  it('should build the JSI library with 16 KB page alignment, as Google Play requires from API 35', () => {
+    // The library is a separate CMake project, so React Native's own 16 KB
+    // setting doesn't reach it: with NDK r27 its LOAD segments were 4 KB aligned.
+    const result = plugin.addJsiHeadersToProjectBuild('apply plugin: "com.facebook.react.rootproject"\n');
+
+    expect(result).toContain(
+      'subproject.android.defaultConfig.externalNativeBuild.cmake.arguments "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"',
+    );
+  });
+
   it('should add the JSI library as the first app dependency', () => {
     const result = plugin.addJsiDependency(APP_BUILD_GRADLE);
 
