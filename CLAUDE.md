@@ -306,7 +306,7 @@ Web and mobile, from one palette in `packages/shared/src/theme/`. On the web, `<
 - **Only `ThemeProvider` may call `Appearance.setColorScheme`.** It pins the native interface style to the app's choice (keyboards, Alerts, pickers, Switches and scroll indicators follow it) and hands control back to the OS for System. Nothing else may call it, or the pin and the preference drift apart.
 - **The navigator theme comes from `NavigationThemeProvider`** (`src/navigation/`), which gives navigators the `navigationThemeFor` theme (`navigation-theme.ts`) of the nearest `ThemeScope`. Light is React Navigation's `DefaultTheme`, unchanged; Dark and Dugout derive from the semantic tokens. Place it just inside a scope: the root, and inside `(auth)`'s Light scope so its stack stays Light under a Dark root.
 - **`userInterfaceStyle: "automatic"` in `app.json` needs a native rebuild** (a new dev client or EAS build) to take effect; an OTA update or Metro reload won't change it.
-- **Android System mode would need `expo-system-ui`**, deliberately not installed because no Android build ships (`app.json`'s `android` block and the `build:android` script exist, but `eas.json` sets up only iOS). Add it, and rebuild, before shipping Android; until then don't promise System-mode behavior there.
+- **Android System mode uses `expo-system-ui`**, which applies `userInterfaceStyle: "automatic"` on Android so System follows the OS (and `Appearance.setColorScheme` pins Light or Dark). It is a native module: adding or upgrading it needs a native rebuild, not an OTA update or Metro reload.
 - **Light must stay identical** to the app before theming, which forced Light. Every mobile change is scoped to Dark and Dugout.
 
 ---
