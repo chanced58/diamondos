@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import { isValidTimeZone } from '../utils/date';
-import { PRACTICE_REP_OUTCOMES, PracticeRepCoachTag } from '../types/practice-rep';
 
 /**
  * Contracts for the practice-day actions the web does with the service role,
  * shared by the web server actions and the mobile routes
  * (`/api/m/v1/teams/:teamId/practices`, `/api/m/v1/practices/:id[/plan|notes|
- * self-notes|cancel|reps|run]`). Block and station structure editing stays on
+ * self-notes|cancel|run]`). Block and station structure editing stays on
  * the web.
  */
 
@@ -113,14 +112,6 @@ export const savePracticeSelfNotesInputSchema = z.object({
 });
 export type SavePracticeSelfNotesInput = z.input<typeof savePracticeSelfNotesInputSchema>;
 
-export const logPracticeRepInputSchema = z.object({
-  practiceId: uuid('Missing practice.'),
-  playerId: uuid('Pick a hitter.'),
-  outcome: z.enum(PRACTICE_REP_OUTCOMES),
-  coachTag: z.nativeEnum(PracticeRepCoachTag).nullish().transform((value) => value ?? null),
-});
-export type LogPracticeRepInput = z.input<typeof logPracticeRepInputSchema>;
-
 export const runPracticeInputSchema = z.discriminatedUnion('action', [
   z.object({ practiceId: uuid('Missing practice.'), action: z.literal('start') }),
   z.object({ practiceId: uuid('Missing practice.'), action: z.literal('complete') }),
@@ -178,10 +169,10 @@ export const practiceRosterPlayerSchema = z.object({
 });
 export type PracticeRosterPlayer = z.infer<typeof practiceRosterPlayerSchema>;
 
+/** Hot and cold hitters from the removed rep logging; always empty now. */
 const hitterSchema = z.object({
   playerId: z.string(),
   rank: z.number(),
-  /** Hard-hit plus line-drive reps. */
   qualityReps: z.number(),
   totalReps: z.number(),
 });
@@ -212,8 +203,11 @@ export const practiceDetailResponseSchema = z.object({
       coachNotes: nullableText,
       players: z.array(practiceRosterPlayerSchema),
       playerNotes: z.record(z.string(), practicePlayerNotesSchema),
-      /** Hitters ranked on the team's last 3 days of logged reps. */
-      hitters: z.object({ totalReps: z.number(), hot: z.array(hitterSchema), cold: z.array(hitterSchema) }),
+      /**
+       * Always empty since practice rep logging was removed; sent only because
+       * app builds from before then require it. Nothing reads it.
+       */
+      hitters: z.object({ totalReps: z.number(), hot: z.array(hitterSchema), cold: z.array(hitterSchema) }).optional(),
     })
     .nullable(),
   /** The player's own notes, or each linked child's for a parent. */

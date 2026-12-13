@@ -1,21 +1,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  identifyColdHitters,
   practiceIdInputSchema,
-  rankHotHitters,
-  type HotHitter,
   type PracticeDetailResponse,
   type PracticePlayerNotes,
 } from '@baseball/shared';
-import { listTeamPracticeReps } from '@baseball/database';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 import { failed } from './practice-lookup';
 
-/** Hot/cold hitters look at the team's reps from this many days back, as on the web. */
-const HITTER_LOOKBACK_DAYS = 3;
-const HOT_SHOWN = 5;
-const COLD_SHOWN = 3;
+/**
+ * Practice rep logging is gone. App builds from before its removal require
+ * `coach.hitters` in the response, and hide their panel when no reps are
+ * counted, so the response still carries an empty one.
+ */
+const NO_HITTERS = { totalReps: 0, hot: [], cold: [] };
 
 const NOTE_COLUMNS = 'pitching, hitting, fielding_catching, baserunning, athleticism, attitude, player_notes';
 
@@ -33,8 +31,7 @@ type PlayerRow = { id: string; first_name: string; last_name: string; jersey_num
 
 /**
  * A practice as its page shows it to the caller (the web practice page):
- * coaches get their notes, every player's notes, the roster and the hot/cold
- * hitters; a player gets their own notes; a parent each linked child's; any
+ * coaches get their notes, every player's notes and the roster; a player gets their own notes; a parent each linked child's; any
  * other member the overall notes. Team members only.
  */
 export async function loadPractice(
@@ -154,23 +151,14 @@ async function loadOwnPlayers(db: SupabaseClient, actorUserId: string, teamId: s
   });
 }
 
-/** What only coaches see: their notes, the roster, every player's notes and the ranked hitters. */
+/** What only coaches see: their notes, the roster and every player's notes. */
 async function loadCoachView(db: SupabaseClient, teamId: string, practiceId: string, coachNotes: string | null, role: string | null) {
-  const since = new Date(Date.now() - HITTER_LOOKBACK_DAYS * 24 * 3600 * 1000);
-  const [playersResult, notesResult, reps] = await Promise.all([
+  const [playersResult, notesResult] = await Promise.all([
     db.from('players').select('id, first_name, last_name, jersey_number').eq('team_id', teamId).eq('is_active', true).order('last_name'),
     db.from('practice_player_notes').select(`player_id, ${NOTE_COLUMNS}`).eq('practice_id', practiceId),
-    listTeamPracticeReps(db as never, teamId, since),
   ]);
   if (playersResult.error) throw playersResult.error;
   if (notesResult.error) throw notesResult.error;
-
-  const hitter = (h: HotHitter) => ({
-    playerId: h.playerId,
-    rank: h.rank,
-    qualityReps: h.evidence.hitHard + h.evidence.lineDrives,
-    totalReps: h.evidence.totalReps,
-  });
 
   return {
     // The web plan editor's rule for structural changes (assertHeadCoachOrAD).
@@ -183,11 +171,7 @@ async function loadCoachView(db: SupabaseClient, teamId: string, practiceId: str
       jerseyNumber: p.jersey_number ?? null,
     })),
     playerNotes: Object.fromEntries(((notesResult.data ?? []) as NotesRow[]).map((row) => [row.player_id as string, toPlayerNotes(row)])),
-    hitters: {
-      totalReps: reps.length,
-      hot: rankHotHitters(reps, { lookbackDays: HITTER_LOOKBACK_DAYS }).slice(0, HOT_SHOWN).map(hitter),
-      cold: identifyColdHitters(reps, { lookbackDays: HITTER_LOOKBACK_DAYS }).slice(0, COLD_SHOWN).map(hitter),
-    },
+    hitters: NO_HITTERS,
   };
 }
 

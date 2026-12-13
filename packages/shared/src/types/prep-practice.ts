@@ -7,7 +7,6 @@
  */
 
 import type { PracticeBlockType } from './practice-template';
-import type { HotHitter } from './hot-hitters';
 
 export interface SuggestedBlock {
   /** Block order in the generated plan. */
@@ -45,5 +44,3 @@ export interface PrepPracticePersistInput {
   prepFocusSummary: string;
   blocks: SuggestedBlock[];
 }
-
-export type { HotHitter };
