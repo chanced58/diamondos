@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { Button } from '@baseball/ui';
 import type { GameEvent } from '@baseball/shared';
 import {
@@ -56,7 +57,7 @@ export function CorrectionSheet({ target, pending, error, onReplace, onDelete, o
     setRbis(typeof payloadRbis === 'number' ? payloadRbis : 0);
   }, [target]);
 
-  if (!target) return <Modal visible={false} />;
+  if (!target) return <AppModal visible={false} />;
   const { event, label } = target;
   const kind = correctionKind(event);
 
@@ -67,7 +68,7 @@ export function CorrectionSheet({ target, pending, error, onReplace, onDelete, o
     ]);
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <AppModal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View className="flex-1 bg-gray-50">
         <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-200 bg-white">
           <TouchableOpacity accessibilityRole="button" onPress={onClose} hitSlop={8}>
@@ -178,6 +179,6 @@ export function CorrectionSheet({ target, pending, error, onReplace, onDelete, o
           </View>
         </ScrollView>
       </View>
-    </Modal>
+    </AppModal>
   );
 }

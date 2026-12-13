@@ -1,4 +1,5 @@
-import { Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 
 export interface SheetOption {
   key: string;
@@ -18,7 +19,7 @@ export function OptionSheet({
   onClose: () => void;
 }) {
   return (
-    <Modal visible={title !== null} transparent animationType="fade" onRequestClose={onClose}>
+    <AppModal visible={title !== null} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity className="flex-1 justify-end bg-black/50" activeOpacity={1} onPress={onClose}>
         {/* Claims its own touches, so a tap on the title or padding doesn't reach the backdrop and close it. */}
         <View
@@ -41,6 +42,6 @@ export function OptionSheet({
           </ScrollView>
         </View>
       </TouchableOpacity>
-    </Modal>
+    </AppModal>
   );
 }

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes, EventType, requiresThrowStep } from '@baseball/shared';
 import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall } from '@baseball/shared';
 import { DefensiveDiamond } from './DefensiveDiamond';
@@ -961,7 +962,7 @@ export function PitchInput({
       </ActionSheet>
 
       {/* Dropped third strike outcome modal */}
-      <Modal
+      <AppModal
         visible={showD3KModal}
         transparent
         animationType="slide"
@@ -1051,10 +1052,10 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Double-play runner picker: which runner was also retired? */}
-      <Modal
+      <AppModal
         visible={showDPModal}
         transparent
         animationType="slide"
@@ -1084,10 +1085,10 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Error fielder picker: OBR 9.12 — error must be charged to a position */}
-      <Modal
+      <AppModal
         visible={showErrorModal}
         transparent
         animationType="slide"
@@ -1119,10 +1120,10 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Substitution / pitching change / defensive sub / position change */}
-      <Modal
+      <AppModal
         visible={subModal !== null}
         transparent
         animationType="slide"
@@ -1292,14 +1293,14 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Out picker — two-step:
        *   Step 1: trajectory of the batted-ball out
        *   Step 2: was it a sacrifice (fly / bunt) or a regular out?
        *  Step 2 lets the scorer upgrade the play after seeing how it unfolded
        *  (e.g. tapped Flyout, then realized the runner from 3rd scored). */}
-      <Modal
+      <AppModal
         visible={showOutModal}
         transparent
         animationType="slide"
@@ -1399,10 +1400,10 @@ export function PitchInput({
             })()}
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Fielder's choice: scorer picks which runner was forced out */}
-      <Modal
+      <AppModal
         visible={showFCModal}
         transparent
         animationType="slide"
@@ -1439,12 +1440,12 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Runner thrown out advancing — records BASERUNNER_OUT for the
        *  picked runner. Use after a play (hit, sac, wild pitch, etc.)
        *  when a runner was thrown out trying to take an extra base. */}
-      <Modal
+      <AppModal
         visible={showRunnerOutModal}
         transparent
         animationType="slide"
@@ -1481,13 +1482,13 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Per-runner outcomes prompt for a single, double or triple with runners on base.
        *  Records the HIT plus any linked BASERUNNER_OUT / BASERUNNER_ADVANCE
        *  events (via relatedEventId) so the platform shows e.g.
        *  "Double (Runner from 2nd held at 3B)" in the play feed. */}
-      <Modal
+      <AppModal
         visible={pendingHitWithRunners !== null}
         transparent
         animationType="slide"
@@ -1598,7 +1599,7 @@ export function PitchInput({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       <FieldLocationModal
         visible={fieldRequest !== null}
@@ -1714,7 +1715,7 @@ function ActionSheet({
   children: ReactNode;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 justify-end bg-black/50">
         <View className="bg-white rounded-t-2xl" style={{ maxHeight: '85%' }}>
           <View className="px-5 pt-5 pb-3">
@@ -1736,7 +1737,7 @@ function ActionSheet({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

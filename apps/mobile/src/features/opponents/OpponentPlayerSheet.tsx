@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { Button, FormField } from '@baseball/ui';
 import { BATS, LINEUP_POSITIONS, POSITION_TO_DB, THROWS, type OpponentRosterPlayer } from '@baseball/shared';
 import type { OpponentPlayerFields } from './opponent-lineup-api';
@@ -69,7 +70,7 @@ export function OpponentPlayerSheet({ visible, player, saving, error, withHanded
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <AppModal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView className="flex-1 bg-gray-50" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-200 bg-white">
           <TouchableOpacity accessibilityRole="button" onPress={onClose} hitSlop={8}>
@@ -166,7 +167,7 @@ export function OpponentPlayerSheet({ visible, player, saving, error, withHanded
           <Button label={player ? 'Save player' : 'Add player'} size="lg" loading={saving} onPress={submit} />
         </ScrollView>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 

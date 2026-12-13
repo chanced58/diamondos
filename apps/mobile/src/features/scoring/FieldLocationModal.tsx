@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import { nearestFielder, type BattedBall } from '@baseball/shared';
 import { FieldDiagram } from './FieldDiagram';
 
@@ -48,7 +49,7 @@ export function FieldLocationModal({
   }
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       transparent
       animationType="fade"
@@ -89,6 +90,6 @@ export function FieldLocationModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }

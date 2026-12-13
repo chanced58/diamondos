@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { AppModal } from '../../../../../src/navigation/AppModal';
 import { useLocalSearchParams, Stack } from 'expo-router';
 import { Q } from '@nozbe/watermelondb';
 import {
@@ -469,7 +470,7 @@ export default function LineupScreen() {
       )}
 
       {/* Slot / position picker */}
-      <Modal
+      <AppModal
         visible={picker !== null}
         transparent
         animationType="fade"
@@ -541,7 +542,7 @@ export default function LineupScreen() {
             </ScrollView>
           </View>
         </TouchableOpacity>
-      </Modal>
+      </AppModal>
 
       {teamId && (
         <GuestPlayerModal

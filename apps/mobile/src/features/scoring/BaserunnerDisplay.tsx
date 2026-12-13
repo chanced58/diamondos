@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { AppModal } from '../../navigation/AppModal';
 import Svg, { Circle, Polygon, Rect } from 'react-native-svg';
 import { AdvanceReason } from '@baseball/shared';
 import type { LiveGameState } from '@baseball/shared';
@@ -218,7 +219,7 @@ export function BaserunnerDisplay({
         label={first ? runnerShortLabel?.(first) : undefined}
       />
 
-      <Modal
+      <AppModal
         visible={!!selected}
         transparent
         animationType="slide"
@@ -299,10 +300,10 @@ export function BaserunnerDisplay({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Pinch runner: pick incoming player from roster */}
-      <Modal
+      <AppModal
         visible={!!pinchRunnerPicker}
         transparent
         animationType="slide"
@@ -341,7 +342,7 @@ export function BaserunnerDisplay({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }

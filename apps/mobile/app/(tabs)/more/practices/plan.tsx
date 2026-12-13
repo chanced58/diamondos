@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AppModal } from '../../../../src/navigation/AppModal';
 import { Stack, router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, FormField } from '@baseball/ui';
@@ -157,7 +158,7 @@ export default function PlanPracticeScreen() {
         <Button label="Create practice" size="lg" loading={create.isPending} onPress={submit} />
       </ScrollView>
 
-      <Modal visible={picking} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setPicking(false)}>
+      <AppModal visible={picking} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setPicking(false)}>
         <View className="flex-1 bg-gray-50">
           <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-200 bg-white">
             <Text className="text-lg font-semibold text-gray-900">
@@ -169,7 +170,7 @@ export default function PlanPracticeScreen() {
           </View>
           <DrillBrowser drills={drills.data.drills} pickedIds={drillIds} onPressDrill={(drill) => setDrillIds((ids) => toggled(ids, drill.id))} />
         </View>
-      </Modal>
+      </AppModal>
     </KeyboardAvoidingView>
   );
 }

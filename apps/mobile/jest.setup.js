@@ -29,3 +29,7 @@ jest.mock('expo-font', () => ({
   ...jest.requireActual('expo-font'),
   isLoaded: () => true,
 }));
+
+// react-native-keyboard-controller has no native module under jest; use the
+// mock it ships (AppModal and AndroidKeyboardResize import it).
+jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
