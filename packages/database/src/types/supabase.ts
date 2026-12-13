@@ -5508,6 +5508,86 @@ export type Database = {
           },
         ]
       }
+      practice_reps: {
+        Row: {
+          block_id: string | null
+          coach_tag:
+            | Database["public"]["Enums"]["practice_rep_coach_tag"]
+            | null
+          drill_id: string | null
+          id: string
+          metrics: Json
+          outcome: string
+          outcome_category: Database["public"]["Enums"]["practice_rep_outcome_category"]
+          player_id: string | null
+          practice_id: string
+          recorded_at: string
+          recorded_by: string | null
+          rep_number: number | null
+        }
+        Insert: {
+          block_id?: string | null
+          coach_tag?:
+            | Database["public"]["Enums"]["practice_rep_coach_tag"]
+            | null
+          drill_id?: string | null
+          id?: string
+          metrics?: Json
+          outcome: string
+          outcome_category: Database["public"]["Enums"]["practice_rep_outcome_category"]
+          player_id?: string | null
+          practice_id: string
+          recorded_at?: string
+          recorded_by?: string | null
+          rep_number?: number | null
+        }
+        Update: {
+          block_id?: string | null
+          coach_tag?:
+            | Database["public"]["Enums"]["practice_rep_coach_tag"]
+            | null
+          drill_id?: string | null
+          id?: string
+          metrics?: Json
+          outcome?: string
+          outcome_category?: Database["public"]["Enums"]["practice_rep_outcome_category"]
+          player_id?: string | null
+          practice_id?: string
+          recorded_at?: string
+          recorded_by?: string | null
+          rep_number?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "practice_reps_block_in_practice_fkey"
+            columns: ["block_id", "practice_id"]
+            isOneToOne: false
+            referencedRelation: "practice_blocks"
+            referencedColumns: ["id", "practice_id"]
+          },
+          {
+            foreignKeyName: "practice_reps_drill_id_fkey"
+            columns: ["drill_id"]
+            isOneToOne: false
+            referencedRelation: "practice_drills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_reps_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_reps_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       practice_station_assignments: {
         Row: {
           block_id: string
@@ -8080,6 +8160,8 @@ export type Database = {
         | "classroom"
         | "open_space"
       practice_notification_kind: "pre_practice"
+      practice_rep_coach_tag: "hot" | "cold" | "improved" | "form_break"
+      practice_rep_outcome_category: "positive" | "neutral" | "negative"
       practice_run_status: "not_started" | "running" | "completed"
       practice_season_phase:
         | "preseason"
@@ -8376,6 +8458,8 @@ export const Constants = {
         "open_space",
       ],
       practice_notification_kind: ["pre_practice"],
+      practice_rep_coach_tag: ["hot", "cold", "improved", "form_break"],
+      practice_rep_outcome_category: ["positive", "neutral", "negative"],
       practice_run_status: ["not_started", "running", "completed"],
       practice_season_phase: [
         "preseason",
