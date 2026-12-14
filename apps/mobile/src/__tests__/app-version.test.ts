@@ -1,3 +1,5 @@
+export {};
+
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const appConfig = require('../../app.json');
 
