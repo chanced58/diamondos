@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { EmptyState, ErrorState, SegmentedControl } from '@baseball/ui';
 import type { DashboardView } from '@baseball/shared';
 import { useSyncContext } from '../../../src/providers/SyncProvider';
@@ -23,6 +23,8 @@ import {
 } from '../../../src/features/home/DashboardSections';
 import { describeApiError } from '../../../src/lib/api-client';
 import { channelScreen, useOpenInTab } from '../../../src/navigation/open-in-tab';
+import { brandHeaderTintColor } from '../../../src/navigation/stack-options';
+import { useScopeTheme } from '../../../src/theme/ThemeScope';
 
 /**
  * Home (the web dashboard): live games, the next game, the recent record and
@@ -41,6 +43,7 @@ export default function HomeScreen() {
   if (!activeTeam) {
     return (
       <View className="flex-1 bg-gray-50">
+        <SyncStatusHeader isSyncing={isSyncing} />
         {roleLoading ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator />
@@ -60,6 +63,7 @@ export default function HomeScreen() {
 
   return (
     <View className="flex-1 bg-gray-50">
+      <SyncStatusHeader isSyncing={isSyncing} />
       <ScrollView
         className="flex-1 bg-gray-50"
         contentContainerStyle={{ paddingBottom: 32 }}
@@ -159,28 +163,31 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
-      {isSyncing && <SyncingPill />}
     </View>
   );
 }
 
 /**
- * "Syncing…" floats over the top of the screen instead of taking a place in
- * the page, so the dashboard never moves when a sync starts or ends. It
- * doesn't take touches, so nothing under it is blocked.
+ * "Syncing…" sits at the right of the tab's header, which is always there at a
+ * fixed height, so a sync starting or ending never moves the dashboard or
+ * covers any of it. Drawn in the header's own tint color.
  */
-function SyncingPill() {
+function SyncStatusHeader({ isSyncing }: { isSyncing: boolean }) {
+  const tint = brandHeaderTintColor(useScopeTheme());
   return (
-    <View
-      testID="home-syncing"
-      pointerEvents="none"
-      accessibilityLiveRegion="polite"
-      style={{ position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' }}
-    >
-      <View className="flex-row items-center gap-2 bg-blue-50 border border-blue-200 rounded-full px-3 py-1 shadow-sm">
-        <ActivityIndicator size="small" />
-        <Text className="text-blue-700 text-xs font-semibold">Syncing…</Text>
-      </View>
-    </View>
+    <Stack.Screen
+      options={{
+        headerRight: isSyncing
+          ? () => (
+              <View testID="home-syncing" accessibilityLiveRegion="polite" className="flex-row items-center gap-1.5 px-1">
+                <ActivityIndicator size="small" color={tint} />
+                <Text style={{ color: tint }} className="text-xs font-semibold">
+                  Syncing…
+                </Text>
+              </View>
+            )
+          : undefined,
+      }}
+    />
   );
 }

@@ -8,7 +8,11 @@ const mockNavigate = jest.fn();
 jest.mock('expo-router', () => {
   const tabs = { getState: () => ({ type: 'tab' }), getParent: () => undefined, navigate: (...args: unknown[]) => mockNavigate(...args) };
   const homeStack = { getState: () => ({ type: 'stack' }), getParent: () => tabs };
-  return { __esModule: true, router: { push: (...args: unknown[]) => mockPush(...args) }, useNavigation: () => homeStack };
+  // The header's right side, as the screen sets it, rendered so tests can read it.
+  const Stack = {
+    Screen: ({ options }: { options?: { headerRight?: () => unknown } }) => (options?.headerRight ? options.headerRight() : null),
+  };
+  return { __esModule: true, Stack, router: { push: (...args: unknown[]) => mockPush(...args) }, useNavigation: () => homeStack };
 });
 const inTab = (tab: string, screenName: string, params: Record<string, string>) => [tab, { screen: screenName, params, initial: false }];
 const mockRole = jest.fn();
@@ -110,15 +114,16 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Try again')).toBeTruthy();
   });
 
-  it('should float the syncing notice over the screen rather than in the page', () => {
+  it('should show the syncing notice in the header, not in the page', () => {
     mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: false, role: 'parent', logoUrl: null }, loading: false });
     mockUseDashboard.mockReturnValue({ data: dashboard({ announcementChannelId: null }) });
+    renderWithQuery(<HomeScreen />);
+    expect(screen.queryByText('Syncing…')).toBeNull();
+
     mockSync.isSyncing = true;
     try {
       renderWithQuery(<HomeScreen />);
-      const pill = screen.getByTestId('home-syncing');
-      expect(pill.props.style).toMatchObject({ position: 'absolute' });
-      expect(pill.props.pointerEvents).toBe('none');
+      expect(screen.getByTestId('home-syncing')).toBeTruthy();
       expect(screen.getByText('Syncing…')).toBeTruthy();
     } finally {
       mockSync.isSyncing = false;

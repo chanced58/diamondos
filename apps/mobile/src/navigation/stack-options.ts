@@ -32,3 +32,8 @@ function themedOptions(theme: Exclude<ResolvedTheme, 'light'>) {
 export function brandStackOptions(theme: ResolvedTheme): StackScreenOptions {
   return theme === 'light' ? LIGHT_BRAND_STACK_OPTIONS : THEMED_BRAND_STACK_OPTIONS[theme];
 }
+
+/** The header's text and icon color in a theme, for things drawn into a header (`headerRight`). */
+export function brandHeaderTintColor(theme: ResolvedTheme): string {
+  return theme === 'light' ? LIGHT_BRAND_STACK_OPTIONS.headerTintColor : THEMED_BRAND_STACK_OPTIONS[theme].headerTintColor;
+}
