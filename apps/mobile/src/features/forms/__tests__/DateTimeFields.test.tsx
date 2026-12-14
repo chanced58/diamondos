@@ -1,6 +1,6 @@
 import { act, render } from '@testing-library/react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Platform, TouchableOpacity } from 'react-native';
 import { LoadingSpinner } from '@baseball/ui';
 import { ThemeScope } from '../../../theme/ThemeScope';
 import { DateTimeFields } from '../DateTimeFields';
@@ -50,6 +50,38 @@ describe('DateTimeFields picking', () => {
     });
 
     expect(onChange).toHaveBeenCalledWith({ date: '2026-05-01', time: '19:45' });
+  });
+});
+
+describe('DateTimeFields on Android', () => {
+  const originalOS = Platform.OS;
+  beforeEach(() => {
+    Platform.OS = 'android';
+  });
+  afterEach(() => {
+    Platform.OS = originalOS;
+  });
+
+  it('should close the picker on dismiss without calling onChange', () => {
+    const onChange = jest.fn();
+    const { UNSAFE_getAllByType, UNSAFE_queryAllByType } = render(
+      <DateTimeFields date="2026-05-01" time="18:30" onChange={onChange} />,
+    );
+    expect(UNSAFE_queryAllByType(DateTimePicker)).toHaveLength(0);
+
+    act(() => {
+      UNSAFE_getAllByType(TouchableOpacity)[1].props.onPress();
+    });
+    const pickers = UNSAFE_getAllByType(DateTimePicker);
+    expect(pickers).toHaveLength(1);
+    expect(pickers[0].props.mode).toBe('time');
+
+    act(() => {
+      pickers[0].props.onDismiss();
+    });
+
+    expect(UNSAFE_queryAllByType(DateTimePicker)).toHaveLength(0);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
