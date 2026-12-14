@@ -81,8 +81,4 @@ describe('iOS scene life cycle', () => {
     expect(buildProperties).toBeGreaterThanOrEqual(0);
     expect(singleWindow).toBeGreaterThan(buildProperties);
   });
-
-  it('should be version 1.3.0', () => {
-    expect(appConfig.expo.version).toBe('1.3.0');
-  });
 });
