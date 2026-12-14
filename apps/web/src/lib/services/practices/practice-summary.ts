@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   practiceIdInputSchema,
   type PracticeAttendance,
-  type PracticeRepOutcomeCategory,
   type PracticeSummaryResponse,
 } from '@baseball/shared';
 import { getPracticeSummary, listPracticeAttendance, upsertPracticeSummary } from '@baseball/database';
@@ -10,7 +9,6 @@ import {
   summarizePractice,
   type PracticeSummaryBlock,
   type PracticeSummaryPlayer,
-  type PracticeSummaryRep,
 } from '@/lib/ai/practice-summary';
 import { logAiGeneration } from '@/lib/ai/log-generation';
 import { AI_MODELS } from '@/lib/ai/client';
@@ -20,7 +18,7 @@ import { failed, requireAiPractice } from './practice-lookup';
 
 /**
  * The AI post-practice summary (the web practice page's Summary section),
- * shared with the mobile routes: Claude's recap of the blocks, reps,
+ * shared with the mobile routes: Claude's recap of the blocks,
  * attendance and notes, with standouts, concerns and a line per player.
  * Coaches only — it speaks about every player, and the web only shows it to
  * coaches.
@@ -79,7 +77,6 @@ export async function generatePracticeSummary(
       overallNotes: ctx.overallNotes,
       coachNotes: ctx.coachNotes,
       blocks: ctx.blocks,
-      reps: ctx.reps,
       players: ctx.players,
       attendedPlayerIds: ctx.attendedPlayerIds,
       playerNotes: ctx.playerNotes,
@@ -153,7 +150,6 @@ async function authorizeCoach(
 
 interface SummaryContext {
   blocks: PracticeSummaryBlock[];
-  reps: PracticeSummaryRep[];
   players: PracticeSummaryPlayer[];
   attendedPlayerIds: string[];
   overallNotes: string | null;
@@ -163,14 +159,13 @@ interface SummaryContext {
 
 /** Everything the summarizer reads about the practice. */
 async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId: string): Promise<SummaryContext> {
-  const [blocksResult, drillsResult, repsResult, attendanceList, playersResult, notesResult, playerNotesResult] = await Promise.all([
+  const [blocksResult, drillsResult, attendanceList, playersResult, notesResult, playerNotesResult] = await Promise.all([
     db
       .from('practice_blocks')
       .select('title, block_type, planned_duration_minutes, actual_duration_minutes, drill_id, status, notes, position')
       .eq('practice_id', practiceId)
       .order('position'),
     db.from('practice_drills').select('id, name').or(`team_id.is.null,team_id.eq.${teamId}`),
-    db.from('practice_reps').select('*').eq('practice_id', practiceId).order('recorded_at'),
     listPracticeAttendance(db as never, practiceId),
     db.from('players').select('id, first_name, last_name, jersey_number').eq('team_id', teamId).eq('is_active', true),
     db.from('practice_notes').select('overall_notes, coach_notes').eq('practice_id', practiceId).maybeSingle(),
@@ -181,7 +176,6 @@ async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId
   ]);
   if (blocksResult.error) throw new Error(blocksResult.error.message);
   if (drillsResult.error) throw new Error(drillsResult.error.message);
-  if (repsResult.error) throw new Error(repsResult.error.message);
   if (playersResult.error) throw new Error(playersResult.error.message);
   if (notesResult.error) throw new Error(notesResult.error.message);
   if (playerNotesResult.error) throw new Error(playerNotesResult.error.message);
@@ -207,24 +201,6 @@ async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId
     drillName: b.drill_id ? drillNameById.get(b.drill_id) ?? null : null,
     status: b.status,
     notes: b.notes,
-  }));
-
-  const reps: PracticeSummaryRep[] = (
-    (repsResult.data ?? []) as Array<{
-      player_id: string | null;
-      outcome_category: string;
-      outcome: string;
-      coach_tag: string | null;
-      drill_id: string | null;
-      recorded_at: string;
-    }>
-  ).map((r) => ({
-    playerId: r.player_id,
-    outcomeCategory: r.outcome_category as PracticeRepOutcomeCategory,
-    outcome: r.outcome,
-    coachTag: r.coach_tag,
-    drillName: r.drill_id ? drillNameById.get(r.drill_id) ?? null : null,
-    recordedAt: r.recorded_at,
   }));
 
   const players: PracticeSummaryPlayer[] = (
@@ -262,8 +238,6 @@ async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId
   const notes = notesResult.data ?? null;
   return {
     blocks,
-    // The summarizer prioritizes and caps reps itself.
-    reps,
     players,
     attendedPlayerIds: attended.length > 0 ? attended : players.map((p) => p.id),
     overallNotes: (notes?.overall_notes as string | null) ?? null,

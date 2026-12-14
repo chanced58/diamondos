@@ -26,7 +26,6 @@ const AI_PLAN = [Feature.PRACTICE_PLANNING, Feature.AI_PRACTICE];
 const mockUsePractice = jest.fn();
 const mockCancel = jest.fn();
 const mockSavePlan = jest.fn();
-const mockLogRep = jest.fn();
 const mockSaveSelf = jest.fn();
 jest.mock('../../../../../../src/features/practices/practices-api', () => ({
   practiceQueryKey: (id: string) => ['practices', id],
@@ -34,7 +33,6 @@ jest.mock('../../../../../../src/features/practices/practices-api', () => ({
   usePractice: (id: string) => mockUsePractice(id),
   cancelPractice: (...args: unknown[]) => mockCancel(...args),
   savePracticePlan: (...args: unknown[]) => mockSavePlan(...args),
-  logPracticeRep: (...args: unknown[]) => mockLogRep(...args),
   savePracticeSelfNotes: (...args: unknown[]) => mockSaveSelf(...args),
 }));
 
@@ -62,7 +60,6 @@ const coachView = base({
     coachNotes: null,
     players: [{ id: 'sam', firstName: 'Sam', lastName: 'Lee', jerseyNumber: 7 }],
     playerNotes: {},
-    hitters: { totalReps: 6, hot: [{ playerId: 'sam', rank: 1, qualityReps: 5, totalReps: 6 }], cold: [] },
   },
 });
 
@@ -72,9 +69,8 @@ beforeEach(() => {
 });
 
 describe('PracticeScreen', () => {
-  it('should give a coach the runner, attendance, notes, rep logging and hot hitters', async () => {
+  it('should give a coach the runner, attendance and notes', () => {
     mockUsePractice.mockReturnValue(coachView);
-    mockLogRep.mockResolvedValue({ practiceId: 'p1' });
     renderWithQuery(<PracticeScreen />);
 
     fireEvent.press(screen.getByText('Run practice'));
@@ -84,14 +80,9 @@ describe('PracticeScreen', () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/more/practices/[practiceId]/template', params: { practiceId: 'p1' } });
     fireEvent.press(screen.getByText('Practice notes'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/more/practices/[practiceId]/notes', params: { practiceId: 'p1' } });
-    expect(screen.getByText(/Lee, Sam #7/)).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText('Log Line drive'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(mockLogRep).toHaveBeenCalledWith('p1', { playerId: 'sam', outcome: 'line_drive', coachTag: null });
-    await waitFor(() => expect(screen.getByText('Logged: Line drive for Sam Lee')).toBeTruthy());
+    // Practice rep logging was removed.
+    expect(screen.queryByText('Log a rep')).toBeNull();
+    expect(screen.queryByText('Batting practice')).toBeNull();
   });
 
   it('should show coaches the AI summary only when the practice team plan has practice planning and AI practice tools', () => {

@@ -5,8 +5,8 @@ import { PATCH as planRoute } from '../[practiceId]/plan/route';
 import { PUT as notesRoute } from '../[practiceId]/notes/route';
 import { PUT as selfNotesRoute } from '../[practiceId]/self-notes/route';
 import { POST as cancelRoute } from '../[practiceId]/cancel/route';
-import { POST as repsRoute } from '../[practiceId]/reps/route';
 import { GET as runReadRoute, POST as runRoute } from '../[practiceId]/run/route';
+import { POST as repsRoute } from '../[practiceId]/reps/route';
 
 const mockRequireApiUser = jest.fn();
 const mockServices = {
@@ -17,7 +17,6 @@ const mockServices = {
   savePracticePlan: jest.fn(),
   savePracticeNotes: jest.fn(),
   savePracticeSelfNotes: jest.fn(),
-  logPracticeRep: jest.fn(),
   loadPracticeRun: jest.fn(),
   runPractice: jest.fn(),
 };
@@ -40,7 +39,6 @@ jest.mock('@/lib/services/practices/practice-notes', () => ({
   savePracticePlan: forward('savePracticePlan'),
   savePracticeNotes: forward('savePracticeNotes'),
   savePracticeSelfNotes: forward('savePracticeSelfNotes'),
-  logPracticeRep: forward('logPracticeRep'),
 }));
 jest.mock('@/lib/services/practices/practice-run', () => ({
   loadPracticeRun: forward('loadPracticeRun'),
@@ -74,7 +72,7 @@ describe('practice routes', () => {
       notesRoute(request('PUT', {}), practice),
       selfNotesRoute(request('PUT', {}), practice),
       cancelRoute(request('POST', {}), practice),
-      repsRoute(request('POST', {}), practice),
+      repsRoute(request('POST', {})),
       runReadRoute(request('GET'), practice),
       runRoute(request('POST', {}), practice),
     ]);
@@ -101,5 +99,12 @@ describe('practice routes', () => {
     mockServices.cancelPractice.mockResolvedValue({ ok: false, code: 'forbidden', error: 'Only coaches can cancel practices.' });
     expect((await detailRoute(request('GET'), practice)).status).toBe(404);
     expect((await cancelRoute(request('POST', {}), practice)).status).toBe(403);
+  });
+
+  it('should answer older app builds that still log reps with a JSON 404 they show', async () => {
+    const response = await repsRoute(request('POST', { playerId: 'sam', outcome: 'line_drive' }));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: expect.stringMatching(/^Logging reps is no longer available/), code: 'not_found' });
+    for (const service of Object.values(mockServices)) expect(service).not.toHaveBeenCalled();
   });
 });

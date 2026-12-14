@@ -1,12 +1,6 @@
-import { practiceDetailResponseSchema, type PracticeRep } from '@baseball/shared';
+import { practiceDetailResponseSchema } from '@baseball/shared';
 import { loadPractice } from '../load-practice';
 import { fakeDb } from '../../__tests__/fake-db';
-
-const mockListReps = jest.fn();
-jest.mock('@baseball/database', () => ({
-  ...jest.requireActual('@baseball/database'),
-  listTeamPracticeReps: (...args: unknown[]) => mockListReps(...args),
-}));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const PRACTICE = '22222222-2222-4222-8222-222222222222';
@@ -23,19 +17,13 @@ const notesRow = (playerId: string, extra: Record<string, string | null> = {}) =
   player_id: playerId, pitching: null, hitting: null, fielding_catching: null, baserunning: null, athleticism: null, attitude: null,
   player_notes: null, ...extra,
 });
-const rep = (playerId: string, outcome: string, category: string): PracticeRep => ({
-  id: `${playerId}-${outcome}-${Math.random()}`, practiceId: PRACTICE, playerId, outcome, outcomeCategory: category as PracticeRep['outcomeCategory'],
-  metrics: {}, recordedAt: new Date().toISOString(),
-});
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockListReps.mockResolvedValue([]);
 });
 
 describe('loadPractice', () => {
-  it('should give a coach the notes, roster, every player’s notes and ranked hitters', async () => {
-    mockListReps.mockResolvedValue(Array.from({ length: 6 }, () => rep(PLAYER, 'hit_hard', 'positive')));
+  it('should give a coach the notes, roster and every player’s notes, with the empty hitters older apps require', async () => {
     const { db } = fakeDb({
       'practices.select': practiceRow,
       'team_members.select': { data: { role: 'head_coach' } },
@@ -56,7 +44,7 @@ describe('loadPractice', () => {
       coachNotes: 'Watch Sam',
       players: [{ id: PLAYER, jerseyNumber: 7 }],
       playerNotes: { [PLAYER]: { hitting: 'Stay back' } },
-      hitters: { totalReps: 6, hot: [{ playerId: PLAYER, rank: 1, qualityReps: 6, totalReps: 6 }] },
+      hitters: { totalReps: 0, hot: [], cold: [] },
     });
   });
 
@@ -79,7 +67,6 @@ describe('loadPractice', () => {
       expect.objectContaining({ playerId: PLAYER, name: 'Sam Lee', canEditSelfNotes: true, notes: expect.objectContaining({ playerNotes: 'Felt good' }) }),
     ]);
     expect(calls.find((c) => c.table === 'practice_player_notes')?.filters).toMatchObject({ player_id: [PLAYER] });
-    expect(mockListReps).not.toHaveBeenCalled();
   });
 
   it("should give a parent each linked child on the team, read-only, and skip other teams' children", async () => {

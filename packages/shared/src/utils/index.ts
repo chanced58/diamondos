@@ -25,8 +25,6 @@ export * from './next-game';
 export * from './game-weakness-detector';
 export * from './opponent-scouting-derive';
 export * from './pitcher-availability';
-export * from './practice-hot-hitters';
-export * from './lineup-adjustment';
 export * from './prep-practice-generator';
 export * from './league-settings';
 export * from './season-order';

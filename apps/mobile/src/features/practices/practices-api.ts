@@ -6,7 +6,6 @@ import {
   practicesListResponseSchema,
   type CancelPracticeInput,
   type CreatePracticeInput,
-  type LogPracticeRepInput,
   type PracticeDetailResponse,
   type PracticeRunResponse,
   type PracticesListResponse,
@@ -16,7 +15,7 @@ import {
 import { apiClient, type ApiClient } from '../../lib/api-client';
 
 /**
- * The practice day: list, create, detail, notes, reps and the runner. All
+ * The practice day: list, create, detail, notes and the runner. All
  * through `/api/m/v1` (the web does these with the service role), online-only.
  */
 
@@ -71,11 +70,6 @@ export function savePracticeNotes(practiceId: string, fields: WithoutPractice<Sa
 /** Saves a player's own reflection on the practice. */
 export function savePracticeSelfNotes(practiceId: string, playerId: string, playerNotes: string, client: ApiClient = apiClient) {
   return client.put(`${practicePath(practiceId)}/self-notes`, { playerId, playerNotes }, practiceIdResult);
-}
-
-/** Logs one BP rep for a hitter. */
-export function logPracticeRep(practiceId: string, fields: WithoutPractice<LogPracticeRepInput>, client: ApiClient = apiClient) {
-  return client.post(`${practicePath(practiceId)}/reps`, fields, practiceIdResult);
 }
 
 /** One runner action; answers the runner as it now stands. */
