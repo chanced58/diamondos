@@ -7,6 +7,7 @@ import {
   type PlayerDocumentsResponse,
 } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
+import { formFilePart } from '../../lib/form-file-part';
 import type { PickedFile } from './document-file';
 
 /**
@@ -49,8 +50,7 @@ export function uploadPlayerDocument(
   if (document.signedOn) form.append('signedOn', document.signedOn);
   if (document.expiresOn) form.append('expiresOn', document.expiresOn);
   if (document.notes) form.append('notes', document.notes);
-  // React Native's FormData reads a file part from its uri.
-  form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+  form.append('file', formFilePart({ uri: file.uri, name: file.name, type: file.mimeType }));
   return client.postForm(documentsPath(teamId, playerId), form, playerDocumentWriteResponseSchema, UPLOAD_TIMEOUT_MS);
 }
 

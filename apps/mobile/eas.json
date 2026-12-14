@@ -10,7 +10,7 @@
       "pnpm": "9.0.0",
       "android": {
         "buildType": "apk",
-        "image": "ubuntu-24.04-jdk-17-ndk-r27b"
+        "image": "ubuntu-26.04-jdk-17-ndk-r27b-sdk-57"
       }
     },
     "production": {
@@ -18,11 +18,11 @@
       "autoIncrement": true,
       "pnpm": "9.0.0",
       "ios": {
-        "image": "macos-tahoe-26.5-xcode-26.6"
+        "image": "macos-tahoe-26.6-xcode-27.2"
       },
       "android": {
         "buildType": "app-bundle",
-        "image": "ubuntu-24.04-jdk-17-ndk-r27b"
+        "image": "ubuntu-26.04-jdk-17-ndk-r27b-sdk-57"
       }
     }
   },

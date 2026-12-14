@@ -1,5 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import { File } from 'expo-file-system';
 import {
   PLAYER_DOCUMENT_CONTENT_TYPES,
   PLAYER_DOCUMENT_MAX_BYTES,
@@ -50,11 +51,27 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * The picked file's size on disk. Some Android document providers report no
+ * size even though the picker copied the file to the cache, and the upload
+ * (`formFilePart`) reads the whole file into memory, so the 20 MB limit must
+ * hold before that. Null when the file can't be read.
+ */
+function cachedFileSize(uri: string): number | null {
+  try {
+    return new File(uri).size ?? null;
+  } catch (error) {
+    console.warn('[documents] could not read the picked file size', uri, error);
+    return null;
+  }
+}
+
 /** Refuses what the server would: anything but a PDF or an accepted image type, or over 20 MB. */
 export function checkDocumentFile(file: PickedFile): PickedFile {
   if (!isAllowedDocumentContentType(file.mimeType)) throw new DocumentFileError(PLAYER_DOCUMENT_TYPES_HINT);
-  if (file.size !== null && file.size > PLAYER_DOCUMENT_MAX_BYTES) throw new DocumentFileError('That file is too large (20 MB max).');
-  return file;
+  const size = file.size ?? cachedFileSize(file.uri);
+  if (size !== null && size > PLAYER_DOCUMENT_MAX_BYTES) throw new DocumentFileError('That file is too large (20 MB max).');
+  return size === file.size ? file : { ...file, size };
 }
 
 async function pickPhoto(source: 'camera' | 'library'): Promise<PickedFile | null> {

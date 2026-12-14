@@ -1,5 +1,7 @@
 import { useCallback } from 'react';
-import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
+import { useNavigation } from 'expo-router';
+// expo-router exports no NavigationProp / ParamListBase types; its React Navigation copy does.
+import type { NavigationProp, ParamListBase } from 'expo-router/react-navigation';
 
 /**
  * Opening a detail screen in ANOTHER tab's stack, with that tab's list

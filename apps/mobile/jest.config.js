@@ -10,8 +10,9 @@ module.exports = {
     // pnpm nests real packages under node_modules/.pnpm/<name>@<version>/node_modules/<name>,
     // so a plain "node_modules/(?!allow-list)" pattern matches the outer .pnpm segment first
     // and ignores everything regardless of the allow-list. Handle both the .pnpm-relayed path
-    // and a conventional flat path.
-    'node_modules/\\.pnpm/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?\\+.*|react-navigation|@react-navigation\\+.*|@nozbe\\+watermelondb|@baseball\\+.*))',
-    'node_modules/(?!\\.pnpm)(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|react-navigation|@react-navigation/.*|@nozbe/watermelondb|@baseball/.*))',
+    // and a conventional flat path. standard-navigation (expo-router 57's navigation
+    // contract) ships ES modules only, as jest-expo's own patterns allow for.
+    'node_modules/\\.pnpm/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?\\+.*|react-navigation|@react-navigation\\+.*|@nozbe\\+watermelondb|standard-navigation@.*|@baseball\\+.*))',
+    'node_modules/(?!\\.pnpm)(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|react-navigation|@react-navigation/.*|@nozbe/watermelondb|standard-navigation|@baseball/.*))',
   ],
 };

@@ -2,16 +2,22 @@ import { readFileSync, realpathSync } from 'fs';
 import { join } from 'path';
 
 /**
- * React Native 0.81 (and SDK 54's Metro) require Node 20.19.4 or later. The
- * workspace's own `engines.node` floor states it up front, so a developer on an
- * older Node 20 is told when installing instead of failing in the toolchain.
+ * React Native requires Node 20.19.4 or later (0.85 states it as a union,
+ * `^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0`, whose lowest bound is the
+ * floor). The workspace's own `engines.node` floor states it up front, so a
+ * developer on an older Node 20 is told when installing instead of failing in
+ * the toolchain.
  */
 const mobileRoot = join(__dirname, '..', '..');
 
+/** The lowest version a `>=x.y.z` / `^x.y.z` range, or a `||` union of them, allows. */
 function floorOf(range: string): number[] {
-  const match = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec(range.trim());
-  if (!match) throw new Error(`expected a ">=x.y.z" range, got "${range}"`);
-  return match.slice(1).map(Number);
+  const bounds = range.split('||').map((part) => {
+    const match = /^(?:>=|\^)\s*(\d+)\.(\d+)\.(\d+)$/.exec(part.trim());
+    if (!match) throw new Error(`expected ">=x.y.z" or "^x.y.z" bounds, got "${range}"`);
+    return match.slice(1).map(Number);
+  });
+  return bounds.reduce((lowest, bound) => (isAtLeast(bound, lowest) ? lowest : bound));
 }
 
 function isAtLeast(version: number[], floor: number[]): boolean {

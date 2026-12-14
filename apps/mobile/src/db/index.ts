@@ -1,7 +1,5 @@
-import { NativeModules, Platform } from 'react-native';
 import { Database } from '@nozbe/watermelondb';
 import SQLiteAdapter from '@nozbe/watermelondb/adapters/sqlite';
-import { installAndroidWatermelonJsi } from './android-jsi';
 import { schema } from './schema';
 import { migrations } from './migrations';
 import { Game } from './models/Game';
@@ -14,14 +12,11 @@ import { LeaguePlayer } from './models/LeaguePlayer';
 import { OpponentPlayer } from './models/OpponentPlayer';
 import { OpponentGameLineup } from './models/OpponentGameLineup';
 
-// Must run before the adapter below picks its dispatcher.
-installAndroidWatermelonJsi(Platform.OS, NativeModules);
-
 const adapter = new SQLiteAdapter({
   schema,
   migrations,       // required on every schema version bump — see migrations.ts
   // dbName: 'baseball_coaches',  // defaults to app bundle ID
-  jsi: true,        // Turbo module for better performance
+  jsi: true,        // JSI (synchronous native calls) for better performance; on Android the JSI library comes from plugins/with-watermelondb-android-jsi.js
   onSetUpError: (error) => {
     console.error('WatermelonDB setup error:', error);
     // In production, consider clearing the database and resyncing

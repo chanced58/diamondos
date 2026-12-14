@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { ThemeProvider } from '../../../../src/theme/ThemeProvider';
 import AppearanceScreen from '../appearance';
@@ -6,12 +6,15 @@ import AppearanceScreen from '../appearance';
 const getItemAsync = SecureStore.getItemAsync as jest.Mock;
 const setItemAsync = SecureStore.setItemAsync as jest.Mock;
 
-function renderScreen() {
-  return render(
+/** Renders, then lets the stored preference load (and what it sets) inside act. */
+async function renderScreen() {
+  const result = render(
     <ThemeProvider>
       <AppearanceScreen />
     </ThemeProvider>,
   );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  return result;
 }
 
 beforeEach(() => {
@@ -22,7 +25,7 @@ beforeEach(() => {
 describe('Appearance screen', () => {
   it('shows the four options with the stored one selected', async () => {
     getItemAsync.mockResolvedValue('dugout');
-    renderScreen();
+    await renderScreen();
 
     for (const label of ['System', 'Light', 'Dark', 'Dugout']) {
       expect(screen.getByText(label)).toBeTruthy();
@@ -34,15 +37,15 @@ describe('Appearance screen', () => {
   });
 
   it('selects System by default and explains it', async () => {
-    renderScreen();
-    await waitFor(() => expect(getItemAsync).toHaveBeenCalledWith('dos_theme'));
+    await renderScreen();
+    expect(getItemAsync).toHaveBeenCalledWith('dos_theme');
     expect(screen.getByRole('tab', { name: 'System' }).props.accessibilityState.selected).toBe(true);
     expect(screen.getByText("System follows your phone's light or dark setting.")).toBeTruthy();
   });
 
   it('persists the choice when Dark is pressed', async () => {
-    renderScreen();
-    await waitFor(() => expect(getItemAsync).toHaveBeenCalled());
+    await renderScreen();
+    expect(getItemAsync).toHaveBeenCalled();
     fireEvent.press(screen.getByText('Dark'));
     await waitFor(() => expect(setItemAsync).toHaveBeenCalledWith('dos_theme', 'dark'));
   });

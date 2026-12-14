@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import { DarkTheme, DefaultTheme, useTheme } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, useTheme } from 'expo-router';
 import { SEMANTIC_TOKENS } from '@baseball/shared';
 import { ThemeScope } from '../../theme/ThemeScope';
 import { NavigationThemeProvider } from '../NavigationThemeProvider';
@@ -9,6 +9,20 @@ import { navigationThemeFor } from '../navigation-theme';
 describe('navigationThemeFor', () => {
   it('should return the default theme untouched for Light', () => {
     expect(navigationThemeFor('light')).toBe(DefaultTheme);
+  });
+
+  // expo-router 56 bundles its own React Navigation; Light must stay what
+  // @react-navigation/native 7's DefaultTheme painted before the move.
+  it("should keep React Navigation 7's Light colors", () => {
+    expect(navigationThemeFor('light').dark).toBe(false);
+    expect(navigationThemeFor('light').colors).toEqual({
+      primary: 'rgb(0, 122, 255)',
+      background: 'rgb(242, 242, 242)',
+      card: 'rgb(255, 255, 255)',
+      text: 'rgb(28, 28, 30)',
+      border: 'rgb(216, 216, 216)',
+      notification: 'rgb(255, 59, 48)',
+    });
   });
 
   it('should paint the dark background, card, text and border from the tokens', () => {
@@ -44,7 +58,7 @@ describe('navigationThemeFor', () => {
 describe('NavigationThemeProvider', () => {
   function Probe({ testID }: { testID: string }) {
     const { colors, dark } = useTheme();
-    return <Text testID={testID}>{`${dark}:${colors.background}`}</Text>;
+    return <Text testID={testID}>{`${dark}:${String(colors.background)}`}</Text>;
   }
 
   it('should supply the dark navigation theme inside a dark scope', () => {
@@ -72,6 +86,6 @@ describe('NavigationThemeProvider', () => {
       </ThemeScope>,
     );
 
-    expect(getByTestId('inner').props.children).toBe(`false:${DefaultTheme.colors.background}`);
+    expect(getByTestId('inner').props.children).toBe(`false:${String(DefaultTheme.colors.background)}`);
   });
 });

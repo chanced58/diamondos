@@ -23,7 +23,14 @@ describe('eas.json build profiles', () => {
     expect(image).not.toMatch(UNPINNED_IMAGE);
   });
 
-  it('should leave the iOS build image unchanged', () => {
-    expect(easConfig.build.production.ios.image).toBe('macos-tahoe-26.5-xcode-26.6');
+  // Expo's SDK 57 Android image (JDK 17, NDK r27b = 27.1.12297006, React Native 0.86's ndkVersion).
+  it.each(['preview', 'production'])('should build %s Android on the SDK 57 image', (profile) => {
+    expect(easConfig.build[profile].android.image).toBe('ubuntu-26.04-jdk-17-ndk-r27b-sdk-57');
+  });
+
+  it('should build iOS on the pinned Xcode 27.2 image', () => {
+    const image = easConfig.build.production.ios.image;
+    expect(image).toBe('macos-tahoe-26.6-xcode-27.2');
+    expect(image).not.toMatch(UNPINNED_IMAGE);
   });
 });

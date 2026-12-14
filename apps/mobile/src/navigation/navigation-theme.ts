@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, type Theme } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, type Theme } from 'expo-router';
 import { SEMANTIC_TOKENS, type ResolvedTheme } from '@baseball/shared';
 
 function themedNavigationTheme(theme: Exclude<ResolvedTheme, 'light'>): Theme {
@@ -26,7 +26,8 @@ const NAVIGATION_THEMES: Record<ResolvedTheme, Theme> = {
 
 /**
  * React Navigation theme for an app theme. Light is React Navigation's own
- * `DefaultTheme`, unchanged, so Light renders exactly as it did before theming.
+ * `DefaultTheme` (expo-router's bundled copy since SDK 56), unchanged, so Light
+ * renders exactly as it did before theming.
  * Dark and Dugout paint screen and card backgrounds from the semantic tokens
  * (the default theme would show white behind any screen that paints nothing,
  * and during transitions).
