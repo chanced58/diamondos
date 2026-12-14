@@ -17,4 +17,15 @@ export async function register(): Promise<void> {
   } catch (error) {
     console.error('Startup configuration check failed', error);
   }
+
+  try {
+    const { startMemoryWatch } = await import('./lib/errors/memory-watch');
+    const { reportError } = await import('./lib/errors/report-error');
+    startMemoryWatch((details) => {
+      console.warn(`[memory] heap near limit ${JSON.stringify(details)}`);
+      reportError('server.memory', 'Server memory is near its limit', { details });
+    });
+  } catch (error) {
+    console.error('Memory watch failed to start', error);
+  }
 }
