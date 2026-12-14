@@ -27,10 +27,10 @@ function setup(initialOs: Scheme) {
 
   jest.spyOn(Appearance, 'getColorScheme').mockImplementation(() => env.override ?? env.os);
   jest.spyOn(Appearance, 'setColorScheme').mockImplementation((scheme) => {
-    env.override = scheme ?? null;
+    env.override = scheme === 'unspecified' ? null : scheme;
     // Native reports a new override at once; the event for clearing one arrives
     // later (a trait change), so it is not delivered here.
-    if (scheme) changeListener({ colorScheme: scheme });
+    if (scheme !== 'unspecified') changeListener({ colorScheme: scheme });
   });
   jest.spyOn(Appearance, 'addChangeListener').mockImplementation((listener) => {
     changeListener = listener as typeof changeListener;
@@ -262,7 +262,7 @@ describe('ThemeProvider', () => {
       ['light', 'light'],
       ['dark', 'dark'],
       ['dugout', 'dark'],
-      ['system', null],
+      ['system', 'unspecified'],
     ] as const)('should set the native scheme for a stored %s preference to %s', async (stored, expected) => {
       loadThemePreference.mockResolvedValue(stored);
       const { api } = setup('light');
@@ -297,7 +297,7 @@ describe('ThemeProvider', () => {
         api.current.setThemePreference('system');
       });
 
-      expect(setColorScheme).toHaveBeenLastCalledWith(null);
+      expect(setColorScheme).toHaveBeenLastCalledWith('unspecified');
     });
 
     it('should follow each explicit choice made after load', async () => {

@@ -7,7 +7,7 @@ module.exports = function (api) {
     plugins: [
       // WatermelonDB requires decorators
       ['@babel/plugin-proposal-decorators', { legacy: true }],
-      'react-native-reanimated/plugin',
+      'react-native-worklets/plugin',
     ],
   };
 };
