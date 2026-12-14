@@ -92,6 +92,42 @@ describe('TeamLogo', () => {
     expect(screen.UNSAFE_getAllByType(Image)).toHaveLength(2);
   });
 
+  it('should keep the small SVG logo loaded when the pop-out opens', () => {
+    render(<TeamLogo uri="https://cdn.example.com/t1/logo.svg" size={48} testID="logo" enlargeLabel="Huskies" />);
+    const thumbnailOnError = screen.getByTestId('svg-logo').props.onSvgError;
+
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    // SvgUri fetches again when onError changes; the thumbnail's must not.
+    expect(screen.getAllByTestId('svg-logo')[0].props.onSvgError).toBe(thumbnailOnError);
+  });
+
+  it('should close the pop-out when the small logo goes, and not reopen it on reconnect', () => {
+    render(<TeamLogo uri="https://cdn.example.com/t1/logo.svg" size={48} testID="logo" enlargeLabel="Huskies" />);
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    act(() => screen.getAllByTestId('svg-logo')[0].props.onSvgError(new Error('offline')));
+    expect(screen.queryByTestId('logo')).toBeNull();
+
+    network(false);
+    network(true);
+    expect(screen.getByTestId('logo')).toBeTruthy();
+    expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
+  });
+
+  it('should let screen readers reach the pop-out\'s logo, message and Close button one by one', () => {
+    render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} testID="logo" enlargeLabel="Huskies" />);
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+
+    const backdrop = screen.getByTestId('team-logo-enlarged');
+    expect(backdrop.props.accessible).toBe(false);
+    expect(screen.getByRole('image', { name: 'Huskies logo' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+
+    const [, large] = screen.UNSAFE_getAllByType(Image);
+    fireEvent(large, 'error', { nativeEvent: { error: 'timeout' } });
+    expect(screen.getByText("Couldn't load the logo.")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+
   it('should close the pop-out on Android back', () => {
     render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} enlargeLabel="Huskies" />);
     fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));

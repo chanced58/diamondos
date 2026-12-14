@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { SvgUri } from 'react-native-svg';
 import { AppModal } from '../../navigation/AppModal';
@@ -63,14 +63,27 @@ export function TeamLogo({
     return unsubscribe;
   }, [failed]);
 
+  // Stable for a URL: `SvgUri` fetches again whenever its onError changes, so a
+  // new callback on every render (opening the pop-out re-renders) would re-fetch
+  // a logo already on screen, and a failed re-fetch would hide it.
+  const onError = useCallback(
+    (error?: unknown) => {
+      console.warn('[team-logo] could not load the team logo', uri, error);
+      setFailedUri(uri ?? null);
+    },
+    [uri],
+  );
+
+  // The pop-out belongs to the logo on screen: when that goes (failed, or
+  // another team's logo), close it, so a retry or a switch never reopens it
+  // without a tap.
+  useEffect(() => {
+    setEnlarged(false);
+  }, [uri, failed]);
+
   const scopeStyle = useMemo(() => fixedSize(size), [size]);
 
   if (!isDisplayableLogoUrl(uri) || failed) return null;
-  const requestedUri = uri;
-  const onError = (error?: unknown) => {
-    console.warn('[team-logo] could not load the team logo', requestedUri, error);
-    setFailedUri(requestedUri);
-  };
   const chip = (
     <ThemeScope theme="light" statusBar={false} style={scopeStyle}>
       <LogoChip testID={testID} uri={uri} size={size} attempt={attempt} onError={onError} />
@@ -170,23 +183,36 @@ function EnlargedLogo({
   useEffect(() => {
     if (visible) setFailed(false);
   }, [visible, uri]);
-  const onError = (error?: unknown) => {
-    console.warn('[team-logo] could not load the enlarged team logo', uri, error);
-    setFailed(true);
-  };
+  const onError = useCallback(
+    (error?: unknown) => {
+      console.warn('[team-logo] could not load the enlarged team logo', uri, error);
+      setFailed(true);
+    },
+    [uri],
+  );
   return (
     <AppModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <ThemeScope theme="light" statusBar={false}>
-        <Pressable
-          testID="team-logo-enlarged"
-          accessibilityLabel={`Close ${label} logo`}
-          onPress={onClose}
-          className="flex-1 items-center justify-center bg-black/80 px-8"
-        >
+        <View accessibilityViewIsModal className="flex-1 items-center justify-center bg-black/80 px-8">
+          {/* Tapping the dimmed screen closes it. Kept out of the accessibility
+              tree, so screen readers reach the logo, name, message and Close
+              button one by one instead of one full-screen element. */}
+          <Pressable
+            testID="team-logo-enlarged"
+            accessible={false}
+            importantForAccessibility="no"
+            onPress={onClose}
+            style={StyleSheet.absoluteFill}
+          />
           {failed ? (
             <Text className="text-base text-white text-center">Couldn't load the logo.</Text>
           ) : (
-            <View style={fixedSize(size)}>
+            <View
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={`${label} logo`}
+              style={fixedSize(size)}
+            >
               <LogoChip uri={uri} size={size} attempt={attempt} onError={onError} />
             </View>
           )}
@@ -202,7 +228,7 @@ function EnlargedLogo({
           >
             <Text className="text-base font-semibold text-white">Close</Text>
           </Pressable>
-        </Pressable>
+        </View>
       </ThemeScope>
     </AppModal>
   );
