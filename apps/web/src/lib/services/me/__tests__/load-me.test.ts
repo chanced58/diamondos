@@ -69,7 +69,7 @@ describe('loadMe', () => {
     const { db } = fakeDb({
       team_members: [{
         data: [
-          { team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: 'North HS' } },
+          { team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: 'North HS', logo_url: 'https://cdn.example.com/huskies.png' } },
           { team_id: 'team-b', role: 'player', teams: [{ name: 'Summer Classic', organization: null }] },
         ],
       }],
@@ -86,12 +86,12 @@ describe('loadMe', () => {
     expect(me.memberships).toEqual([
       {
         teamId: 'team-a', teamName: 'Huskies', organization: 'North HS', role: 'head_coach',
-        playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO,
+        logoUrl: 'https://cdn.example.com/huskies.png', playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO,
         features: [Feature.LEAGUE_MANAGEMENT],
       },
       {
         teamId: 'team-b', teamName: 'Summer Classic', organization: null, role: 'player',
-        playerId: 'player-9', isTournamentTeam: true, tier: SubscriptionTier.FREE, features: [],
+        logoUrl: null, playerId: 'player-9', isTournamentTeam: true, tier: SubscriptionTier.FREE, features: [],
       },
     ]);
     expect(me.leagueRoles).toEqual([

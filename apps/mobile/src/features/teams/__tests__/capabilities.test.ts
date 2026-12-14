@@ -9,6 +9,7 @@ function team(overrides: Partial<TeamMembership> = {}): TeamMembership {
     role: 'head_coach',
     isCoach: true,
     isTournamentTeam: false,
+    logoUrl: null,
     tier: SubscriptionTier.STARTER,
     features: [Feature.DIRECT_MESSAGES],
     ...overrides,

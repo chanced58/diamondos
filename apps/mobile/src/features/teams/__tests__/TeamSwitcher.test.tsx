@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Image } from 'react-native';
 import { TeamSwitcher } from '../TeamSwitcher';
 
 jest.mock('../../../providers/RoleProvider', () => ({ useRole: jest.fn() }));
@@ -6,8 +7,11 @@ jest.mock('../../../providers/RoleProvider', () => ({ useRole: jest.fn() }));
 const { useRole } = require('../../../providers/RoleProvider');
 const mockUseRole = useRole as jest.Mock;
 
-const huskies = { teamId: 'regular', teamName: 'Huskies', role: 'head_coach', isCoach: true, isTournamentTeam: false };
-const natives = { teamId: 'cup-team', teamName: 'Idaho Natives', role: 'head_coach', isCoach: true, isTournamentTeam: true };
+const huskies = {
+  teamId: 'regular', teamName: 'Huskies', role: 'head_coach', isCoach: true, isTournamentTeam: false,
+  logoUrl: 'https://cdn.example.com/huskies.png',
+};
+const natives = { teamId: 'cup-team', teamName: 'Idaho Natives', role: 'head_coach', isCoach: true, isTournamentTeam: true, logoUrl: null };
 
 describe('TeamSwitcher', () => {
   it('renders nothing for a single team', () => {
@@ -31,5 +35,12 @@ describe('TeamSwitcher', () => {
     render(<TeamSwitcher />);
     fireEvent.press(screen.getByRole('button', { name: 'Idaho Natives, tournament team' }));
     expect(setActiveTeamId).toHaveBeenCalledWith('cup-team');
+  });
+
+  it('shows each team’s logo in its chip when it has one', () => {
+    mockUseRole.mockReturnValue({ memberships: [huskies, natives], activeTeam: huskies, setActiveTeamId: jest.fn() });
+    render(<TeamSwitcher />);
+    const logos = screen.UNSAFE_getAllByType(Image);
+    expect(logos.map((image) => image.props.source)).toEqual([{ uri: 'https://cdn.example.com/huskies.png' }]);
   });
 });

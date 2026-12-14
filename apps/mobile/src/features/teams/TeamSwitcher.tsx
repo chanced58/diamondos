@@ -1,6 +1,7 @@
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useRole } from '../../providers/RoleProvider';
 import { TournamentTag } from '../tournaments/TournamentTag';
+import { TeamLogo } from './TeamLogo';
 
 /**
  * Lets a user on more than one team pick which team's games the Games and
@@ -30,6 +31,7 @@ export function TeamSwitcher() {
                 selected ? 'bg-blue-600 border-blue-600' : 'bg-white border-gray-300'
               }`}
             >
+              <TeamLogo uri={team.logoUrl} size={20} />
               <Text className={`text-sm font-semibold ${selected ? 'text-white' : 'text-gray-700'}`}>
                 {team.teamName}
               </Text>

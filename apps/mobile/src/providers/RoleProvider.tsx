@@ -192,7 +192,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       const [membershipsResult, playersResult] = await Promise.all([
         supabase
           .from('team_members')
-          .select('team_id, role, teams(name)')
+          .select('team_id, role, teams(name, logo_url)')
           .eq('user_id', userId)
           .eq('is_active', true),
         supabase.from('players').select('id, team_id').eq('user_id', userId),

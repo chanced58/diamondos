@@ -16,6 +16,8 @@ export interface TeamMembership {
   isCoach: boolean;
   /** A team created solely for one tournament (`tournament_teams.is_tournament_only`). */
   isTournamentTeam: boolean;
+  /** The team's uploaded logo (Custom branding), or null when it has none or it's unknown. */
+  logoUrl: string | null;
   /** The team's subscription tier; null when it couldn't be resolved (no `/me`). */
   tier: SubscriptionTier | null;
   /** Features the tier grants. Empty when the tier is unknown — gating fails closed. */
@@ -26,7 +28,7 @@ export interface TeamMembership {
 export interface TeamMemberRow {
   team_id: string;
   role: string;
-  teams: { name: string } | { name: string }[] | null;
+  teams: { name: string; logo_url?: string | null } | { name: string; logo_url?: string | null }[] | null;
 }
 
 /**
@@ -48,6 +50,7 @@ export function mapTeamMemberships(
       playerId: playerIdByTeam.get(row.team_id),
       isCoach: isCoachRole(row.role),
       isTournamentTeam: tournamentOnlyTeamIds.has(row.team_id),
+      logoUrl: team?.logo_url ?? null,
       tier: null,
       features: [],
     };
@@ -63,6 +66,7 @@ export function mapMeMemberships(memberships: MeTeamMembership[]): TeamMembershi
     playerId: m.playerId ?? undefined,
     isCoach: isCoachRole(m.role),
     isTournamentTeam: m.isTournamentTeam,
+    logoUrl: m.logoUrl ?? null,
     tier: m.tier,
     features: m.features,
   }));

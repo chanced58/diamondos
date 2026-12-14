@@ -8,12 +8,17 @@ const mockNavigate = jest.fn();
 jest.mock('expo-router', () => {
   const tabs = { getState: () => ({ type: 'tab' }), getParent: () => undefined, navigate: (...args: unknown[]) => mockNavigate(...args) };
   const homeStack = { getState: () => ({ type: 'stack' }), getParent: () => tabs };
-  return { __esModule: true, router: { push: (...args: unknown[]) => mockPush(...args) }, useNavigation: () => homeStack };
+  // The header's right side, as the screen sets it, rendered so tests can read it.
+  const Stack = {
+    Screen: ({ options }: { options?: { headerRight?: () => unknown } }) => (options?.headerRight ? options.headerRight() : null),
+  };
+  return { __esModule: true, Stack, router: { push: (...args: unknown[]) => mockPush(...args) }, useNavigation: () => homeStack };
 });
 const inTab = (tab: string, screenName: string, params: Record<string, string>) => [tab, { screen: screenName, params, initial: false }];
 const mockRole = jest.fn();
 jest.mock('../../../../src/providers/RoleProvider', () => ({ useRole: () => mockRole() }));
-jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ isSyncing: false }) }));
+const mockSync = { isSyncing: false };
+jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => mockSync }));
 jest.mock('../../../../src/features/teams/TeamSwitcher', () => ({ TeamSwitcher: () => null }));
 jest.mock('../../../../src/features/home/ResumeScoringCards', () => {
   const { Text } = jest.requireActual('react-native');
@@ -51,9 +56,10 @@ beforeEach(() => jest.clearAllMocks());
 
 describe('HomeScreen', () => {
   it('should show a parent the live game, next game, schedule, announcements and results', () => {
-    mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: false, role: 'parent' }, loading: false });
+    mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: false, role: 'parent', logoUrl: null }, loading: false });
     mockUseDashboard.mockReturnValue({ data: dashboard({ announcementChannelId: null }) });
     renderWithQuery(<HomeScreen />);
+    expect(screen.queryByTestId('home-team-logo')).toBeNull();
 
     // A parent follows the live game; only scorers get the resume card.
     expect(screen.queryByText('Resume scoring card')).toBeNull();
@@ -76,9 +82,13 @@ describe('HomeScreen', () => {
   });
 
   it('should give a coach the resume card, Set lineup and Post, and switch to the league view', () => {
-    mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: true, role: 'head_coach' }, loading: false });
+    mockRole.mockReturnValue({
+      activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: true, role: 'head_coach', logoUrl: 'https://cdn.example.com/huskies.png' },
+      loading: false,
+    });
     mockUseDashboard.mockReturnValue({ data: dashboard() });
     renderWithQuery(<HomeScreen />);
+    expect(screen.getByTestId('home-team-logo')).toBeTruthy();
 
     expect(screen.getByText('Resume scoring card')).toBeTruthy();
     // The coach's own live game is the resume card, not a second card.
@@ -102,5 +112,21 @@ describe('HomeScreen', () => {
     renderWithQuery(<HomeScreen />);
     expect(screen.getByText('Resume scoring card')).toBeTruthy();
     expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  it('should show the syncing notice in the header, not in the page', () => {
+    mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: false, role: 'parent', logoUrl: null }, loading: false });
+    mockUseDashboard.mockReturnValue({ data: dashboard({ announcementChannelId: null }) });
+    renderWithQuery(<HomeScreen />);
+    expect(screen.queryByText('Syncing…')).toBeNull();
+
+    mockSync.isSyncing = true;
+    try {
+      renderWithQuery(<HomeScreen />);
+      expect(screen.getByTestId('home-syncing')).toBeTruthy();
+      expect(screen.getByText('Syncing…')).toBeTruthy();
+    } finally {
+      mockSync.isSyncing = false;
+    }
   });
 });

@@ -22,6 +22,11 @@ export const meTeamMembershipSchema = z.object({
   isTournamentTeam: z.boolean(),
   tier: z.nativeEnum(SubscriptionTier),
   /**
+   * The team's uploaded logo (`teams.logo_url`, Custom branding), or null.
+   * Optional so older web deploys still parse.
+   */
+  logoUrl: z.string().nullable().optional(),
+  /**
    * Features the team's tier grants. Unknown values (a newer web adding a
    * feature) are dropped rather than failing the whole payload.
    */
