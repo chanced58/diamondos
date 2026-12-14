@@ -75,6 +75,23 @@ describe('TeamLogo', () => {
     expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
   });
 
+  it('should keep the small logo when only the large one fails to load', () => {
+    render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} testID="logo" enlargeLabel="Huskies" />);
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    const [, large] = screen.UNSAFE_getAllByType(Image);
+    fireEvent(large, 'error', { nativeEvent: { error: 'timeout' } });
+
+    expect(screen.getByText("Couldn't load the logo.")).toBeTruthy();
+    expect(screen.getByTestId('logo')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
+
+    // Opening it again tries the large image again.
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    expect(screen.queryByText("Couldn't load the logo.")).toBeNull();
+    expect(screen.UNSAFE_getAllByType(Image)).toHaveLength(2);
+  });
+
   it('should close the pop-out on Android back', () => {
     render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} enlargeLabel="Huskies" />);
     fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));

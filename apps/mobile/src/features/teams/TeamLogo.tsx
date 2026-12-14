@@ -94,7 +94,6 @@ export function TeamLogo({
         uri={uri}
         label={enlargeLabel}
         attempt={attempt}
-        onError={onError}
         onClose={() => setEnlarged(false)}
       />
     </>
@@ -154,18 +153,27 @@ const ENLARGED_MAX_SIZE = 360;
 
 /**
  * The logo large over a dimmed screen. The whole pop-out is a Light island, so
- * the backdrop stays black and the text white in Dark and Dugout too.
+ * the backdrop stays black and the text white in Dark and Dugout too. Its load
+ * failing is its own: the small logo stays, and the pop-out says so and can
+ * still be closed. Each opening tries again.
  */
 function EnlargedLogo({
   visible,
   uri,
   label,
   attempt,
-  onError,
   onClose,
-}: LogoImageProps & { visible: boolean; label: string; onClose: () => void }) {
+}: Omit<LogoImageProps, 'onError'> & { visible: boolean; label: string; onClose: () => void }) {
   const { width, height } = useWindowDimensions();
   const size = Math.max(120, Math.min(ENLARGED_MAX_SIZE, Math.min(width, height) - 96));
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (visible) setFailed(false);
+  }, [visible, uri]);
+  const onError = (error?: unknown) => {
+    console.warn('[team-logo] could not load the enlarged team logo', uri, error);
+    setFailed(true);
+  };
   return (
     <AppModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <ThemeScope theme="light" statusBar={false}>
@@ -175,9 +183,13 @@ function EnlargedLogo({
           onPress={onClose}
           className="flex-1 items-center justify-center bg-black/80 px-8"
         >
-          <View style={fixedSize(size)}>
-            <LogoChip uri={uri} size={size} attempt={attempt} onError={onError} />
-          </View>
+          {failed ? (
+            <Text className="text-base text-white text-center">Couldn't load the logo.</Text>
+          ) : (
+            <View style={fixedSize(size)}>
+              <LogoChip uri={uri} size={size} attempt={attempt} onError={onError} />
+            </View>
+          )}
           <Text className="mt-5 text-lg font-bold text-white text-center" numberOfLines={2}>
             {label}
           </Text>
