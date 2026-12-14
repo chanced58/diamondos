@@ -32,7 +32,8 @@ it('should compile a WatermelonDB model with decorated definite fields', () => {
     root: mobileRoot,
     filename: path.join(mobileRoot, 'src/db/models/Sample.ts'),
     configFile: path.join(mobileRoot, 'babel.config.js'),
-    caller: { name: 'metro', platform: 'ios' },
+    // The caller production builds use: Hermes picks babel-preset-expo's Hermes profile.
+    caller: { name: 'metro', platform: 'ios', engine: 'hermes' },
   });
 
   expect(result?.code).toContain('_initializerDefineProperty');

@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, type Theme } from 'expo-router/react-navigation';
+import { DarkTheme, DefaultTheme, type Theme } from 'expo-router';
 import { SEMANTIC_TOKENS, type ResolvedTheme } from '@baseball/shared';
 
 function themedNavigationTheme(theme: Exclude<ResolvedTheme, 'light'>): Theme {

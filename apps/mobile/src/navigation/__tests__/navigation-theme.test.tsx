@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import { DarkTheme, DefaultTheme, useTheme } from 'expo-router/react-navigation';
+import { DarkTheme, DefaultTheme, useTheme } from 'expo-router';
 import { SEMANTIC_TOKENS } from '@baseball/shared';
 import { ThemeScope } from '../../theme/ThemeScope';
 import { NavigationThemeProvider } from '../NavigationThemeProvider';
