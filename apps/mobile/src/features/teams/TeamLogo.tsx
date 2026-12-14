@@ -20,11 +20,12 @@ import { ThemeScope } from '../../theme/ThemeScope';
  * image is on the device).
  */
 export function TeamLogo({ uri, size, testID }: { uri: string | null | undefined; size: number; testID?: string }) {
-  const [failed, setFailed] = useState(false);
+  // The URL whose load failed. Keyed by URL, so a late error from a previous
+  // logo's request (the team switched while it loaded) can't hide this one.
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const failed = failedUri !== null && failedUri === uri;
   // Bumped to remount the image, so a retry makes a fresh request.
   const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => setFailed(false), [uri]);
 
   // While failed, wait for the device to go from offline to online, then try
   // again. Only that transition retries: NetInfo reports the current state on
@@ -39,7 +40,7 @@ export function TeamLogo({ uri, size, testID }: { uri: string | null | undefined
         return;
       }
       if (!sawOffline) return;
-      setFailed(false);
+      setFailedUri(null);
       setAttempt((count) => count + 1);
     });
     return unsubscribe;
@@ -53,9 +54,10 @@ export function TeamLogo({ uri, size, testID }: { uri: string | null | undefined
   if (!isDisplayableLogoUrl(uri) || failed) return null;
   const padding = Math.max(1, Math.round(size * 0.08));
   const inner = size - padding * 2;
+  const requestedUri = uri;
   const onError = (error?: unknown) => {
-    console.warn('[team-logo] could not load the team logo', uri, error);
-    setFailed(true);
+    console.warn('[team-logo] could not load the team logo', requestedUri, error);
+    setFailedUri(requestedUri);
   };
   return (
     <ThemeScope theme="light" statusBar={false} style={scopeStyle}>
@@ -65,10 +67,10 @@ export function TeamLogo({ uri, size, testID }: { uri: string | null | undefined
         style={{ width: size, height: size, borderRadius: Math.round(size * 0.2), padding }}
       >
         {isSvgLogoUrl(uri) ? (
-          <SvgUri key={attempt} uri={uri} width={inner} height={inner} onError={onError} />
+          <SvgUri key={`${uri}#${attempt}`} uri={uri} width={inner} height={inner} onError={onError} />
         ) : (
           <Image
-            key={attempt}
+            key={`${uri}#${attempt}`}
             source={{ uri }}
             resizeMode="contain"
             style={{ width: '100%', height: '100%' }}

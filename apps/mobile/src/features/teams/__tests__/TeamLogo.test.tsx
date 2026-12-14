@@ -56,6 +56,25 @@ describe('TeamLogo', () => {
     expect(screen.queryByTestId('logo')).toBeNull();
   });
 
+  it("should ignore a late error from the previous team's logo", () => {
+    const view = render(<TeamLogo uri="https://cdn.example.com/a/logo.svg" size={48} testID="logo" />);
+    const staleOnError = screen.getByTestId('svg-logo').props.onSvgError;
+
+    view.rerender(<TeamLogo uri="https://cdn.example.com/b/logo.svg" size={48} testID="logo" />);
+    act(() => staleOnError(new Error('A failed after the switch')));
+
+    expect(screen.getByTestId('svg-logo').props.svgUri).toBe('https://cdn.example.com/b/logo.svg');
+  });
+
+  it('should show a new logo after the previous one failed', () => {
+    const view = render(<TeamLogo uri="https://cdn.example.com/a.png" size={48} testID="logo" />);
+    fireEvent(screen.UNSAFE_getByType(Image), 'error', { nativeEvent: { error: '404' } });
+    expect(screen.queryByTestId('logo')).toBeNull();
+
+    view.rerender(<TeamLogo uri="https://cdn.example.com/b.png" size={48} testID="logo" />);
+    expect(screen.getByTestId('logo')).toBeTruthy();
+  });
+
   it('should render nothing for a team without a logo', () => {
     render(<TeamLogo uri={null} size={48} testID="logo" />);
     expect(screen.queryByTestId('logo')).toBeNull();
