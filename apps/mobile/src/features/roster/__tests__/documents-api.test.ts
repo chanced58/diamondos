@@ -3,6 +3,7 @@ import type { ApiClient } from '../../../lib/api-client';
 
 jest.mock('../../../lib/supabase', () => ({ getSupabaseClient: jest.fn() }));
 
+// This is an Expo internal used to run the real encoder; if an Expo patch moves it, update the path.
 // expo/fetch's own multipart encoder. Expo ships it as TypeScript source (its
 // types under build/), and importing the source would type-check Expo's code.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
