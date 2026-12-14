@@ -1,6 +1,5 @@
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+// A module, so `plugin` doesn't collide with other test files' globals.
+export {};
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const plugin = require('../../plugins/with-watermelondb-android-jsi');
@@ -20,15 +19,17 @@ dependencies {
 }
 `;
 
+// The Expo SDK 55 template's shape (New Architecture, ReactHost).
 const KOTLIN_MAIN_APPLICATION = `class MainApplication : Application(), ReactApplication {
-  override val reactNativeHost: ReactNativeHost = ReactNativeHostWrapper(
-        this,
-        object : DefaultReactNativeHost(this) {
-          override fun getPackages(): List<ReactPackage> {
-            return PackageList(this).packages
-          }
-      }
-  )
+  override val reactHost: ReactHost by lazy {
+    getDefaultReactHost(
+      context = applicationContext,
+      packageList =
+        PackageList(this).packages.apply {
+          // add(MyReactNativePackage())
+        }
+    )
+  }
 }
 `;
 
@@ -61,15 +62,12 @@ describe('with-watermelondb-android-jsi', () => {
     expect(plugin.addJsiHeadersToProjectBuild(result)).toBe(result);
   });
 
-  it("should leave WatermelonDB's own JSIModulePackage class out of the JSI library build", () => {
-    // React Native 0.81 removed JSIModulePackage, so WatermelonDB 0.27's
-    // WatermelonDBJSIPackage.java no longer compiles; the app uses this plugin's
-    // installer module instead, so the file is excluded from compilation.
+  it("should compile WatermelonDB 0.28's own JSI package rather than leaving it out", () => {
+    // 0.27's WatermelonDBJSIPackage implemented JSIModulePackage, which React Native
+    // removed, so the plugin excluded it; 0.28's is an ordinary ReactPackage.
     const result = plugin.addJsiHeadersToProjectBuild('apply plugin: "com.facebook.react.rootproject"\n');
 
-    expect(result).toContain(
-      "subproject.tasks.withType(JavaCompile).configureEach { exclude '**/jsi/WatermelonDBJSIPackage.java' }",
-    );
+    expect(result).not.toContain('WatermelonDBJSIPackage.java');
   });
 
   it('should build the JSI library with 16 KB page alignment, as Google Play requires from API 35', () => {
@@ -95,19 +93,19 @@ describe('with-watermelondb-android-jsi', () => {
     expect(() => plugin.addJsiDependency('android {\n}\n')).toThrow(/dependencies/);
   });
 
-  it('should register the installer package in a Kotlin MainApplication', () => {
+  it("should register WatermelonDB's JSI package in a Kotlin MainApplication", () => {
     const result = plugin.addJsiPackage(KOTLIN_MAIN_APPLICATION, 'kt');
 
     expect(result).toContain(
-      'return PackageList(this).packages.apply { add(com.nozbe.watermelondb.jsi.WatermelonJSIInstallerPackage()) }',
+      'PackageList(this).packages.apply { add(com.nozbe.watermelondb.jsi.WatermelonDBJSIPackage()) }.apply {',
     );
   });
 
-  it('should register the installer package in a Java MainApplication', () => {
+  it("should register WatermelonDB's JSI package in a Java MainApplication", () => {
     const result = plugin.addJsiPackage(JAVA_MAIN_APPLICATION, 'java');
 
     expect(result).toContain(
-      'List<ReactPackage> packages = new PackageList(this).getPackages();\n      packages.add(new com.nozbe.watermelondb.jsi.WatermelonJSIInstallerPackage());',
+      'List<ReactPackage> packages = new PackageList(this).getPackages();\n      packages.add(new com.nozbe.watermelondb.jsi.WatermelonDBJSIPackage());',
     );
     expect(plugin.addJsiPackage(result, 'java')).toBe(result);
   });
@@ -124,27 +122,5 @@ describe('with-watermelondb-android-jsi', () => {
     expect(plugin.addJsiProjectToSettings(settings)).toBe(settings);
     expect(plugin.addJsiDependency(gradle)).toBe(gradle);
     expect(plugin.addJsiPackage(mainApplication, 'kt')).toBe(mainApplication);
-  });
-
-  it('should write the installer module into the WatermelonDB JSI package under the name its JS looks for', () => {
-    const androidRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wmelon-jsi-'));
-    try {
-      plugin.writeInstallerSources(androidRoot);
-
-      const dir = path.join(androidRoot, 'app/src/main/java/com/nozbe/watermelondb/jsi');
-      const moduleSource = fs.readFileSync(path.join(dir, 'WatermelonJSIInstallerModule.java'), 'utf8');
-      const packageSource = fs.readFileSync(path.join(dir, 'WatermelonJSIInstallerPackage.java'), 'utf8');
-
-      expect(moduleSource).toContain('package com.nozbe.watermelondb.jsi;');
-      expect(moduleSource).toContain(`"${plugin.MODULE_NAME}"`);
-      expect(plugin.MODULE_NAME).toBe('WMDatabaseJSIBridge');
-      // The runtime is read, checked and used under the lock React Native clears it with.
-      expect(moduleSource).toMatch(
-        /synchronized \(jsContext\) \{\s+long runtime = jsContext\.get\(\);\s+if \(runtime == 0\) \{[\s\S]+?JSIInstaller\.install\(getReactApplicationContext\(\), runtime\);\s+\}/,
-      );
-      expect(packageSource).toContain('new WatermelonJSIInstallerModule(reactContext)');
-    } finally {
-      fs.rmSync(androidRoot, { recursive: true, force: true });
-    }
   });
 });

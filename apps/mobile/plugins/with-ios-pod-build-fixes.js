@@ -1,29 +1,31 @@
 /**
- * Two CocoaPods build settings the iOS app needs on Expo SDK 54 with the old
- * architecture, added to the Podfile's post_install after React Native's own.
+ * Raises every CocoaPods target's iOS deployment target to at least 16.4, the
+ * app's own minimum (`app.json` expo-build-properties; Expo requires 16.4 from
+ * SDK 55), in the Podfile's post_install after React Native's own.
  *
- * - fmt as C++17. With the old architecture Expo builds React Native from source
- *   (no prebuilt core), which compiles fmt 11.0.2. Apple clang in Xcode 26.4 and
- *   later rejects its consteval format-string checks ("call to consteval function
- *   ... is not a constant expression"); fmt only enables consteval for C++20, and
- *   its header overrides a -DFMT_USE_CONSTEVAL=0 flag, so the fmt pod alone is
- *   compiled as C++17. The upstream fix (fmt 12.1.0) ships with React Native 0.84+,
- *   which needs the New Architecture. Drop this when the app moves past SDK 54.
- * - Pod deployment targets of at least 15.1, the app's own minimum. Newer Xcode
- *   versions refuse pods that still declare older targets (RNSVG declares 12.4).
+ * React Native 0.86 still declares 15.1 for its pods and the community pods it
+ * pulls along (RNSVG, RNScreens, WatermelonDB, simdjson and others), and pods
+ * declaring a lower target than the app have failed before on newer Xcode:
+ * ExpoRouter's link previews on iOS 16 APIs, and Xcode 27 refusing pods that
+ * target iOS 12. Keep this while any pod declares less than the app's minimum.
+ * It is a guard, not a current requirement: a clean Xcode 27.2 build succeeds
+ * without it; it protects against a newer Xcode refusing pods that declare older
+ * targets.
+ *
+ * The earlier fmt C++17 override is gone: since the New Architecture (SDK 55)
+ * React Native installs fmt 12.1 inside its prebuilt ReactNativeDependencies,
+ * so there is no fmt pod to compile, and a clean Release build with Xcode 27.2
+ * succeeds without it.
  */
 /* eslint-disable @typescript-eslint/no-var-requires -- Expo loads config plugins as CommonJS */
 const { withPodfile } = require('expo/config-plugins');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
 const MARKER = '# @diamondos ios-pod-build-fixes';
-const MIN_IOS = '15.1';
+const MIN_IOS = '16.4';
 
 const FIXES = [
   `    ${MARKER}`,
-  "    installer.pods_project.targets.select { |t| t.name == 'fmt' }.each do |t|",
-  "      t.build_configurations.each { |c| c.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17' }",
-  '    end',
   '    installer.pods_project.targets.each do |t|',
   '      t.build_configurations.each do |c|',
   `        c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '${MIN_IOS}' if c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < ${MIN_IOS}`,

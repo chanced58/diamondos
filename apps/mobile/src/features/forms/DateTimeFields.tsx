@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Platform, Text, TouchableOpacity, View } from 'react-native';
-import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { localDateFromParts, partsFromLocalDate } from './date-parts';
 import { useScopeTheme } from '../../theme/ThemeScope';
 
@@ -27,18 +27,20 @@ export function DateTimeFields({ date, time, onChange, testID, showDate = true, 
   const value = localDateFromParts(date, time);
   const modes = !showDate ? (['time'] as const) : showTime ? (['date', 'time'] as const) : (['date'] as const);
 
-  const handle = (mode: 'date' | 'time') => (event: DateTimePickerEvent, picked?: Date) => {
+  // onValueChange fires only for a picked value; Android's dialog reports a
+  // cancel through onDismiss (datetimepicker 9 deprecated the combined onChange).
+  const pick = (mode: 'date' | 'time') => (_event: unknown, picked: Date) => {
     setAndroidPicker(null);
-    if (event.type !== 'set' || !picked) return;
     const next = partsFromLocalDate(picked);
     onChange(mode === 'date' ? { date: next.date, time } : { date, time: next.time });
   };
+  const closeAndroidPicker = () => setAndroidPicker(null);
 
   if (Platform.OS === 'ios') {
     return (
       <View testID={testID} className="flex-row items-center gap-2">
         {modes.map((mode) => (
-          <DateTimePicker key={mode} value={value} mode={mode} display="compact" themeVariant={themeVariant} onChange={handle(mode)} />
+          <DateTimePicker key={mode} value={value} mode={mode} display="compact" themeVariant={themeVariant} onValueChange={pick(mode)} />
         ))}
       </View>
     );
@@ -56,7 +58,9 @@ export function DateTimeFields({ date, time, onChange, testID, showDate = true, 
           <Text className="text-base text-gray-900">{mode === 'date' ? date : time}</Text>
         </TouchableOpacity>
       ))}
-      {androidPicker && <DateTimePicker value={value} mode={androidPicker} onChange={handle(androidPicker)} />}
+      {androidPicker && (
+        <DateTimePicker value={value} mode={androidPicker} onValueChange={pick(androidPicker)} onDismiss={closeAndroidPicker} />
+      )}
     </View>
   );
 }

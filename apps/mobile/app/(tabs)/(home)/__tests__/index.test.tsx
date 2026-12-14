@@ -3,13 +3,12 @@ import { ApiError } from '../../../../src/lib/api-client';
 import { renderWithQuery } from '../../../../src/__tests__/render-with-query';
 
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ __esModule: true, router: { push: (...args: unknown[]) => mockPush(...args) } }));
 // Links into another tab's stack go through the tab navigator (open-in-tab.ts).
 const mockNavigate = jest.fn();
-jest.mock('@react-navigation/native', () => {
+jest.mock('expo-router', () => {
   const tabs = { getState: () => ({ type: 'tab' }), getParent: () => undefined, navigate: (...args: unknown[]) => mockNavigate(...args) };
   const homeStack = { getState: () => ({ type: 'stack' }), getParent: () => tabs };
-  return { __esModule: true, useNavigation: () => homeStack };
+  return { __esModule: true, router: { push: (...args: unknown[]) => mockPush(...args) }, useNavigation: () => homeStack };
 });
 const inTab = (tab: string, screenName: string, params: Record<string, string>) => [tab, { screen: screenName, params, initial: false }];
 const mockRole = jest.fn();

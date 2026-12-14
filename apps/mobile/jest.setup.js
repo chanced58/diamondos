@@ -33,3 +33,13 @@ jest.mock('expo-font', () => ({
 // react-native-keyboard-controller has no native module under jest; use the
 // mock it ships (AppModal and AndroidKeyboardResize import it).
 jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
+
+// React Query batches its observer notifications on a setTimeout(0). One that
+// fires after a test's last act() (a mutation settling once waitFor has seen
+// the call) re-renders outside act and React 19.2 prints a warning. Running
+// the notifications inside act keeps test output clean.
+{
+  const { notifyManager } = require('@tanstack/react-query');
+  const { act } = require('@testing-library/react-native');
+  notifyManager.setNotifyFunction((notify) => act(notify));
+}

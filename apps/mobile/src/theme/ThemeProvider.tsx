@@ -81,12 +81,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   // Native chrome (keyboards, Alerts, pickers, Switches, scroll indicators) draws
   // from the OS interface style, which `userInterfaceStyle: automatic` leaves to
-  // the device. Pin it to the app's choice; null hands control back to the OS.
+  // the device. Pin it to the app's choice; 'unspecified' hands control back to the OS.
   // Only after the stored value is read, so a default never overrides it.
   useEffect(() => {
     if (!ready) return;
     if (themePreference === 'system') {
-      Appearance.setColorScheme(null);
+      Appearance.setColorScheme('unspecified');
       // While an override is set `getColorScheme()` returns the override, so the
       // tracked value is stale on the first System render after an explicit choice.
       // Re-read it now that the override is gone instead of waiting for a change

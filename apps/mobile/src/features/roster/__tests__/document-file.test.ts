@@ -3,6 +3,14 @@ import * as ImagePicker from 'expo-image-picker';
 import { DocumentFileError, checkDocumentFile, formatFileSize, mimeTypeFor, pickDocumentFile } from '../document-file';
 
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
+// The cached file's size on disk, for files the picker reports no size for.
+const mockCachedSizes = new Map<string, number>();
+jest.mock('expo-file-system', () => ({
+  File: jest.fn().mockImplementation((uri: string) => {
+    if (!mockCachedSizes.has(uri)) throw new Error(`no such file: ${uri}`);
+    return { size: mockCachedSizes.get(uri) };
+  }),
+}));
 jest.mock('expo-image-picker', () => ({
   MediaTypeOptions: { Images: 'Images' },
   requestCameraPermissionsAsync: jest.fn(),
@@ -17,7 +25,10 @@ const picker = {
   library: ImagePicker.launchImageLibraryAsync as jest.Mock,
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCachedSizes.clear();
+});
 
 describe('document files', () => {
   it('should take the reported type, else read it from the extension', () => {
@@ -38,6 +49,23 @@ describe('document files', () => {
     expect(() => checkDocumentFile({ ...file, mimeType: 'image/gif' })).toThrow('Upload a PDF, JPEG, PNG, HEIC or WebP file.');
     expect(() => checkDocumentFile({ ...file, mimeType: 'text/plain' })).toThrow('Upload a PDF, JPEG, PNG, HEIC or WebP file.');
     expect(() => checkDocumentFile({ ...file, size: 21 * 1024 * 1024 })).toThrow('That file is too large (20 MB max).');
+  });
+
+  it('should read the cached file size when the picker reports none', () => {
+    const file = { uri: 'file:///cache/big.pdf', name: 'big.pdf', mimeType: 'application/pdf', size: null };
+    mockCachedSizes.set(file.uri, 21 * 1024 * 1024);
+    expect(() => checkDocumentFile(file)).toThrow('That file is too large (20 MB max).');
+
+    mockCachedSizes.set(file.uri, 2048);
+    expect(checkDocumentFile(file)).toEqual({ ...file, size: 2048 });
+  });
+
+  it('should leave the size unknown when the cached file can\'t be read', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const file = { uri: 'file:///cache/gone.pdf', name: 'gone.pdf', mimeType: 'application/pdf', size: null };
+    expect(checkDocumentFile(file)).toEqual(file);
+    expect(warn).toHaveBeenCalledWith('[documents] could not read the picked file size', file.uri, expect.any(Error));
+    warn.mockRestore();
   });
 });
 
