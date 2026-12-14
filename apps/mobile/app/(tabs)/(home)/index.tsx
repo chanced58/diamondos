@@ -59,110 +59,128 @@ export default function HomeScreen() {
   const channelId = dashboard?.announcementChannelId;
 
   return (
-    <ScrollView
-      className="flex-1 bg-gray-50"
-      contentContainerStyle={{ paddingBottom: 32 }}
-      refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-    >
-      <UpdateBanner />
-      <TeamSwitcher />
-      <View className="px-4 pt-5 pb-3">
-        <View className="flex-row items-center gap-3">
-          <TeamLogo uri={activeTeam.logoUrl} size={48} testID="home-team-logo" />
-          <View className="flex-1">
-            <Text className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-              {view === 'league' && dashboard?.league ? dashboard.league.name : 'Team dashboard'}
-            </Text>
-            <Text className="text-2xl font-bold text-gray-900 mt-0.5">{activeTeam.teamName}</Text>
-          </View>
-        </View>
-        {dashboard?.league && (
-          <View className="mt-3">
-            <SegmentedControl
-              options={[
-                { value: 'team', label: 'My team' },
-                { value: 'league', label: dashboard.league.name },
-              ]}
-              value={view}
-              onChange={setView}
-            />
-          </View>
-        )}
-      </View>
-
-      {isSyncing && (
-        <View className="mx-4 mb-3 bg-blue-50 border border-blue-200 rounded-xl px-4 py-2">
-          <Text className="text-blue-700 text-sm">Syncing...</Text>
-        </View>
-      )}
-
-      <View className="px-4">
-        {canScore && <ResumeScoringCards teamId={teamId} />}
-
-        {!dashboard ? (
-          query.isPending ? (
-            <View className="py-10 items-center">
-              <ActivityIndicator />
+    <View className="flex-1 bg-gray-50">
+      <ScrollView
+        className="flex-1 bg-gray-50"
+        contentContainerStyle={{ paddingBottom: 32 }}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
+      >
+        <UpdateBanner />
+        <TeamSwitcher />
+        <View className="px-4 pt-5 pb-3">
+          <View className="flex-row items-center gap-3">
+            <TeamLogo uri={activeTeam.logoUrl} size={48} testID="home-team-logo" />
+            <View className="flex-1">
+              <Text className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                {view === 'league' && dashboard?.league ? dashboard.league.name : 'Team dashboard'}
+              </Text>
+              <Text className="text-2xl font-bold text-gray-900 mt-0.5">{activeTeam.teamName}</Text>
             </View>
-          ) : (
-            <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />
-          )
-        ) : (
-          <>
-            {remoteLiveGames(dashboard.liveGames, teamId, canScore).map((game) => (
-              <LiveGameRow key={game.id} game={game} activeTeamId={teamId} />
-            ))}
+          </View>
+          {dashboard?.league && (
+            <View className="mt-3">
+              <SegmentedControl
+                options={[
+                  { value: 'team', label: 'My team' },
+                  { value: 'league', label: dashboard.league.name },
+                ]}
+                value={view}
+                onChange={setView}
+              />
+            </View>
+          )}
+        </View>
 
-            <NextUpCard game={dashboard.nextGame} activeTeamId={teamId} isCoach={activeTeam.isCoach} />
+        <View className="px-4">
+          {canScore && <ResumeScoringCards teamId={teamId} />}
 
-            {tiles && (
-              <View className="flex-row gap-3 mb-3">
-                <StatTile label="Recent record" value={tiles.record} detail={tiles.tracked} />
-                <StatTile label="Run diff" value={tiles.runDiff} detail={tiles.runs} tone={tiles.trend} />
+          {!dashboard ? (
+            query.isPending ? (
+              <View className="py-10 items-center">
+                <ActivityIndicator />
               </View>
-            )}
+            ) : (
+              <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />
+            )
+          ) : (
+            <>
+              {remoteLiveGames(dashboard.liveGames, teamId, canScore).map((game) => (
+                <LiveGameRow key={game.id} game={game} activeTeamId={teamId} />
+              ))}
 
-            <DashboardCard
-              title="Upcoming games"
-              action={<CardAction label="Schedule" onPress={() => router.push({ pathname: '/(tabs)/schedule', params: { view: 'games' } })} />}
-            >
-              <UpcomingList
-                items={dashboard.upcoming.filter((i) => i.kind === 'game')}
-                activeTeamId={teamId}
-                emptyText="No games scheduled in the next 4 weeks."
-              />
-            </DashboardCard>
+              <NextUpCard game={dashboard.nextGame} activeTeamId={teamId} isCoach={activeTeam.isCoach} />
 
-            <DashboardCard
-              title="Practices & events"
-              action={<CardAction label="Full schedule" onPress={() => router.push({ pathname: '/(tabs)/schedule', params: { view: 'all' } })} />}
-            >
-              <UpcomingList
-                items={dashboard.upcoming.filter((i) => i.kind !== 'game')}
-                activeTeamId={teamId}
-                emptyText="No practices or events scheduled."
-              />
-            </DashboardCard>
+              {tiles && (
+                <View className="flex-row gap-3 mb-3">
+                  <StatTile label="Recent record" value={tiles.record} detail={tiles.tracked} />
+                  <StatTile label="Run diff" value={tiles.runDiff} detail={tiles.runs} tone={tiles.trend} />
+                </View>
+              )}
 
-            <DashboardCard
-              title="Announcements"
-              action={
-                channelId ? (
-                  <CardAction label="Post" onPress={() => openInTab(channelScreen(channelId))} />
-                ) : (
-                  <CardAction label="Messages" onPress={() => router.push('/(tabs)/messages')} />
-                )
-              }
-            >
-              <AnnouncementList announcements={dashboard.announcements} />
-            </DashboardCard>
+              <DashboardCard
+                title="Upcoming games"
+                action={<CardAction label="Schedule" onPress={() => router.push({ pathname: '/(tabs)/schedule', params: { view: 'games' } })} />}
+              >
+                <UpcomingList
+                  items={dashboard.upcoming.filter((i) => i.kind === 'game')}
+                  activeTeamId={teamId}
+                  emptyText="No games scheduled in the next 4 weeks."
+                />
+              </DashboardCard>
 
-            <DashboardCard title="Recent games">
-              <RecentGamesList games={dashboard.recentGames} activeTeamId={teamId} />
-            </DashboardCard>
-          </>
-        )}
+              <DashboardCard
+                title="Practices & events"
+                action={<CardAction label="Full schedule" onPress={() => router.push({ pathname: '/(tabs)/schedule', params: { view: 'all' } })} />}
+              >
+                <UpcomingList
+                  items={dashboard.upcoming.filter((i) => i.kind !== 'game')}
+                  activeTeamId={teamId}
+                  emptyText="No practices or events scheduled."
+                />
+              </DashboardCard>
+
+              <DashboardCard
+                title="Announcements"
+                action={
+                  channelId ? (
+                    <CardAction label="Post" onPress={() => openInTab(channelScreen(channelId))} />
+                  ) : (
+                    <CardAction label="Messages" onPress={() => router.push('/(tabs)/messages')} />
+                  )
+                }
+              >
+                <AnnouncementList announcements={dashboard.announcements} />
+              </DashboardCard>
+
+              <DashboardCard title="Recent games">
+                <RecentGamesList games={dashboard.recentGames} activeTeamId={teamId} />
+              </DashboardCard>
+            </>
+          )}
+        </View>
+      </ScrollView>
+      {isSyncing && <SyncingPill />}
+    </View>
+  );
+}
+
+/**
+ * "Syncing…" floats over the top of the screen instead of taking a place in
+ * the page, so the dashboard never moves when a sync starts or ends. It
+ * doesn't take touches, so nothing under it is blocked.
+ */
+function SyncingPill() {
+  return (
+    <View
+      testID="home-syncing"
+      pointerEvents="none"
+      accessibilityLiveRegion="polite"
+      style={{ position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' }}
+    >
+      <View className="flex-row items-center gap-2 bg-blue-50 border border-blue-200 rounded-full px-3 py-1 shadow-sm">
+        <ActivityIndicator size="small" />
+        <Text className="text-blue-700 text-xs font-semibold">Syncing…</Text>
       </View>
-    </ScrollView>
+    </View>
   );
 }

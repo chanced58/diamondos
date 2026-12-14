@@ -14,7 +14,8 @@ jest.mock('@react-navigation/native', () => {
 const inTab = (tab: string, screenName: string, params: Record<string, string>) => [tab, { screen: screenName, params, initial: false }];
 const mockRole = jest.fn();
 jest.mock('../../../../src/providers/RoleProvider', () => ({ useRole: () => mockRole() }));
-jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ isSyncing: false }) }));
+const mockSync = { isSyncing: false };
+jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => mockSync }));
 jest.mock('../../../../src/features/teams/TeamSwitcher', () => ({ TeamSwitcher: () => null }));
 jest.mock('../../../../src/features/home/ResumeScoringCards', () => {
   const { Text } = jest.requireActual('react-native');
@@ -108,5 +109,20 @@ describe('HomeScreen', () => {
     renderWithQuery(<HomeScreen />);
     expect(screen.getByText('Resume scoring card')).toBeTruthy();
     expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  it('should float the syncing notice over the screen rather than in the page', () => {
+    mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, teamName: 'Huskies', isCoach: false, role: 'parent', logoUrl: null }, loading: false });
+    mockUseDashboard.mockReturnValue({ data: dashboard({ announcementChannelId: null }) });
+    mockSync.isSyncing = true;
+    try {
+      renderWithQuery(<HomeScreen />);
+      const pill = screen.getByTestId('home-syncing');
+      expect(pill.props.style).toMatchObject({ position: 'absolute' });
+      expect(pill.props.pointerEvents).toBe('none');
+      expect(screen.getByText('Syncing…')).toBeTruthy();
+    } finally {
+      mockSync.isSyncing = false;
+    }
   });
 });

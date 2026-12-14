@@ -27,6 +27,20 @@ describe('meResponseSchema', () => {
     expect(parsed.memberships[0].features).toEqual([Feature.DIRECT_MESSAGES]);
   });
 
+  it("should keep a team's logo, and read one an older web leaves out as absent", () => {
+    const withLogo = meResponseSchema.parse({
+      ...payload,
+      memberships: [{ ...payload.memberships[0], logoUrl: 'https://cdn.example.com/huskies.png' }],
+    });
+    expect(withLogo.memberships[0].logoUrl).toBe('https://cdn.example.com/huskies.png');
+
+    // The base payload has no logoUrl: an older web deploy still parses, tier and features intact.
+    const fromOlderWeb = meResponseSchema.parse(payload);
+    expect(fromOlderWeb.memberships[0].logoUrl).toBeUndefined();
+    expect(fromOlderWeb.memberships[0].tier).toBe(SubscriptionTier.STARTER);
+    expect(fromOlderWeb.memberships[0].features).toEqual([Feature.DIRECT_MESSAGES]);
+  });
+
   it('should reject an unknown tier or league role', () => {
     expect(meResponseSchema.safeParse({
       ...payload,
