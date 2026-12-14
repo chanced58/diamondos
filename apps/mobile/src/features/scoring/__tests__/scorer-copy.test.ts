@@ -2,7 +2,7 @@ import { addPlayerSheetCopy, possessive, theirPitcherStripLabel } from '../score
 
 describe('possessive', () => {
   it("should add 's to a team name", () => {
-    expect(possessive('SHAKEDOWN Away')).toBe("SHAKEDOWN Away's");
+    expect(possessive('Riverside Away')).toBe("Riverside Away's");
   });
 
   it('should add only an apostrophe to a name ending in s', () => {
@@ -12,15 +12,15 @@ describe('possessive', () => {
 
 describe('addPlayerSheetCopy', () => {
   it("should name the team whose order a batter joins", () => {
-    expect(addPlayerSheetCopy('batter', 'SHAKEDOWN Away')).toEqual({
-      lead: "Goes to the end of SHAKEDOWN Away's order.",
-      submit: "Add to SHAKEDOWN Away's order",
+    expect(addPlayerSheetCopy('batter', 'Riverside Away')).toEqual({
+      lead: "Goes to the end of Riverside Away's order.",
+      submit: "Add to Riverside Away's order",
     });
   });
 
   it('should name the team a new pitcher takes the mound for', () => {
-    expect(addPlayerSheetCopy('pitcher', 'SHAKEDOWN Home')).toEqual({
-      lead: 'Takes the mound for SHAKEDOWN Home now.',
+    expect(addPlayerSheetCopy('pitcher', 'Riverside Home')).toEqual({
+      lead: 'Takes the mound for Riverside Home now.',
       submit: 'Put in to pitch',
     });
   });
