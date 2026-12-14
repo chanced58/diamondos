@@ -50,14 +50,14 @@ importers:
         specifier: ^15.1.1
         version: 15.1.1(expo-font@55.0.8(expo@55.0.32(@babel/core@7.29.0)(@expo/dom-webview@55.0.6)(@expo/metro-runtime@55.0.12)(expo-router@55.0.18)(react-dom@18.3.1(react@19.2.0))(react-native-worklets@0.7.4(@babel/core@7.29.0)(react-native@0.83.10(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.89.0(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.0))(react@19.2.0))(react-native@0.83.10(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.89.0(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.0))(react-server-dom-webpack@19.0.0-rc-6230622a1a-20240610(react-dom@18.3.1(react@19.2.0))(react@19.2.0)(webpack@5.106.1))(react@19.2.0)(typescript@5.9.3))(react-native@0.83.10(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.89.0(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.0))(react@19.2.0))(react-native@0.83.10(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.89.0(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.0))(react@19.2.0)
       '@nozbe/simdjson':
-        specifier: 3.1.0-wmelon1
-        version: 3.1.0-wmelon1
+        specifier: 3.9.4
+        version: 3.9.4
       '@nozbe/sqlite':
-        specifier: 3.40.1
-        version: 3.40.1
+        specifier: 3.46.0
+        version: 3.46.0
       '@nozbe/watermelondb':
-        specifier: ^0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       '@nozbe/with-observables':
         specifier: ^1.6.0
         version: 1.6.0(@types/react@19.2.18)(react@19.2.0)
@@ -1132,8 +1132,8 @@ packages:
     peerDependencies:
       '@babel/core': ^7.0.0-0
 
-  '@babel/runtime@7.21.0':
-    resolution: {integrity: sha512-xwII0//EObnq89Ji5AKYQaRYiW/nZ3llSv29d49IuxPhKbtJoLP+9QUUZ4nVragQVtaVGeZrpB+ZtG/Pdy/POw==}
+  '@babel/runtime@7.26.0':
+    resolution: {integrity: sha512-FDSOghenHTiToteC/QRlv2q3DhPZ/oOXTBoirfWNx1Cx3TMVcGWQtMMmQcSvb/JjpNeGzx8Pq/b4fKEJuWm1sw==}
     engines: {node: '>=6.9.0'}
 
   '@babel/runtime@7.28.6':
@@ -1789,14 +1789,15 @@ packages:
   '@nozbe/lokijs@1.5.12-wmelon6':
     resolution: {integrity: sha512-GXsaqY8qTJ6xdCrGyno2t+ON2aj6PrUDdvhbrkxK/0Fp12C4FGvDg1wS+voLU9BANYHEnr7KRWfItDZnQkjoAg==}
 
-  '@nozbe/simdjson@3.1.0-wmelon1':
-    resolution: {integrity: sha512-PQaHHQyvASrcrfzqkZ4ona43m0UjN81NuTWt6rJkOUePGDjxc8MNp2Q7jcod1CIdTsXJ13wRWeFbquwNfhpIQQ==}
+  '@nozbe/simdjson@3.9.4':
+    resolution: {integrity: sha512-/3oCP8GBpdyeiBMEnuI6S0yl0yekD6Qxfed67hZqU1GIVn3o/vZgE8qANm69THfw7JgHLS9zjx56F/dO3q+koA==}
 
-  '@nozbe/sqlite@3.40.1':
-    resolution: {integrity: sha512-uKJOW4sQi3neCmgKhqLr0IJKlb2y5q2p05U5CEDJrCxSyD2uVYvSdh7IMrPjF4sWtzc/Lnk462M4vde7Dn5NSw==}
+  '@nozbe/sqlite@3.46.0':
+    resolution: {integrity: sha512-ntt8eNp5hh+axX9+kFb5uwyVE0edyfhiYYr+zHDzzFleGC7Qm+a2wHDWDtmRr5nSfbgomhY1uh30kpsHEIR3Mw==}
 
-  '@nozbe/watermelondb@0.27.1':
-    resolution: {integrity: sha512-41Nlq0FMGkcr2CUgtPRQRVAbA8VYI6fpeGlX4eoiLhoh3nbPIlX4RIcjLIEoyGgkCUSNSnNvXrv0RMIJRl4nZQ==}
+  '@nozbe/watermelondb@0.28.0':
+    resolution: {integrity: sha512-40ttcqPOLCTGnbfCQAXSEo8J4KlH/QQhwTfTb9E21CyX/driMEZueiJSI2rSkHICZrI2vnu52aRubNbI3UAzQQ==}
+    engines: {node: '>=18'}
 
   '@nozbe/with-observables@1.6.0':
     resolution: {integrity: sha512-X/qGRBrmXLBVP3pqGQKD461UNx4sKfNoKWe4dlM/Gvtd12BOmv+nYOxw8PXiUr28yXxVYi03LpwDBd+JFo1Adg==}
@@ -5788,6 +5789,9 @@ packages:
   regenerator-runtime@0.13.11:
     resolution: {integrity: sha512-kY1AZVr2Ra+t+piVaJ4gxaFaReZVH40AKNo7UCX6W+dEwBo/2oZJzqfuN1qLq1oL45o56cPaTXELwrTh8Fpggg==}
 
+  regenerator-runtime@0.14.1:
+    resolution: {integrity: sha512-dYnhHh0nJoMfnkZs6GmmhFknAGRrLznOu5nc9ML+EJxGvrx6H7teuevqVqCuPcPK//3eDrrjQhehXVx9cnkGdw==}
+
   regexp.prototype.flags@1.5.4:
     resolution: {integrity: sha512-dYqgNSZbDwkaJ2ceRd9ojCGjBq+mOm9LmtXnAnEGyHhN/5R7iDW2TRw3h+o/jCFxus3P2LfWIIiwowAjANm7IA==}
     engines: {node: '>= 0.4'}
@@ -7850,9 +7854,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/runtime@7.21.0':
+  '@babel/runtime@7.26.0':
     dependencies:
-      regenerator-runtime: 0.13.11
+      regenerator-runtime: 0.14.1
 
   '@babel/runtime@7.28.6': {}
 
@@ -8721,15 +8725,15 @@ snapshots:
 
   '@nozbe/lokijs@1.5.12-wmelon6': {}
 
-  '@nozbe/simdjson@3.1.0-wmelon1': {}
+  '@nozbe/simdjson@3.9.4': {}
 
-  '@nozbe/sqlite@3.40.1': {}
+  '@nozbe/sqlite@3.46.0': {}
 
-  '@nozbe/watermelondb@0.27.1':
+  '@nozbe/watermelondb@0.28.0':
     dependencies:
-      '@babel/runtime': 7.21.0
-      '@nozbe/simdjson': 3.1.0-wmelon1
-      '@nozbe/sqlite': 3.40.1
+      '@babel/runtime': 7.26.0
+      '@nozbe/simdjson': 3.9.4
+      '@nozbe/sqlite': 3.46.0
       hoist-non-react-statics: 3.3.2
       lokijs: '@nozbe/lokijs@1.5.12-wmelon6'
       rxjs: 7.8.2
@@ -13747,6 +13751,8 @@ snapshots:
   regenerate@1.4.2: {}
 
   regenerator-runtime@0.13.11: {}
+
+  regenerator-runtime@0.14.1: {}
 
   regexp.prototype.flags@1.5.4:
     dependencies:
