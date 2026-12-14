@@ -4,7 +4,7 @@
  * said "their order" read as the opponent's even when it added to ours.
  */
 
-/** "SHAKEDOWN Away" → "SHAKEDOWN Away's", "Cubs" → "Cubs'". */
+/** "Riverside Away" → "Riverside Away's", "Cubs" → "Cubs'". */
 export function possessive(teamName: string): string {
   const name = teamName.trim();
   return /s$/i.test(name) ? `${name}'` : `${name}'s`;
