@@ -13,6 +13,11 @@
  * UIApplicationSupportsMultipleScenes, leaving the rest of Expo's manifest as written
  * (Expo's plugin refuses a manifest it doesn't recognize as its own).
  *
+ * If a future Expo patch's own manifest set multiple scenes true, our forced false
+ * would no longer equal Expo's SCENE_MANIFEST, and a non-clean prebuild over an
+ * existing ios/ would throw Expo's "already declared by the app": run
+ * `prebuild --clean` (EAS builds always start clean and are unaffected).
+ *
  * Remove at SDK 58, whose template adopts scenes itself: check the template's
  * manifest keeps UIApplicationSupportsMultipleScenes false, or keep this plugin.
  */

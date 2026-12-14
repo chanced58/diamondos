@@ -8,6 +8,9 @@
  * declaring a lower target than the app have failed before on newer Xcode:
  * ExpoRouter's link previews on iOS 16 APIs, and Xcode 27 refusing pods that
  * target iOS 12. Keep this while any pod declares less than the app's minimum.
+ * It is a guard, not a current requirement: a clean Xcode 27.2 build succeeds
+ * without it; it protects against a newer Xcode refusing pods that declare older
+ * targets.
  *
  * The earlier fmt C++17 override is gone: since the New Architecture (SDK 55)
  * React Native installs fmt 12.1 inside its prebuilt ReactNativeDependencies,

@@ -13,7 +13,6 @@
     "react-native": ">=0.73.0"
   },
   "devDependencies": {
-    "@react-native/jest-preset": "0.86.3",
     "@types/react": "~19.2.18",
     "nativewind": "^4.2.7",
     "react": "19.2.3",

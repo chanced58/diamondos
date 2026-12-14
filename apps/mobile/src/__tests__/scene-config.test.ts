@@ -43,19 +43,28 @@ describe('iOS scene life cycle', () => {
 
   it("should keep one window after Expo's earlier-listed plugin writes the scene manifest", async () => {
     // Stands in for expo-build-properties, listed (so applied) before our plugin.
-    let config = withInfoPlist({ name: 'app', slug: 'app' }, (inner: { modResults: Record<string, unknown> }) => {
-      inner.modResults.UIApplicationSceneManifest = {
-        UIApplicationSupportsMultipleScenes: true,
-        UISceneConfigurations: { x: 1 },
-      };
-      return inner;
-    });
+    let config = withInfoPlist(
+      { name: 'app', slug: 'app' },
+      (inner: { modResults: Record<string, unknown> }) => {
+        inner.modResults.UIApplicationSceneManifest = {
+          UIApplicationSupportsMultipleScenes: true,
+          UISceneConfigurations: { x: 1 },
+        };
+        return inner;
+      },
+    );
     config = withSingleWindowScene(config);
 
     const result = await config.mods.ios.infoPlist({
       ...config,
       modResults: {},
-      modRequest: { platform: 'ios', modName: 'infoPlist', projectRoot: '/', platformProjectRoot: '/ios', introspect: true },
+      modRequest: {
+        platform: 'ios',
+        modName: 'infoPlist',
+        projectRoot: '/',
+        platformProjectRoot: '/ios',
+        introspect: true,
+      },
     });
 
     expect(result.modResults.UIApplicationSceneManifest).toEqual({

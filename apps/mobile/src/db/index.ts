@@ -16,7 +16,7 @@ const adapter = new SQLiteAdapter({
   schema,
   migrations,       // required on every schema version bump — see migrations.ts
   // dbName: 'baseball_coaches',  // defaults to app bundle ID
-  jsi: true,        // Turbo module for better performance; on Android the JSI library comes from plugins/with-watermelondb-android-jsi.js
+  jsi: true,        // JSI (synchronous native calls) for better performance; on Android the JSI library comes from plugins/with-watermelondb-android-jsi.js
   onSetUpError: (error) => {
     console.error('WatermelonDB setup error:', error);
     // In production, consider clearing the database and resyncing

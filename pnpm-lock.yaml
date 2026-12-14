@@ -173,9 +173,6 @@ importers:
       '@babel/core':
         specifier: ^7.24.0
         version: 7.29.0
-      '@babel/plugin-proposal-decorators':
-        specifier: ^7.29.0
-        version: 7.29.0(@babel/core@7.29.0)
       '@react-native/jest-preset':
         specifier: 0.86.3
         version: 0.86.3(@babel/core@7.29.0)(react@19.2.3)
@@ -365,9 +362,6 @@ importers:
 
   packages/ui:
     devDependencies:
-      '@react-native/jest-preset':
-        specifier: 0.86.3
-        version: 0.86.3(@babel/core@7.29.0)(react@19.2.3)
       '@types/react':
         specifier: ~19.2.18
         version: 19.2.18
