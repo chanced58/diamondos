@@ -159,5 +159,26 @@ describe('LeagueTeamScreen', () => {
     const names = screen.getAllByText(/^(Ann|Hal)$/).map((node) => node.props.children);
     expect(names).toEqual(['Ann', 'Hal']);
     expect(screen.queryByText('Pitching')).toBeNull();
+    expect(screen.queryByTestId('league-team-logo')).toBeNull();
+  });
+
+  it("should show the team's logo in the header when it has one", () => {
+    mockParams.mockReturnValue({ slug: 'idaho-2a', teamId: 't1' });
+    mockUseTeam.mockReturnValue({
+      data: {
+        slug: 'idaho-2a',
+        league: { id: 'l1', name: 'Idaho 2A' },
+        season: '2026',
+        team: { id: 't1', name: 'Huskies', logoUrl: 'https://cdn.example.com/huskies.png' },
+        record: { wins: 0, losses: 0, ties: 0, winPct: 0, runsFor: 0, runsAgainst: 0 },
+        rank: { rank: null, total: 6 },
+        divisionName: null,
+        teamStats: [],
+        batting: { columns: [], rows: [] },
+        pitching: { columns: [], rows: [] },
+      },
+    });
+    renderWithQuery(<LeagueTeamScreen />);
+    expect(screen.getByTestId('league-team-logo')).toBeTruthy();
   });
 });

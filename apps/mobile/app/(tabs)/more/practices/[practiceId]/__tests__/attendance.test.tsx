@@ -50,6 +50,7 @@ function mkTeam(overrides: Partial<TeamMembership> = {}): TeamMembership {
     role: 'parent',
     isCoach: false,
     isTournamentTeam: false,
+    logoUrl: null,
     tier: null,
     features: [],
     ...overrides,

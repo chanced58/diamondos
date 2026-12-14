@@ -15,6 +15,7 @@ import {
 } from '../../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../../src/theme/ThemeScope';
+import { TeamLogo } from '../../../../../src/features/teams/TeamLogo';
 
 /**
  * A team's stat page in its league (the web /l/:slug/team/:teamId page): its
@@ -109,7 +110,10 @@ function TeamHero({ page }: { page: LeagueTeamResponse }) {
         {page.league.name}
         {page.season ? ` · ${page.season}` : ''}
       </Text>
-      <Text className="text-2xl font-bold text-white mt-1">{page.team.name}</Text>
+      <View className="flex-row items-center gap-3 mt-1">
+        <TeamLogo uri={page.team.logoUrl} size={48} testID="league-team-logo" />
+        <Text className="flex-1 text-2xl font-bold text-white">{page.team.name}</Text>
+      </View>
       <Text className="text-lg font-semibold text-white mt-1">
         {formatRecord(record)} <Text className={muted}>({formatWinPct(record)})</Text>
       </Text>

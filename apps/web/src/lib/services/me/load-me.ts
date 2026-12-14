@@ -14,10 +14,16 @@ import { resolveTeamTier } from '@/lib/team-tier';
 import { loadFeaturesWithTier } from '@/lib/features/effective-features';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 
+interface MembershipTeam {
+  name: string;
+  organization: string | null;
+  logo_url: string | null;
+}
+
 interface MembershipRow {
   team_id: string;
   role: string;
-  teams: { name: string; organization: string | null } | { name: string; organization: string | null }[] | null;
+  teams: MembershipTeam | MembershipTeam[] | null;
 }
 
 interface LeagueStaffRow {
@@ -79,6 +85,8 @@ export async function loadMe(
       teamId: row.team_id,
       teamName: team?.name ?? 'Team',
       organization: team?.organization ?? null,
+      // Shown whenever saved, as on the web sidebar: only uploading needs Custom branding.
+      logoUrl: team?.logo_url ?? null,
       role: row.role,
       playerId: playerIdByTeam.get(row.team_id) ?? null,
       isTournamentTeam: tournamentOnlyTeamIds.has(row.team_id),
@@ -107,7 +115,7 @@ export async function loadMe(
 async function readMemberships(db: SupabaseClient, userId: string): Promise<MembershipRow[]> {
   const { data, error } = await db
     .from('team_members')
-    .select('team_id, role, teams(name, organization)')
+    .select('team_id, role, teams(name, organization, logo_url)')
     .eq('user_id', userId)
     .eq('is_active', true);
   if (error) throw new Error(`team_members read failed for user ${userId}: ${error.message}`);

@@ -7,6 +7,7 @@ import { useSyncContext } from '../../../src/providers/SyncProvider';
 import { useRole } from '../../../src/providers/RoleProvider';
 import { UpdateBanner } from '../../../src/features/app-version/UpdateBanner';
 import { TeamSwitcher } from '../../../src/features/teams/TeamSwitcher';
+import { TeamLogo } from '../../../src/features/teams/TeamLogo';
 import { ResumeScoringCards } from '../../../src/features/home/ResumeScoringCards';
 import { useDashboard } from '../../../src/features/home/dashboard-api';
 import { recordTiles, remoteLiveGames } from '../../../src/features/home/dashboard-format';
@@ -66,10 +67,15 @@ export default function HomeScreen() {
       <UpdateBanner />
       <TeamSwitcher />
       <View className="px-4 pt-5 pb-3">
-        <Text className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-          {view === 'league' && dashboard?.league ? dashboard.league.name : 'Team dashboard'}
-        </Text>
-        <Text className="text-2xl font-bold text-gray-900 mt-0.5">{activeTeam.teamName}</Text>
+        <View className="flex-row items-center gap-3">
+          <TeamLogo uri={activeTeam.logoUrl} size={48} testID="home-team-logo" />
+          <View className="flex-1">
+            <Text className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+              {view === 'league' && dashboard?.league ? dashboard.league.name : 'Team dashboard'}
+            </Text>
+            <Text className="text-2xl font-bold text-gray-900 mt-0.5">{activeTeam.teamName}</Text>
+          </View>
+        </View>
         {dashboard?.league && (
           <View className="mt-3">
             <SegmentedControl
