@@ -4,9 +4,6 @@ const { withNativeWind } = require('nativewind/metro');
 
 const config = getDefaultConfig(__dirname);
 
-// Support WatermelonDB's SQLite native module
-config.resolver.unstable_enablePackageExports = false;
-
 // Follow pnpm's content-addressed node_modules symlinks (workspace packages
 // and hoisted deps live under the root node_modules/.pnpm store).
 config.resolver.unstable_enableSymlinks = true;
