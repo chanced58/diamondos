@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Image, StyleSheet } from 'react-native';
+import { Image, Modal, StyleSheet, View } from 'react-native';
+import { ThemeScope } from '../../../theme/ThemeScope';
 import { TeamLogo, isDisplayableLogoUrl, isSvgLogoUrl } from '../TeamLogo';
 
 type NetListener = (state: { isConnected: boolean | null; isInternetReachable: boolean | null }) => void;
@@ -41,10 +42,50 @@ describe('TeamLogo', () => {
     expect(image.props.resizeMode).toBe('contain');
   });
 
-  it("should hold its Light island to the chip's size so it never crowds the team name", () => {
+  it("should hold its Light island to the chip's size so it sits beside the team name", () => {
     render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} testID="logo" />);
-    const island = screen.getByTestId('logo').parent!.parent!;
-    expect(StyleSheet.flatten(island.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0, width: 48, height: 48 });
+    // The view ThemeScope draws: its own flex 1 and theme variables, then ours.
+    const islandView = screen.UNSAFE_getByType(ThemeScope).findAllByType(View)[0];
+    const island = StyleSheet.flatten(islandView.props.style);
+    // flex 0 replaces ThemeScope's flex 1: with flex still positive, Yoga gave
+    // an auto basis 0 and the chip was drawn over the name.
+    expect(island).toMatchObject({ flex: 0, width: 48, height: 48 });
+    expect(island.flexBasis).toBeUndefined();
+  });
+
+  it('should open the logo large when tapped, and close it', () => {
+    render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} testID="logo" enlargeLabel="Huskies" />);
+    expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
+
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    expect(screen.getByTestId('team-logo-enlarged')).toBeTruthy();
+    expect(screen.getByText('Huskies')).toBeTruthy();
+    const images = screen.UNSAFE_getAllByType(Image);
+    expect(images.map((image) => image.props.source)).toEqual([
+      { uri: 'https://cdn.example.com/huskies.png' },
+      { uri: 'https://cdn.example.com/huskies.png' },
+    ]);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
+
+    // Tapping anywhere on the dimmed screen closes it too.
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    fireEvent.press(screen.getByTestId('team-logo-enlarged'));
+    expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
+  });
+
+  it('should close the pop-out on Android back', () => {
+    render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} enlargeLabel="Huskies" />);
+    fireEvent.press(screen.getByRole('imagebutton', { name: 'Huskies logo' }));
+    const modal = screen.UNSAFE_getByType(Modal);
+    act(() => modal.props.onRequestClose());
+    expect(screen.queryByTestId('team-logo-enlarged')).toBeNull();
+  });
+
+  it('should not be a button without a label to enlarge it under', () => {
+    render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={20} testID="logo" />);
+    expect(screen.queryByRole('imagebutton')).toBeNull();
   });
 
   it('should draw an SVG logo with the SVG renderer', () => {
