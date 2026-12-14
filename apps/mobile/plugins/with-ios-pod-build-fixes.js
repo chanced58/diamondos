@@ -9,15 +9,17 @@
  *   its header overrides a -DFMT_USE_CONSTEVAL=0 flag, so the fmt pod alone is
  *   compiled as C++17. The upstream fix (fmt 12.1.0) ships with React Native 0.84+,
  *   which needs the New Architecture. Drop this when the app moves past SDK 54.
- * - Pod deployment targets of at least 15.1, the app's own minimum. Newer Xcode
- *   versions refuse pods that still declare older targets (RNSVG declares 12.4).
+ * - Pod deployment targets of at least 16.4, the app's own minimum (`app.json`
+ *   expo-build-properties; Expo itself requires 16.4 from SDK 55). Newer Xcode
+ *   versions refuse pods that still declare older targets (RNSVG declares 12.4),
+ *   and pods declaring 15.1 fail on iOS 16 APIs (ExpoRouter's link previews).
  */
 /* eslint-disable @typescript-eslint/no-var-requires -- Expo loads config plugins as CommonJS */
 const { withPodfile } = require('expo/config-plugins');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
 const MARKER = '# @diamondos ios-pod-build-fixes';
-const MIN_IOS = '15.1';
+const MIN_IOS = '16.4';
 
 const FIXES = [
   `    ${MARKER}`,

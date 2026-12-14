@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
+import { useNavigation, type NavigationProp, type ParamListBase } from 'expo-router/react-navigation';
 
 /**
  * Opening a detail screen in ANOTHER tab's stack, with that tab's list

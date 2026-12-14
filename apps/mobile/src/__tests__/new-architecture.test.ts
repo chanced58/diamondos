@@ -39,7 +39,28 @@ describe('New Architecture', () => {
       const range: string =
         pkg.dependencies?.['react-native-reanimated'] ??
         pkg.devDependencies?.['react-native-reanimated'];
+      expect(range).toBeDefined();
       expect(range.replace(/^[^\d]*/, '').split('.')[0]).toBe('4');
     }
+  });
+
+  it('should give the app and @baseball/ui react-native-worklets, which Reanimated 4 needs', () => {
+    for (const file of [
+      path.join(mobileRoot, 'package.json'),
+      path.join(mobileRoot, '../../packages/ui/package.json'),
+    ]) {
+      const pkg = readJson(file);
+      const range: string | undefined =
+        pkg.dependencies?.['react-native-worklets'] ?? pkg.devDependencies?.['react-native-worklets'];
+      expect(range).toBeDefined();
+    }
+  });
+
+  it('should target iOS 16.4', () => {
+    const appJson = readJson(path.join(mobileRoot, 'app.json'));
+    const buildProperties = (appJson.expo.plugins as unknown[]).find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties',
+    ) as [string, { ios?: { deploymentTarget?: string } }] | undefined;
+    expect(buildProperties?.[1].ios?.deploymentTarget).toBe('16.4');
   });
 });

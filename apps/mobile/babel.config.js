@@ -2,12 +2,11 @@ module.exports = function (api) {
   api.cache(true);
   return {
     presets: [
-      ['babel-preset-expo', { jsxImportSource: 'nativewind' }],
+      // WatermelonDB models need legacy decorators. Since SDK 56 the preset
+      // applies them itself, after TypeScript strips `field!: T` declarations;
+      // a decorators plugin listed here would run first and fail on them.
+      ['babel-preset-expo', { jsxImportSource: 'nativewind', decorators: { legacy: true } }],
     ],
-    plugins: [
-      // WatermelonDB requires decorators
-      ['@babel/plugin-proposal-decorators', { legacy: true }],
-      'react-native-worklets/plugin',
-    ],
+    plugins: ['react-native-worklets/plugin'],
   };
 };

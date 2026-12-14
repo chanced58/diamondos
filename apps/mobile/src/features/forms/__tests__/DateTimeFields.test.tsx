@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { ActivityIndicator } from 'react-native';
 import { LoadingSpinner } from '@baseball/ui';
@@ -31,6 +31,25 @@ describe('DateTimeFields theming', () => {
     for (const picker of pickers) {
       expect(picker.props.themeVariant).toBe('dark');
     }
+  });
+});
+
+describe('DateTimeFields picking', () => {
+  // datetimepicker 9 deprecates onChange (it warns on every use) for
+  // onValueChange and onDismiss.
+  it('should report a picked time through onValueChange, not the deprecated onChange', () => {
+    const onChange = jest.fn();
+    const { UNSAFE_getAllByType } = render(<DateTimeFields date="2026-05-01" time="18:30" onChange={onChange} />);
+
+    const pickers = UNSAFE_getAllByType(DateTimePicker);
+    for (const picker of pickers) {
+      expect(picker.props.onChange).toBeUndefined();
+    }
+    act(() => {
+      pickers[1].props.onValueChange({ type: 'set', nativeEvent: {} }, new Date(2026, 4, 1, 19, 45));
+    });
+
+    expect(onChange).toHaveBeenCalledWith({ date: '2026-05-01', time: '19:45' });
   });
 });
 

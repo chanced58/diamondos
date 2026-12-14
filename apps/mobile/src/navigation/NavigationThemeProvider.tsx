@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ThemeProvider } from '@react-navigation/native';
+import { ThemeProvider } from 'expo-router/react-navigation';
 import { useScopeTheme } from '../theme/ThemeScope';
 import { navigationThemeFor } from './navigation-theme';
 

@@ -28,11 +28,11 @@ describe('with-ios-pod-build-fixes', () => {
     expect(result.indexOf("t.name == 'fmt'")).toBeLessThan(result.lastIndexOf('  end\nend'));
   });
 
-  it('should raise every pod deployment target below the app minimum to 15.1', () => {
+  it('should raise every pod deployment target below the app minimum to 16.4', () => {
     const result = plugin.addPodBuildFixes(PODFILE);
 
     expect(result).toContain(
-      "c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1' if c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.1",
+      "c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.4' if c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 16.4",
     );
   });
 

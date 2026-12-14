@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import type { ColorValue } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/providers/AuthProvider';
@@ -7,7 +8,7 @@ import { useScopeTheme, useThemeColors } from '../../src/theme/ThemeScope';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
 function tabIcon(focused: IconName, unfocused: IconName) {
-  return ({ color, size, focused: isFocused }: { color: string; size: number; focused: boolean }) => (
+  return ({ color, size, focused: isFocused }: { color: ColorValue; size: number; focused: boolean }) => (
     <Ionicons name={isFocused ? focused : unfocused} size={size} color={color} />
   );
 }
