@@ -2058,14 +2058,15 @@ function ScoringScreenContent() {
     // (6-4-3 with runners on 1st and 2nd: the runner from 2nd takes 3rd), and
     // a runner forced home scores without an RBI (OBR 9.04(b)(1)).
     const { forcedRunnersAdvance, forcedHomeRunnerId } = doublePlayRunnerFields(gameState, runnerOut?.base);
-    await recordEvent(EventType.DOUBLE_PLAY, gameState.inning, gameState.isTopOfInning, {
+    const doublePlayId = await recordEvent(EventType.DOUBLE_PLAY, gameState.inning, gameState.isTopOfInning, {
       ...halfAttribution,
       ...battedBallSlot.take(),
       ...(runnerOut ? { runnerOutId: runnerOut.runnerId, runnerOutBase: runnerOut.base } : {}),
       ...(forcedRunnersAdvance ? { forcedRunnersAdvance } : {}),
     });
     if (forcedHomeRunnerId) {
-      const scorePayload: ScorePayload = { scoringPlayerId: forcedHomeRunnerId, rbis: 0 };
+      // Linked to the double play so voiding the play also voids the run.
+      const scorePayload: ScorePayload = { scoringPlayerId: forcedHomeRunnerId, rbis: 0, relatedEventId: doublePlayId };
       await recordEvent(EventType.SCORE, gameState.inning, gameState.isTopOfInning, scorePayload);
     }
   }

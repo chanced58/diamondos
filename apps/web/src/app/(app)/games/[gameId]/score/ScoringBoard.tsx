@@ -1462,12 +1462,19 @@ function ScoringBoardContent({
     } else if (result === 'double_play') {
       // A ground-ball double play moves the other forced runners up (6-4-3
       // with runners on 1st and 2nd: the runner from 2nd takes 3rd); a runner
-      // forced home scores, without an RBI (OBR 9.04(b)(1)).
-      const { forcedRunnersAdvance, forcedHomeRunnerId } = doublePlayRunnerFields(gameState, runnerOutBase, trajectory);
+      // forced home scores, without an RBI (OBR 9.04(b)(1)). Assignments
+      // retiring two runners (the batter safe) don't fit that model, so they
+      // keep the plain replay: only the first retired runner leaves.
+      const retiredRunners = (assignments ?? []).filter((playerId) => playerId && playerId !== batterId).length;
+      const { forcedRunnersAdvance, forcedHomeRunnerId } =
+        retiredRunners > 1
+          ? { forcedRunnersAdvance: false, forcedHomeRunnerId: null }
+          : doublePlayRunnerFields(gameState, runnerOutBase, trajectory);
       const forcedExtra: Record<string, unknown> = forcedRunnersAdvance ? { forcedRunnersAdvance } : {};
-      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra, ...forcedExtra });
+      const doublePlayId = await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra, ...forcedExtra });
       if (forcedHomeRunnerId) {
-        await recordEvent('score', { scoringPlayerId: forcedHomeRunnerId, rbis: 0 });
+        // Linked to the double play so voiding the play also voids the run.
+        await recordEvent('score', { scoringPlayerId: forcedHomeRunnerId, rbis: 0, relatedEventId: doublePlayId });
       }
     } else if (result === 'triple_play') {
       await recordEvent('triple_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra });
