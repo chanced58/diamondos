@@ -206,3 +206,29 @@ export function planLineupReplacement(
     rowsToCreate: buildBattingOrderLineupRows(gameRemoteId, battingOrder, pitcherId, priorPositions),
   };
 }
+
+export interface SavedLineupForStart {
+  pitcherId: string;
+  battingOrder: string[];
+}
+
+/**
+ * The lineup saved for a game (on the Lineup screen or the web), when it is
+ * complete enough to start from: a starting pitcher and a batting order whose
+ * players are all on the roster this device has loaded. The scorer then
+ * offers "Lineup set · Start game" instead of asking for a lineup again; the
+ * coach still picks what to track, since GAME_START records that for good.
+ * Null while the roster hasn't loaded or when a saved player left it, so the
+ * wizard opens on the pitcher step as before.
+ */
+export function savedLineupForStart(input: {
+  pitcherId: string | null;
+  battingOrder: readonly string[];
+  rosterIds: readonly string[];
+}): SavedLineupForStart | null {
+  const { pitcherId, battingOrder, rosterIds } = input;
+  if (!pitcherId || battingOrder.length === 0) return null;
+  const onRoster = new Set(rosterIds);
+  if (!onRoster.has(pitcherId) || !battingOrder.every((playerId) => onRoster.has(playerId))) return null;
+  return { pitcherId, battingOrder: [...battingOrder] };
+}

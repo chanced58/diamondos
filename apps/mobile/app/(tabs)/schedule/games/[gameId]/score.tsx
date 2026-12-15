@@ -65,6 +65,7 @@ import {
 import {
   buildGameStartPayload,
   planLineupReplacement,
+  savedLineupForStart,
   toggleBattingOrderSlot,
   type ExistingLineupRow,
   type PlanTracking,
@@ -230,6 +231,13 @@ function ScoringScreenContent() {
   const currentPitcherId = gameState?.currentPitcherId ?? undefined;
   const defensiveLineup = useDefensiveLineup(gameId, roster);
   const [showLineupModal, setShowLineupModal] = useState(false);
+  // Opened from "Start game" with a saved lineup: the wizard opens on its
+  // tracking step, the pitcher and order already filled in (Back edits them).
+  const [lineupModalFromSaved, setLineupModalFromSaved] = useState(false);
+  const openLineupModal = (fromSaved: boolean) => {
+    setLineupModalFromSaved(fromSaved);
+    setShowLineupModal(true);
+  };
   const lineupChangeLockRef = useRef(false);
 
   // The current batting order, observed reactively from the local WatermelonDB
@@ -264,6 +272,18 @@ function ScoringScreenContent() {
         .sort((a, b) => (a.battingOrder ?? 0) - (b.battingOrder ?? 0))
         .map((row) => row.playerRemoteId),
     [observedLineupRows],
+  );
+  const initialPitcherId =
+    observedLineupRows.find((row) => row.startingPosition === 'pitcher')?.playerRemoteId ?? null;
+  // A complete saved lineup (set on the Lineup screen or the web) the game
+  // can start from without picking everyone again.
+  const savedLineup = useMemo(
+    () => savedLineupForStart({
+      pitcherId: initialPitcherId,
+      battingOrder: initialBattingOrder,
+      rosterIds: roster.map((player) => player.id),
+    }),
+    [initialPitcherId, initialBattingOrder, roster],
   );
 
   // ─── Due batter ──────────────────────────────────────────────────────────
@@ -2349,13 +2369,22 @@ function ScoringScreenContent() {
       {!gameStarted && (
         <TouchableOpacity
           className="mx-4 mt-2 p-3 bg-amber-50 border border-amber-300 rounded-lg flex-row items-center"
-          onPress={() => setShowLineupModal(true)}
+          onPress={() => openLineupModal(savedLineup !== null)}
         >
           <Text className="flex-1 text-score-sm text-amber-900">
-            <Text className="font-semibold">Set starting lineup</Text>
-            <Text> — tap to pick your starting pitcher and batting order.</Text>
+            {savedLineup ? (
+              <>
+                <Text className="font-semibold">Lineup set</Text>
+                <Text> — tap to choose what to track and start the game.</Text>
+              </>
+            ) : (
+              <>
+                <Text className="font-semibold">Set starting lineup</Text>
+                <Text> — tap to pick your starting pitcher and batting order.</Text>
+              </>
+            )}
           </Text>
-          <Text className="text-amber-900 font-semibold">Set</Text>
+          <Text className="text-amber-900 font-semibold">{savedLineup ? 'Start' : 'Set'}</Text>
         </TouchableOpacity>
       )}
 
@@ -2367,9 +2396,8 @@ function ScoringScreenContent() {
         // is pitcher takes the mound; the saved order (slot 1 first) seeds
         // the batting-order step.
         initialBattingOrder={initialBattingOrder}
-        initialPitcherId={
-          observedLineupRows.find((row) => row.startingPosition === 'pitcher')?.playerRemoteId ?? null
-        }
+        initialPitcherId={initialPitcherId}
+        startAtTracking={lineupModalFromSaved}
         planTracking={planTracking}
         onCancel={() => setShowLineupModal(false)}
         onSubmit={handleStartGame}
@@ -2720,19 +2748,38 @@ function ScoringScreenContent() {
           pitcher and a non-empty batting order, so gating on it enforces both
           without duplicating the wizard's rules here. */}
       {!gameStarted ? (
-        <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
-          <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup required</Text>
-          <Text className="text-score-sm text-gray-500 text-center mb-5">
-            Set your batting order and starting pitcher before scoring. Pitches
-            recorded without a lineup can&apos;t be credited to a pitcher.
-          </Text>
-          <TouchableOpacity
-            onPress={() => setShowLineupModal(true)}
-            className="w-full bg-blue-600 rounded-2xl py-4 items-center"
-          >
-            <Text className="text-white text-score-lg font-bold">Set starting lineup</Text>
-          </TouchableOpacity>
-        </View>
+        savedLineup ? (
+          <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
+            <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup set</Text>
+            <Text className="text-score-sm text-gray-500 text-center mb-5">
+              {savedLineup.battingOrder.length} {savedLineup.battingOrder.length === 1 ? 'batter' : 'batters'} ·
+              Pitcher: {batterName(savedLineup.pitcherId)}. Choose what to track, then start the game.
+            </Text>
+            <TouchableOpacity
+              onPress={() => openLineupModal(true)}
+              className="w-full bg-blue-600 rounded-2xl py-4 items-center"
+            >
+              <Text className="text-white text-score-lg font-bold">Start game</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => openLineupModal(false)} className="mt-3 py-2">
+              <Text className="text-blue-700 text-score-sm font-semibold">Change lineup</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
+            <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup required</Text>
+            <Text className="text-score-sm text-gray-500 text-center mb-5">
+              Set your batting order and starting pitcher before scoring. Pitches
+              recorded without a lineup can&apos;t be credited to a pitcher.
+            </Text>
+            <TouchableOpacity
+              onPress={() => openLineupModal(false)}
+              className="w-full bg-blue-600 rounded-2xl py-4 items-center"
+            >
+              <Text className="text-white text-score-lg font-bold">Set starting lineup</Text>
+            </TouchableOpacity>
+          </View>
+        )
       ) : gameState.outs >= OUTS_PER_INNING ? (
         <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
           <Text className="text-score-2xl font-bold text-gray-900 mb-1">3 outs</Text>
@@ -3938,6 +3985,7 @@ function LineupSetupModal({
   maxBatters,
   initialPitcherId = null,
   initialBattingOrder = [],
+  startAtTracking = false,
   planTracking,
   onCancel,
   onSubmit,
@@ -3950,6 +3998,8 @@ function LineupSetupModal({
   /** Prefill from the saved lineup (position = pitcher / saved order). */
   initialPitcherId?: string | null;
   initialBattingOrder?: string[];
+  /** Open on the tracking step: the saved lineup is complete. */
+  startAtTracking?: boolean;
   /** Toggles the team's plan allows; the others are hidden and recorded off. */
   planTracking: PlanTracking;
   onCancel: () => void;
@@ -3981,13 +4031,13 @@ function LineupSetupModal({
     if (visible && !wasVisibleRef.current) {
       setPitcherId(initialPitcherId);
       setBattingOrder(initialBattingOrder);
-      setStep('pitcher');
+      setStep(startAtTracking ? 'tracking' : 'pitcher');
       setTrackPitchType(true);
       setTrackPitchLocation(false);
       setTrackHitLocation(true);
     }
     wasVisibleRef.current = visible;
-  }, [visible, initialPitcherId, initialBattingOrder]);
+  }, [visible, initialPitcherId, initialBattingOrder, startAtTracking]);
 
   const onPitcherStep = step === 'pitcher';
   const onBatterStep = step === 'batter';
