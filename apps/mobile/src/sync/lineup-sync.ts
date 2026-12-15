@@ -55,6 +55,25 @@ export async function getDirtyLineupState(database: Database): Promise<DirtyLine
 }
 
 /**
+ * WatermelonDB ids of the unsynced `game_lineups` rows (created, updated or
+ * deleted) of the given games: the rows a push holds back, via
+ * `experimentalRejectedIds`, for a game whose events the server refused.
+ */
+export async function getDirtyLineupRowIds(database: Database, gameRemoteIds: readonly string[]): Promise<string[]> {
+  if (gameRemoteIds.length === 0) return [];
+  const rows = (await database
+    .get<GameLineup>('game_lineups')
+    .query(
+      Q.unsafeSqlQuery(
+        `select id from game_lineups where _status is not 'synced' and game_remote_id in (${gameRemoteIds.map(() => '?').join(', ')})`,
+        [...gameRemoteIds],
+      ),
+    )
+    .unsafeFetchRaw()) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
+}
+
+/**
  * Push one game's lineup to the server as an atomic whole-lineup replace
  * (fn_replace_game_lineup RPC — delete + insert in one transaction), or skip
  * if the conflict policy says the server version wins. Throws on any server

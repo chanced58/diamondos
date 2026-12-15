@@ -28,6 +28,8 @@ import { deletedMessagesSince, splitDeletedMessages } from './message-deletions'
 import { pushOpponentPlayers } from './opponent-player-push';
 import { guestRows, pushGuestPlayers } from './guest-player-push';
 import { describeSyncError } from './sync-error';
+import { activeLifecycleEvents, LIFECYCLE_EVENT_TYPES } from './lifecycle-events';
+import { pushEventsIsolatingRefusedGames } from './refused-game-push';
 import { reportClientError } from '../lib/error-report';
 import {
   EMPTY_TEAM_BACKFILL,
@@ -86,6 +88,7 @@ export async function getTournamentSyncRejections(): Promise<TournamentSyncRejec
 import {
   applyServerLineupSnapshot,
   gamesWaitingOnGuests,
+  getDirtyLineupRowIds,
   getDirtyLineupState,
   pushLineupsForGame,
 } from './lineup-sync';
@@ -155,6 +158,26 @@ async function quarantineEventIds(ids: string[]): Promise<void> {
   } catch (err) {
     console.warn('sync: could not persist quarantined event ids', err);
   }
+}
+
+// Games whose events the last push had refused under RLS. Lifecycle
+// reconciliation leaves them alone (as it does clock-held games), so a game
+// is never started or finalized while some of its events can't reach the
+// server. Replaced on every push of regular events; in memory only.
+let refusedLifecycleGames = new Set<string>();
+
+// Games already reported as refused this session: the refusal repeats every
+// cycle, and one ErrorLog row per game is enough to find it.
+const reportedRefusedGames = new Set<string>();
+
+function reportRefusedGameOnce(gameId: string, eventCount: number): void {
+  console.warn(`sync: server refused ${eventCount} event(s) of game ${gameId} (RLS); holding them on the device`);
+  if (reportedRefusedGames.has(gameId)) return;
+  reportedRefusedGames.add(gameId);
+  reportClientError('sync.failed', new Error('The server refused plays for a game this account can no longer score'), {
+    gameId,
+    details: { events: eventCount, code: '42501' },
+  });
 }
 
 async function recordClockHeldEvents(held: readonly ClockHeldEvent[]): Promise<void> {
@@ -1208,11 +1231,26 @@ export async function syncWithSupabase(): Promise<void> {
       // Events the server refuses for a fast device clock are held on the
       // device (rejected back to WatermelonDB below) while the rest push.
       const clockHeld: ClockHeldEvent[] = [];
+      // Events of games the server refuses under RLS (deleted, a team the
+      // user left): held unsynced like clock-held ones, without failing the
+      // cycle for every other game (refused-game-push.ts).
+      const refusedEventIds = new Set<string>();
+      // The same games' lineup edits are held back with them: the server
+      // refuses those too, and one refused write must not fail the cycle.
+      const refusedGames = new Set<string>();
       const regularEvents = eventWrites.filter((event) => !tournamentGameIds.has(event.game_id));
+      refusedLifecycleGames = refusedGames;
       if (regularEvents.length > 0) {
-        const { held, error } = await pushEventsHoldingClockAhead(regularEvents, async (rows) =>
-          (await supabase.from('game_events').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })).error);
+        const { held, error, refusedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
+          pushEventsHoldingClockAhead(rows, async (batch) =>
+            (await supabase.from('game_events').upsert(batch, { onConflict: 'id', ignoreDuplicates: true })).error));
         clockHeld.push(...held);
+        for (const gameId of refusedGameIds) {
+          refusedGames.add(gameId);
+          const refused = regularEvents.filter((event) => event.game_id === gameId);
+          for (const event of refused) refusedEventIds.add(event.id);
+          reportRefusedGameOnce(gameId, refused.length);
+        }
         if (error) {
           if (error.code === '23505' || error.code === '40001') {
             await reconcileSequenceNumbers(orderedCreatedEvents.filter((event) => !tournamentGameIds.has(String(event.game_remote_id))), supabase);
@@ -1279,10 +1317,14 @@ export async function syncWithSupabase(): Promise<void> {
       // foreign key, and a batter added mid-game pushes both rows in the same
       // cycle. unique(game_id, opponent_player_id) means a re-slotted batter
       // conflicts on that pair rather than on id, so target it explicitly.
-      const oppLineupWrites = [
+      const allOppLineupWrites = [
         ...(tableChanges.opponent_game_lineups?.created ?? []),
         ...(tableChanges.opponent_game_lineups?.updated ?? []),
       ];
+      const heldOppLineupIds = allOppLineupWrites
+        .filter((l) => refusedGames.has(String(l.game_remote_id)))
+        .map((l) => String(l.id));
+      const oppLineupWrites = allOppLineupWrites.filter((l) => !refusedGames.has(String(l.game_remote_id)));
       if (oppLineupWrites.length > 0) {
         const { error } = await supabase.from('opponent_game_lineups').upsert(
           oppLineupWrites.map((l) => ({
@@ -1377,8 +1419,13 @@ export async function syncWithSupabase(): Promise<void> {
       // is why dirty detection lives in getDirtyLineupState.
       const { dirtyGameIds, localEditedAtMsByGame } =
         dirtyLineupState ?? (await getDirtyLineupState(database));
+      const heldLineupIds = refusedGames.size === 0 ? [] : await getDirtyLineupRowIds(
+        database,
+        [...dirtyGameIds].filter((gameRemoteId) => refusedGames.has(gameRemoteId)),
+      );
       for (const gameRemoteId of dirtyGameIds) {
         if (preparedTournamentLineups.has(gameRemoteId)) continue;
+        if (refusedGames.has(gameRemoteId)) continue;
         try {
           const result = await pushLineupsForGame(
             supabase,
@@ -1413,12 +1460,17 @@ export async function syncWithSupabase(): Promise<void> {
       if (deferredErrors.length > 0) {
         throw new Error(`sync: deferred push failures — ${deferredErrors.join('; ')}`);
       }
-      // Keep held events unsynced so the next cycle offers them again.
-      if (clockHeld.length === 0) return;
-      const heldIds = new Set(clockHeld.map((event) => event.eventId));
-      return { experimentalRejectedIds: { game_events: orderedCreatedEvents
-        .filter((event) => heldIds.has(String(event.remote_id)))
-        .map((event) => String(event.id)) } };
+      // Keep held and refused events (and the refused games' lineup edits)
+      // unsynced so the next cycle offers them again.
+      if (clockHeld.length === 0 && refusedEventIds.size === 0) return;
+      const heldIds = new Set([...clockHeld.map((event) => event.eventId), ...refusedEventIds]);
+      return { experimentalRejectedIds: {
+        game_events: orderedCreatedEvents
+          .filter((event) => heldIds.has(String(event.remote_id)))
+          .map((event) => String(event.id)),
+        ...(heldLineupIds.length > 0 ? { game_lineups: heldLineupIds } : {}),
+        ...(heldOppLineupIds.length > 0 ? { opponent_game_lineups: heldOppLineupIds } : {}),
+      } };
     },
 
     // Runs after the pulled rows are applied and before push, so a push
@@ -1488,7 +1540,10 @@ export async function syncWithSupabase(): Promise<void> {
 // Games this session has already confirmed as completed on the server —
 // skipped on later scans to keep the per-cycle status query small. In-memory
 // only: a restart re-confirms with one query (idempotent).
-const lifecycleReconciledGames = new Set<string>();
+// Keyed by game, holding the session (activeLifecycleEvents' sessionByGame)
+// that was confirmed: a game reset and scored again is a new session, so it
+// is reconciled again instead of skipped until the app restarts.
+const lifecycleReconciledGames = new Map<string, number>();
 
 // Set once the missing-EXPO_PUBLIC_API_BASE_URL warning has fired, so a
 // misconfigured build logs it once instead of once per sync cycle forever.
@@ -1557,34 +1612,24 @@ export async function reconcileGameLifecycle(
 ): Promise<void> {
   const lifecycleEvents = await database
     .get<GameEvent>('game_events')
-    .query(Q.where('event_type', Q.oneOf(['game_start', 'game_end', 'event_voided'])))
+    .query(Q.where('event_type', Q.oneOf(LIFECYCLE_EVENT_TYPES)))
     .fetch();
   if (lifecycleEvents.length === 0) return;
 
-  // Respect undo: a voided game_start / game_end must not transition the game.
-  const voidedIds = new Set<string>();
-  for (const e of lifecycleEvents) {
-    if (e.eventType !== 'event_voided') continue;
-    const p = e.payload as { voidedEventId?: string };
-    if (p.voidedEventId) voidedIds.add(p.voidedEventId);
-  }
-
-  const startedGames = new Set<string>();
-  const endEventByGame = new Map<string, GameEvent>();
-  for (const e of lifecycleEvents) {
-    if (voidedIds.has(e.remoteId)) continue;
-    if (e.eventType === 'game_start') startedGames.add(e.gameRemoteId);
-    else if (e.eventType === 'game_end') endEventByGame.set(e.gameRemoteId, e);
-  }
+  // Respect undo and resets: a voided game_start / game_end, or one from
+  // before the game's last reset, must not transition the game.
+  const { startedGames, endEventByGame, sessionByGame } = activeLifecycleEvents(lifecycleEvents);
+  const sessionOf = (gameId: string) => sessionByGame.get(gameId) ?? -1;
 
   const candidates = [...new Set([...startedGames, ...endEventByGame.keys()])].filter(
-    (id) => !lifecycleReconciledGames.has(id),
+    (id) => lifecycleReconciledGames.get(id) !== sessionOf(id),
   );
   // A game with events still held for a fast clock must not go final
   // without them.
   const blockedGames = new Set([
     ...(await getTournamentSyncRejections()).map((rejection) => rejection.gameId),
     ...(await getClockHeldEvents()).map((held) => held.gameId),
+    ...refusedLifecycleGames,
   ]);
   if (candidates.length === 0) return;
 
@@ -1608,7 +1653,7 @@ export async function reconcileGameLifecycle(
     // (result_source set) is not: this team's own book still has to finalize
     // so the two books are compared.
     if (isServerGameSettled(status, g.result_source ?? null)) {
-      lifecycleReconciledGames.add(g.id as string);
+      lifecycleReconciledGames.set(g.id as string, sessionOf(g.id as string));
       continue;
     }
 
@@ -1663,7 +1708,7 @@ export async function reconcileGameLifecycle(
         }),
       });
       if (res.ok) {
-        lifecycleReconciledGames.add(g.id as string);
+        lifecycleReconciledGames.set(g.id as string, sessionOf(g.id as string));
         finalizeFailureCounts.delete(g.id as string);
         warnedFinalizeFailureGames.delete(g.id as string);
       } else {

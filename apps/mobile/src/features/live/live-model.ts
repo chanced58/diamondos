@@ -8,6 +8,7 @@ import {
   type LiveGameResponse,
   type LiveGameState,
 } from '@baseball/shared';
+import { eventsSinceLastReset } from '../scoring/since-last-reset';
 
 /**
  * Pure helpers for the live viewer — the same derivation as the web /live
@@ -15,12 +16,9 @@ import {
  * plays with the shared formatter.
  */
 
-const GAME_RESET = 'game_reset';
-
 /** The events that count: everything after the last reset. */
 export function sinceLastReset(events: HistoryEvent[]): HistoryEvent[] {
-  const lastReset = events.map((event) => event.eventType).lastIndexOf(GAME_RESET);
-  return lastReset === -1 ? events : events.slice(lastReset + 1);
+  return eventsSinceLastReset(events);
 }
 
 /** Pitch-level state: score, inning, count, outs, runners, batter and pitcher. */

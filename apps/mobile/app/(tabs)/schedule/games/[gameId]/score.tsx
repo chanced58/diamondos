@@ -21,6 +21,7 @@ import { usePlayFeed } from '../../../../../src/features/scoring/use-play-feed';
 import { PlayFeedSheet } from '../../../../../src/features/scoring/PlayFeed';
 import { voidEvent as voidEventCascade } from '../../../../../src/features/scoring/void-event';
 import { fetchGameEventsForGame } from '../../../../../src/features/scoring/fetch-game-events';
+import { hasStartedSinceLastReset } from '../../../../../src/features/scoring/since-last-reset';
 import { ScoreBoard } from '../../../../../src/features/scoring/ScoreBoard';
 import { CountDisplay } from '../../../../../src/features/scoring/CountDisplay';
 import { BaserunnerDisplay } from '../../../../../src/features/scoring/BaserunnerDisplay';
@@ -65,6 +66,8 @@ import {
 import {
   buildGameStartPayload,
   planLineupReplacement,
+  isSavedLineupUnchanged,
+  savedLineupForStart,
   toggleBattingOrderSlot,
   type ExistingLineupRow,
   type PlanTracking,
@@ -230,6 +233,13 @@ function ScoringScreenContent() {
   const currentPitcherId = gameState?.currentPitcherId ?? undefined;
   const defensiveLineup = useDefensiveLineup(gameId, roster);
   const [showLineupModal, setShowLineupModal] = useState(false);
+  // Opened from "Start game" with a saved lineup: the wizard opens on its
+  // tracking step, the pitcher and order already filled in (Back edits them).
+  const [lineupModalFromSaved, setLineupModalFromSaved] = useState(false);
+  const openLineupModal = (fromSaved: boolean) => {
+    setLineupModalFromSaved(fromSaved);
+    setShowLineupModal(true);
+  };
   const lineupChangeLockRef = useRef(false);
 
   // The current batting order, observed reactively from the local WatermelonDB
@@ -264,6 +274,22 @@ function ScoringScreenContent() {
         .sort((a, b) => (a.battingOrder ?? 0) - (b.battingOrder ?? 0))
         .map((row) => row.playerRemoteId),
     [observedLineupRows],
+  );
+  const initialPitcherId =
+    observedLineupRows.find((row) => row.startingPosition === 'pitcher')?.playerRemoteId ?? null;
+  // A complete saved lineup (set on the Lineup screen or the web) the game
+  // can start from without picking everyone again.
+  const savedLineup = useMemo(
+    () => savedLineupForStart({
+      rows: observedLineupRows.map((row) => ({
+        playerRemoteId: row.playerRemoteId,
+        battingOrder: row.battingOrder ?? null,
+        startingPosition: row.startingPosition ?? null,
+        isGuest: row.isGuest,
+      })),
+      rosterIds: roster.map((player) => player.id),
+    }),
+    [observedLineupRows, roster],
   );
 
   // ─── Due batter ──────────────────────────────────────────────────────────
@@ -1329,7 +1355,7 @@ function ScoringScreenContent() {
         database.get<WdbGameEvent>('game_events'),
         gameId,
       );
-      if (persisted.some((e) => e.eventType === EventType.GAME_START)) {
+      if (hasStartedSinceLastReset(persisted)) {
         console.warn(`handleStartGame: refused second GAME_START game=${gameId}`);
         setShowLineupModal(false);
         Alert.alert(
@@ -1366,7 +1392,12 @@ function ScoringScreenContent() {
     // pure decision the dedicated Lineup screen's guestCollision guard
     // makes, so the coach is told and gets to choose instead of the sync
     // engine silently renumbering — or dropping — a starter later.
-    let lineupPlan: ReturnType<typeof planLineupReplacement>;
+    //
+    // The saved lineup submitted as it is (Start game from "Lineup set") is
+    // not rewritten: its rows are already the lineup, guests keep their
+    // slots, and GAME_START's leadoff is whoever holds slot 1.
+    let lineupPlan: ReturnType<typeof planLineupReplacement> | null;
+    let payloadOrder: readonly string[] = battingOrder;
     try {
       const existingLineupModels = await database
         .get<GameLineup>('game_lineups')
@@ -1378,7 +1409,13 @@ function ScoringScreenContent() {
         startingPosition: row.startingPosition ?? null,
         isGuest: row.isGuest,
       }));
-      lineupPlan = planLineupReplacement(existingRows, gameId, battingOrder, pitcherId);
+      const saved = savedLineupForStart({ rows: existingRows, rosterIds: roster.map((player) => player.id) });
+      if (isSavedLineupUnchanged(saved, pitcherId, battingOrder)) {
+        lineupPlan = null;
+        payloadOrder = saved.slottedOrder;
+      } else {
+        lineupPlan = planLineupReplacement(existingRows, gameId, battingOrder, pitcherId);
+      }
     } catch (err) {
       console.warn(`handleStartGame: reading existing lineup rows failed game=${gameId}:`, err);
       Alert.alert(
@@ -1387,7 +1424,7 @@ function ScoringScreenContent() {
       );
       return;
     }
-    if (lineupPlan.guestSlotCollisions.length > 0) {
+    if (lineupPlan && lineupPlan.guestSlotCollisions.length > 0) {
       const slots = lineupPlan.guestSlotCollisions;
       const plural = slots.length > 1;
       Alert.alert(
@@ -1406,7 +1443,7 @@ function ScoringScreenContent() {
       return;
     }
 
-    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder, tracking, plan: planTracking });
+    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder: payloadOrder, tracking, plan: planTracking });
     if (!gameScoringSettings.isTournament) {
     try {
       await recordEvent(EventType.GAME_START, gameState.inning, gameState.isTopOfInning, payload);
@@ -1432,7 +1469,9 @@ function ScoringScreenContent() {
     // `lineupPlan.rowsToCreate` already preserves any starting_position a
     // returning player had (e.g. set on the Lineup screen) instead of
     // nulling it out — see planLineupReplacement/buildBattingOrderLineupRows.
-    try {
+    // Skipped (lineupPlan null) when the saved lineup starts as it is.
+    if (lineupPlan) try {
+      const rowsToCreate = lineupPlan.rowsToCreate;
       await database.write(async () => {
         const collection = database.get<GameLineup>('game_lineups');
         const existing = await collection
@@ -1445,7 +1484,7 @@ function ScoringScreenContent() {
           });
           await row.markAsDeleted();
         }
-        await database.batch(...lineupPlan.rowsToCreate.map(prepareLineupRow));
+        await database.batch(...rowsToCreate.map(prepareLineupRow));
       });
       if (!gameScoringSettings.isTournament) triggerSync().catch((err) =>
         console.warn(`handleStartGame: lineup sync trigger failed game=${gameId}:`, err),
@@ -2349,13 +2388,22 @@ function ScoringScreenContent() {
       {!gameStarted && (
         <TouchableOpacity
           className="mx-4 mt-2 p-3 bg-amber-50 border border-amber-300 rounded-lg flex-row items-center"
-          onPress={() => setShowLineupModal(true)}
+          onPress={() => openLineupModal(savedLineup !== null)}
         >
           <Text className="flex-1 text-score-sm text-amber-900">
-            <Text className="font-semibold">Set starting lineup</Text>
-            <Text> — tap to pick your starting pitcher and batting order.</Text>
+            {savedLineup ? (
+              <>
+                <Text className="font-semibold">Lineup set</Text>
+                <Text> — tap to choose what to track and start the game.</Text>
+              </>
+            ) : (
+              <>
+                <Text className="font-semibold">Set starting lineup</Text>
+                <Text> — tap to pick your starting pitcher and batting order.</Text>
+              </>
+            )}
           </Text>
-          <Text className="text-amber-900 font-semibold">Set</Text>
+          <Text className="text-amber-900 font-semibold">{savedLineup ? 'Start' : 'Set'}</Text>
         </TouchableOpacity>
       )}
 
@@ -2367,9 +2415,8 @@ function ScoringScreenContent() {
         // is pitcher takes the mound; the saved order (slot 1 first) seeds
         // the batting-order step.
         initialBattingOrder={initialBattingOrder}
-        initialPitcherId={
-          observedLineupRows.find((row) => row.startingPosition === 'pitcher')?.playerRemoteId ?? null
-        }
+        initialPitcherId={initialPitcherId}
+        startAtTracking={lineupModalFromSaved}
         planTracking={planTracking}
         onCancel={() => setShowLineupModal(false)}
         onSubmit={handleStartGame}
@@ -2720,19 +2767,38 @@ function ScoringScreenContent() {
           pitcher and a non-empty batting order, so gating on it enforces both
           without duplicating the wizard's rules here. */}
       {!gameStarted ? (
-        <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
-          <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup required</Text>
-          <Text className="text-score-sm text-gray-500 text-center mb-5">
-            Set your batting order and starting pitcher before scoring. Pitches
-            recorded without a lineup can&apos;t be credited to a pitcher.
-          </Text>
-          <TouchableOpacity
-            onPress={() => setShowLineupModal(true)}
-            className="w-full bg-blue-600 rounded-2xl py-4 items-center"
-          >
-            <Text className="text-white text-score-lg font-bold">Set starting lineup</Text>
-          </TouchableOpacity>
-        </View>
+        savedLineup ? (
+          <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
+            <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup set</Text>
+            <Text className="text-score-sm text-gray-500 text-center mb-5">
+              {savedLineup.slottedOrder.length} {savedLineup.slottedOrder.length === 1 ? 'batter' : 'batters'} ·
+              Pitcher: {batterName(savedLineup.pitcherId)}. Choose what to track, then start the game.
+            </Text>
+            <TouchableOpacity
+              onPress={() => openLineupModal(true)}
+              className="w-full bg-blue-600 rounded-2xl py-4 items-center"
+            >
+              <Text className="text-white text-score-lg font-bold">Start game</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => openLineupModal(false)} className="mt-3 py-2">
+              <Text className="text-blue-700 text-score-sm font-semibold">Change lineup</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
+            <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup required</Text>
+            <Text className="text-score-sm text-gray-500 text-center mb-5">
+              Set your batting order and starting pitcher before scoring. Pitches
+              recorded without a lineup can&apos;t be credited to a pitcher.
+            </Text>
+            <TouchableOpacity
+              onPress={() => openLineupModal(false)}
+              className="w-full bg-blue-600 rounded-2xl py-4 items-center"
+            >
+              <Text className="text-white text-score-lg font-bold">Set starting lineup</Text>
+            </TouchableOpacity>
+          </View>
+        )
       ) : gameState.outs >= OUTS_PER_INNING ? (
         <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
           <Text className="text-score-2xl font-bold text-gray-900 mb-1">3 outs</Text>
@@ -3938,6 +4004,7 @@ function LineupSetupModal({
   maxBatters,
   initialPitcherId = null,
   initialBattingOrder = [],
+  startAtTracking = false,
   planTracking,
   onCancel,
   onSubmit,
@@ -3950,6 +4017,8 @@ function LineupSetupModal({
   /** Prefill from the saved lineup (position = pitcher / saved order). */
   initialPitcherId?: string | null;
   initialBattingOrder?: string[];
+  /** Open on the tracking step: the saved lineup is complete. */
+  startAtTracking?: boolean;
   /** Toggles the team's plan allows; the others are hidden and recorded off. */
   planTracking: PlanTracking;
   onCancel: () => void;
@@ -3981,13 +4050,13 @@ function LineupSetupModal({
     if (visible && !wasVisibleRef.current) {
       setPitcherId(initialPitcherId);
       setBattingOrder(initialBattingOrder);
-      setStep('pitcher');
+      setStep(startAtTracking ? 'tracking' : 'pitcher');
       setTrackPitchType(true);
       setTrackPitchLocation(false);
       setTrackHitLocation(true);
     }
     wasVisibleRef.current = visible;
-  }, [visible, initialPitcherId, initialBattingOrder]);
+  }, [visible, initialPitcherId, initialBattingOrder, startAtTracking]);
 
   const onPitcherStep = step === 'pitcher';
   const onBatterStep = step === 'batter';

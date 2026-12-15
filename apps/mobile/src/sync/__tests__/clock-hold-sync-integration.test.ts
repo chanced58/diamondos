@@ -14,9 +14,13 @@ jest.mock('../../db', () => ({ database: {
     set: async (key: string, value: string) => { mockStorage.set(key, value); },
   },
 } }));
+const mockDirtyLineupGames = new Set<string>();
+const mockPushLineupsForGame = jest.fn();
 jest.mock('../lineup-sync', () => ({
-  getDirtyLineupState: async () => ({ dirtyGameIds: new Set(), localEditedAtMsByGame: new Map() }),
-  pushLineupsForGame: jest.fn(),
+  getDirtyLineupState: async () => ({ dirtyGameIds: new Set(mockDirtyLineupGames), localEditedAtMsByGame: new Map() }),
+  getDirtyLineupRowIds: async (_database: unknown, gameIds: string[]) =>
+    gameIds.flatMap((gameId) => (mockDirtyLineupGames.has(gameId) ? [`wdb-lineup-${gameId}`] : [])),
+  pushLineupsForGame: (...args: unknown[]) => mockPushLineupsForGame(...args),
   applyServerLineupSnapshot: jest.fn(),
   gamesWaitingOnGuests: async () => new Set(),
 }));
@@ -40,6 +44,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStorage.clear();
   mockPushResult = undefined;
+  mockDirtyLineupGames.clear();
+  mockPushLineupsForGame.mockImplementation(async () => 'pushed');
   for (const key of Object.keys(mockChanges)) delete mockChanges[key];
   // The server: refuse any batch holding an event more than a day ahead, as the trigger does.
   mockUpsert.mockImplementation(async (rows: Array<{ occurred_at: string }>) => (
@@ -98,4 +104,75 @@ it('should not finalize a game while its events are held', async () => {
 it('should treat an unreadable register as empty', async () => {
   mockStorage.set('sync.clockHeldEvents', '[{"gameId":1}]');
   expect(await getClockHeldEvents()).toEqual([]);
+});
+
+it('should upload the other games and hold a game the server refuses under RLS, without failing the cycle', async () => {
+  // A game this account can no longer score (deleted, or a team it left).
+  mockUpsert.mockImplementation(async (rows: Array<{ game_id: string }>) => (
+    rows.some((event) => event.game_id === 'gone')
+      ? { error: { code: '42501', message: 'new row violates row-level security policy for table "game_events"' } }
+      : { error: null }
+  ));
+  mockChanges.game_events = { created: [
+    row('stuck', 'gone', 1, SERVER_NOW), row('pitch-1', 'g1', 1, SERVER_NOW), row('pitch-2', 'g1', 2, SERVER_NOW),
+  ] };
+
+  await syncWithSupabase();
+
+  const pushed = mockUpsert.mock.calls.map(([rows]) => (rows as Array<{ id: string }>).map((event) => event.id));
+  expect(pushed).toContainEqual(['pitch-1', 'pitch-2']);
+  expect(mockPushResult).toEqual({ experimentalRejectedIds: { game_events: ['wdb-stuck'] } });
+  expect(await getClockHeldEvents()).toEqual([]);
+});
+
+it('should hold a refused game\'s lineup edits with its events and still push the other game\'s lineup', async () => {
+  mockUpsert.mockImplementation(async (rows: Array<{ game_id?: string }>) => (
+    rows.some((event) => event.game_id === 'gone')
+      ? { error: { code: '42501', message: 'new row violates row-level security policy for table "game_events"' } }
+      : { error: null }
+  ));
+  // The server would refuse the refused game's lineup replace too.
+  mockPushLineupsForGame.mockImplementation(async (_supabase: unknown, _database: unknown, gameId: string) => {
+    if (gameId === 'gone') throw new Error('not authorized');
+    return 'pushed';
+  });
+  mockDirtyLineupGames.add('gone');
+  mockDirtyLineupGames.add('g1');
+  mockChanges.game_events = { created: [row('stuck', 'gone', 1, SERVER_NOW), row('pitch-1', 'g1', 1, SERVER_NOW)] };
+
+  await syncWithSupabase();
+
+  expect(mockPushLineupsForGame.mock.calls.map((call) => call[2])).toEqual(['g1']);
+  expect(mockPushResult).toEqual({ experimentalRejectedIds: {
+    game_events: ['wdb-stuck'],
+    game_lineups: ['wdb-lineup-gone'],
+  } });
+});
+
+it('should not start or finalize a game while the server refuses some of its events', async () => {
+  mockUpsert.mockImplementation(async (rows: Array<{ game_id: string }>) => (
+    rows.some((event) => event.game_id === 'gone')
+      ? { error: { code: '42501', message: 'new row violates row-level security policy for table "game_events"' } }
+      : { error: null }
+  ));
+  mockChanges.game_events = { created: [row('stuck', 'gone', 5, SERVER_NOW)] };
+  await syncWithSupabase();
+
+  const fetchMock = jest.fn();
+  const supabase = { from: jest.fn(), rpc: jest.fn() };
+  jest.spyOn(jest.requireMock('../../db').database, 'get').mockReturnValue({ query: () => ({ fetch: async () => [
+    { eventType: 'game_start', remoteId: 'gone-start', gameRemoteId: 'gone', sequenceNumber: 1, payload: {} },
+    { eventType: 'game_end', remoteId: 'gone-end', gameRemoteId: 'gone', sequenceNumber: 4, payload: {} },
+  ] }) });
+  const games = { select: () => games, in: async () => ({ data: [{ id: 'gone', status: 'scheduled', result_source: null }], error: null }) };
+  supabase.from.mockReturnValue(games);
+  const originalFetch = global.fetch;
+  global.fetch = fetchMock as unknown as typeof fetch;
+  try {
+    await reconcileGameLifecycle(supabase as never, 'https://app.test');
+  } finally {
+    global.fetch = originalFetch;
+  }
+  expect(supabase.rpc).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
