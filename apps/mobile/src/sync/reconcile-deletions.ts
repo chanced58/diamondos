@@ -223,3 +223,86 @@ export function computeCascadeDeletions(
   const parents = new Set(deletedParentIds);
   return localChildRows.filter((row) => parents.has(row.parentId)).map((row) => row.id);
 }
+
+export interface GameDeletionInput {
+  /** Game ids the server shows this account, or null when that fetch failed. */
+  serverIds: Set<string> | null;
+  localRows: LocalRowForDeletion[];
+  /**
+   * Of the games absent from `serverIds`, those the server confirms have no
+   * row at all (`deleted_game_ids`), or null when that check failed.
+   */
+  goneIds: Set<string> | null;
+  /** Games the device holds unsent writes for (events, lineup edits). */
+  heldGameIds: ReadonlySet<string>;
+  /** Games named only by unsent writes, with no local game row (`orphanedWriteGameIds`). */
+  orphanGameIds?: readonly string[];
+}
+
+/**
+ * Games the device holds unsent writes for but no game row: a write made
+ * after an earlier cycle read a game's rows and before it removed the game.
+ * Only these can still name such a game, so they are checked with the
+ * server too (`orphanedWriteGameIds`).
+ */
+export function orphanedWriteGameIds(
+  heldGameIds: ReadonlySet<string>,
+  localGameIds: Iterable<string>,
+  serverIds: Set<string> | null,
+): string[] {
+  if (serverIds === null) return [];
+  const local = new Set(localGameIds);
+  return [...heldGameIds].filter((id) => !local.has(id) && !serverIds.has(id));
+}
+
+export interface GameDeletionOutput {
+  /** Games to remove from the device, with everything under them. */
+  ids: string[];
+  status: TableDeletionStatus;
+  /** Games the server confirmed deleted (always in `ids`). */
+  confirmedGone: string[];
+  /** Hidden games kept because the device still holds unsent writes for them. */
+  keptForUnsentWrites: string[];
+  /** Hidden games without unsent writes that the blast-radius guard held back. */
+  attemptedCount: number;
+}
+
+/**
+ * Which games leave the device. RLS hides a deleted game and a game the user
+ * can no longer see the same way, so absence from `serverIds` alone can't
+ * tell them apart:
+ *
+ * - A game the server confirms has no row (`goneIds`) is removed, unsent
+ *   plays included: they can never upload. The confirmation is per id, so
+ *   the blast-radius guard, which exists for a wrong id set, doesn't apply.
+ * - A game that still exists but is hidden (a team left, a lost seat) is
+ *   kept while the device holds unsent writes for it, so access coming back
+ *   lets them upload. Without any, it goes through the usual guard.
+ *
+ * A failed existence check (`goneIds` null) confirms nothing, so every
+ * candidate is treated as hidden. An orphan game (`orphanGameIds`) leaves
+ * only when confirmed deleted; otherwise its writes wait like any other.
+ */
+export function computeGameDeletion(input: GameDeletionInput): GameDeletionOutput {
+  if (input.serverIds === null) {
+    return { ids: [], status: 'fetch-failed', confirmedGone: [], keptForUnsentWrites: [], attemptedCount: 0 };
+  }
+  const candidates = computeDeletions(input.serverIds, input.localRows);
+  const orphans = input.orphanGameIds ?? [];
+  const confirmedGone = input.goneIds
+    ? [...candidates, ...orphans].filter((id) => input.goneIds!.has(id))
+    : [];
+  const gone = new Set(confirmedGone);
+  const hidden = candidates.filter((id) => !gone.has(id));
+  const keptForUnsentWrites = hidden.filter((id) => input.heldGameIds.has(id));
+  const hiddenWithoutWrites = hidden.filter((id) => !input.heldGameIds.has(id));
+  const syncedRowCount = input.localRows.filter((row) => row.syncedAt != null).length;
+  const guard = applyBlastRadiusGuard(hiddenWithoutWrites, syncedRowCount);
+  return {
+    ids: [...confirmedGone, ...guard.ids],
+    status: guard.guarded ? 'blast-radius-guarded' : 'ok',
+    confirmedGone,
+    keptForUnsentWrites,
+    attemptedCount: guard.attemptedCount,
+  };
+}

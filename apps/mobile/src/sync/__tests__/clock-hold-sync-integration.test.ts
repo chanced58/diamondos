@@ -6,9 +6,15 @@ const DAY = 24 * 60 * 60 * 1000;
 const mockStorage = new Map<string, string>();
 const mockChanges: Record<string, unknown> = {};
 const mockUpsert = jest.fn();
+const mockDeleteIn = jest.fn(async (..._args: unknown[]) => ({ error: null }));
 let mockPushResult: unknown;
+// Local opponent lineup tombstones: id -> game.
+const mockOppTombstones = new Map<string, string>();
 jest.mock('../../db', () => ({ database: {
-  get: () => ({ query: () => ({ fetch: async () => [] }) }),
+  get: () => ({ query: () => ({
+    fetch: async () => [],
+    unsafeFetchRaw: async () => [...mockOppTombstones].map(([id, game_remote_id]) => ({ id, game_remote_id })),
+  }) }),
   localStorage: {
     get: async (key: string) => mockStorage.get(key),
     set: async (key: string, value: string) => { mockStorage.set(key, value); },
@@ -16,6 +22,7 @@ jest.mock('../../db', () => ({ database: {
 } }));
 const mockDirtyLineupGames = new Set<string>();
 const mockPushLineupsForGame = jest.fn();
+const mockGoneGames = new Set<string>();
 jest.mock('../lineup-sync', () => ({
   getDirtyLineupState: async () => ({ dirtyGameIds: new Set(mockDirtyLineupGames), localEditedAtMsByGame: new Map() }),
   getDirtyLineupRowIds: async (_database: unknown, gameIds: string[]) =>
@@ -30,7 +37,13 @@ jest.mock('@nozbe/watermelondb/sync', () => ({
   },
 }));
 jest.mock('../../lib/supabase', () => ({ getSupabaseClient: () => ({
-  from: () => ({ upsert: (...args: unknown[]) => mockUpsert(...args) }),
+  from: () => ({
+    upsert: (...args: unknown[]) => mockUpsert(...args),
+    delete: () => ({ in: (...args: unknown[]) => mockDeleteIn(...args) }),
+    select: () => ({ in: async (_column: string, ids: string[]) => ({
+      data: ids.filter((id) => !mockGoneGames.has(id)).map((id) => ({ id })), error: null,
+    }) }),
+  }),
   rpc: jest.fn(async () => ({ data: [], error: null })),
   auth: { getUser: async () => ({ data: { user: { id: 'coach' } } }) },
 }) }));
@@ -45,6 +58,8 @@ beforeEach(() => {
   mockStorage.clear();
   mockPushResult = undefined;
   mockDirtyLineupGames.clear();
+  mockGoneGames.clear();
+  mockOppTombstones.clear();
   mockPushLineupsForGame.mockImplementation(async () => 'pushed');
   for (const key of Object.keys(mockChanges)) delete mockChanges[key];
   // The server: refuse any batch holding an event more than a day ahead, as the trigger does.
@@ -175,4 +190,37 @@ it('should not start or finalize a game while the server refuses some of its eve
   }
   expect(supabase.rpc).not.toHaveBeenCalled();
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('should hold every write of a game the server no longer has, lineup-only edits included, without asking the server to take them', async () => {
+  mockGoneGames.add('deleted-with-plays');
+  mockGoneGames.add('deleted-lineup-only');
+  mockDirtyLineupGames.add('deleted-lineup-only');
+  mockDirtyLineupGames.add('live');
+  mockChanges.game_events = { created: [row('stale', 'deleted-with-plays', 1, SERVER_NOW), row('pitch', 'live', 1, SERVER_NOW)] };
+
+  await expect(syncWithSupabase()).resolves.toBeUndefined();
+
+  const pushed = mockUpsert.mock.calls.flatMap(([rows]) => (rows as Array<{ id: string }>).map((event) => event.id));
+  expect(pushed).toEqual(['pitch']);
+  expect(mockPushLineupsForGame.mock.calls.map((call) => call[2])).toEqual(['live']);
+  expect(mockPushResult).toEqual({ experimentalRejectedIds: {
+    game_events: ['wdb-stale'],
+    game_lineups: ['wdb-lineup-deleted-lineup-only'],
+  } });
+});
+
+it('should hold an opponent lineup removal under a game the server no longer shows, and send the others', async () => {
+  mockGoneGames.add('hidden');
+  mockOppTombstones.set('opp-hidden', 'hidden');
+  mockOppTombstones.set('opp-live', 'live');
+  mockChanges.opponent_game_lineups = { created: [], updated: [], deleted: ['opp-hidden', 'opp-live'] };
+
+  await expect(syncWithSupabase()).resolves.toBeUndefined();
+
+  expect(mockDeleteIn).toHaveBeenCalledWith('id', ['opp-live']);
+  expect(mockPushResult).toEqual({ experimentalRejectedIds: {
+    game_events: [],
+    opponent_game_lineups: ['opp-hidden'],
+  } });
 });

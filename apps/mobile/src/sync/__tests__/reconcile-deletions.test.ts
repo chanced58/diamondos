@@ -3,6 +3,8 @@ import {
   computeCascadeDeletions,
   computeDeletions,
   computeTableDeletion,
+  computeGameDeletion,
+  orphanedWriteGameIds,
   reconcileIfFetchSucceeded,
 } from '../reconcile-deletions';
 
@@ -335,5 +337,118 @@ describe('computeTableDeletion', () => {
       status: 'fetch-failed',
       attemptedCount: 0,
     });
+  });
+});
+
+describe('computeGameDeletion', () => {
+  // 20 synced games; the server shows only g0.
+  const localRows = Array.from({ length: 20 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+  const serverIds = new Set(['g0']);
+  const absent = localRows.slice(1).map((r) => r.id);
+
+  it('should remove every game the server confirms deleted, past the blast-radius guard', () => {
+    const result = computeGameDeletion({ serverIds, localRows, goneIds: new Set(absent), heldGameIds: new Set() });
+    expect(result.ids).toEqual(absent);
+    expect(result.confirmedGone).toEqual(absent);
+    expect(result.status).toBe('ok');
+  });
+
+  it('should remove a confirmed-deleted game even when it holds unsent plays', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: new Set(['g1']), heldGameIds: new Set(['g1']),
+    });
+    expect(result.ids).toContain('g1');
+    expect(result.keptForUnsentWrites).toEqual([]);
+  });
+
+  it('should keep a hidden game that still exists while it holds unsent writes', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+    const visible = new Set(rows.slice(1).map((r) => r.id));
+    const result = computeGameDeletion({
+      serverIds: visible, localRows: rows, goneIds: new Set(), heldGameIds: new Set(['g0']),
+    });
+    expect(result.ids).toEqual([]);
+    expect(result.keptForUnsentWrites).toEqual(['g0']);
+    expect(result.status).toBe('ok');
+  });
+
+  it('should remove a hidden game without unsent writes when the guard allows it', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+    const visible = new Set(rows.slice(1).map((r) => r.id));
+    const result = computeGameDeletion({ serverIds: visible, localRows: rows, goneIds: new Set(), heldGameIds: new Set() });
+    expect(result.ids).toEqual(['g0']);
+  });
+
+  it('should guard a large set of hidden games without unsent writes', () => {
+    const result = computeGameDeletion({ serverIds, localRows, goneIds: new Set(), heldGameIds: new Set() });
+    expect(result.ids).toEqual([]);
+    expect(result.status).toBe('blast-radius-guarded');
+    expect(result.attemptedCount).toBe(19);
+  });
+
+  it('should remove the confirmed-deleted games and still guard the hidden ones', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: new Set(['g1', 'g2']), heldGameIds: new Set(['g3']),
+    });
+    expect(result.ids).toEqual(['g1', 'g2']);
+    expect(result.keptForUnsentWrites).toEqual(['g3']);
+    expect(result.status).toBe('blast-radius-guarded');
+  });
+
+  it('should treat every absent game as hidden when the existence check failed', () => {
+    const result = computeGameDeletion({ serverIds, localRows, goneIds: null, heldGameIds: new Set(['g1']) });
+    expect(result.ids).toEqual([]);
+    expect(result.confirmedGone).toEqual([]);
+    expect(result.keptForUnsentWrites).toEqual(['g1']);
+  });
+
+  it('should decide nothing when the visible-games fetch failed', () => {
+    const result = computeGameDeletion({ serverIds: null, localRows, goneIds: new Set(absent), heldGameIds: new Set() });
+    expect(result).toEqual({ ids: [], status: 'fetch-failed', confirmedGone: [], keptForUnsentWrites: [], attemptedCount: 0 });
+  });
+
+  it('should never remove a game that was never pushed', () => {
+    const rows = [...localRows, { id: 'never-pushed', syncedAt: null }];
+    const result = computeGameDeletion({
+      serverIds, localRows: rows, goneIds: new Set([...absent, 'never-pushed']), heldGameIds: new Set(),
+    });
+    expect(result.ids).not.toContain('never-pushed');
+  });
+});
+
+describe('orphanedWriteGameIds', () => {
+  it('should name games held by unsent writes that have no local game row and are not shown', () => {
+    expect(orphanedWriteGameIds(new Set(['orphan', 'local', 'shown']), ['local'], new Set(['shown']))).toEqual(['orphan']);
+  });
+
+  it('should name none when the visible-games fetch failed', () => {
+    expect(orphanedWriteGameIds(new Set(['orphan']), [], null)).toEqual([]);
+  });
+});
+
+describe('computeGameDeletion with orphaned writes', () => {
+  const localRows = [{ id: 'g0', syncedAt: 100 }];
+  const serverIds = new Set(['g0']);
+
+  it('should remove an orphan game the server confirms deleted', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: new Set(['orphan']), heldGameIds: new Set(['orphan']), orphanGameIds: ['orphan'],
+    });
+    expect(result.ids).toEqual(['orphan']);
+    expect(result.confirmedGone).toEqual(['orphan']);
+  });
+
+  it('should leave an orphan game the server still has', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: new Set(), heldGameIds: new Set(['orphan']), orphanGameIds: ['orphan'],
+    });
+    expect(result.ids).toEqual([]);
+  });
+
+  it('should leave an orphan game when the existence check failed', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: null, heldGameIds: new Set(['orphan']), orphanGameIds: ['orphan'],
+    });
+    expect(result.ids).toEqual([]);
   });
 });
