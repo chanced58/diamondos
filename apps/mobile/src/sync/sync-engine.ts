@@ -88,6 +88,7 @@ export async function getTournamentSyncRejections(): Promise<TournamentSyncRejec
 import {
   applyServerLineupSnapshot,
   gamesWaitingOnGuests,
+  getDirtyLineupRowIds,
   getDirtyLineupState,
   pushLineupsForGame,
 } from './lineup-sync';
@@ -1228,6 +1229,9 @@ export async function syncWithSupabase(): Promise<void> {
       // user left): held unsynced like clock-held ones, without failing the
       // cycle for every other game (refused-game-push.ts).
       const refusedEventIds = new Set<string>();
+      // The same games' lineup edits are held back with them: the server
+      // refuses those too, and one refused write must not fail the cycle.
+      const refusedGames = new Set<string>();
       const regularEvents = eventWrites.filter((event) => !tournamentGameIds.has(event.game_id));
       if (regularEvents.length > 0) {
         const { held, error, refusedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
@@ -1235,6 +1239,7 @@ export async function syncWithSupabase(): Promise<void> {
             (await supabase.from('game_events').upsert(batch, { onConflict: 'id', ignoreDuplicates: true })).error));
         clockHeld.push(...held);
         for (const gameId of refusedGameIds) {
+          refusedGames.add(gameId);
           const refused = regularEvents.filter((event) => event.game_id === gameId);
           for (const event of refused) refusedEventIds.add(event.id);
           reportRefusedGameOnce(gameId, refused.length);
@@ -1305,10 +1310,14 @@ export async function syncWithSupabase(): Promise<void> {
       // foreign key, and a batter added mid-game pushes both rows in the same
       // cycle. unique(game_id, opponent_player_id) means a re-slotted batter
       // conflicts on that pair rather than on id, so target it explicitly.
-      const oppLineupWrites = [
+      const allOppLineupWrites = [
         ...(tableChanges.opponent_game_lineups?.created ?? []),
         ...(tableChanges.opponent_game_lineups?.updated ?? []),
       ];
+      const heldOppLineupIds = allOppLineupWrites
+        .filter((l) => refusedGames.has(String(l.game_remote_id)))
+        .map((l) => String(l.id));
+      const oppLineupWrites = allOppLineupWrites.filter((l) => !refusedGames.has(String(l.game_remote_id)));
       if (oppLineupWrites.length > 0) {
         const { error } = await supabase.from('opponent_game_lineups').upsert(
           oppLineupWrites.map((l) => ({
@@ -1403,8 +1412,13 @@ export async function syncWithSupabase(): Promise<void> {
       // is why dirty detection lives in getDirtyLineupState.
       const { dirtyGameIds, localEditedAtMsByGame } =
         dirtyLineupState ?? (await getDirtyLineupState(database));
+      const heldLineupIds = refusedGames.size === 0 ? [] : await getDirtyLineupRowIds(
+        database,
+        [...dirtyGameIds].filter((gameRemoteId) => refusedGames.has(gameRemoteId)),
+      );
       for (const gameRemoteId of dirtyGameIds) {
         if (preparedTournamentLineups.has(gameRemoteId)) continue;
+        if (refusedGames.has(gameRemoteId)) continue;
         try {
           const result = await pushLineupsForGame(
             supabase,
@@ -1439,12 +1453,17 @@ export async function syncWithSupabase(): Promise<void> {
       if (deferredErrors.length > 0) {
         throw new Error(`sync: deferred push failures — ${deferredErrors.join('; ')}`);
       }
-      // Keep held and refused events unsynced so the next cycle offers them again.
+      // Keep held and refused events (and the refused games' lineup edits)
+      // unsynced so the next cycle offers them again.
       if (clockHeld.length === 0 && refusedEventIds.size === 0) return;
       const heldIds = new Set([...clockHeld.map((event) => event.eventId), ...refusedEventIds]);
-      return { experimentalRejectedIds: { game_events: orderedCreatedEvents
-        .filter((event) => heldIds.has(String(event.remote_id)))
-        .map((event) => String(event.id)) } };
+      return { experimentalRejectedIds: {
+        game_events: orderedCreatedEvents
+          .filter((event) => heldIds.has(String(event.remote_id)))
+          .map((event) => String(event.id)),
+        ...(heldLineupIds.length > 0 ? { game_lineups: heldLineupIds } : {}),
+        ...(heldOppLineupIds.length > 0 ? { opponent_game_lineups: heldOppLineupIds } : {}),
+      } };
     },
 
     // Runs after the pulled rows are applied and before push, so a push
