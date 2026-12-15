@@ -42,4 +42,12 @@ describe('activeLifecycleEvents', () => {
     ]);
     expect(startedGames.size).toBe(0);
   });
+
+  it('should name the session of each game by its last reset', () => {
+    const { sessionByGame } = activeLifecycleEvents([
+      event('g1', 1, 'game_start'), event('g2', 1, 'game_start'), event('g2', 5, 'game_reset'), event('g2', 6, 'game_start'),
+    ]);
+    expect(sessionByGame.get('g1')).toBe(-1);
+    expect(sessionByGame.get('g2')).toBe(5);
+  });
 });

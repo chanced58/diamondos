@@ -267,6 +267,33 @@ describe('reconcileGameLifecycle', () => {
   });
 });
 
+describe('reconcileGameLifecycle after a reset', () => {
+  it('should start a game again when it is reset and scored again in the same app session', async () => {
+    const lifecycleEvent = (eventType: string, sequenceNumber: number) => ({
+      eventType, sequenceNumber, remoteId: `g-again-${sequenceNumber}`, gameRemoteId: 'g-again',
+      payload: {}, inning: 1, isTopOfInning: true, deviceId: 'device-1',
+    });
+    let localEvents = [lifecycleEvent('game_start', 1), lifecycleEvent('game_end', 9)];
+    let serverStatus = 'completed';
+    mockDatabase.get = () => ({ query: () => ({ fetch: async () => localEvents }) });
+    mockDatabase.localStorage = { get: async () => null };
+    const supabase = {
+      from: () => chain({ data: [{ id: 'g-again', status: serverStatus, result_source: null }], error: null }),
+      rpc: jest.fn(async () => ({ error: null })),
+      auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) },
+    };
+
+    // The finished game is confirmed and remembered...
+    await reconcileGameLifecycle(supabase as never, 'https://app.test');
+    // ...then reset on the web and started again on this phone.
+    localEvents = [...localEvents, lifecycleEvent('game_reset', 10), lifecycleEvent('game_start', 11)];
+    serverStatus = 'scheduled';
+    await reconcileGameLifecycle(supabase as never, 'https://app.test');
+
+    expect(supabase.rpc).toHaveBeenCalledWith('fn_start_game', { p_game_id: 'g-again' });
+  });
+});
+
 describe('keepLocalPlayOverWrittenResult', () => {
   const pairedResult = {
     id: 'g-1', status: 'completed', home_score: 9, away_score: 1,

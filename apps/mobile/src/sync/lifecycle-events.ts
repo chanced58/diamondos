@@ -23,6 +23,9 @@ export const LIFECYCLE_EVENT_TYPES = ['game_start', 'game_end', 'event_voided', 
 export function activeLifecycleEvents<T extends LifecycleEventRow>(events: T[]): {
   startedGames: Set<string>;
   endEventByGame: Map<string, T>;
+  /** Which session of each game counts: the sequence number of its last
+   *  game_reset, or -1 when it was never reset. A reset starts a new one. */
+  sessionByGame: Map<string, number>;
 } {
   const voidedIds = new Set<string>();
   const lastResetByGame = new Map<string, number>();
@@ -44,5 +47,7 @@ export function activeLifecycleEvents<T extends LifecycleEventRow>(events: T[]):
     if (event.eventType === 'game_start') startedGames.add(event.gameRemoteId);
     else if (event.eventType === 'game_end') endEventByGame.set(event.gameRemoteId, event);
   }
-  return { startedGames, endEventByGame };
+  const sessionByGame = new Map<string, number>();
+  for (const event of events) sessionByGame.set(event.gameRemoteId, lastResetByGame.get(event.gameRemoteId) ?? -1);
+  return { startedGames, endEventByGame, sessionByGame };
 }

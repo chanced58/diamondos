@@ -1514,7 +1514,10 @@ export async function syncWithSupabase(): Promise<void> {
 // Games this session has already confirmed as completed on the server —
 // skipped on later scans to keep the per-cycle status query small. In-memory
 // only: a restart re-confirms with one query (idempotent).
-const lifecycleReconciledGames = new Set<string>();
+// Keyed by game, holding the session (activeLifecycleEvents' sessionByGame)
+// that was confirmed: a game reset and scored again is a new session, so it
+// is reconciled again instead of skipped until the app restarts.
+const lifecycleReconciledGames = new Map<string, number>();
 
 // Set once the missing-EXPO_PUBLIC_API_BASE_URL warning has fired, so a
 // misconfigured build logs it once instead of once per sync cycle forever.
@@ -1589,10 +1592,11 @@ export async function reconcileGameLifecycle(
 
   // Respect undo and resets: a voided game_start / game_end, or one from
   // before the game's last reset, must not transition the game.
-  const { startedGames, endEventByGame } = activeLifecycleEvents(lifecycleEvents);
+  const { startedGames, endEventByGame, sessionByGame } = activeLifecycleEvents(lifecycleEvents);
+  const sessionOf = (gameId: string) => sessionByGame.get(gameId) ?? -1;
 
   const candidates = [...new Set([...startedGames, ...endEventByGame.keys()])].filter(
-    (id) => !lifecycleReconciledGames.has(id),
+    (id) => lifecycleReconciledGames.get(id) !== sessionOf(id),
   );
   // A game with events still held for a fast clock must not go final
   // without them.
@@ -1622,7 +1626,7 @@ export async function reconcileGameLifecycle(
     // (result_source set) is not: this team's own book still has to finalize
     // so the two books are compared.
     if (isServerGameSettled(status, g.result_source ?? null)) {
-      lifecycleReconciledGames.add(g.id as string);
+      lifecycleReconciledGames.set(g.id as string, sessionOf(g.id as string));
       continue;
     }
 
@@ -1677,7 +1681,7 @@ export async function reconcileGameLifecycle(
         }),
       });
       if (res.ok) {
-        lifecycleReconciledGames.add(g.id as string);
+        lifecycleReconciledGames.set(g.id as string, sessionOf(g.id as string));
         finalizeFailureCounts.delete(g.id as string);
         warnedFinalizeFailureGames.delete(g.id as string);
       } else {

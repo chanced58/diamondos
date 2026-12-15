@@ -17,9 +17,11 @@ export interface RefusedGamePushResult extends ClockHoldPushResult {
  * lineups and messages included, and the cycle never recovered. Now, when
  * the bulk push is refused under RLS, each game's events are pushed on their
  * own and the refused games are returned for the caller to hold back. Their
- * rows are not dropped: they stay unsynced on the device and are offered
- * again every cycle, so a coach who is given access back uploads them. Any
- * other failure is returned as before.
+ * rows are not dropped here: they stay unsynced and are offered again every
+ * cycle while they are on the device, so a coach given access back uploads
+ * them. (Deletion reconciliation still removes a game, and its events, once
+ * it is gone from the account's view, as it always has.) Any other failure is
+ * returned as before.
  */
 export async function pushEventsIsolatingRefusedGames<T extends { game_id: string }>(
   events: readonly T[],
