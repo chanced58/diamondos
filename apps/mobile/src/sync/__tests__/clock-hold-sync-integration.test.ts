@@ -99,3 +99,22 @@ it('should treat an unreadable register as empty', async () => {
   mockStorage.set('sync.clockHeldEvents', '[{"gameId":1}]');
   expect(await getClockHeldEvents()).toEqual([]);
 });
+
+it('should upload the other games and hold a game the server refuses under RLS, without failing the cycle', async () => {
+  // A game this account can no longer score (deleted, or a team it left).
+  mockUpsert.mockImplementation(async (rows: Array<{ game_id: string }>) => (
+    rows.some((event) => event.game_id === 'gone')
+      ? { error: { code: '42501', message: 'new row violates row-level security policy for table "game_events"' } }
+      : { error: null }
+  ));
+  mockChanges.game_events = { created: [
+    row('stuck', 'gone', 1, SERVER_NOW), row('pitch-1', 'g1', 1, SERVER_NOW), row('pitch-2', 'g1', 2, SERVER_NOW),
+  ] };
+
+  await syncWithSupabase();
+
+  const pushed = mockUpsert.mock.calls.map(([rows]) => (rows as Array<{ id: string }>).map((event) => event.id));
+  expect(pushed).toContainEqual(['pitch-1', 'pitch-2']);
+  expect(mockPushResult).toEqual({ experimentalRejectedIds: { game_events: ['wdb-stuck'] } });
+  expect(await getClockHeldEvents()).toEqual([]);
+});

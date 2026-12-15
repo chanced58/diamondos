@@ -29,6 +29,7 @@ import { pushOpponentPlayers } from './opponent-player-push';
 import { guestRows, pushGuestPlayers } from './guest-player-push';
 import { describeSyncError } from './sync-error';
 import { activeLifecycleEvents, LIFECYCLE_EVENT_TYPES } from './lifecycle-events';
+import { pushEventsIsolatingRefusedGames } from './refused-game-push';
 import { reportClientError } from '../lib/error-report';
 import {
   EMPTY_TEAM_BACKFILL,
@@ -156,6 +157,20 @@ async function quarantineEventIds(ids: string[]): Promise<void> {
   } catch (err) {
     console.warn('sync: could not persist quarantined event ids', err);
   }
+}
+
+// Games already reported as refused this session: the refusal repeats every
+// cycle, and one ErrorLog row per game is enough to find it.
+const reportedRefusedGames = new Set<string>();
+
+function reportRefusedGameOnce(gameId: string, eventCount: number): void {
+  console.warn(`sync: server refused ${eventCount} event(s) of game ${gameId} (RLS); holding them on the device`);
+  if (reportedRefusedGames.has(gameId)) return;
+  reportedRefusedGames.add(gameId);
+  reportClientError('sync.failed', new Error('The server refused plays for a game this account can no longer score'), {
+    gameId,
+    details: { events: eventCount, code: '42501' },
+  });
 }
 
 async function recordClockHeldEvents(held: readonly ClockHeldEvent[]): Promise<void> {
@@ -1209,11 +1224,21 @@ export async function syncWithSupabase(): Promise<void> {
       // Events the server refuses for a fast device clock are held on the
       // device (rejected back to WatermelonDB below) while the rest push.
       const clockHeld: ClockHeldEvent[] = [];
+      // Events of games the server refuses under RLS (deleted, a team the
+      // user left): held unsynced like clock-held ones, without failing the
+      // cycle for every other game (refused-game-push.ts).
+      const refusedEventIds = new Set<string>();
       const regularEvents = eventWrites.filter((event) => !tournamentGameIds.has(event.game_id));
       if (regularEvents.length > 0) {
-        const { held, error } = await pushEventsHoldingClockAhead(regularEvents, async (rows) =>
-          (await supabase.from('game_events').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })).error);
+        const { held, error, refusedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
+          pushEventsHoldingClockAhead(rows, async (batch) =>
+            (await supabase.from('game_events').upsert(batch, { onConflict: 'id', ignoreDuplicates: true })).error));
         clockHeld.push(...held);
+        for (const gameId of refusedGameIds) {
+          const refused = regularEvents.filter((event) => event.game_id === gameId);
+          for (const event of refused) refusedEventIds.add(event.id);
+          reportRefusedGameOnce(gameId, refused.length);
+        }
         if (error) {
           if (error.code === '23505' || error.code === '40001') {
             await reconcileSequenceNumbers(orderedCreatedEvents.filter((event) => !tournamentGameIds.has(String(event.game_remote_id))), supabase);
@@ -1414,9 +1439,9 @@ export async function syncWithSupabase(): Promise<void> {
       if (deferredErrors.length > 0) {
         throw new Error(`sync: deferred push failures — ${deferredErrors.join('; ')}`);
       }
-      // Keep held events unsynced so the next cycle offers them again.
-      if (clockHeld.length === 0) return;
-      const heldIds = new Set(clockHeld.map((event) => event.eventId));
+      // Keep held and refused events unsynced so the next cycle offers them again.
+      if (clockHeld.length === 0 && refusedEventIds.size === 0) return;
+      const heldIds = new Set([...clockHeld.map((event) => event.eventId), ...refusedEventIds]);
       return { experimentalRejectedIds: { game_events: orderedCreatedEvents
         .filter((event) => heldIds.has(String(event.remote_id)))
         .map((event) => String(event.id)) } };
