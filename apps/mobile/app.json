@@ -7,11 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#F6F8FA"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.baseballcoachesapp",
@@ -30,7 +25,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#1e3a8a"
+        "backgroundColor": "#F6F8FA"
       },
       "package": "com.baseballcoachesapp"
     },
@@ -43,6 +38,15 @@
       "expo-font",
       "expo-asset",
       "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#F6F8FA"
+        }
+      ],
       [
         "expo-image-picker",
         {
