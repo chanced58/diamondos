@@ -148,3 +148,31 @@ it('should hold a refused game\'s lineup edits with its events and still push th
     game_lineups: ['wdb-lineup-gone'],
   } });
 });
+
+it('should not start or finalize a game while the server refuses some of its events', async () => {
+  mockUpsert.mockImplementation(async (rows: Array<{ game_id: string }>) => (
+    rows.some((event) => event.game_id === 'gone')
+      ? { error: { code: '42501', message: 'new row violates row-level security policy for table "game_events"' } }
+      : { error: null }
+  ));
+  mockChanges.game_events = { created: [row('stuck', 'gone', 5, SERVER_NOW)] };
+  await syncWithSupabase();
+
+  const fetchMock = jest.fn();
+  const supabase = { from: jest.fn(), rpc: jest.fn() };
+  jest.spyOn(jest.requireMock('../../db').database, 'get').mockReturnValue({ query: () => ({ fetch: async () => [
+    { eventType: 'game_start', remoteId: 'gone-start', gameRemoteId: 'gone', sequenceNumber: 1, payload: {} },
+    { eventType: 'game_end', remoteId: 'gone-end', gameRemoteId: 'gone', sequenceNumber: 4, payload: {} },
+  ] }) });
+  const games = { select: () => games, in: async () => ({ data: [{ id: 'gone', status: 'scheduled', result_source: null }], error: null }) };
+  supabase.from.mockReturnValue(games);
+  const originalFetch = global.fetch;
+  global.fetch = fetchMock as unknown as typeof fetch;
+  try {
+    await reconcileGameLifecycle(supabase as never, 'https://app.test');
+  } finally {
+    global.fetch = originalFetch;
+  }
+  expect(supabase.rpc).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
+});

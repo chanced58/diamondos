@@ -160,6 +160,12 @@ async function quarantineEventIds(ids: string[]): Promise<void> {
   }
 }
 
+// Games whose events the last push had refused under RLS. Lifecycle
+// reconciliation leaves them alone (as it does clock-held games), so a game
+// is never started or finalized while some of its events can't reach the
+// server. Replaced on every push of regular events; in memory only.
+let refusedLifecycleGames = new Set<string>();
+
 // Games already reported as refused this session: the refusal repeats every
 // cycle, and one ErrorLog row per game is enough to find it.
 const reportedRefusedGames = new Set<string>();
@@ -1233,6 +1239,7 @@ export async function syncWithSupabase(): Promise<void> {
       // refuses those too, and one refused write must not fail the cycle.
       const refusedGames = new Set<string>();
       const regularEvents = eventWrites.filter((event) => !tournamentGameIds.has(event.game_id));
+      refusedLifecycleGames = refusedGames;
       if (regularEvents.length > 0) {
         const { held, error, refusedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
           pushEventsHoldingClockAhead(rows, async (batch) =>
@@ -1622,6 +1629,7 @@ export async function reconcileGameLifecycle(
   const blockedGames = new Set([
     ...(await getTournamentSyncRejections()).map((rejection) => rejection.gameId),
     ...(await getClockHeldEvents()).map((held) => held.gameId),
+    ...refusedLifecycleGames,
   ]);
   if (candidates.length === 0) return;
 

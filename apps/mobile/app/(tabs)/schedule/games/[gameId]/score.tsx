@@ -2771,7 +2771,7 @@ function ScoringScreenContent() {
           <View className="items-center justify-center px-6" style={ACTION_SURFACE_FILL}>
             <Text className="text-score-2xl font-bold text-gray-900 mb-1">Lineup set</Text>
             <Text className="text-score-sm text-gray-500 text-center mb-5">
-              {savedLineup.battingOrder.length} {savedLineup.battingOrder.length === 1 ? 'batter' : 'batters'} ·
+              {savedLineup.slottedOrder.length} {savedLineup.slottedOrder.length === 1 ? 'batter' : 'batters'} ·
               Pitcher: {batterName(savedLineup.pitcherId)}. Choose what to track, then start the game.
             </Text>
             <TouchableOpacity
