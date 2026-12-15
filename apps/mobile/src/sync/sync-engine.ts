@@ -464,6 +464,7 @@ interface DeletionResult {
   gameEvents: string[];
   messages: string[];
   gameLineups: string[];
+  opponentGameLineups: string[];
 }
 
 /**
@@ -723,6 +724,18 @@ async function reconcileServerDeletions(
     games,
     lineupRows.map((r) => ({ id: r.id, parentId: r.gameRemoteId })),
   );
+  // The opponent batting order goes with its game too, unsent rows included:
+  // the pull's own id-diff (below, in pullChanges) leaves never-synced rows
+  // alone, and a gone game's row would otherwise be offered every push.
+  const opponentGameLineups = games.length > 0
+    ? computeCascadeDeletions(
+      games,
+      (await database
+        .get<OpponentGameLineup>('opponent_game_lineups')
+        .query(Q.where('game_remote_id', Q.oneOf(games)))
+        .fetch()).map((r) => ({ id: r.id, parentId: r.gameRemoteId })),
+    )
+    : [];
 
   // Deletion audit log (round-1 review, "also required"): the only logging
   // before this was on fetch *failure* — nothing recorded what was actually
@@ -739,7 +752,8 @@ async function reconcileServerDeletions(
     opponentPlayers.length +
     gameEvents.length +
     messages.length +
-    gameLineups.length;
+    gameLineups.length +
+    opponentGameLineups.length;
   if (totalDeletions > 0) {
     const gameEventIds = new Set(gameEvents);
     const messageIds = new Set(messages);
@@ -773,6 +787,7 @@ async function reconcileServerDeletions(
       unsyncedMessagesDeleted,
       gameLineups: gameLineups.length,
       dirtyLineupsCascaded,
+      opponentGameLineups: opponentGameLineups.length,
     });
   }
 
@@ -785,6 +800,7 @@ async function reconcileServerDeletions(
     gameEvents,
     messages,
     gameLineups,
+    opponentGameLineups,
   };
 }
 
@@ -797,6 +813,7 @@ const EMPTY_DELETIONS: DeletionResult = {
   gameEvents: [],
   messages: [],
   gameLineups: [],
+  opponentGameLineups: [],
 };
 
 /**
@@ -1255,7 +1272,7 @@ export async function syncWithSupabase(): Promise<void> {
           opponent_game_lineups: {
             created: [],
             updated: oppLineupRows.map(mapOpponentGameLineup),
-            deleted: deletedOppLineupIds,
+            deleted: [...new Set([...deletedOppLineupIds, ...deletions.opponentGameLineups])],
           },
         },
         timestamp: pullTimestamp,
