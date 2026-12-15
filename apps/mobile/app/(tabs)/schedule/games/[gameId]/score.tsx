@@ -66,6 +66,7 @@ import {
 import {
   buildGameStartPayload,
   planLineupReplacement,
+  isSavedLineupUnchanged,
   savedLineupForStart,
   toggleBattingOrderSlot,
   type ExistingLineupRow,
@@ -280,11 +281,15 @@ function ScoringScreenContent() {
   // can start from without picking everyone again.
   const savedLineup = useMemo(
     () => savedLineupForStart({
-      pitcherId: initialPitcherId,
-      battingOrder: initialBattingOrder,
+      rows: observedLineupRows.map((row) => ({
+        playerRemoteId: row.playerRemoteId,
+        battingOrder: row.battingOrder ?? null,
+        startingPosition: row.startingPosition ?? null,
+        isGuest: row.isGuest,
+      })),
       rosterIds: roster.map((player) => player.id),
     }),
-    [initialPitcherId, initialBattingOrder, roster],
+    [observedLineupRows, roster],
   );
 
   // ─── Due batter ──────────────────────────────────────────────────────────
@@ -1387,7 +1392,12 @@ function ScoringScreenContent() {
     // pure decision the dedicated Lineup screen's guestCollision guard
     // makes, so the coach is told and gets to choose instead of the sync
     // engine silently renumbering — or dropping — a starter later.
-    let lineupPlan: ReturnType<typeof planLineupReplacement>;
+    //
+    // The saved lineup submitted as it is (Start game from "Lineup set") is
+    // not rewritten: its rows are already the lineup, guests keep their
+    // slots, and GAME_START's leadoff is whoever holds slot 1.
+    let lineupPlan: ReturnType<typeof planLineupReplacement> | null;
+    let payloadOrder: readonly string[] = battingOrder;
     try {
       const existingLineupModels = await database
         .get<GameLineup>('game_lineups')
@@ -1399,7 +1409,13 @@ function ScoringScreenContent() {
         startingPosition: row.startingPosition ?? null,
         isGuest: row.isGuest,
       }));
-      lineupPlan = planLineupReplacement(existingRows, gameId, battingOrder, pitcherId);
+      const saved = savedLineupForStart({ rows: existingRows, rosterIds: roster.map((player) => player.id) });
+      if (isSavedLineupUnchanged(saved, pitcherId, battingOrder)) {
+        lineupPlan = null;
+        payloadOrder = saved.slottedOrder;
+      } else {
+        lineupPlan = planLineupReplacement(existingRows, gameId, battingOrder, pitcherId);
+      }
     } catch (err) {
       console.warn(`handleStartGame: reading existing lineup rows failed game=${gameId}:`, err);
       Alert.alert(
@@ -1408,7 +1424,7 @@ function ScoringScreenContent() {
       );
       return;
     }
-    if (lineupPlan.guestSlotCollisions.length > 0) {
+    if (lineupPlan && lineupPlan.guestSlotCollisions.length > 0) {
       const slots = lineupPlan.guestSlotCollisions;
       const plural = slots.length > 1;
       Alert.alert(
@@ -1427,7 +1443,7 @@ function ScoringScreenContent() {
       return;
     }
 
-    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder, tracking, plan: planTracking });
+    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder: payloadOrder, tracking, plan: planTracking });
     if (!gameScoringSettings.isTournament) {
     try {
       await recordEvent(EventType.GAME_START, gameState.inning, gameState.isTopOfInning, payload);
@@ -1453,7 +1469,9 @@ function ScoringScreenContent() {
     // `lineupPlan.rowsToCreate` already preserves any starting_position a
     // returning player had (e.g. set on the Lineup screen) instead of
     // nulling it out — see planLineupReplacement/buildBattingOrderLineupRows.
-    try {
+    // Skipped (lineupPlan null) when the saved lineup starts as it is.
+    if (lineupPlan) try {
+      const rowsToCreate = lineupPlan.rowsToCreate;
       await database.write(async () => {
         const collection = database.get<GameLineup>('game_lineups');
         const existing = await collection
@@ -1466,7 +1484,7 @@ function ScoringScreenContent() {
           });
           await row.markAsDeleted();
         }
-        await database.batch(...lineupPlan.rowsToCreate.map(prepareLineupRow));
+        await database.batch(...rowsToCreate.map(prepareLineupRow));
       });
       if (!gameScoringSettings.isTournament) triggerSync().catch((err) =>
         console.warn(`handleStartGame: lineup sync trigger failed game=${gameId}:`, err),

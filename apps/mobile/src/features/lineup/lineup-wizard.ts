@@ -209,26 +209,49 @@ export function planLineupReplacement(
 
 export interface SavedLineupForStart {
   pitcherId: string;
+  /** The roster players of the order, slot order: the wizard's prefill. */
   battingOrder: string[];
+  /** Every batter in saved slot order, guests included: slot 1 leads off. */
+  slottedOrder: string[];
 }
 
 /**
  * The lineup saved for a game (on the Lineup screen or the web), when it is
  * complete enough to start from: a starting pitcher and a batting order whose
- * players are all on the roster this device has loaded. The scorer then
- * offers "Lineup set · Start game" instead of asking for a lineup again; the
- * coach still picks what to track, since GAME_START records that for good.
- * Null while the roster hasn't loaded or when a saved player left it, so the
- * wizard opens on the pitcher step as before.
+ * roster players are all on the roster this device has loaded (guests aren't
+ * on the roster and keep their saved slots). The scorer then offers "Lineup
+ * set · Start game" instead of asking for a lineup again; the coach still
+ * picks what to track, since GAME_START records that for good. Null while the
+ * roster hasn't loaded or when a saved player left it, so the wizard opens on
+ * the pitcher step as before.
  */
 export function savedLineupForStart(input: {
-  pitcherId: string | null;
-  battingOrder: readonly string[];
+  rows: readonly ExistingLineupRow[];
   rosterIds: readonly string[];
 }): SavedLineupForStart | null {
-  const { pitcherId, battingOrder, rosterIds } = input;
-  if (!pitcherId || battingOrder.length === 0) return null;
-  const onRoster = new Set(rosterIds);
-  if (!onRoster.has(pitcherId) || !battingOrder.every((playerId) => onRoster.has(playerId))) return null;
-  return { pitcherId, battingOrder: [...battingOrder] };
+  const onRoster = new Set(input.rosterIds);
+  const pitcherId = input.rows.find((row) => row.startingPosition === 'pitcher')?.playerRemoteId ?? null;
+  if (!pitcherId || !onRoster.has(pitcherId)) return null;
+  const slotted = input.rows
+    .filter((row) => row.battingOrder != null)
+    .sort((a, b) => (a.battingOrder as number) - (b.battingOrder as number));
+  const battingOrder = slotted.filter((row) => !row.isGuest).map((row) => row.playerRemoteId);
+  if (battingOrder.length === 0 || !battingOrder.every((playerId) => onRoster.has(playerId))) return null;
+  return { pitcherId, battingOrder, slottedOrder: slotted.map((row) => row.playerRemoteId) };
+}
+
+/**
+ * Whether the wizard submitted the saved lineup as it is. The scorer then
+ * starts from the saved rows (no rewrite, guests keep their slots, the leadoff
+ * is whoever holds slot 1) instead of replacing them with the wizard's order.
+ */
+export function isSavedLineupUnchanged(
+  saved: SavedLineupForStart | null,
+  pitcherId: string,
+  battingOrder: readonly string[],
+): saved is SavedLineupForStart {
+  return saved !== null
+    && saved.pitcherId === pitcherId
+    && saved.battingOrder.length === battingOrder.length
+    && saved.battingOrder.every((playerId, index) => playerId === battingOrder[index]);
 }
