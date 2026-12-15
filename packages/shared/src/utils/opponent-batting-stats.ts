@@ -243,12 +243,13 @@ export function computeOpponentBatting(
         }
         if (etype === 'double_play') {
           const dp = applyDoublePlayToRunners(currentBases(), payload);
+          // A run on a caught double play earns an RBI; an outfielder's
+          // catch is a sacrifice fly, not an at-bat (OBR 9.08(d)). See
+          // play-runners.
+          s.rbi += dp.runsBattedIn;
           if (dp.sacrificeFly) {
-            // A run on a caught double play is a sacrifice fly: no at-bat
-            // and an RBI per run (OBR 9.08(d)); see play-runners.
             s.ab--;
             s.sf++;
-            s.rbi += dp.scoring.length;
           }
           for (const runner of dp.scoring) scoreRunner(runner);
           setBases(dp.runners);

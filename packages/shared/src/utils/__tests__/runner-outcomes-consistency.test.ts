@@ -301,6 +301,15 @@ describe('derivePitchingStats — a run scored on a double play', () => {
 });
 
 describe('batting stats — a run on a double play', () => {
+  it('should keep the at-bat, with the RBI, when an infielder caught the liner', () => {
+    const b = builder('ours');
+    b.hit('a1', 'double');
+    b.hit('a2', 'single');
+    b.doublePlay('a3', 1, { trajectory: 'line_drive', fieldingSequence: [6, 3], runnerFromThirdScored: true });
+    const a3 = deriveBattingStats(b.rows, PLAYERS).get('a3');
+    expect(a3).toEqual(expect.objectContaining({ plateAppearances: 1, atBats: 1, sacrificeFlies: 0, rbi: 1 }));
+  });
+
   it('should credit a sacrifice fly with no at-bat when the ball was caught', () => {
     const b = builder('ours');
     b.hit('a1', 'double');

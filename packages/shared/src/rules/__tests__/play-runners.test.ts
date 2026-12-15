@@ -175,20 +175,30 @@ describe('applyDoublePlayToRunners', () => {
     expect(dp(bases('r1', 'r2', null), { runnerOutBase: 1, forcedRunnersAdvance: true })).toEqual({
       runners: bases(null, null, 'r2'),
       scoring: [],
-      sacrificeFly: false,
+      runsBattedIn: 0, sacrificeFly: false,
     });
   });
 
-  it('should call a run on a caught ball a sacrifice fly, and one on a ground ball not', () => {
-    expect(dp(bases('r1', null, 'r3'), { runnerOutBase: 1, runnerFromThirdScored: true })).toEqual({
+  it('should credit a run on a caught ball as an RBI, and a sacrifice fly only on an outfielder\'s catch', () => {
+    const caught = { runnerOutBase: 1, runnerFromThirdScored: true };
+    expect(dp(bases('r1', null, 'r3'), { ...caught, fieldingSequence: [8, 3] })).toEqual({
       runners: bases(null, null, null),
       scoring: ['r3'],
+      runsBattedIn: 1,
       sacrificeFly: true,
     });
+    expect(dp(bases('r1', null, 'r3'), { ...caught, trajectory: 'fly_ball' }).sacrificeFly).toBe(true);
+    // A liner the shortstop caught: the run and RBI stand, the at-bat too.
+    expect(dp(bases('r1', null, 'r3'), { ...caught, fieldingSequence: [6, 3] })).toEqual(
+      expect.objectContaining({ runsBattedIn: 1, sacrificeFly: false }),
+    );
+    expect(dp(bases('r1', null, 'r3'), caught).sacrificeFly).toBe(false);
+  });
+
+  it('should credit no RBI for a run on a ground-ball double play', () => {
     expect(
-      dp(bases('r1', null, 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true })
-        .sacrificeFly,
-    ).toBe(false);
+      dp(bases('r1', null, 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true }),
+    ).toEqual(expect.objectContaining({ runsBattedIn: 0, sacrificeFly: false }));
   });
 
   it('should move the runner from 1st to 2nd when the lead runner is forced at 3rd', () => {
@@ -200,13 +210,13 @@ describe('applyDoublePlayToRunners', () => {
   it('should score the runner from 3rd only when the scorer said he scored', () => {
     expect(
       dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true }),
-    ).toEqual({ runners: bases(null, null, 'r2'), scoring: ['r3'], sacrificeFly: false });
+    ).toEqual({ runners: bases(null, null, 'r2'), scoring: ['r3'], runsBattedIn: 0, sacrificeFly: false });
   });
 
   it('should keep the runners behind a runner on 3rd who held', () => {
     expect(
       dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: false }),
-    ).toEqual({ runners: bases(null, 'r2', 'r3'), scoring: [], sacrificeFly: false });
+    ).toEqual({ runners: bases(null, 'r2', 'r3'), scoring: [], runsBattedIn: 0, sacrificeFly: false });
   });
 
   it('should never score the runner from 3rd without the scorer saying so', () => {
@@ -217,7 +227,7 @@ describe('applyDoublePlayToRunners', () => {
     expect(dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 3, forcedRunnersAdvance: true, runnerFromThirdScored: true })).toEqual({
       runners: bases(null, 'r1', 'r2'),
       scoring: [],
-      sacrificeFly: false,
+      runsBattedIn: 0, sacrificeFly: false,
     });
   });
 
@@ -225,7 +235,7 @@ describe('applyDoublePlayToRunners', () => {
     expect(dp(bases('r1', null, 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true })).toEqual({
       runners: bases(null, null, null),
       scoring: ['r3'],
-      sacrificeFly: false,
+      runsBattedIn: 0, sacrificeFly: false,
     });
   });
 
@@ -239,6 +249,6 @@ describe('applyDoublePlayToRunners', () => {
   it('should change nothing when the event names no runner out', () => {
     expect(
       dp(bases('r1', 'r2', 'r3'), { forcedRunnersAdvance: true, runnerFromThirdScored: true }),
-    ).toEqual({ runners: bases('r1', 'r2', 'r3'), scoring: [], sacrificeFly: false });
+    ).toEqual({ runners: bases('r1', 'r2', 'r3'), scoring: [], runsBattedIn: 0, sacrificeFly: false });
   });
 });

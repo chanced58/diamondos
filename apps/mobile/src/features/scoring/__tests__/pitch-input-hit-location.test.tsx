@@ -438,3 +438,23 @@ describe('PitchInput double play — one out and changing runners', () => {
     expect(onRecordDoublePlay).not.toHaveBeenCalled();
   });
 });
+
+describe('PitchInput double play — runners changing during the throw step', () => {
+  it('cancels the double play waiting on its throws, recording nothing', () => {
+    const onRecordDoublePlay = jest.fn();
+    const runners = [{ base: 1 as const, runnerId: 'r1' }, { base: 3 as const, runnerId: 'r3' }];
+    const props = baseProps({ doublePlayEligible: true, onRecordDoublePlay, runnersOnBase: runners });
+    const { rerender } = render(<PitchInput {...props} />);
+    press(screen.getByText('In play'));
+    press(screen.getByText('Double Play'));
+    placeAtShortAndContinue();
+    press(screen.getByText('Runner on 1st retired'));
+    press(screen.getByTestId('dp-third-scored'));
+    expect(screen.getByTestId('throw-done')).toBeTruthy();
+
+    rerender(<PitchInput {...props} runnersOnBase={[runners[0], { base: 3, runnerId: 'r8' }]} />);
+
+    expect(screen.queryByTestId('throw-done')).toBeNull();
+    expect(onRecordDoublePlay).not.toHaveBeenCalled();
+  });
+});

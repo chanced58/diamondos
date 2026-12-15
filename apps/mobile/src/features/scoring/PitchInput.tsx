@@ -365,12 +365,6 @@ export function PitchInput({
   // (with a runner left on 3rd) whether he scored.
   const [dpBallCaught, setDpBallCaught] = useState(false);
   const [dpRetired, setDpRetired] = useState<{ runnerId: string; base: Base } | null>(null);
-  // A sync can change the runners while the picker is open: drop a pending
-  // choice so the play is picked again from the bases as they are now.
-  const runnersKey = runnersOnBase.map((r) => `${r.base}:${r.runnerId}`).join(',');
-  useEffect(() => {
-    setDpRetired(null);
-  }, [runnersKey]);
   const [subModal, setSubModal] = useState<
     null | 'pinch_hitter' | 'pitching_change' | 'defensive' | 'position_change' | 'add_batter'
   >(null);
@@ -399,7 +393,17 @@ export function PitchInput({
   const [pendingThrow, setPendingThrow] = useState<null | {
     firstFielder: number;
     finish: (throws: number[]) => void;
+    /** The play the throws belong to. */
+    terminal: EventType;
   }>(null);
+  // A sync can change the runners while a double play is being entered: drop
+  // the pending choice, and a double play waiting on its throws, so the play
+  // is entered again from the bases as they are now (its answers are by base).
+  const runnersKey = runnersOnBase.map((r) => `${r.base}:${r.runnerId}`).join(',');
+  useEffect(() => {
+    setDpRetired(null);
+    setPendingThrow((pending) => (pending?.terminal === EventType.DOUBLE_PLAY ? null : pending));
+  }, [runnersKey]);
   // The putout-order step for a runner thrown out on a play — one runner at a
   // time; `finish` moves on to the next runner or records the play.
   const [putoutStep, setPutoutStep] = useState<null | {
@@ -466,6 +470,7 @@ export function PitchInput({
     battedBallRef.current = null;
     if (captured && captured.firstFielder !== null && requiresThrowStep(terminal)) {
       setPendingThrow({
+        terminal,
         firstFielder: captured.firstFielder,
         finish: (throws) => {
           onBattedBall?.(battedBallPayloadFields(captured, throws));
