@@ -13,3 +13,12 @@ export function eventsSinceLastReset<T extends { eventType: string }>(events: T[
   const lastReset = events.map((event) => event.eventType).lastIndexOf(GAME_RESET_EVENT_TYPE);
   return lastReset === -1 ? events : events.slice(lastReset + 1);
 }
+
+/**
+ * Whether the game's current session has a GAME_START: the scorer's guard
+ * against a second start. A start from before the last reset doesn't count,
+ * or a game reset on the web could never be started again on the phone.
+ */
+export function hasStartedSinceLastReset(events: { eventType: string }[]): boolean {
+  return eventsSinceLastReset(events).some((event) => event.eventType === 'game_start');
+}

@@ -21,6 +21,7 @@ import { usePlayFeed } from '../../../../../src/features/scoring/use-play-feed';
 import { PlayFeedSheet } from '../../../../../src/features/scoring/PlayFeed';
 import { voidEvent as voidEventCascade } from '../../../../../src/features/scoring/void-event';
 import { fetchGameEventsForGame } from '../../../../../src/features/scoring/fetch-game-events';
+import { hasStartedSinceLastReset } from '../../../../../src/features/scoring/since-last-reset';
 import { ScoreBoard } from '../../../../../src/features/scoring/ScoreBoard';
 import { CountDisplay } from '../../../../../src/features/scoring/CountDisplay';
 import { BaserunnerDisplay } from '../../../../../src/features/scoring/BaserunnerDisplay';
@@ -1349,7 +1350,7 @@ function ScoringScreenContent() {
         database.get<WdbGameEvent>('game_events'),
         gameId,
       );
-      if (persisted.some((e) => e.eventType === EventType.GAME_START)) {
+      if (hasStartedSinceLastReset(persisted)) {
         console.warn(`handleStartGame: refused second GAME_START game=${gameId}`);
         setShowLineupModal(false);
         Alert.alert(
