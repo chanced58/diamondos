@@ -235,6 +235,24 @@ export interface GameDeletionInput {
   goneIds: Set<string> | null;
   /** Games the device holds unsent writes for (events, lineup edits). */
   heldGameIds: ReadonlySet<string>;
+  /** Games named only by unsent writes, with no local game row (`orphanedWriteGameIds`). */
+  orphanGameIds?: readonly string[];
+}
+
+/**
+ * Games the device holds unsent writes for but no game row: a write made
+ * after an earlier cycle read a game's rows and before it removed the game.
+ * Only these can still name such a game, so they are checked with the
+ * server too (`orphanedWriteGameIds`).
+ */
+export function orphanedWriteGameIds(
+  heldGameIds: ReadonlySet<string>,
+  localGameIds: Iterable<string>,
+  serverIds: Set<string> | null,
+): string[] {
+  if (serverIds === null) return [];
+  const local = new Set(localGameIds);
+  return [...heldGameIds].filter((id) => !local.has(id) && !serverIds.has(id));
 }
 
 export interface GameDeletionOutput {
@@ -262,14 +280,18 @@ export interface GameDeletionOutput {
  *   lets them upload. Without any, it goes through the usual guard.
  *
  * A failed existence check (`goneIds` null) confirms nothing, so every
- * candidate is treated as hidden.
+ * candidate is treated as hidden. An orphan game (`orphanGameIds`) leaves
+ * only when confirmed deleted; otherwise its writes wait like any other.
  */
 export function computeGameDeletion(input: GameDeletionInput): GameDeletionOutput {
   if (input.serverIds === null) {
     return { ids: [], status: 'fetch-failed', confirmedGone: [], keptForUnsentWrites: [], attemptedCount: 0 };
   }
   const candidates = computeDeletions(input.serverIds, input.localRows);
-  const confirmedGone = input.goneIds ? candidates.filter((id) => input.goneIds!.has(id)) : [];
+  const orphans = input.orphanGameIds ?? [];
+  const confirmedGone = input.goneIds
+    ? [...candidates, ...orphans].filter((id) => input.goneIds!.has(id))
+    : [];
   const gone = new Set(confirmedGone);
   const hidden = candidates.filter((id) => !gone.has(id));
   const keptForUnsentWrites = hidden.filter((id) => input.heldGameIds.has(id));

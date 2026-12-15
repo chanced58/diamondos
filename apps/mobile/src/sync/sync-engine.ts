@@ -97,8 +97,10 @@ import {
   computeDeletions,
   computeGameDeletion,
   computeTableDeletion,
+  orphanedWriteGameIds,
 } from './reconcile-deletions';
 import { findDeletedGames, findGamesMissingOnServer } from './missing-games';
+import { dropRowsBeingDeleted } from './pull-changes-filter';
 
 
 /**
@@ -572,14 +574,16 @@ async function resolveGameDeletion(
   const serverIds = toIdSetOrNull(idSetResult);
   const localRows = gameRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt }));
   const absent = serverIds === null ? [] : computeDeletions(serverIds, localRows);
-  const [goneIds, heldGameIds] = await Promise.all([
-    findDeletedGames(absent, async (ids) => {
-      const { data, error } = await supabase.rpc('deleted_game_ids', { p_game_ids: ids });
-      return { data: (data as string[] | null) ?? null, error };
-    }),
-    absent.length > 0 ? loadGamesWithUnsentWrites() : Promise.resolve(new Set<string>()),
-  ]);
-  const outcome = computeGameDeletion({ serverIds, localRows, goneIds, heldGameIds });
+  // Unsent writes can outlive their game row (written after an earlier cycle
+  // read the game's rows, before it removed the game); they are the only
+  // record of that game, so its id is checked with the server too.
+  const heldGameIds = serverIds === null ? new Set<string>() : await loadGamesWithUnsentWrites();
+  const orphanGameIds = orphanedWriteGameIds(heldGameIds, localRows.map((r) => r.id), serverIds);
+  const goneIds = await findDeletedGames([...absent, ...orphanGameIds], async (ids) => {
+    const { data, error } = await supabase.rpc('deleted_game_ids', { p_game_ids: ids });
+    return { data: (data as string[] | null) ?? null, error };
+  });
+  const outcome = computeGameDeletion({ serverIds, localRows, goneIds, heldGameIds, orphanGameIds });
   if (outcome.status === 'blast-radius-guarded') warnGuardedDeletion('games', outcome.attemptedCount, localRows);
   if (outcome.keptForUnsentWrites.length > 0) {
     console.warn(
@@ -1241,8 +1245,10 @@ export async function syncWithSupabase(): Promise<void> {
       // backend that can't distinguish the two: WDB updates the row when it
       // exists and creates it when it doesn't. `sendCreatedAsUpdated` below
       // tells it we mean this, silencing the mirror-image warning.
+      // dropRowsBeingDeleted: a game deleted while this pull ran can have a
+      // row both pulled and cascaded, which WatermelonDB refuses.
       return {
-        changes: {
+        changes: dropRowsBeingDeleted({
           games: {
             created: [],
             updated: pulledGameRows.map((game) =>
@@ -1300,7 +1306,7 @@ export async function syncWithSupabase(): Promise<void> {
             updated: oppLineupRows.map(mapOpponentGameLineup),
             deleted: [...new Set([...deletedOppLineupIds, ...deletions.opponentGameLineups])],
           },
-        },
+        }, new Set(deletions.games)),
         timestamp: pullTimestamp,
       };
     },
