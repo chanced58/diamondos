@@ -98,6 +98,7 @@ import {
 import {
   computeCascadeDeletions,
   computeTableDeletion,
+  GUARDED_DELETION_SETTLE_MS,
   settleTableDeletion,
   type GuardedDeletionRecord,
 } from './reconcile-deletions';
@@ -531,7 +532,10 @@ async function loadGuardedDeletions(): Promise<GuardedDeletions> {
  * a day is applied (`settleTableDeletion`). Used for `games` only: a game's
  * visibility follows team membership alone, and a rejoined team's backfill
  * (team-backfill.ts) brings its games and events back, so even a scope flip
- * that lasted a day is repaired. Players, channels, league players and
+ * that lasted a day is repaired. That holds only when this cycle's team
+ * membership lookup succeeded (`membershipRecorded`): that cycle records the
+ * teams the user is on, so a team left and later rejoined is backfilled. In a
+ * cycle whose lookup failed, the deletion waits. Players, channels, league players and
  * opponent players can leave and return without a team change, which no
  * backfill notices, so they keep the plain guard. `nowMs` is the server
  * clock (`pullTimestamp`): a phone clock corrected forward must not count as
@@ -543,8 +547,15 @@ function resolveSettlingTableDeletion(
   localRows: Array<{ id: string; syncedAt: number | null | undefined }>,
   guarded: GuardedDeletions,
   nowMs: number,
+  membershipRecorded: boolean,
 ): string[] {
-  const result = settleTableDeletion(toIdSetOrNull(idSetResult), localRows, guarded[label] ?? null, nowMs);
+  const result = settleTableDeletion(
+    toIdSetOrNull(idSetResult),
+    localRows,
+    guarded[label] ?? null,
+    nowMs,
+    membershipRecorded ? GUARDED_DELETION_SETTLE_MS : Number.POSITIVE_INFINITY,
+  );
   if (result.record) guarded[label] = result.record;
   else delete guarded[label];
   if (result.settled) {
@@ -571,6 +582,7 @@ async function reconcileServerDeletions(
   supabase: ReturnType<typeof getSupabaseClient>,
   userId: string,
   serverNowMs: number,
+  membershipRecorded: boolean,
 ): Promise<DeletionResult> {
   const [gamesIdSet, playersIdSet, channelsIdSet, leaguePlayersIdSet, oppPlayersIdSet] =
     await Promise.all([
@@ -653,6 +665,7 @@ async function reconcileServerDeletions(
     gameRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
     guarded,
     serverNowMs,
+    membershipRecorded,
   );
   try {
     await database.localStorage.set(GUARDED_DELETIONS_KEY, JSON.stringify(guarded));
@@ -1186,7 +1199,7 @@ export async function syncWithSupabase(): Promise<void> {
       if (shouldReconcileDeletions(pullTimestamp, lastDeletionReconcileAt)) {
         lastDeletionReconcileAt = pullTimestamp;
         try {
-          deletions = await reconcileServerDeletions(supabase, userId, pullTimestamp);
+          deletions = await reconcileServerDeletions(supabase, userId, pullTimestamp, !membershipResult.error);
         } catch (err) {
           console.warn(
             'sync: deletion reconciliation failed; skipping all deletions this cycle',

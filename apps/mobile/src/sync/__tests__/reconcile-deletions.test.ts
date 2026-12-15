@@ -404,3 +404,14 @@ describe('settleTableDeletion', () => {
     expect(result.output.ids).not.toContain('never-pushed');
   });
 });
+
+describe('settleTableDeletion with no settle period', () => {
+  it('should keep waiting forever when the settle period is infinite', () => {
+    const localRows = Array.from({ length: 4 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+    const record = { ids: ['g1', 'g2', 'g3'], firstSeenAt: 0 };
+    const result = settleTableDeletion(new Set(['g0']), localRows, record, 365 * 24 * 60 * 60 * 1000, Number.POSITIVE_INFINITY);
+    expect(result.settled).toBe(false);
+    expect(result.output.ids).toEqual([]);
+    expect(result.record).toEqual(record);
+  });
+});
