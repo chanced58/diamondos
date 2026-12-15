@@ -6,9 +6,15 @@ const DAY = 24 * 60 * 60 * 1000;
 const mockStorage = new Map<string, string>();
 const mockChanges: Record<string, unknown> = {};
 const mockUpsert = jest.fn();
+const mockDeleteIn = jest.fn(async (..._args: unknown[]) => ({ error: null }));
 let mockPushResult: unknown;
+// Local opponent lineup tombstones: id -> game.
+const mockOppTombstones = new Map<string, string>();
 jest.mock('../../db', () => ({ database: {
-  get: () => ({ query: () => ({ fetch: async () => [] }) }),
+  get: () => ({ query: () => ({
+    fetch: async () => [],
+    unsafeFetchRaw: async () => [...mockOppTombstones].map(([id, game_remote_id]) => ({ id, game_remote_id })),
+  }) }),
   localStorage: {
     get: async (key: string) => mockStorage.get(key),
     set: async (key: string, value: string) => { mockStorage.set(key, value); },
@@ -33,6 +39,7 @@ jest.mock('@nozbe/watermelondb/sync', () => ({
 jest.mock('../../lib/supabase', () => ({ getSupabaseClient: () => ({
   from: () => ({
     upsert: (...args: unknown[]) => mockUpsert(...args),
+    delete: () => ({ in: (...args: unknown[]) => mockDeleteIn(...args) }),
     select: () => ({ in: async (_column: string, ids: string[]) => ({
       data: ids.filter((id) => !mockGoneGames.has(id)).map((id) => ({ id })), error: null,
     }) }),
@@ -52,6 +59,7 @@ beforeEach(() => {
   mockPushResult = undefined;
   mockDirtyLineupGames.clear();
   mockGoneGames.clear();
+  mockOppTombstones.clear();
   mockPushLineupsForGame.mockImplementation(async () => 'pushed');
   for (const key of Object.keys(mockChanges)) delete mockChanges[key];
   // The server: refuse any batch holding an event more than a day ahead, as the trigger does.
@@ -199,5 +207,20 @@ it('should hold every write of a game the server no longer has, lineup-only edit
   expect(mockPushResult).toEqual({ experimentalRejectedIds: {
     game_events: ['wdb-stale'],
     game_lineups: ['wdb-lineup-deleted-lineup-only'],
+  } });
+});
+
+it('should hold an opponent lineup removal under a game the server no longer shows, and send the others', async () => {
+  mockGoneGames.add('hidden');
+  mockOppTombstones.set('opp-hidden', 'hidden');
+  mockOppTombstones.set('opp-live', 'live');
+  mockChanges.opponent_game_lineups = { created: [], updated: [], deleted: ['opp-hidden', 'opp-live'] };
+
+  await expect(syncWithSupabase()).resolves.toBeUndefined();
+
+  expect(mockDeleteIn).toHaveBeenCalledWith('id', ['opp-live']);
+  expect(mockPushResult).toEqual({ experimentalRejectedIds: {
+    game_events: [],
+    opponent_game_lineups: ['opp-hidden'],
   } });
 });

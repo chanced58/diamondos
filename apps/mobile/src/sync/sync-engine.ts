@@ -528,6 +528,21 @@ async function fetchGameChildRows(
     .unsafeFetchRaw()) as RawGameChildRow[];
 }
 
+/** The game of each opponent lineup slot removed on the device, from its local tombstone. */
+async function gamesOfOpponentLineupTombstones(ids: readonly string[]): Promise<Map<string, string>> {
+  const games = new Map<string, string>();
+  if (ids.length === 0) return games;
+  const rows = (await database
+    .get('opponent_game_lineups')
+    .query(Q.unsafeSqlQuery(
+      `select id, game_remote_id from opponent_game_lineups where id in (${ids.map(() => '?').join(', ')})`,
+      [...ids],
+    ))
+    .unsafeFetchRaw()) as Array<{ id: string; game_remote_id: string | null }>;
+  for (const row of rows) if (row.game_remote_id) games.set(row.id, row.game_remote_id);
+  return games;
+}
+
 /** Games the device holds unsent writes for: events, lineup edits or removals. */
 async function loadGamesWithUnsentWrites(): Promise<Set<string>> {
   const held = new Set<string>();
@@ -1334,10 +1349,17 @@ export async function syncWithSupabase(): Promise<void> {
       // start would answer "Game not found" and fail the cycle, and their
       // lineup writes would be refused too (missing-games.ts).
       const lineupDirty = dirtyLineupState ?? (await getDirtyLineupState(database));
+      // Opponent batting-order slots removed on the device arrive as bare ids;
+      // their game comes from the local tombstone. A delete RLS filters away
+      // reports success with nothing removed, so a hidden game's removals
+      // must be held with it, never sent and lost.
+      const deletedOppLineups = (tableChanges.opponent_game_lineups?.deleted ?? []) as unknown as string[];
+      const deletedOppLineupGames = await gamesOfOpponentLineupTombstones(deletedOppLineups);
       const pendingWriteGameIds = new Set([
         ...eventWrites.map((event) => event.game_id),
         ...[...(tableChanges.opponent_game_lineups?.created ?? []), ...(tableChanges.opponent_game_lineups?.updated ?? [])]
           .map((lineup) => String(lineup.game_remote_id)),
+        ...deletedOppLineupGames.values(),
         ...lineupDirty.dirtyGameIds,
       ]);
       const missingGames = await findGamesMissingOnServer(pendingWriteGameIds, async (ids) =>
@@ -1431,9 +1453,12 @@ export async function syncWithSupabase(): Promise<void> {
         ...(tableChanges.opponent_game_lineups?.created ?? []),
         ...(tableChanges.opponent_game_lineups?.updated ?? []),
       ];
-      const heldOppLineupIds = allOppLineupWrites
-        .filter((l) => refusedGames.has(String(l.game_remote_id)))
-        .map((l) => String(l.id));
+      const heldOppLineupIds = [
+        ...allOppLineupWrites
+          .filter((l) => refusedGames.has(String(l.game_remote_id)))
+          .map((l) => String(l.id)),
+        ...deletedOppLineups.filter((id) => refusedGames.has(deletedOppLineupGames.get(id) ?? '')),
+      ];
       const oppLineupWrites = allOppLineupWrites.filter((l) => !refusedGames.has(String(l.game_remote_id)));
       if (oppLineupWrites.length > 0) {
         const { error } = await supabase.from('opponent_game_lineups').upsert(
@@ -1450,12 +1475,14 @@ export async function syncWithSupabase(): Promise<void> {
         if (error) deferredErrors.push(`opponent_game_lineups upsert: ${error.message}`);
       }
 
-      const deletedOppLineups = tableChanges.opponent_game_lineups?.deleted ?? [];
-      if (deletedOppLineups.length > 0) {
+      const oppLineupDeletes = deletedOppLineups.filter(
+        (id) => !refusedGames.has(deletedOppLineupGames.get(id) ?? ''),
+      );
+      if (oppLineupDeletes.length > 0) {
         const { error } = await supabase
           .from('opponent_game_lineups')
           .delete()
-          .in('id', deletedOppLineups);
+          .in('id', oppLineupDeletes);
         if (error) deferredErrors.push(`opponent_game_lineups delete: ${error.message}`);
       }
 
