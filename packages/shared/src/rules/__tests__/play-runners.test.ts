@@ -1,4 +1,5 @@
 import {
+  applyDoublePlayToRunners,
   applyLinkedAdvance,
   applyPlayToRunners,
   applyRunnerOut,
@@ -164,5 +165,65 @@ describe('older runner moves with no runner id', () => {
     expect(applyRunnerOut(bases('b', null, null), { fromBase: 1, relatedEventId: 'hit' }, id)).toEqual(
       bases('b', null, null),
     );
+  });
+});
+
+describe('applyDoublePlayToRunners', () => {
+  const dp = (runners: Bases<string>, play: Record<string, unknown>) => applyDoublePlayToRunners(runners, play);
+
+  it('should move the runner from 2nd to 3rd on a 6-4-3 with runners on 1st and 2nd', () => {
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 1, forcedRunnersAdvance: true })).toEqual({
+      runners: bases(null, null, 'r2'),
+      scoring: [],
+    });
+  });
+
+  it('should move the runner from 1st to 2nd when the lead runner is forced at 3rd', () => {
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 2, forcedRunnersAdvance: true }).runners).toEqual(
+      bases(null, 'r1', null),
+    );
+  });
+
+  it('should score the runner from 3rd only when the scorer said he scored', () => {
+    expect(
+      dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true }),
+    ).toEqual({ runners: bases(null, null, 'r2'), scoring: ['r3'] });
+  });
+
+  it('should keep the runners behind a runner on 3rd who held', () => {
+    expect(
+      dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: false }),
+    ).toEqual({ runners: bases(null, 'r2', 'r3'), scoring: [] });
+  });
+
+  it('should never score the runner from 3rd without the scorer saying so', () => {
+    expect(dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true }).scoring).toEqual([]);
+  });
+
+  it('should move every other runner up when the runner from 3rd is forced out at home', () => {
+    expect(dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 3, forcedRunnersAdvance: true, runnerFromThirdScored: true })).toEqual({
+      runners: bases(null, 'r1', 'r2'),
+      scoring: [],
+    });
+  });
+
+  it('should score an unforced runner from 3rd the scorer said scored', () => {
+    expect(dp(bases('r1', null, 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true })).toEqual({
+      runners: bases(null, null, null),
+      scoring: ['r3'],
+    });
+  });
+
+  it('should only remove the out runner when the play forced nobody (an older event or a caught ball)', () => {
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 1 }).runners).toEqual(bases(null, 'r2', null));
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 2, forcedRunnersAdvance: false }).runners).toEqual(
+      bases('r1', null, null),
+    );
+  });
+
+  it('should change nothing when the event names no runner out', () => {
+    expect(
+      dp(bases('r1', 'r2', 'r3'), { forcedRunnersAdvance: true, runnerFromThirdScored: true }),
+    ).toEqual({ runners: bases('r1', 'r2', 'r3'), scoring: [] });
   });
 });

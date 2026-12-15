@@ -269,7 +269,7 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
 
       expect(handler).toHaveBeenCalled();
       if (pickRunner) {
-        expect(handler).toHaveBeenCalledWith({ runnerId: 'r1', base: 1 });
+        expect(handler).toHaveBeenCalledWith({ runnerId: 'r1', base: 1, ballCaught: false });
       }
       expect(onBattedBall).toHaveBeenCalledWith(
         expect.objectContaining({ fieldingSequence: [6, 3] }),
@@ -319,5 +319,80 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
     expect(screen.queryByText('Where did it go?')).toBeNull();
     expect(onBattedBall).not.toHaveBeenCalled();
     expect(onRecordCatcherInterference).toHaveBeenCalled();
+  });
+});
+
+describe('PitchInput double play — ball type and the runner left on 3rd', () => {
+  function startDoublePlay(onRecordDoublePlay: jest.Mock, runnersOnBase: { base: 1 | 2 | 3; runnerId: string }[]) {
+    render(
+      <PitchInput
+        {...baseProps({ doublePlayEligible: true, onRecordDoublePlay, runnersOnBase })}
+      />,
+    );
+    press(screen.getByText('In play'));
+    press(screen.getByText('Double Play'));
+    placeAtShortAndContinue();
+  }
+
+  function finishThrows() {
+    press(screen.getByTestId('throw-position-4'));
+    press(screen.getByTestId('throw-position-3'));
+    press(screen.getByTestId('throw-done'));
+  }
+
+  it('records a caught ball when the scorer picks Caught in the air', () => {
+    const onRecordDoublePlay = jest.fn();
+    startDoublePlay(onRecordDoublePlay, [{ base: 1, runnerId: 'r1' }, { base: 2, runnerId: 'r2' }]);
+
+    press(screen.getByTestId('dp-ball-caught'));
+    press(screen.getByText('Runner on 1st retired'));
+    finishThrows();
+
+    expect(onRecordDoublePlay).toHaveBeenCalledWith({ runnerId: 'r1', base: 1, ballCaught: true });
+  });
+
+  it('asks whether the runner left on 3rd scored, and records Held', () => {
+    const onRecordDoublePlay = jest.fn();
+    startDoublePlay(onRecordDoublePlay, [
+      { base: 1, runnerId: 'r1' },
+      { base: 2, runnerId: 'r2' },
+      { base: 3, runnerId: 'r3' },
+    ]);
+
+    press(screen.getByText('Runner on 1st retired'));
+    expect(screen.getByText('Did the runner on 3rd score on the play?')).toBeTruthy();
+    press(screen.getByTestId('dp-third-held'));
+    finishThrows();
+
+    expect(onRecordDoublePlay).toHaveBeenCalledWith({
+      runnerId: 'r1',
+      base: 1,
+      ballCaught: false,
+      runnerFromThirdScored: false,
+    });
+  });
+
+  it('records Scored for the runner left on 3rd', () => {
+    const onRecordDoublePlay = jest.fn();
+    startDoublePlay(onRecordDoublePlay, [{ base: 1, runnerId: 'r1' }, { base: 3, runnerId: 'r3' }]);
+
+    press(screen.getByText('Runner on 1st retired'));
+    press(screen.getByTestId('dp-third-scored'));
+    finishThrows();
+
+    expect(onRecordDoublePlay).toHaveBeenCalledWith(
+      expect.objectContaining({ runnerId: 'r1', base: 1, runnerFromThirdScored: true }),
+    );
+  });
+
+  it('does not ask about 3rd when the runner from 3rd was the one put out', () => {
+    const onRecordDoublePlay = jest.fn();
+    startDoublePlay(onRecordDoublePlay, [{ base: 1, runnerId: 'r1' }, { base: 3, runnerId: 'r3' }]);
+
+    press(screen.getByText('Runner on 3rd retired'));
+    expect(screen.queryByText('Did the runner on 3rd score on the play?')).toBeNull();
+    finishThrows();
+
+    expect(onRecordDoublePlay).toHaveBeenCalledWith({ runnerId: 'r3', base: 3, ballCaught: false });
   });
 });

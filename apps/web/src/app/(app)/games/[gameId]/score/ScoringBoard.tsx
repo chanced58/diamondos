@@ -32,6 +32,9 @@ import {
   isDroppedThirdStrikeAllowed,
   ghostRunnerBaseForHalf,
   defaultLeagueScoringSettings,
+  doublePlayForcesRunners,
+  doublePlayRunnerFields,
+  doublePlayRunnerOnThird,
   validateLineupContraction,
   validateBatterSkip,
   SubstitutionType,
@@ -645,6 +648,8 @@ function ScoringBoardContent({
   // Out-assignment step for DP/TP: maps each out slot to a player ID
   const [outAssignmentPending, setOutAssignmentPending] = useState(false);
   const [outAssignments, setOutAssignments] = useState<(string | null)[]>([]);
+  // A double play leaving a runner on 3rd: whether he scored (null = not answered).
+  const [dpThirdScored, setDpThirdScored] = useState<boolean | null>(null);
   // Fielder's choice: waiting for user to identify which runner is called out
   const [fcRunnerOutPending, setFcRunnerOutPending] = useState(false);
   const [fcOutRunnerId, setFcOutRunnerId] = useState<string | null>(null);
@@ -827,6 +832,7 @@ function ScoringBoardContent({
     setPassedBallPending(false);
     setOutAssignmentPending(false);
     setOutAssignments([]);
+    setDpThirdScored(null);
     setFcRunnerOutPending(false);
     setFcOutRunnerId(null);
   }
@@ -1402,7 +1408,13 @@ function ScoringBoardContent({
     }
   }
 
-  async function handleInPlay(result: string, trajectory: string, sequence?: number[], assignments?: (string | null)[]) {
+  async function handleInPlay(
+    result: string,
+    trajectory: string,
+    sequence?: number[],
+    assignments?: (string | null)[],
+    runnerFromThirdScored?: boolean,
+  ) {
     if (!canRecord) return;
     setInPlayPending(false);
     setOutAssignmentPending(false);
@@ -1459,7 +1471,22 @@ function ScoringBoardContent({
       const outType = outTypeMap[trajectory] ?? 'other';
       await recordEvent('out', { batterId, pitcherId, outType, trajectory, ...sprayExtra, ...seqExtra });
     } else if (result === 'double_play') {
-      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra });
+      // The double play carries everything replay needs, in one write: a
+      // ground ball moves the other forced runners up (6-4-3 with runners on
+      // 1st and 2nd: the runner from 2nd takes 3rd), and a runner left on 3rd
+      // scores only when the scorer said so, credited with his own state and
+      // no RBI (OBR 9.04(b)(1)). Assignments retiring two runners (the batter
+      // safe) don't fit that model and keep the plain replay.
+      const retiredRunners = (assignments ?? []).filter((playerId) => playerId && playerId !== batterId).length;
+      const runnerFields = retiredRunners > 1
+        ? runnerOutExtra
+        : doublePlayRunnerFields(
+            gameState.runnersOnBase,
+            runnerOutBase,
+            doublePlayForcesRunners(trajectory),
+            runnerFromThirdScored,
+          );
+      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra, ...runnerFields });
     } else if (result === 'triple_play') {
       await recordEvent('triple_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra });
     } else {
@@ -1982,6 +2009,7 @@ function ScoringBoardContent({
     setStashedSacFieldingSequence([]);
     setOutAssignmentPending(false);
     setOutAssignments([]);
+    setDpThirdScored(null);
     setFcRunnerOutPending(false);
     setFcOutRunnerId(null);
   }
@@ -2499,6 +2527,20 @@ function ScoringBoardContent({
                         label: `Runner on 3rd — ${getRunnerLabel(gameState.runnersOnBase.third)}`,
                       });
                     }
+                    // A double play that retires one runner other than the
+                    // runner on 3rd leaves him there: ask whether he scored.
+                    const retiredRunnerIds = outAssignments.filter(
+                      (playerId): playerId is string => !!playerId && playerId !== activeBatterId,
+                    );
+                    const retiredBase: 1 | 2 | 3 | undefined =
+                      retiredRunnerIds.length !== 1 ? undefined
+                        : retiredRunnerIds[0] === gameState.runnersOnBase.first ? 1
+                        : retiredRunnerIds[0] === gameState.runnersOnBase.second ? 2
+                        : retiredRunnerIds[0] === gameState.runnersOnBase.third ? 3
+                        : undefined;
+                    const thirdRunnerLeft = stashedOutResult === 'double_play'
+                      ? doublePlayRunnerOnThird(gameState.runnersOnBase, retiredBase)
+                      : null;
                     return (
                       <div>
                         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
@@ -2530,12 +2572,43 @@ function ScoringBoardContent({
                             </div>
                           ))}
                         </div>
+                        {thirdRunnerLeft && (
+                          <fieldset className="mt-3">
+                            <legend className="text-xs text-gray-500 mb-1">
+                              Did the runner on 3rd — {getRunnerLabel(thirdRunnerLeft)} — score on the play?
+                            </legend>
+                            <div className="flex gap-2">
+                              {([true, false] as const).map((scored) => (
+                                <button
+                                  key={String(scored)}
+                                  type="button"
+                                  aria-pressed={dpThirdScored === scored}
+                                  onClick={() => setDpThirdScored(scored)}
+                                  className={`flex-1 py-1.5 text-sm font-medium rounded-lg border transition-colors ${
+                                    dpThirdScored === scored
+                                      ? 'bg-brand-700 border-brand-700 text-white'
+                                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                                  }`}
+                                >
+                                  {scored ? 'Scored' : 'Held at 3rd'}
+                                </button>
+                              ))}
+                            </div>
+                          </fieldset>
+                        )}
                         <div className="flex items-center gap-3 mt-3">
                           <button
                             onClick={() => {
-                              handleInPlay(stashedOutResult!, pendingTrajectory ?? 'ground_ball', fieldingSequence, outAssignments);
+                              handleInPlay(
+                                stashedOutResult!,
+                                pendingTrajectory ?? 'ground_ball',
+                                fieldingSequence,
+                                outAssignments,
+                                thirdRunnerLeft ? dpThirdScored ?? undefined : undefined,
+                              );
                             }}
-                            className="flex-1 py-2 text-sm font-semibold rounded-lg bg-brand-700 text-white hover:bg-brand-800 transition-colors"
+                            disabled={!!thirdRunnerLeft && dpThirdScored === null}
+                            className="flex-1 py-2 text-sm font-semibold rounded-lg bg-brand-700 text-white hover:bg-brand-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-brand-700"
                           >
                             {stashedOutResult === 'double_play' ? 'Record DP' : 'Record TP'}
                             {fieldingSequence.length > 0 ? ` (${formatFieldingSequence(fieldingSequence)})` : ''}

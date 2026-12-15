@@ -11,6 +11,7 @@
  */
 import {
   applyLinkedAdvance,
+  applyDoublePlayToRunners,
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
@@ -151,10 +152,9 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
       }
     } else if (etype === 'double_play') {
       outs += 2;
-      const runnerOutBase = payload.runnerOutBase as number | undefined;
-      if (runnerOutBase === 1) first = null;
-      else if (runnerOutBase === 2) second = null;
-      else if (runnerOutBase === 3) third = null;
+      const dp = applyDoublePlayToRunners(currentBases(), payload);
+      scoreRun(dp.scoring.length);
+      setBases(dp.runners);
     } else if (etype === 'triple_play') {
       outs += 3;
     } else if (etype === 'score') {

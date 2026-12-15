@@ -14,7 +14,13 @@ import {
   PitchOutcome,
   SubstitutionType,
 } from '../types/game-event';
-import { applyPlayToRunners, collectLinkedRunnerOutcomes, type Bases } from '../rules/play-runners';
+import {
+  applyDoublePlayToRunners,
+  type DoublePlayMove,
+  applyPlayToRunners,
+  collectLinkedRunnerOutcomes,
+  type Bases,
+} from '../rules/play-runners';
 import { describeLineupTurn } from './format-event';
 import { hitRunnerOptions } from '../rules/hit-runner-outcomes';
 
@@ -829,6 +835,23 @@ export function buildGameHistoryTree(
           forceAdvance();
         } else if (event.eventType === EventType.FIELD_ERROR) {
           forceAdvance();
+        } else if (event.eventType === EventType.DOUBLE_PLAY) {
+          // The out runner leaves, a runner on 3rd the scorer said scored
+          // crosses and, on a ground-ball double play, the forced runners
+          // move up (play-runners).
+          const dp: { runners: Bases<string>; scoring: string[] } = applyDoublePlayToRunners(
+            {
+              first: runnerFirst ? 'first' : null,
+              second: runnerSecond ? 'second' : null,
+              third: runnerThird ? 'third' : null,
+            },
+            event.payload as DoublePlayMove,
+          );
+          addRuns(dp.scoring.length);
+          const after = dp.runners;
+          runnerFirst = after.first !== null;
+          runnerSecond = after.second !== null;
+          runnerThird = after.third !== null;
         } else if (event.eventType === EventType.SACRIFICE_FLY) {
           if (runnerThird) {
             addRuns(1);

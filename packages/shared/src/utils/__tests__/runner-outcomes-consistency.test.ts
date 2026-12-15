@@ -77,6 +77,16 @@ function builder(side: Side) {
     score(runnerId: string, parentId: string) {
       add('score', { scoringPlayerId: runnerId, rbis: 0, relatedEventId: parentId });
     },
+    /** A pitch in play, then the batter reaching on a fielding error. */
+    error(batter: string) {
+      add('pitch_thrown', { [batterKey]: batter, [pitcherKey]: 'p1', outcome: 'in_play' });
+      add('field_error', { [batterKey]: batter, [pitcherKey]: 'p1', errorBy: 6 });
+    },
+    /** A pitch in play, then a double play retiring the batter and the runner from `runnerOutBase`. */
+    doublePlay(batter: string, runnerOutBase: 1 | 2 | 3, extra: Record<string, unknown> = {}) {
+      add('pitch_thrown', { [batterKey]: batter, [pitcherKey]: 'p1', outcome: 'in_play' });
+      return add('double_play', { [batterKey]: batter, [pitcherKey]: 'p1', runnerOutBase, ...extra });
+    },
   };
 }
 
@@ -148,10 +158,71 @@ const SCENARIOS: Scenario[] = [
     runsBy: { a1: 1, a2: 0, a3: 0 },
     rbiBy: { a1: 0, a2: 0, a3: 1 },
   },
+  {
+    name: 'E: 6-4-3 with runners on 1st and 2nd moves the runner from 2nd to 3rd; a single scores him',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.doublePlay('a3', 1, { forcedRunnersAdvance: true });
+      b.hit('a4', 'single');
+    },
+    runs: 1,
+    runsBy: { a1: 1, a2: 0, a3: 0, a4: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 0, a4: 1 },
+  },
+  {
+    name: 'F: an older double play (no forcedRunnersAdvance) leaves the runner on 2nd',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.doublePlay('a3', 1);
+      b.hit('a4', 'single');
+    },
+    runs: 0,
+    runsBy: { a1: 0, a2: 0, a3: 0, a4: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 0, a4: 0 },
+  },
+  {
+    name: 'G: bases-loaded 6-4-3 with no outs, runner from 3rd scored (no RBI); the runner from 2nd takes 3rd',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.hit('a3', 'single');
+      b.doublePlay('a4', 1, { forcedRunnersAdvance: true, runnerFromThirdScored: true });
+      b.hit('a1', 'single');
+    },
+    runs: 2,
+    runsBy: { a1: 1, a2: 1, a3: 0, a4: 0 },
+    rbiBy: { a1: 1, a2: 0, a3: 0, a4: 0 },
+  },
+  {
+    name: 'H: bases-loaded double play where the runner from 3rd held keeps 2nd and 3rd occupied',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.hit('a3', 'single');
+      b.doublePlay('a4', 1, { forcedRunnersAdvance: true, runnerFromThirdScored: false });
+      b.hit('a1', 'double');
+    },
+    runs: 2,
+    runsBy: { a1: 1, a2: 1, a3: 0, a4: 0 },
+    rbiBy: { a1: 2, a2: 0, a3: 0, a4: 0 },
+  },
+  {
+    name: 'I: runners on 1st and 3rd, 6-4-3, the unforced runner from 3rd scored (no RBI)',
+    build: (b) => {
+      b.hit('a1', 'double');
+      b.hit('a2', 'single');
+      b.doublePlay('a3', 1, { forcedRunnersAdvance: true, runnerFromThirdScored: true });
+    },
+    runs: 1,
+    runsBy: { a1: 1, a2: 0, a3: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 0 },
+  },
 ];
 
-const PLAYERS = ['a1', 'a2', 'a3', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
-const OPP_NAMES = new Map(['a1', 'a2', 'a3'].map((id) => [id, id]));
+const PLAYERS = ['a1', 'a2', 'a3', 'a4', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
+const OPP_NAMES = new Map(['a1', 'a2', 'a3', 'a4'].map((id) => [id, id]));
 
 describe.each(SCENARIOS)('runner outcomes stay consistent — $name', ({ build, runs, runsBy, rbiBy }) => {
   const ours = builder('ours');
@@ -202,5 +273,18 @@ describe('computeOpponentBatting — a held runner missing from the name map', (
     b.hit('a3', 'single');
     const rows = computeOpponentBatting(b.rows as unknown as Record<string, unknown>[], OPP_NAMES);
     expect(rows.find((row) => row.playerId === 'a3')?.rbi).toBe(1);
+  });
+});
+
+describe('derivePitchingStats — a run scored on a double play', () => {
+  it('should stay unearned when the runner from 3rd reached on an error', () => {
+    const b = builder('theirs');
+    b.error('a1');
+    b.hit('a2', 'single');
+    b.hit('a3', 'single'); // a1 (on error) on 3rd, a2 on 2nd, a3 on 1st
+    b.doublePlay('a4', 1, { forcedRunnersAdvance: true, runnerFromThirdScored: true });
+    const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
+    expect(pitcher?.runsAllowed).toBe(1);
+    expect(pitcher?.earnedRunsAllowed).toBe(0);
   });
 });

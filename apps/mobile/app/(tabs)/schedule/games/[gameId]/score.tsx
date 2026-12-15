@@ -32,7 +32,7 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
@@ -43,7 +43,7 @@ import { database } from '../../../../../src/db';
 import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
 import type { Player } from '../../../../../src/db/models/Player';
-import type { BattedOutType, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
+import type { BattedOutType, DoublePlayPick, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
@@ -2051,12 +2051,26 @@ function ScoringScreenContent() {
     }
   }
 
-  async function handleDoublePlay(runnerOut: { runnerId: string; base: 1 | 2 | 3 } | null) {
+  async function handleDoublePlay(runnerOut: DoublePlayPick | null) {
     if (!gameState) return;
+    // The scorer said whether the ball was caught (a caught ball forces
+    // nobody) and, with a runner left on 3rd, whether he scored. The double
+    // play carries it all, so every replay moves the forced runners up (6-4-3
+    // with runners on 1st and 2nd: the runner from 2nd takes 3rd) and credits
+    // any run with the runner's own state, without an RBI (OBR 9.04(b)(1)).
+    const runnerFields = runnerOut
+      ? doublePlayRunnerFields(
+          gameState.runnersOnBase,
+          runnerOut.base,
+          !runnerOut.ballCaught,
+          runnerOut.runnerFromThirdScored,
+        )
+      : {};
     await recordEvent(EventType.DOUBLE_PLAY, gameState.inning, gameState.isTopOfInning, {
       ...halfAttribution,
       ...battedBallSlot.take(),
-      ...(runnerOut ? { runnerOutId: runnerOut.runnerId, runnerOutBase: runnerOut.base } : {}),
+      ...(runnerOut ? { runnerOutId: runnerOut.runnerId } : {}),
+      ...runnerFields,
     });
   }
 

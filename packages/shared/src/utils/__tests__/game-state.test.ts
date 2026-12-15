@@ -1069,3 +1069,33 @@ describe('deriveGameState — older runner advance with no runner id', () => {
     expect(state.awayScore).toBe(0);
   });
 });
+
+describe('deriveGameState — DOUBLE_PLAY runner advancement', () => {
+  beforeEach(resetSeq);
+
+  const runnersOnFirstAndSecond = (): GameEvent[] => [
+    e(EventType.GAME_START, {} as GameEventPayload),
+    e(EventType.HIT, { batterId: 'r2', pitcherId: 'p1', hitType: HitType.SINGLE } as GameEventPayload),
+    e(EventType.HIT, { batterId: 'r1', pitcherId: 'p1', hitType: HitType.SINGLE } as GameEventPayload),
+  ];
+
+  it('should put the runner from 2nd on 3rd after a 6-4-3 with runners on 1st and 2nd', () => {
+    const events = [
+      ...runnersOnFirstAndSecond(),
+      e(EventType.DOUBLE_PLAY, {
+        batterId: 'b3', pitcherId: 'p1', fieldingSequence: [6, 4, 3], runnerOutId: 'r1', runnerOutBase: 1, forcedRunnersAdvance: true,
+      } as unknown as GameEventPayload),
+    ];
+    const state = deriveGameState(GAME, events, HOME_TEAM);
+    expect(state.outs).toBe(2);
+    expect(state.runnersOnBase).toEqual({ first: null, second: null, third: 'r2' });
+  });
+
+  it('should leave an older double play (no forcedRunnersAdvance) as it was recorded', () => {
+    const events = [
+      ...runnersOnFirstAndSecond(),
+      e(EventType.DOUBLE_PLAY, { batterId: 'b3', pitcherId: 'p1', runnerOutBase: 1 } as unknown as GameEventPayload),
+    ];
+    expect(deriveGameState(GAME, events, HOME_TEAM).runnersOnBase).toEqual({ first: null, second: 'r2', third: null });
+  });
+});

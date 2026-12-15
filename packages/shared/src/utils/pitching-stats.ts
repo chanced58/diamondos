@@ -11,6 +11,7 @@ import { DEFAULT_STAT_INNINGS, OUTS_PER_INNING } from '../constants/baseball';
 import type { CountStat, PitchingStats } from '../types/pitching';
 import {
   applyLinkedAdvance,
+  applyDoublePlayToRunners,
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
@@ -728,13 +729,15 @@ export function derivePitchingStats(
           scoreRun(r3);
           r3 = null;
         }
-        // Double play: remove the named forced runner so earned-run
-        // classification stays accurate for the remaining runners.
+        // Double play: remove the out runner and move up the forced ones
+        // (play-runners) so earned-run classification stays accurate for
+        // the remaining runners.
         if (etype === EventType.DOUBLE_PLAY) {
-          const runnerOutBase = payload?.runnerOutBase as 1 | 2 | 3 | undefined;
-          if (runnerOutBase === 1) r1 = null;
-          else if (runnerOutBase === 2) r2 = null;
-          else if (runnerOutBase === 3) r3 = null;
+          // A run scored on the play is charged with the runner's own state,
+          // so one who reached on an error stays unearned.
+          const dp = applyDoublePlayToRunners(currentBases(), payload ?? {});
+          for (const runner of dp.scoring) scoreRun(runner);
+          setBases(dp.runners);
         }
       }
 
