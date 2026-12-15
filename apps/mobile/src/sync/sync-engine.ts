@@ -568,7 +568,7 @@ async function resolveGameDeletion(
   supabase: ReturnType<typeof getSupabaseClient>,
   idSetResult: IdSetResult,
   gameRows: ReadonlyArray<{ id: string; syncedAt: number | null | undefined }>,
-): Promise<string[]> {
+): Promise<{ ids: string[]; confirmedGone: Set<string> }> {
   const serverIds = toIdSetOrNull(idSetResult);
   const localRows = gameRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt }));
   const absent = serverIds === null ? [] : computeDeletions(serverIds, localRows);
@@ -586,7 +586,7 @@ async function resolveGameDeletion(
       `sync: keeping ${outcome.keptForUnsentWrites.length} game(s) hidden from this account that still exist, with unsent plays or lineup edits`,
     );
   }
-  return outcome.ids;
+  return { ids: outcome.ids, confirmedGone: new Set(outcome.confirmedGone) };
 }
 
 /**
@@ -677,7 +677,8 @@ async function reconcileServerDeletions(
     database.get<OpponentPlayer>('opponent_players').query().fetch(),
   ]);
 
-  const games = await resolveGameDeletion(supabase, gamesIdSet, gameRows);
+  const gameDecision = await resolveGameDeletion(supabase, gamesIdSet, gameRows);
+  let games = gameDecision.ids;
   const players = resolveTableDeletion(
     'players',
     playersIdSet,
@@ -719,6 +720,21 @@ async function reconcileServerDeletions(
     fetchGameChildRows('game_lineups', games),
     fetchGameChildRows('opponent_game_lineups', games),
   ]);
+  // The scorer and lineup screens keep writing while this runs, and the
+  // unsent-write check above was read before the existence lookup. Read it
+  // again now, after the child rows: a hidden game (one still on the server)
+  // that gained an unsent write meanwhile stays, and so does everything under
+  // it, since every cascade below is keyed off `games`. A confirmed deletion
+  // still goes: its writes can never upload.
+  const hiddenRemovals = games.filter((id) => !gameDecision.confirmedGone.has(id));
+  if (hiddenRemovals.length > 0) {
+    const heldNow = await loadGamesWithUnsentWrites();
+    const spared = new Set(hiddenRemovals.filter((id) => heldNow.has(id)));
+    if (spared.size > 0) {
+      console.warn(`sync: keeping ${spared.size} hidden game(s) that gained unsent writes during reconciliation`);
+      games = games.filter((id) => !spared.has(id));
+    }
+  }
   const gameEvents = computeCascadeDeletions(
     games,
     eventRows.map((r) => ({ id: r.id, parentId: r.gameRemoteId })),
