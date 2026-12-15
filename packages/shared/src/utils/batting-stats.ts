@@ -3,6 +3,7 @@ import { OUTS_PER_INNING } from '../constants/baseball';
 import type { BattingStats } from '../types/batting';
 import {
   applyLinkedAdvance,
+  applyDoublePlayToRunners,
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
@@ -731,13 +732,18 @@ export function deriveBattingStats(
         if ((pitchesInPA.get(batterId) ?? 0) >= QAB_PITCH_THRESHOLD) {
           creditQAB(batterId);
         }
-        // Remove the forced runner from base tracking so stats that depend
-        // on runner state (RBI auto-derive on the next hit, etc.) stay
-        // consistent. The legacy "no runnerOutBase" case leaves state alone.
-        const runnerOutBase = payload?.runnerOutBase as 1 | 2 | 3 | undefined;
-        if (runnerOutBase === 1) r1 = null;
-        else if (runnerOutBase === 2) r2 = null;
-        else if (runnerOutBase === 3) r3 = null;
+        // Remove the out runner and move up the forced ones (play-runners)
+        // so stats that depend on runner state (RBI auto-derive on the next
+        // hit, etc.) stay consistent. The legacy "no runnerOutBase" case
+        // leaves state alone.
+        const dpBases: Bases<string> = applyDoublePlayToRunners(
+          { first: r1, second: r2, third: r3 },
+          payload?.runnerOutBase,
+          payload?.forcedRunnersAdvance,
+        );
+        r1 = dpBases.first;
+        r2 = dpBases.second;
+        r3 = dpBases.third;
         outsThisInning += 2;
         resetPAState(batterId);
         continue;

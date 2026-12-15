@@ -32,6 +32,7 @@ import {
   isDroppedThirdStrikeAllowed,
   ghostRunnerBaseForHalf,
   defaultLeagueScoringSettings,
+  doublePlayRunnerFields,
   validateLineupContraction,
   validateBatterSkip,
   SubstitutionType,
@@ -1459,7 +1460,15 @@ function ScoringBoardContent({
       const outType = outTypeMap[trajectory] ?? 'other';
       await recordEvent('out', { batterId, pitcherId, outType, trajectory, ...sprayExtra, ...seqExtra });
     } else if (result === 'double_play') {
-      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra });
+      // A ground-ball double play moves the other forced runners up (6-4-3
+      // with runners on 1st and 2nd: the runner from 2nd takes 3rd); a runner
+      // forced home scores, without an RBI (OBR 9.04(b)(1)).
+      const { forcedRunnersAdvance, forcedHomeRunnerId } = doublePlayRunnerFields(gameState, runnerOutBase, trajectory);
+      const forcedExtra: Record<string, unknown> = forcedRunnersAdvance ? { forcedRunnersAdvance } : {};
+      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra, ...forcedExtra });
+      if (forcedHomeRunnerId) {
+        await recordEvent('score', { scoringPlayerId: forcedHomeRunnerId, rbis: 0 });
+      }
     } else if (result === 'triple_play') {
       await recordEvent('triple_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra });
     } else {

@@ -3,6 +3,7 @@ import type { LiveGameState } from '../types/game';
 import { STRIKES_FOR_STRIKEOUT, OUTS_PER_INNING } from '../constants/baseball';
 import {
   applyLinkedAdvance,
+  applyDoublePlayToRunners,
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
@@ -324,15 +325,13 @@ export function deriveGameState(
 
       case EventType.DOUBLE_PLAY: {
         // Batter is the first out and the forced runner (usually from 1st
-        // on a standard 6-4-3 GIDP) is the second. When the scorer has
-        // captured runnerOutBase on the payload, clear that specific
-        // runner from base state; otherwise just bump the out counter
-        // (legacy events may have no runner attribution).
+        // on a standard 6-4-3 GIDP) is the second. The runner named by
+        // runnerOutBase leaves the bases and, on a ground-ball double play,
+        // the other forced runners move up (see play-runners). Legacy
+        // events with no runner attribution only bump the out counter.
         state.outs = Math.min(state.outs + 2, OUTS_PER_INNING);
-        const p = event.payload as { runnerOutBase?: 1 | 2 | 3 };
-        if (p.runnerOutBase === 1) state.runnersOnBase = { ...state.runnersOnBase, first: null };
-        else if (p.runnerOutBase === 2) state.runnersOnBase = { ...state.runnersOnBase, second: null };
-        else if (p.runnerOutBase === 3) state.runnersOnBase = { ...state.runnersOnBase, third: null };
+        const p = event.payload as { runnerOutBase?: unknown; forcedRunnersAdvance?: unknown };
+        state.runnersOnBase = applyDoublePlayToRunners(state.runnersOnBase, p.runnerOutBase, p.forcedRunnersAdvance);
         state.balls = 0;
         state.strikes = 0;
         incrementPA(state, event);

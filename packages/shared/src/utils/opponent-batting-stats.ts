@@ -14,6 +14,7 @@ import { UNKNOWN_BATTER_STUB } from './batting-stats';
 import { OUTS_PER_INNING } from '../constants/baseball';
 import {
   applyLinkedAdvance,
+  applyDoublePlayToRunners,
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
@@ -241,10 +242,7 @@ export function computeOpponentBatting(
           s.k++;
         }
         if (etype === 'double_play') {
-          const runnerOutBase = payload.runnerOutBase as 1 | 2 | 3 | undefined;
-          if (runnerOutBase === 1) r1 = null;
-          else if (runnerOutBase === 2) r2 = null;
-          else if (runnerOutBase === 3) r3 = null;
+          setBases(applyDoublePlayToRunners(currentBases(), payload.runnerOutBase, payload.forcedRunnersAdvance));
           outsThisInning += 2;
         } else if (etype === 'triple_play') {
           outsThisInning += 3;

@@ -385,3 +385,36 @@ describe('buildGameHistoryTree — running score with linked runner outcomes', (
     expect(tree.innings[0].top!.awayScore).toBe(1);
   });
 });
+
+describe('buildGameHistoryTree — DOUBLE_PLAY runners', () => {
+  beforeEach(resetSeq);
+
+  const loadBases = (): GameEvent[] => [
+    mkEvent(EventType.GAME_START, {}),
+    mkEvent(EventType.HIT, { batterId: 'p1', pitcherId: 'pit1', hitType: HitType.SINGLE }),
+    mkEvent(EventType.HIT, { batterId: 'p2', pitcherId: 'pit1', hitType: HitType.SINGLE }),
+  ];
+
+  it('moves the runner from 2nd to 3rd on a 6-4-3, so a single scores him', () => {
+    const events = [
+      ...loadBases(), // p1 on 2nd, p2 on 1st
+      mkEvent(EventType.DOUBLE_PLAY, {
+        batterId: 'p1', pitcherId: 'pit1', runnerOutBase: 1, forcedRunnersAdvance: true, fieldingSequence: [6, 4, 3],
+      }),
+      mkEvent(EventType.HIT, { batterId: 'p2', pitcherId: 'pit1', hitType: HitType.SINGLE }),
+    ];
+    expect(buildGameHistoryTree(events, players).innings[0].top!.awayScore).toBe(1);
+  });
+
+  it('takes the out runner off the bases', () => {
+    const events = [
+      mkEvent(EventType.GAME_START, {}),
+      mkEvent(EventType.HIT, { batterId: 'p1', pitcherId: 'pit1', hitType: HitType.DOUBLE }),
+      mkEvent(EventType.HIT, { batterId: 'p2', pitcherId: 'pit1', hitType: HitType.SINGLE }), // p1 on 3rd, p2 on 1st
+      mkEvent(EventType.DOUBLE_PLAY, { batterId: 'p1', pitcherId: 'pit1', runnerOutBase: 3 }),
+      // A triple now scores only the runner from 1st.
+      mkEvent(EventType.HIT, { batterId: 'p2', pitcherId: 'pit1', hitType: HitType.TRIPLE }),
+    ];
+    expect(buildGameHistoryTree(events, players).innings[0].top!.awayScore).toBe(1);
+  });
+});

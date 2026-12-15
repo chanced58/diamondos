@@ -32,7 +32,7 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
@@ -2053,11 +2053,21 @@ function ScoringScreenContent() {
 
   async function handleDoublePlay(runnerOut: { runnerId: string; base: 1 | 2 | 3 } | null) {
     if (!gameState) return;
+    // The mobile flow records no trajectory, so a double play naming a
+    // runner out counts as a ground ball: the other forced runners move up
+    // (6-4-3 with runners on 1st and 2nd: the runner from 2nd takes 3rd), and
+    // a runner forced home scores without an RBI (OBR 9.04(b)(1)).
+    const { forcedRunnersAdvance, forcedHomeRunnerId } = doublePlayRunnerFields(gameState, runnerOut?.base);
     await recordEvent(EventType.DOUBLE_PLAY, gameState.inning, gameState.isTopOfInning, {
       ...halfAttribution,
       ...battedBallSlot.take(),
       ...(runnerOut ? { runnerOutId: runnerOut.runnerId, runnerOutBase: runnerOut.base } : {}),
+      ...(forcedRunnersAdvance ? { forcedRunnersAdvance } : {}),
     });
+    if (forcedHomeRunnerId) {
+      const scorePayload: ScorePayload = { scoringPlayerId: forcedHomeRunnerId, rbis: 0 };
+      await recordEvent(EventType.SCORE, gameState.inning, gameState.isTopOfInning, scorePayload);
+    }
   }
 
   async function handleTriplePlay() {

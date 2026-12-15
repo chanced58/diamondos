@@ -77,6 +77,15 @@ function builder(side: Side) {
     score(runnerId: string, parentId: string) {
       add('score', { scoringPlayerId: runnerId, rbis: 0, relatedEventId: parentId });
     },
+    /** A pitch in play, then a double play retiring the batter and the runner from `runnerOutBase`. */
+    doublePlay(batter: string, runnerOutBase: 1 | 2 | 3, extra: Record<string, unknown> = {}) {
+      add('pitch_thrown', { [batterKey]: batter, [pitcherKey]: 'p1', outcome: 'in_play' });
+      return add('double_play', { [batterKey]: batter, [pitcherKey]: 'p1', runnerOutBase, ...extra });
+    },
+    /** The SCORE a double play records for a runner it forced home. */
+    forcedScore(runnerId: string) {
+      add('score', { scoringPlayerId: runnerId, rbis: 0 });
+    },
   };
 }
 
@@ -148,10 +157,48 @@ const SCENARIOS: Scenario[] = [
     runsBy: { a1: 1, a2: 0, a3: 0 },
     rbiBy: { a1: 0, a2: 0, a3: 1 },
   },
+  {
+    name: 'E: 6-4-3 with runners on 1st and 2nd moves the runner from 2nd to 3rd; a single scores him',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.doublePlay('a3', 1, { forcedRunnersAdvance: true });
+      b.hit('a4', 'single');
+    },
+    runs: 1,
+    runsBy: { a1: 1, a2: 0, a3: 0, a4: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 0, a4: 1 },
+  },
+  {
+    name: 'F: an older double play (no forcedRunnersAdvance) leaves the runner on 2nd',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.doublePlay('a3', 1);
+      b.hit('a4', 'single');
+    },
+    runs: 0,
+    runsBy: { a1: 0, a2: 0, a3: 0, a4: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 0, a4: 0 },
+  },
+  {
+    name: 'G: bases-loaded 6-4-3 with no outs scores the runner from 3rd (no RBI) and moves 2nd to 3rd',
+    build: (b) => {
+      b.hit('a1', 'single');
+      b.hit('a2', 'single');
+      b.hit('a3', 'single');
+      b.doublePlay('a4', 1, { forcedRunnersAdvance: true });
+      b.forcedScore('a1');
+      b.hit('a1', 'single');
+    },
+    runs: 2,
+    runsBy: { a1: 1, a2: 1, a3: 0, a4: 0 },
+    rbiBy: { a1: 1, a2: 0, a3: 0, a4: 0 },
+  },
 ];
 
-const PLAYERS = ['a1', 'a2', 'a3', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
-const OPP_NAMES = new Map(['a1', 'a2', 'a3'].map((id) => [id, id]));
+const PLAYERS = ['a1', 'a2', 'a3', 'a4', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
+const OPP_NAMES = new Map(['a1', 'a2', 'a3', 'a4'].map((id) => [id, id]));
 
 describe.each(SCENARIOS)('runner outcomes stay consistent — $name', ({ build, runs, runsBy, rbiBy }) => {
   const ours = builder('ours');
