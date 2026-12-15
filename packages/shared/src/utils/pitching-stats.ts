@@ -733,7 +733,11 @@ export function derivePitchingStats(
         // (play-runners) so earned-run classification stays accurate for
         // the remaining runners.
         if (etype === EventType.DOUBLE_PLAY) {
-          setBases(applyDoublePlayToRunners(currentBases(), payload?.runnerOutBase, payload?.forcedRunnersAdvance));
+          // A run scored on the play is charged with the runner's own state,
+          // so one who reached on an error stays unearned.
+          const dp = applyDoublePlayToRunners(currentBases(), payload ?? {});
+          for (const runner of dp.scoring) scoreRun(runner);
+          setBases(dp.runners);
         }
       }
 

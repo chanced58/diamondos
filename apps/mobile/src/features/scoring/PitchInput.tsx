@@ -82,6 +82,16 @@ export type RunnerOutcome = {
   | { kind: 'thrown_out'; fieldingSequence?: number[] }
 );
 
+/** A double play's retired runner and what the scorer said about the play. */
+export interface DoublePlayPick {
+  runnerId: string;
+  base: Base;
+  /** Caught in the air: nobody was forced. */
+  ballCaught: boolean;
+  /** Set when a runner was left on 3rd: whether he scored. */
+  runnerFromThirdScored?: boolean;
+}
+
 interface PitchInputProps {
   onRecordPitch: (
     outcome: PitchOutcome,
@@ -155,7 +165,12 @@ interface PitchInputProps {
   onRecordWildPitch: () => void;
   onRecordPassedBall: () => void;
   onRecordBalk: () => void;
-  onRecordDoublePlay: (runnerOut: { runnerId: string; base: Base } | null) => void;
+  /**
+   * Null when no runner was on base. Otherwise the runner put out with the
+   * batter, whether the ball was caught in the air (a caught ball forces
+   * nobody) and, when a runner was left on 3rd, whether he scored.
+   */
+  onRecordDoublePlay: (runnerOut: DoublePlayPick | null) => void;
   onRecordTriplePlay: () => void;
   /**
    * Whether a multiple-out play is possible from the current situation.
@@ -342,6 +357,10 @@ export function PitchInput({
   const [pendingOutType, setPendingOutType] = useState<BattedOutType | null>(null);
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [showDPModal, setShowDPModal] = useState(false);
+  // Double-play picker: ground or caught, then the retired runner, then
+  // (with a runner left on 3rd) whether he scored.
+  const [dpBallCaught, setDpBallCaught] = useState(false);
+  const [dpRetired, setDpRetired] = useState<{ runnerId: string; base: Base } | null>(null);
   const [subModal, setSubModal] = useState<
     null | 'pinch_hitter' | 'pitching_change' | 'defensive' | 'position_change' | 'add_batter'
   >(null);
@@ -475,13 +494,30 @@ export function PitchInput({
       // No runners to force out; fall through to ambiguous DP (legacy).
       commitInPlay(EventType.DOUBLE_PLAY, () => onRecordDoublePlay(null));
     } else {
+      setDpBallCaught(false);
+      setDpRetired(null);
       setShowDPModal(true);
     }
   }
 
   function handleDPPick(runnerId: string, base: Base) {
+    const runnerLeftOnThird = base !== 3 && runnersOnBase.some((r) => r.base === 3);
+    if (runnerLeftOnThird) {
+      setDpRetired({ runnerId, base });
+      return;
+    }
+    finishDoublePlay({ runnerId, base, ballCaught: dpBallCaught });
+  }
+
+  function handleDPThirdRunner(scored: boolean) {
+    if (!dpRetired) return;
+    finishDoublePlay({ ...dpRetired, ballCaught: dpBallCaught, runnerFromThirdScored: scored });
+  }
+
+  function finishDoublePlay(pick: DoublePlayPick) {
     setShowDPModal(false);
-    commitInPlay(EventType.DOUBLE_PLAY, () => onRecordDoublePlay({ runnerId, base }));
+    setDpRetired(null);
+    commitInPlay(EventType.DOUBLE_PLAY, () => onRecordDoublePlay(pick));
   }
 
   function handleSubPick(playerId: string) {
@@ -1064,22 +1100,69 @@ export function PitchInput({
         <View className="flex-1 justify-end bg-black/50">
           <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5">
             <Text className="text-score-lg font-bold text-gray-900 mb-1">Double Play</Text>
-            <Text className="text-score-sm text-gray-500 mb-4">
-              Batter is out. Which runner was retired on the second out?
-            </Text>
-            <View className="gap-3">
-              {runnersOnBase.map(({ base, runnerId }) => (
-                <TouchableOpacity
-                  key={base}
-                  className="bg-white border border-slate-300 rounded-xl px-5 py-4"
-                  onPress={() => handleDPPick(runnerId, base)}
-                >
-                  <Text className="text-slate-800 font-semibold">
-                    Runner on {base === 1 ? '1st' : base === 2 ? '2nd' : '3rd'} retired
-                  </Text>
+            {dpRetired ? (
+              <>
+                <Text className="text-score-sm text-gray-500 mb-4">
+                  Did the runner on 3rd score on the play?
+                </Text>
+                <View className="flex-row gap-3">
+                  <TouchableOpacity
+                    testID="dp-third-scored"
+                    className="flex-1 bg-slate-800 rounded-xl px-5 py-4 items-center"
+                    onPress={() => handleDPThirdRunner(true)}
+                  >
+                    <Text className="text-white font-semibold">Scored</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="dp-third-held"
+                    className="flex-1 bg-white border border-slate-300 rounded-xl px-5 py-4 items-center"
+                    onPress={() => handleDPThirdRunner(false)}
+                  >
+                    <Text className="text-slate-800 font-semibold">Held at 3rd</Text>
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity className="mt-4 py-3 items-center" onPress={() => setDpRetired(null)}>
+                  <Text className="text-gray-500 font-semibold">Back</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
+              </>
+            ) : (
+              <>
+                <View className="flex-row gap-2 mb-4">
+                  {([false, true] as const).map((caught) => {
+                    const selected = dpBallCaught === caught;
+                    return (
+                      <TouchableOpacity
+                        key={caught ? 'caught' : 'ground'}
+                        testID={caught ? 'dp-ball-caught' : 'dp-ball-ground'}
+                        accessibilityState={{ selected }}
+                        className={`flex-1 rounded-lg px-3 py-2 items-center border ${selected ? 'bg-slate-800 border-slate-800' : 'bg-white border-slate-300'}`}
+                        onPress={() => setDpBallCaught(caught)}
+                      >
+                        <Text className={`font-semibold ${selected ? 'text-white' : 'text-slate-800'}`}>
+                          {caught ? 'Caught in the air' : 'On the ground'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text className="text-score-sm text-gray-500 mb-4">
+                  Batter is out. Which runner was retired on the second out?
+                </Text>
+                <View className="gap-3">
+                  {runnersOnBase.map(({ base, runnerId }) => (
+                    <TouchableOpacity
+                      key={base}
+                      className="bg-white border border-slate-300 rounded-xl px-5 py-4"
+                      onPress={() => handleDPPick(runnerId, base)}
+                    >
+                      <Text className="text-slate-800 font-semibold">
+                        Runner on {base === 1 ? '1st' : base === 2 ? '2nd' : '3rd'} retired
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
             <TouchableOpacity className="mt-4 py-3 items-center" onPress={() => setShowDPModal(false)}>
               <Text className="text-gray-500 font-semibold">Cancel</Text>
             </TouchableOpacity>

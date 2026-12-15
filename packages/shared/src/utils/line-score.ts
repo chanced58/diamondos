@@ -152,7 +152,9 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
       }
     } else if (etype === 'double_play') {
       outs += 2;
-      setBases(applyDoublePlayToRunners(currentBases(), payload.runnerOutBase, payload.forcedRunnersAdvance));
+      const dp = applyDoublePlayToRunners(currentBases(), payload);
+      scoreRun(dp.scoring.length);
+      setBases(dp.runners);
     } else if (etype === 'triple_play') {
       outs += 3;
     } else if (etype === 'score') {

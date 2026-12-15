@@ -242,7 +242,9 @@ export function computeOpponentBatting(
           s.k++;
         }
         if (etype === 'double_play') {
-          setBases(applyDoublePlayToRunners(currentBases(), payload.runnerOutBase, payload.forcedRunnersAdvance));
+          const dp = applyDoublePlayToRunners(currentBases(), payload);
+          for (const runner of dp.scoring) scoreRunner(runner);
+          setBases(dp.runners);
           outsThisInning += 2;
         } else if (etype === 'triple_play') {
           outsThisInning += 3;

@@ -169,36 +169,61 @@ describe('older runner moves with no runner id', () => {
 });
 
 describe('applyDoublePlayToRunners', () => {
+  const dp = (runners: Bases<string>, play: Record<string, unknown>) => applyDoublePlayToRunners(runners, play);
+
   it('should move the runner from 2nd to 3rd on a 6-4-3 with runners on 1st and 2nd', () => {
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', null), 1, true)).toEqual(bases(null, null, 'r2'));
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 1, forcedRunnersAdvance: true })).toEqual({
+      runners: bases(null, null, 'r2'),
+      scoring: [],
+    });
   });
 
   it('should move the runner from 1st to 2nd when the lead runner is forced at 3rd', () => {
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', null), 2, true)).toEqual(bases(null, 'r1', null));
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 2, forcedRunnersAdvance: true }).runners).toEqual(
+      bases(null, 'r1', null),
+    );
   });
 
-  it('should take the forced runner from 3rd off the bases with the bases loaded (his SCORE carries the run)', () => {
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', 'r3'), 1, true)).toEqual(bases(null, null, 'r2'));
+  it('should score the runner from 3rd only when the scorer said he scored', () => {
+    expect(
+      dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true }),
+    ).toEqual({ runners: bases(null, null, 'r2'), scoring: ['r3'] });
   });
 
-  it('should move every other runner up when the runner from 3rd is forced at home', () => {
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', 'r3'), 3, true)).toEqual(bases(null, 'r1', 'r2'));
+  it('should keep the runners behind a runner on 3rd who held', () => {
+    expect(
+      dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: false }),
+    ).toEqual({ runners: bases(null, 'r2', 'r3'), scoring: [] });
   });
 
-  it('should leave an unforced runner on 3rd where he is', () => {
-    expect(applyDoublePlayToRunners(bases('r1', null, 'r3'), 1, true)).toEqual(bases(null, null, 'r3'));
+  it('should never score the runner from 3rd without the scorer saying so', () => {
+    expect(dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true }).scoring).toEqual([]);
   });
 
-  it('should move the forced runner from 1st up when the unforced runner from 3rd is out at home', () => {
-    expect(applyDoublePlayToRunners(bases('r1', null, 'r3'), 3, true)).toEqual(bases(null, 'r1', null));
+  it('should move every other runner up when the runner from 3rd is forced out at home', () => {
+    expect(dp(bases('r1', 'r2', 'r3'), { runnerOutBase: 3, forcedRunnersAdvance: true, runnerFromThirdScored: true })).toEqual({
+      runners: bases(null, 'r1', 'r2'),
+      scoring: [],
+    });
+  });
+
+  it('should score an unforced runner from 3rd the scorer said scored', () => {
+    expect(dp(bases('r1', null, 'r3'), { runnerOutBase: 1, forcedRunnersAdvance: true, runnerFromThirdScored: true })).toEqual({
+      runners: bases(null, null, null),
+      scoring: ['r3'],
+    });
   });
 
   it('should only remove the out runner when the play forced nobody (an older event or a caught ball)', () => {
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', null), 1, undefined)).toEqual(bases(null, 'r2', null));
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', null), 2, false)).toEqual(bases('r1', null, null));
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 1 }).runners).toEqual(bases(null, 'r2', null));
+    expect(dp(bases('r1', 'r2', null), { runnerOutBase: 2, forcedRunnersAdvance: false }).runners).toEqual(
+      bases('r1', null, null),
+    );
   });
 
   it('should change nothing when the event names no runner out', () => {
-    expect(applyDoublePlayToRunners(bases('r1', 'r2', null), undefined, true)).toEqual(bases('r1', 'r2', null));
+    expect(
+      dp(bases('r1', 'r2', 'r3'), { forcedRunnersAdvance: true, runnerFromThirdScored: true }),
+    ).toEqual({ runners: bases('r1', 'r2', 'r3'), scoring: [] });
   });
 });

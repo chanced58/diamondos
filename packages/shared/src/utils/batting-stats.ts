@@ -736,14 +736,15 @@ export function deriveBattingStats(
         // so stats that depend on runner state (RBI auto-derive on the next
         // hit, etc.) stay consistent. The legacy "no runnerOutBase" case
         // leaves state alone.
-        const dpBases: Bases<string> = applyDoublePlayToRunners(
+        // A run scored on a double play earns no RBI (OBR 9.04(b)(1)).
+        const dp: { runners: Bases<string>; scoring: string[] } = applyDoublePlayToRunners(
           { first: r1, second: r2, third: r3 },
-          payload?.runnerOutBase,
-          payload?.forcedRunnersAdvance,
+          payload ?? {},
         );
-        r1 = dpBases.first;
-        r2 = dpBases.second;
-        r3 = dpBases.third;
+        for (const runner of dp.scoring) scoreRunner(runner);
+        r1 = dp.runners.first;
+        r2 = dp.runners.second;
+        r3 = dp.runners.third;
         outsThisInning += 2;
         resetPAState(batterId);
         continue;

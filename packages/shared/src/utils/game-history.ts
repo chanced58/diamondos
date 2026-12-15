@@ -16,6 +16,7 @@ import {
 } from '../types/game-event';
 import {
   applyDoublePlayToRunners,
+  type DoublePlayMove,
   applyPlayToRunners,
   collectLinkedRunnerOutcomes,
   type Bases,
@@ -835,19 +836,19 @@ export function buildGameHistoryTree(
         } else if (event.eventType === EventType.FIELD_ERROR) {
           forceAdvance();
         } else if (event.eventType === EventType.DOUBLE_PLAY) {
-          // The out runner leaves and, on a ground-ball double play, the
-          // forced runners move up (play-runners); a run forced home comes
-          // from the SCORE recorded with the play.
-          const p = event.payload as { runnerOutBase?: unknown; forcedRunnersAdvance?: unknown };
-          const after: Bases<string> = applyDoublePlayToRunners(
+          // The out runner leaves, a runner on 3rd the scorer said scored
+          // crosses and, on a ground-ball double play, the forced runners
+          // move up (play-runners).
+          const dp: { runners: Bases<string>; scoring: string[] } = applyDoublePlayToRunners(
             {
               first: runnerFirst ? 'first' : null,
               second: runnerSecond ? 'second' : null,
               third: runnerThird ? 'third' : null,
             },
-            p.runnerOutBase,
-            p.forcedRunnersAdvance,
+            event.payload as DoublePlayMove,
           );
+          addRuns(dp.scoring.length);
+          const after = dp.runners;
           runnerFirst = after.first !== null;
           runnerSecond = after.second !== null;
           runnerThird = after.third !== null;

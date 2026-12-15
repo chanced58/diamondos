@@ -43,7 +43,7 @@ import { database } from '../../../../../src/db';
 import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
 import type { Player } from '../../../../../src/db/models/Player';
-import type { BattedOutType, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
+import type { BattedOutType, DoublePlayPick, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
@@ -2051,24 +2051,27 @@ function ScoringScreenContent() {
     }
   }
 
-  async function handleDoublePlay(runnerOut: { runnerId: string; base: 1 | 2 | 3 } | null) {
+  async function handleDoublePlay(runnerOut: DoublePlayPick | null) {
     if (!gameState) return;
-    // The mobile flow records no trajectory, so a double play naming a
-    // runner out counts as a ground ball: the other forced runners move up
-    // (6-4-3 with runners on 1st and 2nd: the runner from 2nd takes 3rd), and
-    // a runner forced home scores without an RBI (OBR 9.04(b)(1)).
-    const { forcedRunnersAdvance, forcedHomeRunnerId } = doublePlayRunnerFields(gameState, runnerOut?.base);
-    const doublePlayId = await recordEvent(EventType.DOUBLE_PLAY, gameState.inning, gameState.isTopOfInning, {
+    // The scorer said whether the ball was caught (a caught ball forces
+    // nobody) and, with a runner left on 3rd, whether he scored. The double
+    // play carries it all, so every replay moves the forced runners up (6-4-3
+    // with runners on 1st and 2nd: the runner from 2nd takes 3rd) and credits
+    // any run with the runner's own state, without an RBI (OBR 9.04(b)(1)).
+    const runnerFields = runnerOut
+      ? doublePlayRunnerFields(
+          gameState.runnersOnBase,
+          runnerOut.base,
+          !runnerOut.ballCaught,
+          runnerOut.runnerFromThirdScored,
+        )
+      : {};
+    await recordEvent(EventType.DOUBLE_PLAY, gameState.inning, gameState.isTopOfInning, {
       ...halfAttribution,
       ...battedBallSlot.take(),
-      ...(runnerOut ? { runnerOutId: runnerOut.runnerId, runnerOutBase: runnerOut.base } : {}),
-      ...(forcedRunnersAdvance ? { forcedRunnersAdvance } : {}),
+      ...(runnerOut ? { runnerOutId: runnerOut.runnerId } : {}),
+      ...runnerFields,
     });
-    if (forcedHomeRunnerId) {
-      // Linked to the double play so voiding the play also voids the run.
-      const scorePayload: ScorePayload = { scoringPlayerId: forcedHomeRunnerId, rbis: 0, relatedEventId: doublePlayId };
-      await recordEvent(EventType.SCORE, gameState.inning, gameState.isTopOfInning, scorePayload);
-    }
   }
 
   async function handleTriplePlay() {

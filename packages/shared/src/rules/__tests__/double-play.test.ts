@@ -1,71 +1,58 @@
-import { doublePlayRunnerFields } from '../double-play';
+import { doublePlayForcesRunners, doublePlayRunnerFields, doublePlayRunnerOnThird } from '../double-play';
 
-function state(
-  outs: number,
-  bases: { first?: string; second?: string; third?: string },
-) {
-  return {
-    outs,
-    runnersOnBase: {
-      first: bases.first ?? null,
-      second: bases.second ?? null,
-      third: bases.third ?? null,
-    },
-  };
-}
+const bases = (first: string | null, second: string | null, third: string | null) => ({ first, second, third });
 
-describe('doublePlayRunnerFields', () => {
-  it('should force the runners on a ground ball and score nobody with 1st and 2nd occupied', () => {
-    expect(doublePlayRunnerFields(state(0, { first: 'r1', second: 'r2' }), 1, 'ground_ball')).toEqual({
-      forcedRunnersAdvance: true,
-      forcedHomeRunnerId: null,
-    });
+describe('doublePlayForcesRunners', () => {
+  it('should force the runners on a ground ball or when no trajectory was recorded', () => {
+    expect(doublePlayForcesRunners('ground_ball')).toBe(true);
+    expect(doublePlayForcesRunners(undefined)).toBe(true);
   });
 
-  it('should treat a double play with no trajectory as a ground ball', () => {
-    expect(doublePlayRunnerFields(state(0, { first: 'r1', second: 'r2' }), 1).forcedRunnersAdvance).toBe(true);
-  });
-
-  it('should force nobody on a caught line drive or fly ball', () => {
-    for (const trajectory of ['line_drive', 'fly_ball']) {
-      expect(doublePlayRunnerFields(state(0, { first: 'r1', second: 'r2' }), 2, trajectory)).toEqual({
-        forcedRunnersAdvance: false,
-        forcedHomeRunnerId: null,
-      });
+  it('should force nobody on a caught line drive, fly ball or pop-up', () => {
+    for (const trajectory of ['line_drive', 'fly_ball', 'pop_up']) {
+      expect(doublePlayForcesRunners(trajectory)).toBe(false);
     }
   });
+});
 
-  it('should score the runner from 3rd with the bases loaded and no outs', () => {
-    expect(
-      doublePlayRunnerFields(state(0, { first: 'r1', second: 'r2', third: 'r3' }), 1, 'ground_ball')
-        .forcedHomeRunnerId,
-    ).toBe('r3');
+describe('doublePlayRunnerOnThird', () => {
+  it('should name the runner on 3rd when another runner was put out', () => {
+    expect(doublePlayRunnerOnThird(bases('r1', 'r2', 'r3'), 1)).toBe('r3');
+    expect(doublePlayRunnerOnThird(bases('r1', null, 'r3'), 1)).toBe('r3');
   });
 
-  it('should score nobody when the double play is the third out', () => {
-    expect(
-      doublePlayRunnerFields(state(1, { first: 'r1', second: 'r2', third: 'r3' }), 1, 'ground_ball')
-        .forcedHomeRunnerId,
-    ).toBeNull();
+  it('should name nobody when the runner from 3rd was put out, 3rd is empty or no runner out is named', () => {
+    expect(doublePlayRunnerOnThird(bases('r1', 'r2', 'r3'), 3)).toBeNull();
+    expect(doublePlayRunnerOnThird(bases('r1', 'r2', null), 1)).toBeNull();
+    expect(doublePlayRunnerOnThird(bases('r1', 'r2', 'r3'), undefined)).toBeNull();
   });
+});
 
-  it('should score nobody when the runner from 3rd is the one forced out at home', () => {
-    expect(
-      doublePlayRunnerFields(state(0, { first: 'r1', second: 'r2', third: 'r3' }), 3, 'ground_ball')
-        .forcedHomeRunnerId,
-    ).toBeNull();
-  });
-
-  it('should score nobody when the runner on 3rd is not forced', () => {
-    expect(
-      doublePlayRunnerFields(state(0, { first: 'r1', third: 'r3' }), 1, 'ground_ball').forcedHomeRunnerId,
-    ).toBeNull();
-  });
-
-  it('should force nobody when no runner out is named', () => {
-    expect(doublePlayRunnerFields(state(0, { first: 'r1' }), undefined)).toEqual({
-      forcedRunnersAdvance: false,
-      forcedHomeRunnerId: null,
+describe('doublePlayRunnerFields', () => {
+  it('should record the out runner and the force on a ground ball', () => {
+    expect(doublePlayRunnerFields(bases('r1', 'r2', null), 1, true)).toEqual({
+      runnerOutBase: 1,
+      forcedRunnersAdvance: true,
     });
+  });
+
+  it('should leave the force off on a caught ball', () => {
+    expect(doublePlayRunnerFields(bases('r1', 'r2', null), 1, false)).toEqual({ runnerOutBase: 1 });
+  });
+
+  it('should record the scorer\'s answer for a runner left on 3rd, held or scored', () => {
+    expect(doublePlayRunnerFields(bases('r1', 'r2', 'r3'), 1, true, false).runnerFromThirdScored).toBe(false);
+    expect(doublePlayRunnerFields(bases('r1', 'r2', 'r3'), 1, true, true).runnerFromThirdScored).toBe(true);
+  });
+
+  it('should drop an answer when no runner is left on 3rd', () => {
+    expect(doublePlayRunnerFields(bases('r1', 'r2', 'r3'), 3, true, true)).toEqual({
+      runnerOutBase: 3,
+      forcedRunnersAdvance: true,
+    });
+  });
+
+  it('should record nothing when no runner out is named', () => {
+    expect(doublePlayRunnerFields(bases('r1', null, null), undefined, true, true)).toEqual({});
   });
 });

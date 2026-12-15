@@ -4,6 +4,7 @@ import { STRIKES_FOR_STRIKEOUT, OUTS_PER_INNING } from '../constants/baseball';
 import {
   applyLinkedAdvance,
   applyDoublePlayToRunners,
+  type DoublePlayMove,
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
@@ -326,12 +327,15 @@ export function deriveGameState(
       case EventType.DOUBLE_PLAY: {
         // Batter is the first out and the forced runner (usually from 1st
         // on a standard 6-4-3 GIDP) is the second. The runner named by
-        // runnerOutBase leaves the bases and, on a ground-ball double play,
-        // the other forced runners move up (see play-runners). Legacy
-        // events with no runner attribution only bump the out counter.
+        // runnerOutBase leaves the bases, a runner on 3rd the scorer said
+        // scored crosses (his run counts: the scorer confirmed it, a time
+        // play included) and, on a ground-ball double play, the other forced
+        // runners move up (see play-runners). Legacy events with no runner
+        // attribution only bump the out counter.
         state.outs = Math.min(state.outs + 2, OUTS_PER_INNING);
-        const p = event.payload as { runnerOutBase?: unknown; forcedRunnersAdvance?: unknown };
-        state.runnersOnBase = applyDoublePlayToRunners(state.runnersOnBase, p.runnerOutBase, p.forcedRunnersAdvance);
+        const dp = applyDoublePlayToRunners(state.runnersOnBase, event.payload as DoublePlayMove);
+        if (dp.scoring.length > 0) addRuns(state, dp.scoring.length, state.isTopOfInning);
+        state.runnersOnBase = dp.runners;
         state.balls = 0;
         state.strikes = 0;
         incrementPA(state, event);

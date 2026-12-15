@@ -200,38 +200,57 @@ export function applyLinkedAdvance<T>(
   return result;
 }
 
+/** The runner fields of a DOUBLE_PLAY payload (see rules/double-play). */
+export interface DoublePlayMove {
+  /** The base the retired runner started from; the batter is the other out. */
+  runnerOutBase?: unknown;
+  /** A ground-ball double play: the runners the batter forced move up. */
+  forcedRunnersAdvance?: unknown;
+  /** The scorer's answer for a runner left on 3rd: true = he scored on the play. */
+  runnerFromThirdScored?: unknown;
+}
+
 /**
  * A DOUBLE_PLAY: the batter and the runner who started on `runnerOutBase`
- * are out. When the play forced the runners (`forcedRunnersAdvance`, set by
- * the scorers on a ground-ball double play), every other runner the batter
- * forced moves up one base: on a 6-4-3 with runners on 1st and 2nd the
- * runner from 2nd ends on 3rd. A forced runner from 3rd leaves the bases;
- * the SCORE event recorded with the play carries his run, as for an advance
- * home. Runners the batter didn't force hold. Older events (no
+ * are out. A runner left on 3rd scores only when the scorer said so
+ * (`runnerFromThirdScored`); he is returned in `scoring`, lead runner first,
+ * so each caller credits the run with that runner's own state (the play
+ * records no separate SCORE). When the play forced the runners
+ * (`forcedRunnersAdvance`, a ground ball), every other runner the batter
+ * forced moves up one base into an empty base: on a 6-4-3 with runners on
+ * 1st and 2nd the runner from 2nd ends on 3rd; a runner on 3rd who held keeps
+ * the runners behind him where they were. Older events (no
  * `forcedRunnersAdvance`) only lose the out runner, and an event naming no
  * runner out changes nothing.
  */
 export function applyDoublePlayToRunners<T>(
   runners: Bases<T>,
-  runnerOutBase: unknown,
-  forcedRunnersAdvance: unknown,
-): Bases<T> {
+  play: DoublePlayMove,
+): { runners: Bases<T>; scoring: T[] } {
   const result = { ...runners };
-  if (!isRunnerBase(runnerOutBase)) return result;
-  result[KEY[runnerOutBase]] = null;
-  if (forcedRunnersAdvance !== true) return result;
+  const scoring: T[] = [];
+  const outBase = play.runnerOutBase;
+  if (!isRunnerBase(outBase)) return { runners: result, scoring };
+  result[KEY[outBase]] = null;
 
-  // The batter forces the runner on 1st, who forces the one on 2nd, who
-  // forces the one on 3rd: a runner is forced while every base behind him
-  // is occupied.
-  const forcedThrough = runners.first === null ? 0 : runners.second === null ? 1 : runners.third === null ? 2 : 3;
-  for (const base of [3, 2, 1] as const) {
-    if (base > forcedThrough || base === runnerOutBase) continue;
-    const runner = runners[KEY[base]];
-    result[KEY[base]] = null;
-    if (base < 3) result[KEY[(base + 1) as RunnerBase]] = runner;
+  if (runners.third !== null && outBase !== 3 && play.runnerFromThirdScored === true) {
+    scoring.push(runners.third);
+    result.third = null;
   }
-  return result;
+  if (play.forcedRunnersAdvance !== true) return { runners: result, scoring };
+
+  // The batter forces the runner on 1st, who forces the one on 2nd: a
+  // runner is forced while every base behind him is occupied. The runner
+  // from 3rd moves only by the scorer's answer above.
+  const forcedThrough = runners.first === null ? 0 : runners.second === null ? 1 : 2;
+  for (const base of [2, 1] as const) {
+    if (base > forcedThrough || base === outBase) continue;
+    const destination = KEY[(base + 1) as RunnerBase];
+    if (result[destination] !== null) continue;
+    result[destination] = runners[KEY[base]];
+    result[KEY[base]] = null;
+  }
+  return { runners: result, scoring };
 }
 
 /** A BASERUNNER_OUT: the runner leaves the bases (see removeRunner). The caller counts the out. */
@@ -378,7 +397,9 @@ export function aggregateStats(events: RawEvent[]): Map<string, PlayerStats> {
       if (!batterId) continue;
       get(batterId).ab++;
       if (etype === 'double_play') {
-        setBases(applyDoublePlayToRunners(currentBases(), p.runnerOutBase, p.forcedRunnersAdvance));
+        const dp = applyDoublePlayToRunners(currentBases(), p);
+        for (const runner of dp.scoring) scoreRunner(runner);
+        setBases(dp.runners);
       }
       continue;
     }
