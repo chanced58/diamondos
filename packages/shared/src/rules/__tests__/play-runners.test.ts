@@ -188,6 +188,10 @@ describe('applyDoublePlayToRunners', () => {
       sacrificeFly: true,
     });
     expect(dp(bases('r1', null, 'r3'), { ...caught, trajectory: 'fly_ball' }).sacrificeFly).toBe(true);
+    // A shortstop running into the outfield for a fly ball.
+    expect(dp(bases('r1', null, 'r3'), { ...caught, trajectory: 'fly_ball', fieldingSequence: [6, 3] }).sacrificeFly).toBe(
+      true,
+    );
     // A liner the shortstop caught: the run and RBI stand, the at-bat too.
     expect(dp(bases('r1', null, 'r3'), { ...caught, fieldingSequence: [6, 3] })).toEqual(
       expect.objectContaining({ runsBattedIn: 1, sacrificeFly: false }),

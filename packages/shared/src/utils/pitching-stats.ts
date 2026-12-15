@@ -694,6 +694,11 @@ export function derivePitchingStats(
         // DP retires 2 outs (batter + forced runner); SB/SF retire 1.
         const defaultOuts = etype === EventType.DOUBLE_PLAY ? 2 : 1;
         const outsRecorded: number = payload?.outsRecorded ?? defaultOuts;
+        // Double play: remove the out runner and move up the forced ones
+        // (play-runners) so earned-run classification stays accurate for
+        // the remaining runners. Read before the by-count at-bat below: a
+        // run on an outfielder's catch makes it a sacrifice fly, no at-bat.
+        const dp = etype === EventType.DOUBLE_PLAY ? applyDoublePlayToRunners(currentBases(), payload ?? {}) : null;
         if (pitcherId) {
           if (!appearedThisGame.has(pitcherId)) {
             appearedThisGame.add(pitcherId);
@@ -703,8 +708,8 @@ export function derivePitchingStats(
           s.inningsPitchedOuts += outsRecorded;
           outsThisInning += outsRecorded;
           if (batterId) {
-            // Double plays ARE at-bats; sacrifices are NOT
-            if (etype === EventType.DOUBLE_PLAY) {
+            // Double plays ARE at-bats (unless a sacrifice fly); sacrifices are NOT
+            if (dp && !dp.sacrificeFly) {
               const contact = pendingContact.get(batterId);
               if (contact && contact.pitcherId === pitcherId) {
                 const cs = s.baByCount[contact.count];
@@ -729,13 +734,9 @@ export function derivePitchingStats(
           scoreRun(r3);
           r3 = null;
         }
-        // Double play: remove the out runner and move up the forced ones
-        // (play-runners) so earned-run classification stays accurate for
-        // the remaining runners.
-        if (etype === EventType.DOUBLE_PLAY) {
+        if (dp) {
           // A run scored on the play is charged with the runner's own state,
           // so one who reached on an error stays unearned.
-          const dp = applyDoublePlayToRunners(currentBases(), payload ?? {});
           for (const runner of dp.scoring) scoreRun(runner);
           setBases(dp.runners);
         }

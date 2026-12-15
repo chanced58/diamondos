@@ -854,11 +854,12 @@ function ScoringBoardContent({
   const events = effectiveEventRows.map(mapRowToEvent);
   const gameState = deriveGameState(game.id, events, game.teamId);
 
-  // Realtime can change the runners while a double play is being entered:
-  // drop the answer about the runner on 3rd so it's given for the bases as
-  // they are now.
+  // Realtime can change the runners while a double or triple play is being
+  // entered: drop the out assignments and the answer about the runner on 3rd
+  // so both are given again for the bases as they are now.
   const { first: runnerOnFirst, second: runnerOnSecond, third: runnerOnThird } = gameState.runnersOnBase;
   useEffect(() => {
+    setOutAssignments((prev) => prev.map(() => null));
     setDpThirdScored(null);
   }, [runnerOnFirst, runnerOnSecond, runnerOnThird]);
 
@@ -2625,14 +2626,19 @@ function ScoringBoardContent({
                             {stashedOutResult === 'double_play' ? 'Record DP' : 'Record TP'}
                             {fieldingSequence.length > 0 ? ` (${formatFieldingSequence(fieldingSequence)})` : ''}
                           </button>
-                          <button
-                            onClick={() => {
-                              handleInPlay(stashedOutResult!, pendingTrajectory ?? 'ground_ball', fieldingSequence);
-                            }}
-                            className="text-xs text-gray-400 hover:text-gray-600 underline"
-                          >
-                            Skip
-                          </button>
+                          {/* Skip records no assignments, so it would drop the
+                              answer about the runner on 3rd: offer it only
+                              before that question is asked. */}
+                          {!thirdRunnerLeft && (
+                            <button
+                              onClick={() => {
+                                handleInPlay(stashedOutResult!, pendingTrajectory ?? 'ground_ball', fieldingSequence);
+                              }}
+                              className="text-xs text-gray-400 hover:text-gray-600 underline"
+                            >
+                              Skip
+                            </button>
+                          )}
                         </div>
                         <button
                           onClick={() => {

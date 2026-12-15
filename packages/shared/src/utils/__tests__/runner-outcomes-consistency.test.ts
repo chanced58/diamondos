@@ -341,3 +341,16 @@ describe('computeOpponentBatting — a run on a caught double play', () => {
     expect(a3).toEqual(expect.objectContaining({ pa: 1, ab: 0, sf: 1, rbi: 1 }));
   });
 });
+
+describe('derivePitchingStats — a sacrifice-fly double play', () => {
+  it('should not count an at-bat by count against the pitcher', () => {
+    const b = builder('theirs');
+    b.hit('a1', 'double');
+    b.hit('a2', 'single');
+    b.doublePlay('a3', 1, { trajectory: 'fly_ball', runnerFromThirdScored: true });
+    const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
+    const atBats = Object.values(pitcher?.baByCount ?? {}).reduce((sum, c) => sum + c.atBats, 0);
+    expect(atBats).toBe(2); // the two hits; the sacrifice fly is not an at-bat
+    expect(pitcher?.runsAllowed).toBe(1);
+  });
+});

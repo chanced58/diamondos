@@ -214,15 +214,15 @@ export interface DoublePlayMove {
   trajectory?: unknown;
 }
 
-/** OBR 9.08(d): only a ball an outfielder (7-9) caught can be a sacrifice fly.
- *  With no fielder recorded, a fly ball counts as one. */
+/** OBR 9.08(d): a sacrifice fly is a ball caught by an outfielder (7-9) or
+ *  by an infielder running in the outfield, which a recorded fly ball stands
+ *  for. A liner an infielder caught is not one. */
 function caughtInTheOutfield(play: DoublePlayMove): boolean {
+  if (play.trajectory === 'fly_ball') return true;
   const sequence = play.fieldingSequence;
-  if (Array.isArray(sequence) && sequence.length > 0) {
-    const first = sequence[0];
-    return first === 7 || first === 8 || first === 9;
-  }
-  return play.trajectory === 'fly_ball';
+  if (!Array.isArray(sequence) || sequence.length === 0) return false;
+  const first = sequence[0];
+  return first === 7 || first === 8 || first === 9;
 }
 
 /**
