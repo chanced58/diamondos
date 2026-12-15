@@ -10,6 +10,7 @@ import {
 } from '@baseball/shared';
 import type { LineScoreData, LiveGameState } from '@baseball/shared';
 import type { GameEvent as SharedGameEvent } from '@baseball/shared';
+import { eventsSinceLastReset } from './since-last-reset';
 
 /**
  * Reactively derives live game state from WatermelonDB game events.
@@ -40,7 +41,10 @@ export function useGameState(gameRemoteId: string, homeTeamId: string) {
     const subscription = eventsCollection
       .query(Q.where('game_remote_id', gameRemoteId), Q.sortBy('sequence_number', Q.asc))
       .observe()
-      .subscribe((events) => {
+      .subscribe((allEvents) => {
+        // Only the current session counts: a reset game replays from its
+        // last game_reset, like the web scorer (since-last-reset.ts).
+        const events = eventsSinceLastReset(allEvents);
         // Map WDB models to shared GameEvent types for the pure deriveGameState function
         const sharedEvents: SharedGameEvent[] = events.map((e) => ({
           id: e.remoteId || e.id,

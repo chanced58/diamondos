@@ -28,6 +28,7 @@ import { deletedMessagesSince, splitDeletedMessages } from './message-deletions'
 import { pushOpponentPlayers } from './opponent-player-push';
 import { guestRows, pushGuestPlayers } from './guest-player-push';
 import { describeSyncError } from './sync-error';
+import { activeLifecycleEvents, LIFECYCLE_EVENT_TYPES } from './lifecycle-events';
 import { reportClientError } from '../lib/error-report';
 import {
   EMPTY_TEAM_BACKFILL,
@@ -1557,25 +1558,13 @@ export async function reconcileGameLifecycle(
 ): Promise<void> {
   const lifecycleEvents = await database
     .get<GameEvent>('game_events')
-    .query(Q.where('event_type', Q.oneOf(['game_start', 'game_end', 'event_voided'])))
+    .query(Q.where('event_type', Q.oneOf(LIFECYCLE_EVENT_TYPES)))
     .fetch();
   if (lifecycleEvents.length === 0) return;
 
-  // Respect undo: a voided game_start / game_end must not transition the game.
-  const voidedIds = new Set<string>();
-  for (const e of lifecycleEvents) {
-    if (e.eventType !== 'event_voided') continue;
-    const p = e.payload as { voidedEventId?: string };
-    if (p.voidedEventId) voidedIds.add(p.voidedEventId);
-  }
-
-  const startedGames = new Set<string>();
-  const endEventByGame = new Map<string, GameEvent>();
-  for (const e of lifecycleEvents) {
-    if (voidedIds.has(e.remoteId)) continue;
-    if (e.eventType === 'game_start') startedGames.add(e.gameRemoteId);
-    else if (e.eventType === 'game_end') endEventByGame.set(e.gameRemoteId, e);
-  }
+  // Respect undo and resets: a voided game_start / game_end, or one from
+  // before the game's last reset, must not transition the game.
+  const { startedGames, endEventByGame } = activeLifecycleEvents(lifecycleEvents);
 
   const candidates = [...new Set([...startedGames, ...endEventByGame.keys()])].filter(
     (id) => !lifecycleReconciledGames.has(id),
