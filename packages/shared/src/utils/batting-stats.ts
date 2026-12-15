@@ -725,8 +725,6 @@ export function deriveBattingStats(
         qabCreditedThisPA = false;
         markAppeared(batterId);
         const s = getStats(batterId);
-        s.plateAppearances += 1;
-        s.atBats += 1;
         // Double plays can technically be long enough to earn the 8-pitch
         // QAB, but by definition end the rally — never count as productive.
         if ((pitchesInPA.get(batterId) ?? 0) >= QAB_PITCH_THRESHOLD) {
@@ -735,12 +733,20 @@ export function deriveBattingStats(
         // Remove the out runner and move up the forced ones (play-runners)
         // so stats that depend on runner state (RBI auto-derive on the next
         // hit, etc.) stay consistent. The legacy "no runnerOutBase" case
-        // leaves state alone.
-        // A run scored on a double play earns no RBI (OBR 9.04(b)(1)).
-        const dp: { runners: Bases<string>; scoring: string[] } = applyDoublePlayToRunners(
+        // leaves state alone. A run on a ground-ball double play earns no
+        // RBI (OBR 9.04(b)(1)); one on a caught ball is a sacrifice fly
+        // (no at-bat, an RBI per run, OBR 9.08(d)).
+        const dp: { runners: Bases<string>; scoring: string[]; sacrificeFly: boolean } = applyDoublePlayToRunners(
           { first: r1, second: r2, third: r3 },
           payload ?? {},
         );
+        s.plateAppearances += 1;
+        if (dp.sacrificeFly) {
+          s.sacrificeFlies += 1;
+          s.rbi += dp.scoring.length;
+        } else {
+          s.atBats += 1;
+        }
         for (const runner of dp.scoring) scoreRunner(runner);
         r1 = dp.runners.first;
         r2 = dp.runners.second;

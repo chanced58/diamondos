@@ -219,6 +219,17 @@ const SCENARIOS: Scenario[] = [
     runsBy: { a1: 1, a2: 0, a3: 0 },
     rbiBy: { a1: 0, a2: 0, a3: 0 },
   },
+  {
+    name: 'J: caught fly with runners on 1st and 3rd, runner from 1st doubled off, runner from 3rd tagged and scored (sac fly, RBI)',
+    build: (b) => {
+      b.hit('a1', 'double');
+      b.hit('a2', 'single');
+      b.doublePlay('a3', 1, { trajectory: 'fly_ball', runnerFromThirdScored: true });
+    },
+    runs: 1,
+    runsBy: { a1: 1, a2: 0, a3: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 1 },
+  },
 ];
 
 const PLAYERS = ['a1', 'a2', 'a3', 'a4', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
@@ -286,5 +297,38 @@ describe('derivePitchingStats — a run scored on a double play', () => {
     const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
     expect(pitcher?.runsAllowed).toBe(1);
     expect(pitcher?.earnedRunsAllowed).toBe(0);
+  });
+});
+
+describe('batting stats — a run on a double play', () => {
+  it('should credit a sacrifice fly with no at-bat when the ball was caught', () => {
+    const b = builder('ours');
+    b.hit('a1', 'double');
+    b.hit('a2', 'single');
+    b.doublePlay('a3', 1, { trajectory: 'fly_ball', runnerFromThirdScored: true });
+    const a3 = deriveBattingStats(b.rows, PLAYERS).get('a3');
+    expect(a3).toEqual(expect.objectContaining({ plateAppearances: 1, atBats: 0, sacrificeFlies: 1, rbi: 1 }));
+  });
+
+  it('should credit an at-bat with no RBI on a ground-ball double play', () => {
+    const b = builder('ours');
+    b.hit('a1', 'double');
+    b.hit('a2', 'single');
+    b.doublePlay('a3', 1, { forcedRunnersAdvance: true, runnerFromThirdScored: true });
+    const a3 = deriveBattingStats(b.rows, PLAYERS).get('a3');
+    expect(a3).toEqual(expect.objectContaining({ plateAppearances: 1, atBats: 1, sacrificeFlies: 0, rbi: 0 }));
+  });
+});
+
+describe('computeOpponentBatting — a run on a caught double play', () => {
+  it('should credit a sacrifice fly with no at-bat', () => {
+    const b = builder('theirs');
+    b.hit('a1', 'double');
+    b.hit('a2', 'single');
+    b.doublePlay('a3', 1, { trajectory: 'fly_ball', runnerFromThirdScored: true });
+    const a3 = computeOpponentBatting(b.rows as unknown as Record<string, unknown>[], OPP_NAMES).find(
+      (row) => row.playerId === 'a3',
+    );
+    expect(a3).toEqual(expect.objectContaining({ pa: 1, ab: 0, sf: 1, rbi: 1 }));
   });
 });

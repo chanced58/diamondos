@@ -2939,6 +2939,7 @@ function ScoringScreenContent() {
         pitcherBadges={pitcherBadges}
         onUndoLastEvent={handleUndo}
         runnersOnBase={runnersOnBase}
+        outs={gameState.outs}
         onRecordDroppedThirdStrike={handleDroppedThirdStrike}
         d3kModalOpen={showD3KModal}
         setD3KModalOpen={setShowD3KModal}

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { AppModal } from '../../navigation/AppModal';
 import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes, EventType, requiresThrowStep } from '@baseball/shared';
@@ -198,6 +198,9 @@ interface PitchInputProps {
   pitcherBadges?: Record<string, { count: number; level: 'ok' | 'warning' | 'danger' | 'over' }>;
   onUndoLastEvent: () => void;
   runnersOnBase: { base: Base; runnerId: string }[];
+  /** Outs before the play. With one out a double play is the third out, so
+   *  the double-play picker asks whether a run counted (a time play). */
+  outs?: number;
   onRecordDroppedThirdStrike?: (details: DroppedThirdStrikeDetails) => void;
   // Controlled modal state — parent opens the modal automatically when a
   // 3rd-strike pitch is recorded with D3K eligibility (per OBR 5.05(a)(2)).
@@ -316,6 +319,7 @@ export function PitchInput({
   pitcherBadges,
   onUndoLastEvent,
   runnersOnBase,
+  outs = 0,
   onRecordDroppedThirdStrike,
   d3kModalOpen = false,
   setD3KModalOpen,
@@ -361,6 +365,12 @@ export function PitchInput({
   // (with a runner left on 3rd) whether he scored.
   const [dpBallCaught, setDpBallCaught] = useState(false);
   const [dpRetired, setDpRetired] = useState<{ runnerId: string; base: Base } | null>(null);
+  // A sync can change the runners while the picker is open: drop a pending
+  // choice so the play is picked again from the bases as they are now.
+  const runnersKey = runnersOnBase.map((r) => `${r.base}:${r.runnerId}`).join(',');
+  useEffect(() => {
+    setDpRetired(null);
+  }, [runnersKey]);
   const [subModal, setSubModal] = useState<
     null | 'pinch_hitter' | 'pitching_change' | 'defensive' | 'position_change' | 'add_batter'
   >(null);
@@ -1102,23 +1112,36 @@ export function PitchInput({
             <Text className="text-score-lg font-bold text-gray-900 mb-1">Double Play</Text>
             {dpRetired ? (
               <>
-                <Text className="text-score-sm text-gray-500 mb-4">
-                  Did the runner on 3rd score on the play?
-                </Text>
+                {outs === 1 ? (
+                  <>
+                    <Text className="text-score-sm text-gray-700 font-semibold mb-1">
+                      Did the run from 3rd count?
+                    </Text>
+                    <Text className="text-score-sm text-gray-500 mb-4">
+                      This double play is the third out. The run counts only if he crossed the plate before a
+                      tag made the third out (a time play), never when the third out was a force, the batter
+                      out at 1st included.
+                    </Text>
+                  </>
+                ) : (
+                  <Text className="text-score-sm text-gray-500 mb-4">
+                    Did the runner on 3rd score on the play?
+                  </Text>
+                )}
                 <View className="flex-row gap-3">
                   <TouchableOpacity
                     testID="dp-third-scored"
                     className="flex-1 bg-slate-800 rounded-xl px-5 py-4 items-center"
                     onPress={() => handleDPThirdRunner(true)}
                   >
-                    <Text className="text-white font-semibold">Scored</Text>
+                    <Text className="text-white font-semibold">{outs === 1 ? 'Run counts' : 'Scored'}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     testID="dp-third-held"
                     className="flex-1 bg-white border border-slate-300 rounded-xl px-5 py-4 items-center"
                     onPress={() => handleDPThirdRunner(false)}
                   >
-                    <Text className="text-slate-800 font-semibold">Held at 3rd</Text>
+                    <Text className="text-slate-800 font-semibold">{outs === 1 ? 'No run' : 'Held at 3rd'}</Text>
                   </TouchableOpacity>
                 </View>
                 <TouchableOpacity className="mt-4 py-3 items-center" onPress={() => setDpRetired(null)}>

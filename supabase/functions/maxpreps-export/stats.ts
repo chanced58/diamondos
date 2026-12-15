@@ -215,7 +215,10 @@ export interface DoublePlayMove {
  * are out. A runner left on 3rd scores only when the scorer said so
  * (`runnerFromThirdScored`); he is returned in `scoring`, lead runner first,
  * so each caller credits the run with that runner's own state (the play
- * records no separate SCORE). When the play forced the runners
+ * records no separate SCORE). A run on a caught ball (no force) is a
+ * sacrifice fly (`sacrificeFly`): the batter gets the RBI and no at-bat (OBR
+ * 9.04(a)(1), 9.08(d)); on a ground ball he gets neither, the RBI excluded by
+ * OBR 9.04(b)(1). When the play forced the runners
  * (`forcedRunnersAdvance`, a ground ball), every other runner the batter
  * forced moves up one base into an empty base: on a 6-4-3 with runners on
  * 1st and 2nd the runner from 2nd ends on 3rd; a runner on 3rd who held keeps
@@ -226,18 +229,18 @@ export interface DoublePlayMove {
 export function applyDoublePlayToRunners<T>(
   runners: Bases<T>,
   play: DoublePlayMove,
-): { runners: Bases<T>; scoring: T[] } {
+): { runners: Bases<T>; scoring: T[]; sacrificeFly: boolean } {
   const result = { ...runners };
   const scoring: T[] = [];
   const outBase = play.runnerOutBase;
-  if (!isRunnerBase(outBase)) return { runners: result, scoring };
+  if (!isRunnerBase(outBase)) return { runners: result, scoring, sacrificeFly: false };
   result[KEY[outBase]] = null;
 
   if (runners.third !== null && outBase !== 3 && play.runnerFromThirdScored === true) {
     scoring.push(runners.third);
     result.third = null;
   }
-  if (play.forcedRunnersAdvance !== true) return { runners: result, scoring };
+  if (play.forcedRunnersAdvance !== true) return { runners: result, scoring, sacrificeFly: scoring.length > 0 };
 
   // The batter forces the runner on 1st, who forces the one on 2nd: a
   // runner is forced while every base behind him is occupied. The runner
@@ -250,7 +253,7 @@ export function applyDoublePlayToRunners<T>(
     result[destination] = runners[KEY[base]];
     result[KEY[base]] = null;
   }
-  return { runners: result, scoring };
+  return { runners: result, scoring, sacrificeFly: false };
 }
 
 /** A BASERUNNER_OUT: the runner leaves the bases (see removeRunner). The caller counts the out. */
@@ -395,12 +398,18 @@ export function aggregateStats(events: RawEvent[]): Map<string, PlayerStats> {
 
     if (etype === 'double_play' || etype === 'triple_play') {
       if (!batterId) continue;
-      get(batterId).ab++;
-      if (etype === 'double_play') {
-        const dp = applyDoublePlayToRunners(currentBases(), p);
-        for (const runner of dp.scoring) scoreRunner(runner);
-        setBases(dp.runners);
+      if (etype !== 'double_play') {
+        get(batterId).ab++;
+        continue;
       }
+      // A run on a caught double play is a sacrifice fly: no at-bat and an
+      // RBI per run (OBR 9.08(d)); a ground-ball double play is an at-bat
+      // with no RBI (OBR 9.04(b)(1)). See play-runners.
+      const dp = applyDoublePlayToRunners(currentBases(), p);
+      if (dp.sacrificeFly) creditRbi(get(batterId), p, dp.scoring.length);
+      else get(batterId).ab++;
+      for (const runner of dp.scoring) scoreRunner(runner);
+      setBases(dp.runners);
       continue;
     }
 

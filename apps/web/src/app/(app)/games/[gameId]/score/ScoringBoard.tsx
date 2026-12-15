@@ -854,6 +854,14 @@ function ScoringBoardContent({
   const events = effectiveEventRows.map(mapRowToEvent);
   const gameState = deriveGameState(game.id, events, game.teamId);
 
+  // Realtime can change the runners while a double play is being entered:
+  // drop the answer about the runner on 3rd so it's given for the bases as
+  // they are now.
+  const { first: runnerOnFirst, second: runnerOnSecond, third: runnerOnThird } = gameState.runnersOnBase;
+  useEffect(() => {
+    setDpThirdScored(null);
+  }, [runnerOnFirst, runnerOnSecond, runnerOnThird]);
+
   // League-rule advisories: line-score by inning is used to evaluate mercy /
   // run-cap / regulation-complete conditions. These surface as banners; the
   // coach still confirms game/half-inning end via the existing buttons.
@@ -2575,7 +2583,9 @@ function ScoringBoardContent({
                         {thirdRunnerLeft && (
                           <fieldset className="mt-3">
                             <legend className="text-xs text-gray-500 mb-1">
-                              Did the runner on 3rd — {getRunnerLabel(thirdRunnerLeft)} — score on the play?
+                              {gameState.outs === 1
+                                ? `Did the run from 3rd — ${getRunnerLabel(thirdRunnerLeft)} — count? This double play is the third out: the run counts only if he crossed the plate before a tag made the third out (a time play), never when the third out was a force, the batter out at 1st included.`
+                                : `Did the runner on 3rd — ${getRunnerLabel(thirdRunnerLeft)} — score on the play?`}
                             </legend>
                             <div className="flex gap-2">
                               {([true, false] as const).map((scored) => (
@@ -2590,7 +2600,9 @@ function ScoringBoardContent({
                                       : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                                   }`}
                                 >
-                                  {scored ? 'Scored' : 'Held at 3rd'}
+                                  {gameState.outs === 1
+                                    ? (scored ? 'Run counts' : 'No run')
+                                    : (scored ? 'Scored' : 'Held at 3rd')}
                                 </button>
                               ))}
                             </div>

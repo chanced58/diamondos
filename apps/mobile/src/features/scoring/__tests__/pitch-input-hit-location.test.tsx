@@ -396,3 +396,45 @@ describe('PitchInput double play — ball type and the runner left on 3rd', () =
     expect(onRecordDoublePlay).toHaveBeenCalledWith({ runnerId: 'r3', base: 3, ballCaught: false });
   });
 });
+
+describe('PitchInput double play — one out and changing runners', () => {
+  const loaded = [
+    { base: 1 as const, runnerId: 'r1' },
+    { base: 2 as const, runnerId: 'r2' },
+    { base: 3 as const, runnerId: 'r3' },
+  ];
+
+  it('asks whether the run counted, with the time-play rule, when the double play is the third out', () => {
+    const onRecordDoublePlay = jest.fn();
+    render(<PitchInput {...baseProps({ doublePlayEligible: true, onRecordDoublePlay, runnersOnBase: loaded, outs: 1 })} />);
+    press(screen.getByText('In play'));
+    press(screen.getByText('Double Play'));
+    placeAtShortAndContinue();
+    press(screen.getByText('Runner on 1st retired'));
+
+    expect(screen.getByText('Did the run from 3rd count?')).toBeTruthy();
+    press(screen.getByText('No run'));
+    press(screen.getByTestId('throw-position-4'));
+    press(screen.getByTestId('throw-position-3'));
+    press(screen.getByTestId('throw-done'));
+
+    expect(onRecordDoublePlay).toHaveBeenCalledWith(expect.objectContaining({ runnerFromThirdScored: false }));
+  });
+
+  it('drops a pending choice when the runners change, so the play is picked again', () => {
+    const onRecordDoublePlay = jest.fn();
+    const props = baseProps({ doublePlayEligible: true, onRecordDoublePlay, runnersOnBase: loaded });
+    const { rerender } = render(<PitchInput {...props} />);
+    press(screen.getByText('In play'));
+    press(screen.getByText('Double Play'));
+    placeAtShortAndContinue();
+    press(screen.getByText('Runner on 1st retired'));
+    expect(screen.getByTestId('dp-third-held')).toBeTruthy();
+
+    rerender(<PitchInput {...props} runnersOnBase={[{ base: 1, runnerId: 'r9' }, ...loaded.slice(1)]} />);
+
+    expect(screen.queryByTestId('dp-third-held')).toBeNull();
+    expect(screen.getByText('Runner on 1st retired')).toBeTruthy();
+    expect(onRecordDoublePlay).not.toHaveBeenCalled();
+  });
+});
