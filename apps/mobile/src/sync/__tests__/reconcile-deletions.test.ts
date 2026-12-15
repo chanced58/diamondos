@@ -3,7 +3,7 @@ import {
   computeCascadeDeletions,
   computeDeletions,
   computeTableDeletion,
-  settleTableDeletion,
+  computeGameDeletion,
   reconcileIfFetchSucceeded,
 } from '../reconcile-deletions';
 
@@ -339,79 +339,78 @@ describe('computeTableDeletion', () => {
   });
 });
 
-describe('settleTableDeletion', () => {
-  const HOUR = 60 * 60 * 1000;
-  // 20 synced games, 19 gone on the server: guarded (19 >= 3 and 95% > 25%).
+describe('computeGameDeletion', () => {
+  // 20 synced games; the server shows only g0.
   const localRows = Array.from({ length: 20 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
   const serverIds = new Set(['g0']);
-  const goneIds = localRows.slice(1).map((r) => r.id);
+  const absent = localRows.slice(1).map((r) => r.id);
 
-  it('should start the clock and delete nothing the first time a deletion is guarded', () => {
-    const result = settleTableDeletion(serverIds, localRows, null, 1_000);
-    expect(result.output.status).toBe('blast-radius-guarded');
-    expect(result.output.ids).toEqual([]);
-    expect(result.settled).toBe(false);
-    expect(result.record).toEqual({ ids: [...goneIds].sort(), firstSeenAt: 1_000 });
+  it('should remove every game the server confirms deleted, past the blast-radius guard', () => {
+    const result = computeGameDeletion({ serverIds, localRows, goneIds: new Set(absent), heldGameIds: new Set() });
+    expect(result.ids).toEqual(absent);
+    expect(result.confirmedGone).toEqual(absent);
+    expect(result.status).toBe('ok');
   });
 
-  it('should keep waiting while the same guarded deletion is younger than a day', () => {
-    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
-    const result = settleTableDeletion(serverIds, localRows, record, 1_000 + 23 * HOUR);
-    expect(result.output.ids).toEqual([]);
-    expect(result.settled).toBe(false);
-    expect(result.record).toEqual(record);
+  it('should remove a confirmed-deleted game even when it holds unsent plays', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: new Set(['g1']), heldGameIds: new Set(['g1']),
+    });
+    expect(result.ids).toContain('g1');
+    expect(result.keptForUnsentWrites).toEqual([]);
   });
 
-  it('should apply the same guarded deletion once it has held for a day', () => {
-    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
-    const result = settleTableDeletion(serverIds, localRows, record, 1_000 + 24 * HOUR);
-    expect(result.settled).toBe(true);
-    expect(result.output.status).toBe('ok');
-    expect([...result.output.ids].sort()).toEqual([...goneIds].sort());
-    expect(result.record).toBeNull();
+  it('should keep a hidden game that still exists while it holds unsent writes', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+    const visible = new Set(rows.slice(1).map((r) => r.id));
+    const result = computeGameDeletion({
+      serverIds: visible, localRows: rows, goneIds: new Set(), heldGameIds: new Set(['g0']),
+    });
+    expect(result.ids).toEqual([]);
+    expect(result.keptForUnsentWrites).toEqual(['g0']);
+    expect(result.status).toBe('ok');
   });
 
-  it('should restart the clock when the guarded deletion changes', () => {
-    const record = { ids: goneIds.slice(1).sort(), firstSeenAt: 1_000 };
-    const result = settleTableDeletion(serverIds, localRows, record, 1_000 + 48 * HOUR);
-    expect(result.settled).toBe(false);
-    expect(result.output.ids).toEqual([]);
-    expect(result.record).toEqual({ ids: [...goneIds].sort(), firstSeenAt: 1_000 + 48 * HOUR });
+  it('should remove a hidden game without unsent writes when the guard allows it', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+    const visible = new Set(rows.slice(1).map((r) => r.id));
+    const result = computeGameDeletion({ serverIds: visible, localRows: rows, goneIds: new Set(), heldGameIds: new Set() });
+    expect(result.ids).toEqual(['g0']);
   });
 
-  it('should clear the clock when the deletion is no longer guarded', () => {
-    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
-    const allBack = new Set(localRows.map((r) => r.id));
-    const result = settleTableDeletion(allBack, localRows, record, 1_000 + 48 * HOUR);
-    expect(result.output).toEqual({ ids: [], status: 'ok', attemptedCount: 0 });
-    expect(result.record).toBeNull();
+  it('should guard a large set of hidden games without unsent writes', () => {
+    const result = computeGameDeletion({ serverIds, localRows, goneIds: new Set(), heldGameIds: new Set() });
+    expect(result.ids).toEqual([]);
+    expect(result.status).toBe('blast-radius-guarded');
+    expect(result.attemptedCount).toBe(19);
   });
 
-  it('should keep the clock but decide nothing when the id fetch failed', () => {
-    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
-    const result = settleTableDeletion(null, localRows, record, 1_000 + 48 * HOUR);
-    expect(result.output.status).toBe('fetch-failed');
-    expect(result.output.ids).toEqual([]);
-    expect(result.settled).toBe(false);
-    expect(result.record).toEqual(record);
+  it('should remove the confirmed-deleted games and still guard the hidden ones', () => {
+    const result = computeGameDeletion({
+      serverIds, localRows, goneIds: new Set(['g1', 'g2']), heldGameIds: new Set(['g3']),
+    });
+    expect(result.ids).toEqual(['g1', 'g2']);
+    expect(result.keptForUnsentWrites).toEqual(['g3']);
+    expect(result.status).toBe('blast-radius-guarded');
   });
 
-  it('should still never delete a row that was never pushed', () => {
+  it('should treat every absent game as hidden when the existence check failed', () => {
+    const result = computeGameDeletion({ serverIds, localRows, goneIds: null, heldGameIds: new Set(['g1']) });
+    expect(result.ids).toEqual([]);
+    expect(result.confirmedGone).toEqual([]);
+    expect(result.keptForUnsentWrites).toEqual(['g1']);
+  });
+
+  it('should decide nothing when the visible-games fetch failed', () => {
+    const result = computeGameDeletion({ serverIds: null, localRows, goneIds: new Set(absent), heldGameIds: new Set() });
+    expect(result).toEqual({ ids: [], status: 'fetch-failed', confirmedGone: [], keptForUnsentWrites: [], attemptedCount: 0 });
+  });
+
+  it('should never remove a game that was never pushed', () => {
     const rows = [...localRows, { id: 'never-pushed', syncedAt: null }];
-    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
-    const result = settleTableDeletion(serverIds, rows, record, 1_000 + 24 * HOUR);
-    expect(result.settled).toBe(true);
-    expect(result.output.ids).not.toContain('never-pushed');
-  });
-});
-
-describe('settleTableDeletion with no settle period', () => {
-  it('should keep waiting forever when the settle period is infinite', () => {
-    const localRows = Array.from({ length: 4 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
-    const record = { ids: ['g1', 'g2', 'g3'], firstSeenAt: 0 };
-    const result = settleTableDeletion(new Set(['g0']), localRows, record, 365 * 24 * 60 * 60 * 1000, Number.POSITIVE_INFINITY);
-    expect(result.settled).toBe(false);
-    expect(result.output.ids).toEqual([]);
-    expect(result.record).toEqual(record);
+    const result = computeGameDeletion({
+      serverIds, localRows: rows, goneIds: new Set([...absent, 'never-pushed']), heldGameIds: new Set(),
+    });
+    expect(result.ids).not.toContain('never-pushed');
   });
 });

@@ -1,4 +1,9 @@
-import { findGamesMissingOnServer, MISSING_GAME_LOOKUP_CHUNK } from '../missing-games';
+import {
+  DELETED_GAME_LOOKUP_CHUNK,
+  findDeletedGames,
+  findGamesMissingOnServer,
+  MISSING_GAME_LOOKUP_CHUNK,
+} from '../missing-games';
 
 const visible = (ids: string[]) => async (requested: string[]) => ({
   data: requested.filter((id) => ids.includes(id)).map((id) => ({ id })),
@@ -62,6 +67,37 @@ describe('findGamesMissingOnServer', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const missing = await findGamesMissingOnServer(ids, fetchVisible);
     expect(missing.size).toBe(0);
+    warn.mockRestore();
+  });
+});
+
+describe('findDeletedGames', () => {
+  const server = (gone: string[]) => async (ids: string[]) => ({ data: ids.filter((id) => gone.includes(id)), error: null });
+
+  it('should return the games the server has no row for', async () => {
+    expect([...((await findDeletedGames(['a', 'b'], server(['b']))) ?? [])]).toEqual(['b']);
+  });
+
+  it('should not ask the server when there are no games', async () => {
+    const fetchDeleted = jest.fn(server([]));
+    expect((await findDeletedGames([], fetchDeleted))?.size).toBe(0);
+    expect(fetchDeleted).not.toHaveBeenCalled();
+  });
+
+  it('should confirm nothing when a lookup fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await findDeletedGames(['a'], async () => ({ data: null, error: { message: 'boom' } }))).toBeNull();
+    expect(await findDeletedGames(['a'], async () => { throw new Error('offline'); })).toBeNull();
+    warn.mockRestore();
+  });
+
+  it('should ask in chunks and confirm nothing if a later chunk fails', async () => {
+    const ids = Array.from({ length: DELETED_GAME_LOOKUP_CHUNK + 1 }, (_, i) => `g${i}`);
+    const fetchDeleted = jest.fn(async (requested: string[]) =>
+      requested.length === 1 ? { data: null, error: { message: 'timeout' } } : { data: requested, error: null });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await findDeletedGames(ids, fetchDeleted)).toBeNull();
+    expect(fetchDeleted).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
 });

@@ -7247,6 +7247,7 @@ export type Database = {
         }[]
       }
       deactivate_playing_field: { Args: { p_field_id: string }; Returns: Json }
+      deleted_game_ids: { Args: { p_game_ids: string[] }; Returns: string[] }
       discard_league_schedule_draft: {
         Args: {
           p_draft_id: string

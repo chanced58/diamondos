@@ -224,62 +224,63 @@ export function computeCascadeDeletions(
   return localChildRows.filter((row) => parents.has(row.parentId)).map((row) => row.id);
 }
 
-/**
- * How long one guarded deletion must stay exactly the same before it is
- * applied anyway. The blast-radius guard exists for a transient wrong id set
- * (a scope flip, a policy bug); those clear within a cycle or two. A real
- * mass deletion (a season's test games removed, a team the user left) stays
- * the same every cycle, and without this it would never apply: the deleted
- * games, and any plays the device still holds for them, would sit on the
- * phone forever and keep failing their upload.
- */
-export const GUARDED_DELETION_SETTLE_MS = 24 * 60 * 60 * 1000;
+export interface GameDeletionInput {
+  /** Game ids the server shows this account, or null when that fetch failed. */
+  serverIds: Set<string> | null;
+  localRows: LocalRowForDeletion[];
+  /**
+   * Of the games absent from `serverIds`, those the server confirms have no
+   * row at all (`deleted_game_ids`), or null when that check failed.
+   */
+  goneIds: Set<string> | null;
+  /** Games the device holds unsent writes for (events, lineup edits). */
+  heldGameIds: ReadonlySet<string>;
+}
 
-/** A guarded deletion waiting to settle: its sorted ids and when first seen. */
-export interface GuardedDeletionRecord {
+export interface GameDeletionOutput {
+  /** Games to remove from the device, with everything under them. */
   ids: string[];
-  firstSeenAt: number;
-}
-
-export interface SettledTableDeletion {
-  output: TableDeletionOutput;
-  /** The record to keep for the next cycle; null clears it. */
-  record: GuardedDeletionRecord | null;
-  /** True when a guarded deletion was applied because it held long enough. */
-  settled: boolean;
-}
-
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
+  status: TableDeletionStatus;
+  /** Games the server confirmed deleted (always in `ids`). */
+  confirmedGone: string[];
+  /** Hidden games kept because the device still holds unsent writes for them. */
+  keptForUnsentWrites: string[];
+  /** Hidden games without unsent writes that the blast-radius guard held back. */
+  attemptedCount: number;
 }
 
 /**
- * `computeTableDeletion` plus a settle period for the blast-radius guard: a
- * guarded deletion that has been exactly the same since `previous.firstSeenAt`
- * for `settleMs` is applied. Any change to it restarts the clock, a deletion
- * that is no longer guarded clears it, and a failed fetch keeps it as it was
- * (a failure says nothing about the server). The `syncedAt` rule still
- * applies: a row never pushed is never deleted.
+ * Which games leave the device. RLS hides a deleted game and a game the user
+ * can no longer see the same way, so absence from `serverIds` alone can't
+ * tell them apart:
+ *
+ * - A game the server confirms has no row (`goneIds`) is removed, unsent
+ *   plays included: they can never upload. The confirmation is per id, so
+ *   the blast-radius guard, which exists for a wrong id set, doesn't apply.
+ * - A game that still exists but is hidden (a team left, a lost seat) is
+ *   kept while the device holds unsent writes for it, so access coming back
+ *   lets them upload. Without any, it goes through the usual guard.
+ *
+ * A failed existence check (`goneIds` null) confirms nothing, so every
+ * candidate is treated as hidden.
  */
-export function settleTableDeletion(
-  serverIds: Set<string> | null,
-  localRows: LocalRowForDeletion[],
-  previous: GuardedDeletionRecord | null,
-  nowMs: number,
-  settleMs: number = GUARDED_DELETION_SETTLE_MS,
-): SettledTableDeletion {
-  const output = computeTableDeletion(serverIds, localRows);
-  if (output.status === 'fetch-failed') return { output, record: previous, settled: false };
-  if (output.status === 'ok') return { output, record: null, settled: false };
-
-  const candidates = [...reconcileIfFetchSucceeded(serverIds, localRows)].sort();
-  if (previous === null || !sameIds(previous.ids, candidates)) {
-    return { output, record: { ids: candidates, firstSeenAt: nowMs }, settled: false };
+export function computeGameDeletion(input: GameDeletionInput): GameDeletionOutput {
+  if (input.serverIds === null) {
+    return { ids: [], status: 'fetch-failed', confirmedGone: [], keptForUnsentWrites: [], attemptedCount: 0 };
   }
-  if (nowMs - previous.firstSeenAt < settleMs) return { output, record: previous, settled: false };
+  const candidates = computeDeletions(input.serverIds, input.localRows);
+  const confirmedGone = input.goneIds ? candidates.filter((id) => input.goneIds!.has(id)) : [];
+  const gone = new Set(confirmedGone);
+  const hidden = candidates.filter((id) => !gone.has(id));
+  const keptForUnsentWrites = hidden.filter((id) => input.heldGameIds.has(id));
+  const hiddenWithoutWrites = hidden.filter((id) => !input.heldGameIds.has(id));
+  const syncedRowCount = input.localRows.filter((row) => row.syncedAt != null).length;
+  const guard = applyBlastRadiusGuard(hiddenWithoutWrites, syncedRowCount);
   return {
-    output: { ids: candidates, status: 'ok', attemptedCount: candidates.length },
-    record: null,
-    settled: true,
+    ids: [...confirmedGone, ...guard.ids],
+    status: guard.guarded ? 'blast-radius-guarded' : 'ok',
+    confirmedGone,
+    keptForUnsentWrites,
+    attemptedCount: guard.attemptedCount,
   };
 }
