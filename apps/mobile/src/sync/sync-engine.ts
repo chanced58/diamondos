@@ -527,11 +527,14 @@ async function loadGuardedDeletions(): Promise<GuardedDeletions> {
 
 /**
  * Like `resolveTableDeletion`, but a guarded deletion that stays the same for
- * a day is applied (`settleTableDeletion`). Only for the tables a rejoined
- * team's backfill restores (team-backfill.ts: games, players, channels,
- * opponent players), so even a scope flip that lasted a day is repaired by
- * the next membership change; league_players has no such backfill and keeps
- * the plain guard.
+ * a day is applied (`settleTableDeletion`). Used for `games` only: a game's
+ * visibility follows team membership alone, and a rejoined team's backfill
+ * (team-backfill.ts) brings its games and events back, so even a scope flip
+ * that lasted a day is repaired. Players, channels, league players and
+ * opponent players can leave and return without a team change, which no
+ * backfill notices, so they keep the plain guard. `nowMs` is the server
+ * clock (`pullTimestamp`): a phone clock corrected forward must not count as
+ * time waited.
  */
 function resolveSettlingTableDeletion(
   label: string,
@@ -566,6 +569,7 @@ function resolveSettlingTableDeletion(
 async function reconcileServerDeletions(
   supabase: ReturnType<typeof getSupabaseClient>,
   userId: string,
+  serverNowMs: number,
 ): Promise<DeletionResult> {
   const [gamesIdSet, playersIdSet, channelsIdSet, leaguePlayersIdSet, oppPlayersIdSet] =
     await Promise.all([
@@ -642,45 +646,38 @@ async function reconcileServerDeletions(
   ]);
 
   const guarded = await loadGuardedDeletions();
-  const nowMs = Date.now();
   const games = resolveSettlingTableDeletion(
     'games',
     gamesIdSet,
     gameRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
     guarded,
-    nowMs,
-  );
-  const players = resolveSettlingTableDeletion(
-    'players',
-    playersIdSet,
-    playerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
-    guarded,
-    nowMs,
-  );
-  const channels = resolveSettlingTableDeletion(
-    'channels',
-    channelsIdSet,
-    channelRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
-    guarded,
-    nowMs,
-  );
-  const leaguePlayers = resolveTableDeletion(
-    'league_players',
-    leaguePlayersIdSet,
-    leaguePlayerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
-  );
-  const opponentPlayers = resolveSettlingTableDeletion(
-    'opponent_players',
-    oppPlayersIdSet,
-    oppPlayerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
-    guarded,
-    nowMs,
+    serverNowMs,
   );
   try {
     await database.localStorage.set(GUARDED_DELETIONS_KEY, JSON.stringify(guarded));
   } catch (err) {
     console.warn('sync: could not record guarded deletions', err);
   }
+  const players = resolveTableDeletion(
+    'players',
+    playersIdSet,
+    playerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+  );
+  const channels = resolveTableDeletion(
+    'channels',
+    channelsIdSet,
+    channelRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+  );
+  const leaguePlayers = resolveTableDeletion(
+    'league_players',
+    leaguePlayersIdSet,
+    leaguePlayerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+  );
+  const opponentPlayers = resolveTableDeletion(
+    'opponent_players',
+    oppPlayersIdSet,
+    oppPlayerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+  );
 
   // Cascades run off THIS cycle's confirmed parent deletions only — if the
   // games fetch failed (or was blast-radius-guarded), `games` is [] and no
@@ -1172,7 +1169,7 @@ export async function syncWithSupabase(): Promise<void> {
       if (shouldReconcileDeletions(pullTimestamp, lastDeletionReconcileAt)) {
         lastDeletionReconcileAt = pullTimestamp;
         try {
-          deletions = await reconcileServerDeletions(supabase, userId);
+          deletions = await reconcileServerDeletions(supabase, userId, pullTimestamp);
         } catch (err) {
           console.warn(
             'sync: deletion reconciliation failed; skipping all deletions this cycle',
