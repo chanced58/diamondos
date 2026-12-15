@@ -9,6 +9,7 @@ const mockUpsert = jest.fn();
 const mockLineupPush = jest.fn();
 const mockInsert = jest.fn();
 const mockWaiting = jest.fn();
+const mockGoneGames = new Set<string>();
 const mockDb = {
   localStorage: { get: async (key: string) => mockStorage.get(key), set: async (key: string, value: string) => { mockStorage.set(key, value); } },
   get: (table: string) => ({ query: () => ({ fetch: async () => table === 'games' ? [{ tournamentId: 'cup' }] : [] }) }),
@@ -19,6 +20,7 @@ jest.mock('../../db', () => ({ database: {
 } }));
 jest.mock('../lineup-sync', () => ({
   getDirtyLineupState: async () => ({ dirtyGameIds: new Set(['one']), localEditedAtMsByGame: new Map() }),
+  getDirtyLineupRowIds: async () => [],
   pushLineupsForGame: (...args: unknown[]) => mockLineupPush(...args),
   applyServerLineupSnapshot: jest.fn(),
   gamesWaitingOnGuests: (...args: unknown[]) => mockWaiting(...args),
@@ -26,7 +28,13 @@ jest.mock('../lineup-sync', () => ({
 jest.mock('@nozbe/watermelondb/sync', () => ({ synchronize: async (options: { pushChanges: (args: unknown) => Promise<void> }) => options.pushChanges({ changes: mockChanges }) }));
 jest.mock('../../lib/supabase', () => ({ getSupabaseClient: () => ({
   rpc: (...args: unknown[]) => mockRpc(...args),
-  from: () => ({ upsert: (...args: unknown[]) => mockUpsert(...args), insert: (...args: unknown[]) => mockInsert(...args) }),
+  from: () => ({
+    upsert: (...args: unknown[]) => mockUpsert(...args),
+    insert: (...args: unknown[]) => mockInsert(...args),
+    select: () => ({ in: async (_column: string, ids: string[]) => ({
+      data: ids.filter((id) => !mockGoneGames.has(id)).map((id) => ({ id })), error: null,
+    }) }),
+  }),
   auth: { getUser: async () => ({ data: { user: { id: 'coach' } } }) },
 }) }));
 
@@ -37,7 +45,7 @@ function row(id: string, game = 'one', type = 'substitution', sequence = 2) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks(); mockOrder.length = 0; mockSent.length = 0; mockStorage.clear();
+  jest.clearAllMocks(); mockOrder.length = 0; mockSent.length = 0; mockStorage.clear(); mockGoneGames.clear();
   for (const key of Object.keys(mockChanges)) delete mockChanges[key];
   mockLineupPush.mockImplementation(async (_client, _db, id) => { mockOrder.push(`lineup:${id}`); return 'pushed'; });
   mockRpc.mockImplementation(async (name) => { mockOrder.push(name); return { data: [], error: null }; });
@@ -61,6 +69,18 @@ it('prepares dirty starting rows before starting and extending an offline tourna
   await syncWithSupabase();
   expect(mockOrder).toEqual(['lineup:one', 'start_tournament_game_for_user']);
   expect(mockSent).toEqual(['change']);
+});
+
+it('should hold a deleted tournament game\'s plays without failing the sync or trying to start it', async () => {
+  mockGoneGames.add('gone');
+  mockChanges.game_events = { created: [row('gone-start', 'gone', 'game_start', 1), row('gone-pitch', 'gone', 'pitch_thrown', 2), row('change')] };
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    await expect(syncWithSupabase()).resolves.toBeUndefined();
+  } finally { warn.mockRestore(); }
+  expect(mockRpc).not.toHaveBeenCalledWith('start_tournament_game_for_user', expect.objectContaining({ p_game_id: 'gone' }));
+  expect(mockSent).toEqual(['change']);
+  expect(await getTournamentSyncRejections()).toEqual([]);
 });
 
 it('persists the rejected event identity while uploading another game and retaining the failed cycle for retry', async () => {

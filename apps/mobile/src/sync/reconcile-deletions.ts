@@ -223,3 +223,63 @@ export function computeCascadeDeletions(
   const parents = new Set(deletedParentIds);
   return localChildRows.filter((row) => parents.has(row.parentId)).map((row) => row.id);
 }
+
+/**
+ * How long one guarded deletion must stay exactly the same before it is
+ * applied anyway. The blast-radius guard exists for a transient wrong id set
+ * (a scope flip, a policy bug); those clear within a cycle or two. A real
+ * mass deletion (a season's test games removed, a team the user left) stays
+ * the same every cycle, and without this it would never apply: the deleted
+ * games, and any plays the device still holds for them, would sit on the
+ * phone forever and keep failing their upload.
+ */
+export const GUARDED_DELETION_SETTLE_MS = 24 * 60 * 60 * 1000;
+
+/** A guarded deletion waiting to settle: its sorted ids and when first seen. */
+export interface GuardedDeletionRecord {
+  ids: string[];
+  firstSeenAt: number;
+}
+
+export interface SettledTableDeletion {
+  output: TableDeletionOutput;
+  /** The record to keep for the next cycle; null clears it. */
+  record: GuardedDeletionRecord | null;
+  /** True when a guarded deletion was applied because it held long enough. */
+  settled: boolean;
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/**
+ * `computeTableDeletion` plus a settle period for the blast-radius guard: a
+ * guarded deletion that has been exactly the same since `previous.firstSeenAt`
+ * for `settleMs` is applied. Any change to it restarts the clock, a deletion
+ * that is no longer guarded clears it, and a failed fetch keeps it as it was
+ * (a failure says nothing about the server). The `syncedAt` rule still
+ * applies: a row never pushed is never deleted.
+ */
+export function settleTableDeletion(
+  serverIds: Set<string> | null,
+  localRows: LocalRowForDeletion[],
+  previous: GuardedDeletionRecord | null,
+  nowMs: number,
+  settleMs: number = GUARDED_DELETION_SETTLE_MS,
+): SettledTableDeletion {
+  const output = computeTableDeletion(serverIds, localRows);
+  if (output.status === 'fetch-failed') return { output, record: previous, settled: false };
+  if (output.status === 'ok') return { output, record: null, settled: false };
+
+  const candidates = [...reconcileIfFetchSucceeded(serverIds, localRows)].sort();
+  if (previous === null || !sameIds(previous.ids, candidates)) {
+    return { output, record: { ids: candidates, firstSeenAt: nowMs }, settled: false };
+  }
+  if (nowMs - previous.firstSeenAt < settleMs) return { output, record: previous, settled: false };
+  return {
+    output: { ids: candidates, status: 'ok', attemptedCount: candidates.length },
+    record: null,
+    settled: true,
+  };
+}

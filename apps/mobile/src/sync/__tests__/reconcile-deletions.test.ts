@@ -3,6 +3,7 @@ import {
   computeCascadeDeletions,
   computeDeletions,
   computeTableDeletion,
+  settleTableDeletion,
   reconcileIfFetchSucceeded,
 } from '../reconcile-deletions';
 
@@ -335,5 +336,71 @@ describe('computeTableDeletion', () => {
       status: 'fetch-failed',
       attemptedCount: 0,
     });
+  });
+});
+
+describe('settleTableDeletion', () => {
+  const HOUR = 60 * 60 * 1000;
+  // 20 synced games, 19 gone on the server: guarded (19 >= 3 and 95% > 25%).
+  const localRows = Array.from({ length: 20 }, (_, i) => ({ id: `g${i}`, syncedAt: 100 }));
+  const serverIds = new Set(['g0']);
+  const goneIds = localRows.slice(1).map((r) => r.id);
+
+  it('should start the clock and delete nothing the first time a deletion is guarded', () => {
+    const result = settleTableDeletion(serverIds, localRows, null, 1_000);
+    expect(result.output.status).toBe('blast-radius-guarded');
+    expect(result.output.ids).toEqual([]);
+    expect(result.settled).toBe(false);
+    expect(result.record).toEqual({ ids: [...goneIds].sort(), firstSeenAt: 1_000 });
+  });
+
+  it('should keep waiting while the same guarded deletion is younger than a day', () => {
+    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
+    const result = settleTableDeletion(serverIds, localRows, record, 1_000 + 23 * HOUR);
+    expect(result.output.ids).toEqual([]);
+    expect(result.settled).toBe(false);
+    expect(result.record).toEqual(record);
+  });
+
+  it('should apply the same guarded deletion once it has held for a day', () => {
+    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
+    const result = settleTableDeletion(serverIds, localRows, record, 1_000 + 24 * HOUR);
+    expect(result.settled).toBe(true);
+    expect(result.output.status).toBe('ok');
+    expect([...result.output.ids].sort()).toEqual([...goneIds].sort());
+    expect(result.record).toBeNull();
+  });
+
+  it('should restart the clock when the guarded deletion changes', () => {
+    const record = { ids: goneIds.slice(1).sort(), firstSeenAt: 1_000 };
+    const result = settleTableDeletion(serverIds, localRows, record, 1_000 + 48 * HOUR);
+    expect(result.settled).toBe(false);
+    expect(result.output.ids).toEqual([]);
+    expect(result.record).toEqual({ ids: [...goneIds].sort(), firstSeenAt: 1_000 + 48 * HOUR });
+  });
+
+  it('should clear the clock when the deletion is no longer guarded', () => {
+    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
+    const allBack = new Set(localRows.map((r) => r.id));
+    const result = settleTableDeletion(allBack, localRows, record, 1_000 + 48 * HOUR);
+    expect(result.output).toEqual({ ids: [], status: 'ok', attemptedCount: 0 });
+    expect(result.record).toBeNull();
+  });
+
+  it('should keep the clock but decide nothing when the id fetch failed', () => {
+    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
+    const result = settleTableDeletion(null, localRows, record, 1_000 + 48 * HOUR);
+    expect(result.output.status).toBe('fetch-failed');
+    expect(result.output.ids).toEqual([]);
+    expect(result.settled).toBe(false);
+    expect(result.record).toEqual(record);
+  });
+
+  it('should still never delete a row that was never pushed', () => {
+    const rows = [...localRows, { id: 'never-pushed', syncedAt: null }];
+    const record = { ids: [...goneIds].sort(), firstSeenAt: 1_000 };
+    const result = settleTableDeletion(serverIds, rows, record, 1_000 + 24 * HOUR);
+    expect(result.settled).toBe(true);
+    expect(result.output.ids).not.toContain('never-pushed');
   });
 });

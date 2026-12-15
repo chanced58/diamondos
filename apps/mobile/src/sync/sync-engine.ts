@@ -46,6 +46,9 @@ import {
 type GameEventInsert = RemoteDatabase['public']['Tables']['game_events']['Insert'];
 const TOURNAMENT_REJECTIONS_KEY = 'sync.tournamentRejections';
 const CLOCK_HELD_EVENTS_KEY = 'sync.clockHeldEvents';
+// Guarded deletions waiting out their settle period, by table
+// (reconcile-deletions.ts `settleTableDeletion`).
+const GUARDED_DELETIONS_KEY = 'sync.guardedDeletions';
 
 /**
  * Events the last push held back because the server refused them for a fast
@@ -95,7 +98,10 @@ import {
 import {
   computeCascadeDeletions,
   computeTableDeletion,
+  settleTableDeletion,
+  type GuardedDeletionRecord,
 } from './reconcile-deletions';
+import { findGamesMissingOnServer } from './missing-games';
 
 
 /**
@@ -170,13 +176,17 @@ let refusedLifecycleGames = new Set<string>();
 // cycle, and one ErrorLog row per game is enough to find it.
 const reportedRefusedGames = new Set<string>();
 
-function reportRefusedGameOnce(gameId: string, eventCount: number): void {
-  console.warn(`sync: server refused ${eventCount} event(s) of game ${gameId} (RLS); holding them on the device`);
+function reportRefusedGameOnce(gameId: string, eventCount: number, reason: 'refused' | 'missing' = 'refused'): void {
+  console.warn(reason === 'missing'
+    ? `sync: game ${gameId} is no longer on the server for this account; holding its ${eventCount} event(s) and lineup edits on the device`
+    : `sync: server refused ${eventCount} event(s) of game ${gameId} (RLS); holding them on the device`);
   if (reportedRefusedGames.has(gameId)) return;
   reportedRefusedGames.add(gameId);
-  reportClientError('sync.failed', new Error('The server refused plays for a game this account can no longer score'), {
+  reportClientError('sync.failed', new Error(reason === 'missing'
+    ? 'The device holds plays for a game the server no longer shows this account'
+    : 'The server refused plays for a game this account can no longer score'), {
     gameId,
-    details: { events: eventCount, code: '42501' },
+    details: { events: eventCount, code: reason === 'missing' ? 'game_missing' : '42501' },
   });
 }
 
@@ -478,13 +488,69 @@ function resolveTableDeletion(
   localRows: Array<{ id: string; syncedAt: number | null | undefined }>,
 ): string[] {
   const outcome = computeTableDeletion(toIdSetOrNull(idSetResult), localRows);
-  if (outcome.status === 'blast-radius-guarded') {
-    const syncedRowCount = localRows.filter((r) => r.syncedAt != null).length;
-    console.warn(
-      `sync: ${label} deletion blast radius exceeded (${outcome.attemptedCount} of ${syncedRowCount} synced rows would have been deleted) — skipping deletion for ${label} this cycle`,
-    );
-  }
+  if (outcome.status === 'blast-radius-guarded') warnGuardedDeletion(label, outcome.attemptedCount, localRows);
   return outcome.ids;
+}
+
+function warnGuardedDeletion(
+  label: string,
+  attemptedCount: number,
+  localRows: Array<{ syncedAt: number | null | undefined }>,
+): void {
+  const syncedRowCount = localRows.filter((r) => r.syncedAt != null).length;
+  console.warn(
+    `sync: ${label} deletion blast radius exceeded (${attemptedCount} of ${syncedRowCount} synced rows would have been deleted) — skipping deletion for ${label} this cycle`,
+  );
+}
+
+type GuardedDeletions = Record<string, GuardedDeletionRecord>;
+
+async function loadGuardedDeletions(): Promise<GuardedDeletions> {
+  try {
+    const raw = await database.localStorage.get<string>(GUARDED_DELETIONS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const records: GuardedDeletions = {};
+    for (const [table, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const record = value as Partial<GuardedDeletionRecord> | null;
+      if (record && Array.isArray(record.ids) && record.ids.every((id) => typeof id === 'string')
+        && typeof record.firstSeenAt === 'number') {
+        records[table] = { ids: record.ids, firstSeenAt: record.firstSeenAt };
+      }
+    }
+    return records;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Like `resolveTableDeletion`, but a guarded deletion that stays the same for
+ * a day is applied (`settleTableDeletion`). Only for the tables a rejoined
+ * team's backfill restores (team-backfill.ts: games, players, channels,
+ * opponent players), so even a scope flip that lasted a day is repaired by
+ * the next membership change; league_players has no such backfill and keeps
+ * the plain guard.
+ */
+function resolveSettlingTableDeletion(
+  label: string,
+  idSetResult: IdSetResult,
+  localRows: Array<{ id: string; syncedAt: number | null | undefined }>,
+  guarded: GuardedDeletions,
+  nowMs: number,
+): string[] {
+  const result = settleTableDeletion(toIdSetOrNull(idSetResult), localRows, guarded[label] ?? null, nowMs);
+  if (result.record) guarded[label] = result.record;
+  else delete guarded[label];
+  if (result.settled) {
+    console.warn(
+      `sync: ${label} deletion held back by the blast-radius guard has stayed the same for a day; applying it (${result.output.ids.length} rows)`,
+    );
+  } else if (result.output.status === 'blast-radius-guarded') {
+    warnGuardedDeletion(label, result.output.attemptedCount, localRows);
+  }
+  return result.output.ids;
 }
 
 /**
@@ -575,31 +641,46 @@ async function reconcileServerDeletions(
     database.get<OpponentPlayer>('opponent_players').query().fetch(),
   ]);
 
-  const games = resolveTableDeletion(
+  const guarded = await loadGuardedDeletions();
+  const nowMs = Date.now();
+  const games = resolveSettlingTableDeletion(
     'games',
     gamesIdSet,
     gameRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+    guarded,
+    nowMs,
   );
-  const players = resolveTableDeletion(
+  const players = resolveSettlingTableDeletion(
     'players',
     playersIdSet,
     playerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+    guarded,
+    nowMs,
   );
-  const channels = resolveTableDeletion(
+  const channels = resolveSettlingTableDeletion(
     'channels',
     channelsIdSet,
     channelRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+    guarded,
+    nowMs,
   );
   const leaguePlayers = resolveTableDeletion(
     'league_players',
     leaguePlayersIdSet,
     leaguePlayerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
   );
-  const opponentPlayers = resolveTableDeletion(
+  const opponentPlayers = resolveSettlingTableDeletion(
     'opponent_players',
     oppPlayersIdSet,
     oppPlayerRows.map((r) => ({ id: r.id, syncedAt: r.syncedAt })),
+    guarded,
+    nowMs,
   );
+  try {
+    await database.localStorage.set(GUARDED_DELETIONS_KEY, JSON.stringify(guarded));
+  } catch (err) {
+    console.warn('sync: could not record guarded deletions', err);
+  }
 
   // Cascades run off THIS cycle's confirmed parent deletions only — if the
   // games fetch failed (or was blast-radius-guarded), `games` is [] and no
@@ -1238,8 +1319,28 @@ export async function syncWithSupabase(): Promise<void> {
       // The same games' lineup edits are held back with them: the server
       // refuses those too, and one refused write must not fail the cycle.
       const refusedGames = new Set<string>();
-      const regularEvents = eventWrites.filter((event) => !tournamentGameIds.has(event.game_id));
       refusedLifecycleGames = refusedGames;
+      // Games the server no longer shows this account (deleted, a team the
+      // user left) are held before anything is sent: a tournament game's
+      // start would answer "Game not found" and fail the cycle, and their
+      // lineup writes would be refused too (missing-games.ts).
+      const lineupDirty = dirtyLineupState ?? (await getDirtyLineupState(database));
+      const pendingWriteGameIds = new Set([
+        ...eventWrites.map((event) => event.game_id),
+        ...[...(tableChanges.opponent_game_lineups?.created ?? []), ...(tableChanges.opponent_game_lineups?.updated ?? [])]
+          .map((lineup) => String(lineup.game_remote_id)),
+        ...lineupDirty.dirtyGameIds,
+      ]);
+      const missingGames = await findGamesMissingOnServer(pendingWriteGameIds, async (ids) =>
+        await supabase.from('games').select('id').in('id', ids));
+      for (const gameId of missingGames) {
+        refusedGames.add(gameId);
+        const held = eventWrites.filter((event) => event.game_id === gameId);
+        for (const event of held) refusedEventIds.add(event.id);
+        reportRefusedGameOnce(gameId, held.length, 'missing');
+      }
+      const regularEvents = eventWrites.filter((event) =>
+        !tournamentGameIds.has(event.game_id) && !refusedGames.has(event.game_id));
       if (regularEvents.length > 0) {
         const { held, error, refusedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
           pushEventsHoldingClockAhead(rows, async (batch) =>
@@ -1356,12 +1457,13 @@ export async function syncWithSupabase(): Promise<void> {
       // yet must not start: its lineup freezes at the start, without that
       // guest. Its plays wait on the device (the guest error fails this
       // cycle, so WatermelonDB keeps them unsynced) until the guest is up.
-      const tournamentGamesWaiting = await gamesWaitingOnGuests(database, tournamentGameIds, withheldGuestIds);
+      const liveTournamentGameIds = new Set([...tournamentGameIds].filter((gameId) => !refusedGames.has(gameId)));
+      const tournamentGamesWaiting = await gamesWaitingOnGuests(database, liveTournamentGameIds, withheldGuestIds);
       for (const gameId of tournamentGamesWaiting) {
         deferredErrors.push(`tournament game=${gameId}: plays wait until its guest players reach the server`);
       }
       const tournamentEvents = eventWrites.filter(
-        (event) => tournamentGameIds.has(event.game_id) && !tournamentGamesWaiting.has(event.game_id),
+        (event) => liveTournamentGameIds.has(event.game_id) && !tournamentGamesWaiting.has(event.game_id),
       );
       const tournamentResult = await pushTournamentEventQueue(tournamentEvents, {
         prepare: async (gameId) => {
@@ -1417,8 +1519,7 @@ export async function syncWithSupabase(): Promise<void> {
       // the dirty state computed during this cycle's pull; the deleted bucket
       // in `changes` carries only ids, not the game they belonged to, which
       // is why dirty detection lives in getDirtyLineupState.
-      const { dirtyGameIds, localEditedAtMsByGame } =
-        dirtyLineupState ?? (await getDirtyLineupState(database));
+      const { dirtyGameIds, localEditedAtMsByGame } = lineupDirty;
       const heldLineupIds = refusedGames.size === 0 ? [] : await getDirtyLineupRowIds(
         database,
         [...dirtyGameIds].filter((gameRemoteId) => refusedGames.has(gameRemoteId)),
@@ -1462,7 +1563,8 @@ export async function syncWithSupabase(): Promise<void> {
       }
       // Keep held and refused events (and the refused games' lineup edits)
       // unsynced so the next cycle offers them again.
-      if (clockHeld.length === 0 && refusedEventIds.size === 0) return;
+      if (clockHeld.length === 0 && refusedEventIds.size === 0
+        && heldLineupIds.length === 0 && heldOppLineupIds.length === 0) return;
       const heldIds = new Set([...clockHeld.map((event) => event.eventId), ...refusedEventIds]);
       return { experimentalRejectedIds: {
         game_events: orderedCreatedEvents
