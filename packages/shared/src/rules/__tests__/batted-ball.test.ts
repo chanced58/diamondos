@@ -1,7 +1,9 @@
 import { EventType } from '../../types/game-event';
 import {
   appendThrow,
+  FIELDER_SPRAY_POSITIONS,
   fieldPointFromSpray,
+  likeliestOutKind,
   nearestFielder,
   requiresThrowStep,
   sprayFromFieldPoint,
@@ -114,5 +116,26 @@ describe('requiresThrowStep', () => {
 
   it.each([EventType.HIT, EventType.FIELD_ERROR])('should not ask for throws on %s', (eventType) => {
     expect(requiresThrowStep(eventType)).toBe(false);
+  });
+});
+
+describe('likeliestOutKind', () => {
+  it('should call a ball at an outfielder a flyout', () => {
+    for (const p of [7, 8, 9]) {
+      const { sprayX, sprayY } = FIELDER_SPRAY_POSITIONS[p];
+      expect(likeliestOutKind(sprayX, sprayY)).toBe('flyout');
+    }
+  });
+
+  it('should call a ball at an infielder or the pitcher a groundout', () => {
+    for (const p of [1, 3, 4, 5, 6]) {
+      const { sprayX, sprayY } = FIELDER_SPRAY_POSITIONS[p];
+      expect(likeliestOutKind(sprayX, sprayY)).toBe('groundout');
+    }
+  });
+
+  it('should call a ball near home or in foul ground a popout', () => {
+    expect(likeliestOutKind(0.5, 0.02)).toBe('popout');
+    expect(likeliestOutKind(0.05, 0.3)).toBe('popout');
   });
 });

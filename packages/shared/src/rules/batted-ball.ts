@@ -78,6 +78,28 @@ export function nearestFielder(sprayX: number, sprayY: number): number {
   return best;
 }
 
+/** How a batted ball was caught or fielded for an out. */
+export type OutKind = 'groundout' | 'flyout' | 'lineout' | 'popout';
+
+/** Closer to home than this (spray units) is the catcher's or pitcher's ball. */
+const NEAR_HOME_DEPTH = 0.15;
+/** This far from home and beyond is outfield grass. */
+const OUTFIELD_DEPTH = 0.7;
+
+/**
+ * The likeliest kind of out for a ball fielded at this spot: foul ground or
+ * the area around home is a popout, the outfield a flyout, anything else on
+ * the infield a groundout. Only a pre-selection — the scorer changes it.
+ */
+export function likeliestOutKind(sprayX: number, sprayY: number): OutKind {
+  const sideways = Math.abs(sprayX - 0.5);
+  if (sideways > sprayY) return 'popout';
+  const depth = Math.hypot(sideways, sprayY);
+  if (depth < NEAR_HOME_DEPTH) return 'popout';
+  if (depth >= OUTFIELD_DEPTH) return 'flyout';
+  return 'groundout';
+}
+
 /**
  * The throw step's "tap the next fielder". Capped at five, and a fielder
  * cannot throw to himself, so a double tap on the same position is ignored.
