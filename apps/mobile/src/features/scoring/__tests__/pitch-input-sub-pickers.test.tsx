@@ -107,6 +107,36 @@ describe('PitchInput substitution pickers', () => {
     expect(screen.getByText('Every roster player is already in the order.')).toBeTruthy();
   });
 
+  it('should leave a dropped batter out of the pinch hitter and defensive pickers', () => {
+    render(<PitchInput {...baseProps({ droppedBatterIds: ['bench-2'], onRecordDefensiveSub: noop })} />);
+    openSubPicker('Pinch Hitter');
+    expect(screen.queryByText(/Dan Bench/)).toBeNull();
+    expect(screen.getByText(/Cara Bench/)).toBeTruthy();
+    press(screen.getByText('Cancel'));
+
+    press(screen.getByText('Subs'));
+    press(screen.getByText('Defensive Sub'));
+    // The Out section lists everyone; the In section must not offer Dan.
+    expect(screen.getAllByText(/Dan Bench/)).toHaveLength(1);
+    expect(screen.getAllByText(/Cara Bench/)).toHaveLength(2);
+  });
+
+  it('should keep a substituted-out starter off Add Batter but available to pinch hit', () => {
+    // Bob was pinch-hit for: out of the active order, still in the batting history.
+    const props = baseProps({
+      activeBattingOrderPlayerIds: ['starter-1', 'bench-1'],
+      lineupExtensionHistoryIds: ['starter-1', 'starter-2'],
+    });
+    render(<PitchInput {...props} />);
+    openSubPicker('Add Batter');
+    expect(screen.queryByText(/Bob Starter/)).toBeNull();
+    expect(screen.getByText(/Dan Bench/)).toBeTruthy();
+    press(screen.getByText('Cancel'));
+
+    openSubPicker('Pinch Hitter');
+    expect(screen.getByText(/Bob Starter/)).toBeTruthy();
+  });
+
   it('should keep the whole roster for a pitching change', () => {
     render(<PitchInput {...baseProps()} />);
     openSubPicker('Pitching Change');

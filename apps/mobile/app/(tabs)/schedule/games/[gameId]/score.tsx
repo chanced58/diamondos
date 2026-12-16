@@ -339,10 +339,11 @@ function ScoringScreenContent() {
   });
   const dueBatter = ourResolution.kind === 'due' ? ourResolution : null;
   const betweenPlateAppearances = isBetweenPlateAppearances(events);
-  const maxRecordedOrder = getLineupExtensionHistory(
+  const lineupExtensionHistory = getLineupExtensionHistory(
     observedLineupRows.filter((row) => row.battingOrder != null).map((row) => ({ playerId: row.playerRemoteId, battingOrder: row.battingOrder! })),
     rawEvents,
-  ).maxRecordedPosition;
+  );
+  const maxRecordedOrder = lineupExtensionHistory.maxRecordedPosition;
   const canExtendLineup =
     lineupLoaded &&
     midGameExtensionAllowed &&
@@ -2933,11 +2934,9 @@ function ScoringScreenContent() {
         onRecordDefensiveSub={handleDefensiveSub}
         onRecordPositionChange={handlePositionChange}
         onRecordAddBatter={canExtendLineup ? handleAddBatter : undefined}
-        activeBattingOrderPlayerIds={[
-          ...battingSlots.map((slot) => slot.playerId),
-          // A dropped batter is out for the rest of the game.
-          ...activeTeamOrder.droppedPlayerIds,
-        ]}
+        activeBattingOrderPlayerIds={battingSlots.map((slot) => slot.playerId)}
+        droppedBatterIds={activeTeamOrder.droppedPlayerIds}
+        lineupExtensionHistoryIds={[...lineupExtensionHistory.playerIds]}
         defensiveLineup={defensiveLineup}
         roster={roster}
         pitcherBadges={pitcherBadges}
