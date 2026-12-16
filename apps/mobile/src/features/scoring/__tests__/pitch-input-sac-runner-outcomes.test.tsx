@@ -143,6 +143,46 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     expect(onRecordSacrificeWithRunnerOutcomes).not.toHaveBeenCalled();
   });
 
+  it('should refuse a sac fly when the only runner tags from 2nd to 3rd — that is a fly out', () => {
+    const onRecordSacrificeWithRunnerOutcomes = jest.fn();
+    const onRecordSacFly = jest.fn();
+    render(
+      <PitchInput
+        {...sacProps({
+          runnersOnBase: [{ base: 2, runnerId: 'r2' }],
+          onRecordSacrificeWithRunnerOutcomes,
+          onRecordSacFly,
+        })}
+      />,
+    );
+
+    sacToPrompt('Sac Fly');
+    press(screen.getByText('Advance to 3B'));
+    expect(screen.getByText('No run scored — record it as a fly out instead.')).toBeTruthy();
+    press(screen.getByText('Confirm Sac Fly'));
+    expect(onRecordSacrificeWithRunnerOutcomes).not.toHaveBeenCalled();
+    expect(onRecordSacFly).not.toHaveBeenCalled();
+  });
+
+  it('should record a sac fly when the only runner tags from 2nd and scores', () => {
+    const onRecordSacrificeWithRunnerOutcomes = jest.fn();
+    render(
+      <PitchInput
+        {...sacProps({ runnersOnBase: [{ base: 2, runnerId: 'r2' }], onRecordSacrificeWithRunnerOutcomes })}
+      />,
+    );
+
+    sacToPrompt('Sac Fly');
+    press(screen.getByText('Advance home'));
+    press(screen.getByText('Confirm Sac Fly'));
+
+    expect(onRecordSacrificeWithRunnerOutcomes).toHaveBeenCalledWith(
+      'sac_fly',
+      [{ runnerId: 'r2', fromBase: 2, kind: 'advanced', toBase: 4 }],
+      null,
+    );
+  });
+
   it('should let a runner tag up on a sac fly', () => {
     const onRecordSacrificeWithRunnerOutcomes = jest.fn();
     render(
