@@ -26,6 +26,8 @@ import { ScoreBoard } from '../../../../../src/features/scoring/ScoreBoard';
 import { CountDisplay } from '../../../../../src/features/scoring/CountDisplay';
 import { BaserunnerDisplay } from '../../../../../src/features/scoring/BaserunnerDisplay';
 import { PlaySequenceSheet } from '../../../../../src/features/scoring/PlaySequenceSheet';
+import { AdvanceSheet } from '../../../../../src/features/scoring/AdvanceSheet';
+import type { AdvanceMove } from '../../../../../src/features/scoring/advance-options';
 import { PitchInput, trajectoryForOutType } from '../../../../../src/features/scoring/PitchInput';
 import { GuestPlayerModal } from '../../../../../src/features/scoring/GuestPlayerModal';
 import { useDefensiveLineup } from '../../../../../src/features/scoring/use-defensive-lineup';
@@ -458,6 +460,8 @@ function ScoringScreenContent() {
   const [removingBatter, setRemovingBatter] = useState(false);
   const contractionOrder = contractionSide === 'us' ? activeTeamOrder : activeOpponentOrder;
   const [caughtStealingFor, setCaughtStealingFor] =
+    useState<{ base: 1 | 2 | 3; runnerId: string; name: string } | null>(null);
+  const [advanceFor, setAdvanceFor] =
     useState<{ base: 1 | 2 | 3; runnerId: string; name: string } | null>(null);
 
   /**
@@ -1207,6 +1211,19 @@ function ScoringScreenContent() {
    * went. Both entry points (the runners panel and the base-tap sheet) come
    * through here, so the two cannot drift apart.
    */
+  /** Both entry points (the runners panel and the base-tap sheet) open the one Advance sheet. */
+  function openAdvance(fromBase: 1 | 2 | 3, runnerId: string) {
+    setAdvanceFor({ base: fromBase, runnerId, name: runnerName(runnerId) });
+  }
+
+  async function recordAdvance(move: AdvanceMove) {
+    if (move.choice === 'steal') {
+      await handleStolenBase(move.fromBase, move.runnerId);
+      return;
+    }
+    await handleRunnerAdvance(move.fromBase, move.runnerId, move.choice, move.toBase, move.errorBy);
+  }
+
   function handleCaughtStealing(fromBase: 1 | 2 | 3, runnerId: string) {
     setCaughtStealingFor({ base: fromBase, runnerId, name: runnerName(runnerId) });
   }
@@ -2083,10 +2100,21 @@ function ScoringScreenContent() {
     });
   }
 
-  async function handleRunnerAdvance(fromBase: 1 | 2 | 3, runnerId: string, reason: AdvanceReason) {
+  async function handleRunnerAdvance(
+    fromBase: 1 | 2 | 3,
+    runnerId: string,
+    reason: AdvanceReason,
+    toBase: 2 | 3 | 4 = (fromBase + 1) as 2 | 3 | 4,
+    errorBy?: number,
+  ) {
     if (!gameState) return;
-    const toBase = (fromBase + 1) as 2 | 3 | 4;
-    const payload: BaserunnerMovePayload = { runnerId, fromBase, toBase, reason };
+    const payload: BaserunnerMovePayload = {
+      runnerId,
+      fromBase,
+      toBase,
+      reason,
+      ...(errorBy !== undefined ? { errorBy } : {}),
+    };
     await recordEvent(EventType.BASERUNNER_ADVANCE, gameState.inning, gameState.isTopOfInning, payload);
     if (toBase === 4) {
       const scorePayload: ScorePayload = { scoringPlayerId: runnerId, rbis: 0 };
@@ -2355,9 +2383,8 @@ function ScoringScreenContent() {
       <View className="flex-row items-center justify-between px-5 py-3 border-b border-gray-100">
         <BaserunnerDisplay
           gameState={gameState}
-          onRecordStolenBase={handleStolenBase}
+          onOpenAdvance={openAdvance}
           onRecordCaughtStealing={handleCaughtStealing}
-          onRecordAdvance={handleRunnerAdvance}
           onRecordPickoffOut={handlePickoffOut}
           onRecordPinchRunner={handlePinchRunner}
           onRecordCourtesyRunner={
@@ -2686,6 +2713,13 @@ function ScoringScreenContent() {
         onCancel={() => setShowChangeOpponentPitcher(false)}
       />
 
+      <AdvanceSheet
+        runner={advanceFor}
+        occupiedBases={runnersOnBase.map((r) => r.base)}
+        onRecord={recordAdvance}
+        onClose={() => setAdvanceFor(null)}
+      />
+
       <PlaySequenceSheet
         visible={caughtStealingFor !== null}
         title={caughtStealingFor ? `Caught stealing ${STOLEN_BASE_LABEL[caughtStealingFor.base]}` : ''}
@@ -2739,9 +2773,8 @@ function ScoringScreenContent() {
       {gameStarted && (
         <RunnersPanel
           runners={namedRunners}
-          onSteal={handleStolenBase}
+          onAdvance={openAdvance}
           onCaught={handleCaughtStealing}
-          onAdvance={handleRunnerAdvance}
           onPickoff={handlePickoff}
         />
       )}
@@ -3196,15 +3229,14 @@ const BASE_ABBREV: Record<1 | 2 | 3, string> = { 1: '1B', 2: '2B', 3: '3B' };
  */
 function RunnersPanel({
   runners,
-  onSteal,
-  onCaught,
   onAdvance,
+  onCaught,
   onPickoff,
 }: {
   runners: Array<{ base: 1 | 2 | 3; runnerId: string; name: string }>;
-  onSteal: (base: 1 | 2 | 3, runnerId: string) => void;
+  /** Opens the Advance sheet: steal, wild pitch, passed ball, on the throw, on an error. */
+  onAdvance: (base: 1 | 2 | 3, runnerId: string) => void;
   onCaught: (base: 1 | 2 | 3, runnerId: string) => void;
-  onAdvance: (base: 1 | 2 | 3, runnerId: string, reason: AdvanceReason) => void;
   onPickoff: (base: 1 | 2 | 3, runnerId: string, outcome: PickoffOutcome) => void;
 }) {
   const [pickoffFor, setPickoffFor] =
@@ -3223,24 +3255,14 @@ function RunnersPanel({
               {r.name}
             </Text>
             <RunnerAction
-              label="Steal"
+              label="Advance"
               tone="bg-sky-50 border-sky-200"
-              onPress={() => onSteal(r.base, r.runnerId)}
+              onPress={() => onAdvance(r.base, r.runnerId)}
             />
             <RunnerAction
               label="Caught"
               tone="bg-rose-50 border-rose-200"
               onPress={() => onCaught(r.base, r.runnerId)}
-            />
-            <RunnerAction
-              label="Wild pitch"
-              tone="bg-amber-50 border-amber-200"
-              onPress={() => onAdvance(r.base, r.runnerId, AdvanceReason.WILD_PITCH)}
-            />
-            <RunnerAction
-              label="Passed ball"
-              tone="bg-yellow-50 border-yellow-200"
-              onPress={() => onAdvance(r.base, r.runnerId, AdvanceReason.PASSED_BALL)}
             />
             <RunnerAction
               label="Pickoff"
