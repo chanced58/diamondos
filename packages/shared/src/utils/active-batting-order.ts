@@ -82,6 +82,12 @@ export interface ActiveBattingOrderState {
   vacancyCount: number;
   /** The 0-based empty spot that is due up, or null when a batter is. */
   dueVacancyIndex: number | null;
+  /**
+   * Batters dropped from the order (lineup contraction). A dropped batter is
+   * out for the rest of the game, so pickers that bring a player into the
+   * order leave them out.
+   */
+  droppedPlayerIds: string[];
 }
 
 export interface ActiveBattingOrderOptions {
@@ -170,6 +176,7 @@ export function createActiveBattingOrderReducer(
   let vacancyCount = 0;
   // Set while an empty spot is due; nextBattingOrderPosition is null then.
   let dueVacancyIndex: number | null = null;
+  const droppedPlayerIds = new Set<string>();
 
   function snapshot(): ActiveBattingOrderState {
     const currentSlot = dueVacancyIndex === null
@@ -181,6 +188,7 @@ export function createActiveBattingOrderReducer(
       nextBattingOrderPosition: currentSlot?.battingOrder ?? null,
       vacancyCount,
       dueVacancyIndex,
+      droppedPlayerIds: [...droppedPlayerIds],
     };
   }
 
@@ -238,6 +246,8 @@ export function createActiveBattingOrderReducer(
       if (isOpponentSubstitution !== (options.forOpponent ?? false)) return;
 
       const substitutionType = payload.substitutionType as string | undefined;
+      // A courtesy runner only runs; the player he ran for keeps the slot.
+      if (substitutionType === SubstitutionType.COURTESY_RUNNER) return;
       const inPlayerId = typeof payload.inPlayerId === 'string' ? payload.inPlayerId : null;
       const outPlayerId = typeof payload.outPlayerId === 'string' ? payload.outPlayerId : null;
       const position = Number.isInteger(payload.battingOrderPosition)
@@ -259,6 +269,7 @@ export function createActiveBattingOrderReducer(
             nextBattingOrderPosition === slots[0]?.battingOrder &&
             lastCompletedSlotPosition === previousMaxPosition;
           slots.push({ playerId: inPlayerId, battingOrder: position });
+          droppedPlayerIds.delete(inPlayerId);
           slots.sort((a, b) => a.battingOrder - b.battingOrder);
           // The new batter fills an empty spot; if that spot was due, he is.
           vacancyCount = Math.min(vacancyCount, Math.max(0, FULL_BATTING_ORDER_LENGTH - slots.length));
@@ -280,6 +291,7 @@ export function createActiveBattingOrderReducer(
         // was already short just closes up.
         const orderWasFull = slots.length + vacancyCount >= FULL_BATTING_ORDER_LENGTH;
         const [removed] = slots.splice(index, 1);
+        droppedPlayerIds.add(removed.playerId);
         if (orderWasFull && slots.length < FULL_BATTING_ORDER_LENGTH) {
           vacancyCount = Math.min(vacancyCount + 1, FULL_BATTING_ORDER_LENGTH - slots.length);
         }
@@ -301,7 +313,11 @@ export function createActiveBattingOrderReducer(
         : position === null
           ? -1
           : slots.findIndex((slot) => slot.battingOrder === position);
-      if (slotIndex >= 0) slots[slotIndex] = { ...slots[slotIndex], playerId: inPlayerId };
+      if (slotIndex >= 0) {
+        slots[slotIndex] = { ...slots[slotIndex], playerId: inPlayerId };
+        // Back in the order (e.g. events merged from two phones): no longer dropped.
+        droppedPlayerIds.delete(inPlayerId);
+      }
       return;
     }
 

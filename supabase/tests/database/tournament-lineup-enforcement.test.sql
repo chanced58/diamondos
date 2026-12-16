@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(34);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES
@@ -260,5 +260,35 @@ SELECT throws_ok(format(
       'voidedSequenceNumber', 17, 'cancelledBeforeSync', true),
     'occurred_at', now(), 'created_by', '71000000-0000-4000-8000-000000000002', 'device_id', 'test')::text
 ), '42501', NULL, 'a scorekeeper cannot cancel an added batter');
+-- A courtesy runner runs for a batter without taking his batting slot, so
+-- the batter can still be dropped once his runner has scored.
+RESET ROLE;
+INSERT INTO public.players (id, team_id, first_name, last_name, jersey_number)
+VALUES ('74000000-0000-4000-8000-000000000013', '72000000-0000-4000-8000-000000000001', 'Gale', 'Thirteen', 13);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000001', true);
+INSERT INTO public.game_events (game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
+VALUES
+ ('77000000-0000-4000-8000-000000000001', 17, 'walk', 1, false,
+  '{"batterId":"74000000-0000-4000-8000-000000000010"}', now(), auth.uid(), 'test'),
+ ('77000000-0000-4000-8000-000000000001', 18, 'substitution', 1, false,
+  '{"substitutionType":"courtesy_runner","outPlayerId":"74000000-0000-4000-8000-000000000010","inPlayerId":"74000000-0000-4000-8000-000000000013","battingOrderPosition":10}', now(), auth.uid(), 'test'),
+ ('77000000-0000-4000-8000-000000000001', 19, 'baserunner_advance', 1, false,
+  '{"runnerId":"74000000-0000-4000-8000-000000000013","fromBase":1,"toBase":4}', now(), auth.uid(), 'test');
+RESET ROLE;
+SELECT ok((public.tournament_lineup_state_before_event('77000000-0000-4000-8000-000000000001', false, 20)->'slots')
+  @> '[{"playerId":"74000000-0000-4000-8000-000000000010","battingOrder":10}]'::jsonb,
+  'the batter a courtesy runner ran for keeps his batting slot');
+SELECT ok(NOT EXISTS (
+  SELECT 1 FROM jsonb_array_elements(public.tournament_lineup_state_before_event('77000000-0000-4000-8000-000000000001', false, 20)->'slots') slot(value)
+  WHERE slot.value ->> 'playerId' = '74000000-0000-4000-8000-000000000013'
+), 'a courtesy runner never enters the batting order');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000001', true);
+SELECT lives_ok(
+ $$ INSERT INTO public.game_events (game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
+ VALUES ('77000000-0000-4000-8000-000000000001', 20, 'substitution', 1, false,
+ '{"substitutionType":"lineup_contraction","outPlayerId":"74000000-0000-4000-8000-000000000010","removedBattingOrderPosition":10}', now(), auth.uid(), 'test') $$,
+ 'the batter a courtesy runner ran for can be dropped from his own slot');
 SELECT * FROM finish();
 ROLLBACK;

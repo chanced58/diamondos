@@ -124,7 +124,8 @@ export function computeFieldingStats(
 
     if (etype === 'substitution') {
       const isOppSub = payload.isOpponentSubstitution as boolean | undefined;
-      if (forOpponent ? !!isOppSub : !isOppSub) {
+      // A courtesy runner only runs; the catcher or pitcher keeps his position.
+      if ((forOpponent ? !!isOppSub : !isOppSub) && payload.substitutionType !== 'courtesy_runner') {
         const inId = payload.inPlayerId as string | undefined;
         const outId = payload.outPlayerId as string | undefined;
         const newPos = payload.newPosition as string | undefined;

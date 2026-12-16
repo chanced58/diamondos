@@ -422,3 +422,24 @@ describe('resolveDueBatter — anchor below every remaining slot', () => {
     expect(resolveDueBatter(slots, 1, 1)).toMatchObject({ kind: 'due', playerId: 'p2' });
   });
 });
+
+describe('courtesy runners', () => {
+  const courtesy = sub({
+    substitutionType: SubstitutionType.COURTESY_RUNNER,
+    outPlayerId: 'p2',
+    inPlayerId: 'cr',
+    runnerBase: 1,
+  });
+
+  it('should leave the batting slot with the player the courtesy runner ran for', () => {
+    expect(applyLineupSubstitutions(nineMan(), [courtesy]).map((s) => s.playerId)).toEqual(
+      nineMan().map((s) => s.playerId),
+    );
+  });
+
+  it('should not give the courtesy runner a place in the batting history', () => {
+    const history = battingOrderHistory(nineMan(), [courtesy]);
+    expect(history.has('cr')).toBe(false);
+    expect(history.get('p2')).toBe(2);
+  });
+});

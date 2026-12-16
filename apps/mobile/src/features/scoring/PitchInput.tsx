@@ -215,8 +215,12 @@ interface PitchInputProps {
   onRecordPositionChange?: (playerId: string, newPosition: string) => void;
   /** Add a batter to the end of the order mid-game (late arrival, courtesy player). */
   onRecordAddBatter?: (newBatterId: string) => void;
-  /** Player ids already in the active batting order — excluded from the Add Batter picker. */
+  /** Player ids in the active batting order (subs folded in) — excluded from the Pinch Hitter and Add Batter pickers. */
   activeBattingOrderPlayerIds?: ReadonlyArray<string>;
+  /** Batters dropped from the order (out for the rest of the game) — excluded from every incoming-player picker. */
+  droppedBatterIds?: ReadonlyArray<string>;
+  /** Everyone who has held a batting slot this game (`getLineupExtensionHistory`) — the extension rules keep them out of Add Batter. */
+  lineupExtensionHistoryIds?: ReadonlyArray<string>;
   /** Current defensive alignment, shown above the defensive-sub / position-change pickers. */
   defensiveLineup?: DefensiveLineup | null;
   roster: RosterPlayer[];
@@ -340,6 +344,8 @@ export function PitchInput({
   onRecordPositionChange,
   onRecordAddBatter,
   activeBattingOrderPlayerIds,
+  droppedBatterIds,
+  lineupExtensionHistoryIds,
   defensiveLineup,
   roster,
   pitcherBadges,
@@ -1326,15 +1332,26 @@ export function PitchInput({
               )}
 
               {(subModal === 'pinch_hitter' || subModal === 'pitching_change' || subModal === 'add_batter') && (() => {
-                // For add_batter, hide players already in the order so the
-                // coach can't accidentally double-add a starter.
-                const filteredRoster = subModal === 'add_batter' && activeBattingOrderPlayerIds
-                  ? roster.filter((p) => !activeBattingOrderPlayerIds.includes(p.id))
-                  : roster;
+                // A pinch hitter or added batter comes off the bench: hide
+                // players already in the active order so the coach can't
+                // send in someone who is already batting.
+                // Add Batter also leaves out anyone who has batted this game
+                // (a substituted-out starter): the extension rules reject them.
+                const picksBatter = subModal === 'pinch_hitter' || subModal === 'add_batter';
+                const excludedIds = new Set(
+                  picksBatter
+                    ? [
+                        ...(activeBattingOrderPlayerIds ?? []),
+                        ...(droppedBatterIds ?? []),
+                        ...(subModal === 'add_batter' ? lineupExtensionHistoryIds ?? [] : []),
+                      ]
+                    : [],
+                );
+                const filteredRoster = roster.filter((p) => !excludedIds.has(p.id));
                 if (filteredRoster.length === 0) {
                   return (
                     <Text className="text-gray-500 text-score-sm py-4">
-                      {subModal === 'add_batter'
+                      {picksBatter && roster.length > 0
                         ? 'Every roster player is already in the order.'
                         : 'No players loaded. Sync the roster first.'}
                     </Text>
@@ -1406,7 +1423,7 @@ export function PitchInput({
                     label="In (entering the game)"
                     selectedId={defSubInId}
                     onSelect={setDefSubInId}
-                    roster={roster.filter((r) => r.id !== defSubOutId)}
+                    roster={roster.filter((r) => r.id !== defSubOutId && !droppedBatterIds?.includes(r.id))}
                   />
                   <PositionPickerSection
                     label="New position (optional)"

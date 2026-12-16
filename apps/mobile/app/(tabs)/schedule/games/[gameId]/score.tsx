@@ -14,6 +14,7 @@ import {
 import { AppModal } from '../../../../../src/navigation/AppModal';
 import { useLocalSearchParams, useRouter, Stack, type ErrorBoundaryProps } from 'expo-router';
 import { ErrorFallback } from '../../../../../src/features/errors/ErrorFallback';
+import { addBatterCandidates } from '../../../../../src/features/scoring/add-batter-candidates';
 import { useGameIdentity } from '../../../../../src/features/scoring/use-game-identity';
 import { useGameState } from '../../../../../src/features/scoring/use-game-state';
 import { useRecordEvent } from '../../../../../src/features/scoring/use-record-event';
@@ -340,10 +341,11 @@ function ScoringScreenContent() {
   });
   const dueBatter = ourResolution.kind === 'due' ? ourResolution : null;
   const betweenPlateAppearances = isBetweenPlateAppearances(events);
-  const maxRecordedOrder = getLineupExtensionHistory(
+  const lineupExtensionHistory = getLineupExtensionHistory(
     observedLineupRows.filter((row) => row.battingOrder != null).map((row) => ({ playerId: row.playerRemoteId, battingOrder: row.battingOrder! })),
     rawEvents,
-  ).maxRecordedPosition;
+  );
+  const maxRecordedOrder = lineupExtensionHistory.maxRecordedPosition;
   const canExtendLineup =
     lineupLoaded &&
     midGameExtensionAllowed &&
@@ -2783,8 +2785,11 @@ function ScoringScreenContent() {
             : null
         }
         rosterLabel="ON YOUR ROSTER"
-        roster={roster
-          .filter((p) => !battingSlots.some((slot) => slot.playerId === p.id))
+        roster={addBatterCandidates(roster, {
+          battingOrderIds: battingSlots.map((slot) => slot.playerId),
+          droppedIds: activeTeamOrder.droppedPlayerIds,
+          historyIds: lineupExtensionHistory.playerIds,
+        })
           .map((p) => ({
             id: p.id,
             name: p.jerseyNumber != null ? `#${p.jerseyNumber} ${p.name}` : p.name,
@@ -2999,9 +3004,9 @@ function ScoringScreenContent() {
         onRecordDefensiveSub={handleDefensiveSub}
         onRecordPositionChange={handlePositionChange}
         onRecordAddBatter={canExtendLineup ? handleAddBatter : undefined}
-        activeBattingOrderPlayerIds={lineupRows
-          .filter((l) => l.batting_order != null)
-          .map((l) => l.player_id)}
+        activeBattingOrderPlayerIds={battingSlots.map((slot) => slot.playerId)}
+        droppedBatterIds={activeTeamOrder.droppedPlayerIds}
+        lineupExtensionHistoryIds={[...lineupExtensionHistory.playerIds]}
         defensiveLineup={defensiveLineup}
         roster={roster}
         pitcherBadges={pitcherBadges}
