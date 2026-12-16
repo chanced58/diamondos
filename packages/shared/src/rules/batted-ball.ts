@@ -1,5 +1,3 @@
-import { EventType } from '../types/game-event';
-
 /**
  * The field drawing both clients share: web's SprayChartPicker hard-codes
  * these numbers, and mobile's FieldDiagram draws from them, so a tap on
@@ -113,22 +111,4 @@ export function appendThrow(sequence: readonly number[], position: number): numb
 /** The throw step's Undo. The first fielder came from the field pop-up and stays. */
 export function undoThrow(sequence: readonly number[]): number[] {
   return sequence.length <= 1 ? [...sequence] : sequence.slice(0, -1);
-}
-
-/**
- * The outcomes fielding-stats credits putouts and assists from via
- * fieldingSequence — the only ones where the throws after the first fielder
- * matter. Recording just the shortstop on a 6-3 groundout would credit him a
- * putout he did not make.
- */
-const THROW_STEP_EVENTS: readonly EventType[] = [
-  EventType.OUT,
-  EventType.SACRIFICE_FLY,
-  EventType.SACRIFICE_BUNT,
-  EventType.DOUBLE_PLAY,
-  EventType.TRIPLE_PLAY,
-];
-
-export function requiresThrowStep(eventType: EventType): boolean {
-  return THROW_STEP_EVENTS.includes(eventType);
 }

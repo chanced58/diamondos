@@ -1,11 +1,9 @@
-import { EventType } from '../../types/game-event';
 import {
   appendThrow,
   FIELDER_SPRAY_POSITIONS,
   fieldPointFromSpray,
   likeliestOutKind,
   nearestFielder,
-  requiresThrowStep,
   sprayFromFieldPoint,
   undoThrow,
 } from '../batted-ball';
@@ -100,22 +98,6 @@ describe('undoThrow', () => {
 
   it('should leave an empty sequence empty', () => {
     expect(undoThrow([])).toEqual([]);
-  });
-});
-
-describe('requiresThrowStep', () => {
-  it.each([
-    EventType.OUT,
-    EventType.SACRIFICE_FLY,
-    EventType.SACRIFICE_BUNT,
-    EventType.DOUBLE_PLAY,
-    EventType.TRIPLE_PLAY,
-  ])('should ask for throws on %s', (eventType) => {
-    expect(requiresThrowStep(eventType)).toBe(true);
-  });
-
-  it.each([EventType.HIT, EventType.FIELD_ERROR])('should not ask for throws on %s', (eventType) => {
-    expect(requiresThrowStep(eventType)).toBe(false);
   });
 });
 

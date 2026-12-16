@@ -9,17 +9,20 @@ export interface BattedBallPayloadFields {
 
 /**
  * The one place in-play payload fields are built, so every handler writes the
- * same shape. A skipped play yields no keys at all: a null or zero location
- * would plot as a real ball at home plate.
+ * same shape. A play with no location yields no spray keys: a null or zero
+ * location would plot as a real ball at home plate.
  *
- * `throws` is the throw step's result, first fielder included; without it the
- * first fielder alone becomes the sequence.
+ * `throws` is the out's entered sequence, first fielder included; without it
+ * the first fielder alone becomes the sequence.
  */
 export function battedBallPayloadFields(
   battedBall: BattedBall | null,
   throws?: readonly number[],
 ): BattedBallPayloadFields {
-  if (!battedBall) return {};
+  if (!battedBall) {
+    // No location (skipped, or not tracked): the sequence the scorer entered still counts.
+    return throws && throws.length > 0 ? { fieldingSequence: [...throws] } : {};
+  }
   const fields: BattedBallPayloadFields = { sprayX: battedBall.sprayX, sprayY: battedBall.sprayY };
   if (throws && throws.length > 0) {
     fields.fieldingSequence = [...throws];

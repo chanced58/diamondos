@@ -22,7 +22,8 @@ export interface FieldPlayResult {
   outKind: PlayKind | null;
 }
 
-function suggestionsForPlay(play: FieldPlay, firstFielder: number | null, kind: PlayKind | null): number[][] {
+/** The suggested plays for a batted out, shared with PitchInput's sheet with no diagram. */
+export function suggestionsForPlay(play: FieldPlay, firstFielder: number | null, kind: PlayKind | null): number[][] {
   let input: FieldingSuggestionInput;
   if (play === 'out') input = { play, outKind: kind === 'other' ? null : kind, firstFielder };
   else if (play === 'triple_play') input = { play };

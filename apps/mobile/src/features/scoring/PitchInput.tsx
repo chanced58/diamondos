@@ -1,10 +1,12 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { AppModal } from '../../navigation/AppModal';
-import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes, EventType, requiresThrowStep } from '@baseball/shared';
+import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes } from '@baseball/shared';
 import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall } from '@baseball/shared';
 import { DefensiveDiamond } from './DefensiveDiamond';
-import { FieldLocationModal } from './FieldLocationModal';
+import { FieldLocationModal, suggestionsForPlay, type FieldPlay, type FieldPlayResult } from './FieldLocationModal';
+import { PlaySequenceSheet } from './PlaySequenceSheet';
+import type { PlayKind } from './PlayEntryPanel';
 import { ThrowSequenceModal } from './ThrowSequenceModal';
 import { battedBallPayloadFields, type BattedBallPayloadFields } from './batted-ball-fields';
 
@@ -16,6 +18,17 @@ interface DroppedThirdStrikeDetails {
 }
 
 type Base = 1 | 2 | 3;
+
+/** A batted out as entered: the ball (null with no location), the sequence and, for an Out, its kind. */
+type EnteredPlay = { battedBall: BattedBall | null; sequence: number[]; outKind: PlayKind | null };
+
+const PLAY_SHEET_TITLES: Record<FieldPlay, string> = {
+  out: 'Out — who made the play?',
+  sac_fly: 'Sac fly — who made the play?',
+  sac_bunt: 'Sac bunt — who made the play?',
+  double_play: 'Double play — who made the play?',
+  triple_play: 'Triple play — who made the play?',
+};
 
 export type BattedOutType = 'groundout' | 'flyout' | 'lineout' | 'popout' | 'other';
 
@@ -351,9 +364,7 @@ export function PitchInput({
   const [runnerOutcomeChoices, setRunnerOutcomeChoices] = useState<
     Partial<Record<Base, RunnerOutcome>>
   >({});
-  const [showOutModal, setShowOutModal] = useState(false);
-  // Two-step Out modal: step 1 picks trajectory, step 2 asks "was this a sac?".
-  // null = step 1 visible; non-null = step 2 visible with the picked trajectory.
+  // The sacrifice question for an out just entered: shown while set.
   const [pendingOutType, setPendingOutType] = useState<BattedOutType | null>(null);
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [showDPModal, setShowDPModal] = useState(false);
@@ -381,15 +392,23 @@ export function PitchInput({
   // next step in the same tick, and an outcome that records immediately (a
   // home run, a single with the bases empty, a sac fly) reaches commitInPlay
   // before any re-render, where state would still read null.
+  // For a batted out the pop-up also takes the play itself (`play`, `onPlay`);
+  // Skip then runs `proceed`, which opens the play sheet with no diagram.
   const [fieldRequest, setFieldRequest] = useState<null | {
     fielderApplies: boolean;
     proceed: () => void;
+    play?: FieldPlay;
+    onPlay?: (result: FieldPlayResult) => void;
   }>(null);
   const battedBallRef = useRef<BattedBall | null>(null);
-  const [pendingThrow, setPendingThrow] = useState<null | {
-    firstFielder: number;
-    finish: (throws: number[]) => void;
+  // A batted out entered without the diagram (Skip, or no hit location).
+  const [playSheet, setPlaySheet] = useState<null | {
+    play: FieldPlay;
+    finish: (result: EnteredPlay) => void;
   }>(null);
+  // The fielding sequence of a batted out waiting on one more answer: the
+  // sacrifice question or the double-play runner.
+  const enteredSequenceRef = useRef<number[] | undefined>(undefined);
   // The putout-order step for a runner thrown out on a play — one runner at a
   // time; `finish` moves on to the next runner or records the play.
   const [putoutStep, setPutoutStep] = useState<null | {
@@ -449,23 +468,56 @@ export function PitchInput({
 
   // Every in-play terminal handler is invoked through here. It hands the
   // captured batted ball to the receiver first — or {} when there is none —
-  // and, for outs with a known first fielder, asks for the throws before
-  // recording. The capture is consumed either way.
-  function commitInPlay(terminal: EventType, record: () => void) {
+  // with the out's fielding sequence when one was entered, then records.
+  // The capture is consumed either way.
+  function commitInPlay(record: () => void, sequence?: number[]) {
     const captured = battedBallRef.current;
     battedBallRef.current = null;
-    if (captured && captured.firstFielder !== null && requiresThrowStep(terminal)) {
-      setPendingThrow({
-        firstFielder: captured.firstFielder,
-        finish: (throws) => {
-          onBattedBall?.(battedBallPayloadFields(captured, throws));
-          record();
-        },
-      });
+    onBattedBall?.(battedBallPayloadFields(captured, sequence));
+    record();
+  }
+
+  /**
+   * A batted out (Out, sacrifices, double and triple plays): entered in the
+   * field pop-up when the game tracks hit location, else — or after Skip —
+   * in the play sheet with no diagram. `finish` gets the ball (null without
+   * a location), the sequence and, for an Out, its kind.
+   */
+  function enterBattedOut(play: FieldPlay, finish: (result: EnteredPlay) => void) {
+    battedBallRef.current = null;
+    const openSheet = () => setPlaySheet({ play, finish });
+    if (!trackHitLocation) {
+      openSheet();
       return;
     }
-    onBattedBall?.(battedBallPayloadFields(captured));
-    record();
+    setFieldRequest({
+      fielderApplies: true,
+      proceed: openSheet,
+      play,
+      onPlay: (result) => {
+        setFieldRequest(null);
+        finish(result);
+      },
+    });
+  }
+
+  function finishOut({ battedBall, sequence, outKind }: EnteredPlay) {
+    battedBallRef.current = battedBall;
+    handleOutPick(outKind ?? 'other', sequence);
+  }
+
+  /** Sac fly, sac bunt or triple play: nothing more to ask. */
+  function finishPlayWith(record: () => void) {
+    return ({ battedBall, sequence }: EnteredPlay) => {
+      battedBallRef.current = battedBall;
+      commitInPlay(record, sequence);
+    };
+  }
+
+  function finishDoublePlayEntry({ battedBall, sequence }: EnteredPlay) {
+    battedBallRef.current = battedBall;
+    enteredSequenceRef.current = sequence;
+    handleDPTap();
   }
 
   // HBP and catcher's interference aren't batted balls: nothing to locate.
@@ -486,13 +538,13 @@ export function PitchInput({
 
   function handleErrorPick(errorBy: number) {
     setShowErrorModal(false);
-    commitInPlay(EventType.FIELD_ERROR, () => onRecordError(errorBy));
+    commitInPlay(() => onRecordError(errorBy));
   }
 
   function handleDPTap() {
     if (runnersOnBase.length === 0) {
       // No runners to force out; fall through to ambiguous DP (legacy).
-      commitInPlay(EventType.DOUBLE_PLAY, () => onRecordDoublePlay(null));
+      commitInPlay(() => onRecordDoublePlay(null), takeEnteredSequence());
     } else {
       setDpBallCaught(false);
       setDpRetired(null);
@@ -517,7 +569,7 @@ export function PitchInput({
   function finishDoublePlay(pick: DoublePlayPick) {
     setShowDPModal(false);
     setDpRetired(null);
-    commitInPlay(EventType.DOUBLE_PLAY, () => onRecordDoublePlay(pick));
+    commitInPlay(() => onRecordDoublePlay(pick), takeEnteredSequence());
   }
 
   function handleSubPick(playerId: string) {
@@ -555,7 +607,7 @@ export function PitchInput({
 
   function handleFCPick(runnerId: string, fromBase: Base) {
     setShowFCModal(false);
-    commitInPlay(EventType.HIT, () => onRecordFieldersChoice(runnerId, fromBase));
+    commitInPlay(() => onRecordFieldersChoice(runnerId, fromBase));
   }
 
   /** Runner Out sheet → the putout-order step for that runner → record. */
@@ -607,7 +659,7 @@ export function PitchInput({
       runnersOnBase.length > 0 &&
       (hitType === HitType.SINGLE || hitType === HitType.DOUBLE || hitType === HitType.TRIPLE);
     if (!needsPrompt) {
-      commitInPlay(EventType.HIT, () => onRecordHit(hitType));
+      commitInPlay(() => onRecordHit(hitType));
       return;
     }
     // Seed every runner with the default "auto" choice.
@@ -671,7 +723,7 @@ export function PitchInput({
           ? { ...o, fieldingSequence: sequence }
           : o;
       });
-      commitInPlay(EventType.HIT, () => recordWithOutcomes(hitType, withSequences));
+      commitInPlay(() => recordWithOutcomes(hitType, withSequences));
     });
   }
 
@@ -686,14 +738,21 @@ export function PitchInput({
   // it and record the out directly instead. Otherwise stash the trajectory
   // and advance to step 2 where the scorer confirms it was a regular out or
   // upgrades it to a sacrifice fly/bunt.
-  function handleOutPick(outType: BattedOutType) {
+  function handleOutPick(outType: BattedOutType, sequence: number[]) {
     const eligibility = sacEligibilityForOutType(outType);
     if (!eligibility.sacFly && !eligibility.sacBunt) {
-      setShowOutModal(false);
-      commitInPlay(EventType.OUT, () => onRecordOut(outType));
+      commitInPlay(() => onRecordOut(outType), sequence);
       return;
     }
+    enteredSequenceRef.current = sequence;
     setPendingOutType(outType);
+  }
+
+  /** The stashed sequence of the out being finished; cleared as it is used. */
+  function takeEnteredSequence(): number[] | undefined {
+    const sequence = enteredSequenceRef.current;
+    enteredSequenceRef.current = undefined;
+    return sequence;
   }
 
   // Step 2 (regular path): confirm the stashed trajectory as a plain OUT.
@@ -701,7 +760,7 @@ export function PitchInput({
     if (!pendingOutType) return;
     const t = pendingOutType;
     closeOutModal();
-    commitInPlay(EventType.OUT, () => onRecordOut(t));
+    commitInPlay(() => onRecordOut(t), takeEnteredSequence());
   }
 
   // Step 2 (sac fly path): record SACRIFICE_FLY, carrying the trajectory
@@ -710,7 +769,7 @@ export function PitchInput({
     if (!pendingOutType) return;
     const t = pendingOutType;
     closeOutModal();
-    commitInPlay(EventType.SACRIFICE_FLY, () => (onRecordSacFlyFromOut ? onRecordSacFlyFromOut(t) : onRecordSacFly()));
+    commitInPlay(() => (onRecordSacFlyFromOut ? onRecordSacFlyFromOut(t) : onRecordSacFly()), takeEnteredSequence());
   }
 
   // Step 2 (sac bunt path): record SACRIFICE_BUNT with trajectory context.
@@ -718,11 +777,10 @@ export function PitchInput({
     if (!pendingOutType) return;
     const t = pendingOutType;
     closeOutModal();
-    commitInPlay(EventType.SACRIFICE_BUNT, () => (onRecordSacBuntFromOut ? onRecordSacBuntFromOut(t) : onRecordSacBunt()));
+    commitInPlay(() => (onRecordSacBuntFromOut ? onRecordSacBuntFromOut(t) : onRecordSacBunt()), takeEnteredSequence());
   }
 
   function closeOutModal() {
-    setShowOutModal(false);
     setPendingOutType(null);
   }
 
@@ -925,18 +983,18 @@ export function PitchInput({
 
         <SheetGroup label="Out">
           <View className="flex-row flex-wrap gap-2">
-            <OutcomeButton label="Out" emoji="✋" onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => setShowOutModal(true)))} color="bg-gray-600" />
+            <OutcomeButton label="Out" emoji="✋" onPress={() => runFromSheet(setShowInPlaySheet, () => enterBattedOut('out', finishOut))} color="bg-gray-600" />
             {sacFlyEligible && (
-              <OutcomeButton label="Sac Fly" emoji="SF" onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => commitInPlay(EventType.SACRIFICE_FLY, onRecordSacFly)))} color="bg-teal-600" />
+              <OutcomeButton label="Sac Fly" emoji="SF" onPress={() => runFromSheet(setShowInPlaySheet, () => enterBattedOut('sac_fly', finishPlayWith(onRecordSacFly)))} color="bg-teal-600" />
             )}
             {sacBuntEligible && (
-              <OutcomeButton label="Sac Bunt" emoji="SH" onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => commitInPlay(EventType.SACRIFICE_BUNT, onRecordSacBunt)))} color="bg-teal-700" />
+              <OutcomeButton label="Sac Bunt" emoji="SH" onPress={() => runFromSheet(setShowInPlaySheet, () => enterBattedOut('sac_bunt', finishPlayWith(onRecordSacBunt)))} color="bg-teal-700" />
             )}
             {doublePlayEligible && (
-              <OutcomeButton label="Double Play" emoji="DP" onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(handleDPTap))} color="bg-zinc-700" />
+              <OutcomeButton label="Double Play" emoji="DP" onPress={() => runFromSheet(setShowInPlaySheet, () => enterBattedOut('double_play', finishDoublePlayEntry))} color="bg-zinc-700" />
             )}
             {triplePlayEligible && (
-              <OutcomeButton label="Triple Play" emoji="TP" onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => commitInPlay(EventType.TRIPLE_PLAY, onRecordTriplePlay)))} color="bg-zinc-800" />
+              <OutcomeButton label="Triple Play" emoji="TP" onPress={() => runFromSheet(setShowInPlaySheet, () => enterBattedOut('triple_play', finishPlayWith(onRecordTriplePlay)))} color="bg-zinc-800" />
             )}
           </View>
         </SheetGroup>
@@ -1378,53 +1436,21 @@ export function PitchInput({
         </View>
       </AppModal>
 
-      {/* Out picker — two-step:
-       *   Step 1: trajectory of the batted-ball out
-       *   Step 2: was it a sacrifice (fly / bunt) or a regular out?
-       *  Step 2 lets the scorer upgrade the play after seeing how it unfolded
-       *  (e.g. tapped Flyout, then realized the runner from 3rd scored). */}
+      {/* After an out is entered: was it a sacrifice (fly / bunt) or a regular
+       *  out? Shown only when a sacrifice is possible for the kind of out, so
+       *  the scorer can upgrade the play after seeing how it unfolded (e.g. a
+       *  flyout on which the runner from 3rd scored). */}
       <AppModal
-        visible={showOutModal}
+        visible={pendingOutType !== null}
         transparent
         animationType="slide"
         onRequestClose={closeOutModal}
       >
         <View className="flex-1 justify-end bg-black/50">
           <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5">
-            {(() => {
-              const pendingSac: SacrificeEligibility = pendingOutType
-                ? sacEligibilityForOutType(pendingOutType)
-                : { sacFly: false, sacBunt: false };
-              return pendingOutType === null ? (
-              <>
-                <Text className="text-score-lg font-bold text-gray-900 mb-1">Out</Text>
-                <Text className="text-score-sm text-gray-500 mb-4">
-                  How was the batter retired?
-                </Text>
-
-                <View className="gap-3">
-                  <TouchableOpacity className="bg-white border border-slate-300 rounded-xl px-5 py-4" onPress={() => handleOutPick('groundout')}>
-                    <Text className="text-slate-800 font-semibold">Groundout</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity className="bg-white border border-slate-300 rounded-xl px-5 py-4" onPress={() => handleOutPick('flyout')}>
-                    <Text className="text-slate-800 font-semibold">Flyout</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity className="bg-white border border-slate-300 rounded-xl px-5 py-4" onPress={() => handleOutPick('lineout')}>
-                    <Text className="text-slate-800 font-semibold">Lineout</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity className="bg-white border border-slate-300 rounded-xl px-5 py-4" onPress={() => handleOutPick('popout')}>
-                    <Text className="text-slate-800 font-semibold">Popout</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity className="bg-white border border-slate-300 rounded-xl px-5 py-4" onPress={() => handleOutPick('other')}>
-                    <Text className="text-slate-800 font-semibold">Other</Text>
-                  </TouchableOpacity>
-                </View>
-
-                <TouchableOpacity className="mt-4 py-3 items-center" onPress={closeOutModal}>
-                  <Text className="text-gray-500 font-semibold">Cancel</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
+            {pendingOutType !== null && (() => {
+              const pendingSac: SacrificeEligibility = sacEligibilityForOutType(pendingOutType);
+              return (
               <>
                 <Text className="text-score-lg font-bold text-gray-900 mb-1">
                   {outTypeLabel(pendingOutType)} — sacrifice?
@@ -1470,14 +1496,9 @@ export function PitchInput({
                   )}
                 </View>
 
-                <View className="flex-row justify-between items-center mt-4">
-                  <TouchableOpacity className="py-3" onPress={() => setPendingOutType(null)}>
-                    <Text className="text-gray-500 font-semibold">← Back</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity className="py-3" onPress={closeOutModal}>
-                    <Text className="text-gray-500 font-semibold">Cancel</Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity className="mt-4 py-3 items-center" onPress={closeOutModal}>
+                  <Text className="text-gray-500 font-semibold">Cancel</Text>
+                </TouchableOpacity>
               </>
               );
             })()}
@@ -1687,18 +1708,26 @@ export function PitchInput({
       <FieldLocationModal
         visible={fieldRequest !== null}
         fielderApplies={fieldRequest?.fielderApplies ?? true}
+        play={fieldRequest?.play}
+        onRecordPlay={fieldRequest?.onPlay}
         onNext={(captured) => continueFromField(captured)}
         onSkip={() => continueFromField(null)}
       />
 
-      <ThrowSequenceModal
-        visible={pendingThrow !== null}
-        firstFielder={pendingThrow?.firstFielder ?? null}
-        onDone={(throws) => {
-          const pending = pendingThrow;
-          setPendingThrow(null);
-          pending?.finish(throws);
+      <PlaySequenceSheet
+        visible={playSheet !== null}
+        title={playSheet ? PLAY_SHEET_TITLES[playSheet.play] : ''}
+        initialSequence={[]}
+        outKindRequired={playSheet?.play === 'out'}
+        suggestionsFor={(firstFielder, kind) =>
+          playSheet ? suggestionsForPlay(playSheet.play, firstFielder, kind) : []
+        }
+        onRecord={({ sequence, outKind }) => {
+          const sheet = playSheet;
+          setPlaySheet(null);
+          sheet?.finish({ battedBall: null, sequence, outKind });
         }}
+        onCancel={() => setPlaySheet(null)}
       />
 
       {/* Keyed per runner so two thrown-out runners on one hit each start fresh. */}

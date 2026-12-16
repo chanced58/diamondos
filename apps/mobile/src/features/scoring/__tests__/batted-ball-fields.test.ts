@@ -50,3 +50,11 @@ describe('createBattedBallSlot', () => {
     expect(slot.take()).toEqual({});
   });
 });
+
+describe('battedBallPayloadFields without a location', () => {
+  it('should keep the sequence when no location was recorded', () => {
+    expect(battedBallPayloadFields(null, [6, 3])).toEqual({ fieldingSequence: [6, 3] });
+    expect(battedBallPayloadFields(null)).toEqual({});
+    expect(battedBallPayloadFields(null, [])).toEqual({});
+  });
+});

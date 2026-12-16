@@ -106,8 +106,9 @@ function pressButtonLabeled(label: string) {
 function pickOutType(outType: BattedOutType) {
   openInPlaySheet();
   pressButtonLabeled('Out');
-  const label = { groundout: 'Groundout', flyout: 'Flyout', lineout: 'Lineout', popout: 'Popout', other: 'Other' }[outType];
-  fireEvent.press(screen.getByText(label));
+  // No hit location here, so the out is entered in the sheet: its kind, then Record.
+  fireEvent.press(screen.getByTestId(`out-kind-${outType}`));
+  fireEvent.press(screen.getByTestId('play-record'));
 }
 
 describe('PitchInput sacrifice gating — in-play sheet', () => {
