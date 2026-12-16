@@ -50,6 +50,11 @@ import { endGameAction } from '../actions';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { BattingOrderPanel, type BattingOrderPlayer } from './BattingOrderPanel';
 import { canRecordPlay } from './can-record';
+import {
+  incomingSubstituteRefusal,
+  lineupExtensionCandidates,
+  substitutionLineupIds,
+} from './sub-eligibility';
 import { eventSaveErrorMessage } from './save-error-message';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -999,6 +1004,21 @@ function ScoringBoardContent({
   const currentOpponentBatter = effectiveOpponentStarters.find((slot) => slot.playerId === activeOpponentOrder.nextBatterId) ?? null;
   const expectedOpponentSlot = activeOpponentOrder.nextBattingOrderPosition ?? 1;
 
+  // The substitution panel's side: who is in the game (subs folded in, so a
+  // pinch hitter who entered counts and the player he replaced doesn't) and
+  // who was dropped. Recomputed every render, so another scorer's sub arriving
+  // over Realtime makes a player picked earlier ineligible.
+  const subLineupIds = substitutionLineupIds(
+    subTeam === 'opponent' ? effectiveOpponentStarters : effectiveStarters,
+    subTeam === 'opponent'
+      ? []
+      : lineup.filter((l) => !(l.battingOrder >= 1 && l.battingOrder <= 30)).map((l) => l.playerId),
+  );
+  const subDroppedIds = (subTeam === 'opponent' ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds;
+  const subInRefusal = subInPlayerId
+    ? incomingSubstituteRefusal(subInPlayerId, subLineupIds, subDroppedIds)
+    : null;
+
   const isBetweenPAs = isBetweenPlateAppearances(events);
   const adjustmentSlots = lineupAdjustmentSide === 'us' ? effectiveStarters : effectiveOpponentStarters;
   const adjustmentRoster = lineupAdjustmentSide === 'us' ? (teamRoster ?? []) : (opponentRoster ?? []);
@@ -1018,11 +1038,11 @@ function ScoringBoardContent({
     isBetweenPAs &&
     adjustmentSlots.length < settings.lineup.maxBatters &&
     nextExtensionOrder <= 30;
-  const extensionCandidates = adjustmentRoster.filter((player) =>
-    player.id !== null &&
-    !adjustmentActivePlayerIds.has(player.id) &&
-    !adjustmentHistoricalPlayerIds.has(player.id),
-  );
+  const extensionCandidates = lineupExtensionCandidates(adjustmentRoster, {
+    activeIds: adjustmentActivePlayerIds,
+    historicalIds: adjustmentHistoricalPlayerIds,
+    droppedIds: (adjustmentIsOpponent ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds,
+  });
 
   const removeSelection = lineupSlotToRemove.split(':');
   const selectedRemovalPosition = removeSelection.length === 2 && removeSelection[0] === lineupAdjustmentSide
@@ -1065,6 +1085,16 @@ function ScoringBoardContent({
     setAssignBatterError(null);
   }
 
+  // Clear a pick a live update made invalid (another scorer subbed or dropped
+  // that player), so the picker shows it unselected and Record stays off.
+  const newLineupBatterStale =
+    newLineupBatterId !== '' && !extensionCandidates.some((player) => player.id === newLineupBatterId);
+  useEffect(() => {
+    if (subInRefusal) setSubInPlayerId('');
+  }, [subInRefusal]);
+  useEffect(() => {
+    if (newLineupBatterStale) setNewLineupBatterId('');
+  }, [newLineupBatterStale]);
   // Clear skipped-slot dismissals when the active slot changes (skip is per-PA only)
   useEffect(() => {
     setSkippedSlots(new Set());
@@ -1898,9 +1928,12 @@ function ScoringBoardContent({
     if (subType !== 'position_change' && !subInPlayerId) return;
     const isOpponent = subTeam === 'opponent';
     const effectiveInId = subType === 'position_change' ? subOutPlayerId : subInPlayerId;
-    // A dropped batter is out for the rest of the game.
-    const droppedIds = (isOpponent ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds;
-    if (subType !== 'position_change' && droppedIds.includes(effectiveInId)) return;
+    // Check the incoming player against the lineup as it is now: another
+    // scorer may have put him in the game, or dropped him, since he was picked.
+    if (subType !== 'position_change' && incomingSubstituteRefusal(effectiveInId, subLineupIds, subDroppedIds)) {
+      setSubInPlayerId('');
+      return;
+    }
     const payload: Record<string, unknown> = {
       inPlayerId: effectiveInId,
       outPlayerId: subOutPlayerId,
@@ -1920,6 +1953,10 @@ function ScoringBoardContent({
 
   async function handleExtendLineup() {
     if (!newLineupBatterId || !canExtendSelectedLineup) return;
+    if (!extensionCandidates.some((player) => player.id === newLineupBatterId)) {
+      setNewLineupBatterId('');
+      return;
+    }
     await recordEvent(EventType.SUBSTITUTION, {
       inPlayerId: newLineupBatterId,
       substitutionType: SubstitutionType.LINEUP_EXTENSION,
@@ -3704,26 +3741,7 @@ function ScoringBoardContent({
                 isOpp
                   ? (opponentRoster ?? [])
                   : (teamRoster ?? lineup.map((l) => l.player).filter((p): p is typeof p & { id: string } => p.id !== null));
-              // The active lineup: the batting order with in-game subs folded
-              // in (so a pinch hitter who already entered counts and the player
-              // he replaced doesn't), plus our non-batting rows (a DH-game
-              // pitcher), which have no batting slot to substitute through.
-              const currentLineupIds = new Set(
-                isOpp
-                  ? effectiveOpponentStarters.map((l) => l.playerId)
-                  : [
-                      ...effectiveStarters.map((l) => l.playerId),
-                      ...lineup
-                        .filter((l) => !(l.battingOrder >= 1 && l.battingOrder <= 30))
-                        .map((l) => l.playerId),
-                    ],
-              );
-              // Who may come in: nobody already in the game, and no dropped
-              // batter (out for the rest of the game).
-              const ineligibleInIds = new Set([
-                ...currentLineupIds,
-                ...(isOpp ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds,
-              ]);
+              const currentLineupIds = subLineupIds;
 
               const showDiamond = subType === 'defensive' || subType === 'position_change';
               const defensiveLineup = showDiamond
@@ -3813,7 +3831,7 @@ function ScoringBoardContent({
                         >
                           <option value="">Select player…</option>
                           {currentRoster
-                            .filter((p) => !ineligibleInIds.has(p.id) || p.id === subInPlayerId)
+                            .filter((p) => !incomingSubstituteRefusal(p.id, subLineupIds, subDroppedIds))
                             .map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.lastName}, {p.firstName}{p.jerseyNumber != null ? ` #${p.jerseyNumber}` : ''}
