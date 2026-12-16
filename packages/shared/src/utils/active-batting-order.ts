@@ -246,6 +246,8 @@ export function createActiveBattingOrderReducer(
       if (isOpponentSubstitution !== (options.forOpponent ?? false)) return;
 
       const substitutionType = payload.substitutionType as string | undefined;
+      // A courtesy runner only runs; the player he ran for keeps the slot.
+      if (substitutionType === SubstitutionType.COURTESY_RUNNER) return;
       const inPlayerId = typeof payload.inPlayerId === 'string' ? payload.inPlayerId : null;
       const outPlayerId = typeof payload.outPlayerId === 'string' ? payload.outPlayerId : null;
       const position = Number.isInteger(payload.battingOrderPosition)

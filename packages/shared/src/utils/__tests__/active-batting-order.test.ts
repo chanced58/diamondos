@@ -103,6 +103,23 @@ describe('active batting order reducer', () => {
     ).droppedPlayerIds).toEqual([]);
   });
 
+  it('should keep a courtesy runner out of the batting order', () => {
+    // p1 (the catcher) reaches; a courtesy runner runs for him. Two more PAs
+    // finish the trip, so p1 is due again — not the courtesy runner.
+    const state = deriveActiveBattingOrder(
+      initialSlots,
+      [
+        completedPa(1),
+        event(2, EventType.SUBSTITUTION, { substitutionType: SubstitutionType.COURTESY_RUNNER, outPlayerId: 'p1', inPlayerId: 'cr', runnerBase: 1 }),
+        completedPa(3),
+        completedPa(4),
+      ],
+      { batsOnTop: false },
+    );
+    expect(state.slots.map((slot) => slot.playerId)).toEqual(['p1', 'p2', 'p3']);
+    expect(state.nextBatterId).toBe('p1');
+  });
+
   it('should not count a substituted-out batter as dropped', () => {
     const state = deriveActiveBattingOrder(
       initialSlots,

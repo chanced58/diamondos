@@ -940,6 +940,9 @@ function ScoringBoardContent({
         continue;
       }
 
+      // A courtesy runner only runs; the player he ran for keeps the slot.
+      if (p.substitutionType === SubstitutionType.COURTESY_RUNNER) continue;
+
       if (p.substitutionType === SubstitutionType.LINEUP_CONTRACTION) {
         const position = Number(p.removedBattingOrderPosition ?? p.battingOrderPosition);
         const idx = result.findIndex((slot) => slot.battingOrder === position && (!outId || slot.playerId === outId));
