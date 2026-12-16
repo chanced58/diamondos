@@ -1,3 +1,5 @@
+import { advanceErrorBy } from '@baseball/shared';
+
 /**
  * Pure game-stats derivation helpers shared by the stats page and the
  * Home Team export route. No React, no Supabase — only event replay over a
@@ -163,6 +165,14 @@ export function computeFieldingStats(
     if (etype === 'field_error') {
       const errorBy = payload.errorBy as number | undefined;
       if (errorBy !== undefined) {
+        const id = resolveCreditId(errorBy);
+        if (id) getRow(id).errors++;
+      }
+    }
+
+    if (etype === 'baserunner_advance') {
+      const errorBy = advanceErrorBy(payload);
+      if (errorBy !== null) {
         const id = resolveCreditId(errorBy);
         if (id) getRow(id).errors++;
       }

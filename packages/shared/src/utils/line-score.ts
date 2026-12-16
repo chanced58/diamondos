@@ -9,6 +9,7 @@
  * rule in rules/play-runners (the same one deriveGameState uses), so a runner
  * held, advanced or thrown out on a hit is never counted as scoring by default.
  */
+import { advanceErrorBy } from '../rules/advance-error';
 import {
   applyLinkedAdvance,
   applyDoublePlayToRunners,
@@ -102,6 +103,13 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
   for (const event of events) {
     const etype = event.event_type as string;
     const payload = (event.payload ?? {}) as Record<string, unknown>;
+
+    // An advance on an error is the fielding team's error; the move itself is
+    // replayed below with every other advance.
+    if (etype === 'baserunner_advance' && advanceErrorBy(payload) !== null) {
+      if (isTopOfInning) homeErrors++;
+      else awayErrors++;
+    }
 
     if (etype === 'inning_change') {
       if (isTopOfInning) {

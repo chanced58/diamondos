@@ -140,7 +140,8 @@ export function PlayEntryPanel({
         className={`mt-4 rounded-xl py-4 items-center ${recordDisabled ? 'bg-slate-300' : 'bg-slate-800'}`}
       >
         <Text className="text-white font-bold text-score-base">
-          Record{sequence.length > 0 ? ` — ${formatFieldingSequence(sequence)}` : ''}
+          {/* A guess is recorded as no sequence, so the button doesn't name it. */}
+          Record{sequence.length > 0 && !sequenceIsGuess ? ` — ${formatFieldingSequence(sequence)}` : ''}
         </Text>
       </TouchableOpacity>
     </View>

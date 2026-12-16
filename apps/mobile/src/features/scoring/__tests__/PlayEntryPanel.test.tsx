@@ -62,6 +62,12 @@ describe('PlayEntryPanel', () => {
     expect(onSelect).toHaveBeenCalledWith('popout');
   });
 
+  it('should not name a guessed sequence on Record, since it records none', () => {
+    renderPanel({ sequence: [7], sequenceIsGuess: true });
+    expect(screen.getByText('Record')).toBeTruthy();
+    expect(screen.queryByText('Record — 7')).toBeNull();
+  });
+
   it('should not record when Record is disabled', () => {
     const props = renderPanel({ recordDisabled: true });
     fireEvent.press(screen.getByTestId('play-record'));

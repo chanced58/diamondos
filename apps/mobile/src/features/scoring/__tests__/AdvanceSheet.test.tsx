@@ -86,6 +86,22 @@ describe('AdvanceSheet', () => {
   });
 });
 
+describe('AdvanceSheet double taps', () => {
+  it('should record one run however fast Home is tapped', async () => {
+    let finish: () => void = () => {};
+    const onRecord = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<AdvanceSheet runner={{ base: 3, runnerId: 'r3', name: 'Cal' }} occupiedBases={[3]} onRecord={onRecord} onClose={jest.fn()} />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('advance-reason-wild_pitch'));
+      fireEvent.press(screen.getByTestId('advance-reason-wild_pitch'));
+    });
+    await act(async () => finish());
+
+    expect(onRecord).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('AdvanceSheet when the write fails', () => {
   it('should tell the scorer and stay on the reasons', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});

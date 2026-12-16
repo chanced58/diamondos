@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, View, Text, TouchableOpacity } from 'react-native';
 import { AdvanceReason, FIELDING_POSITION_NUMBERS } from '@baseball/shared';
 import { AppModal } from '../../navigation/AppModal';
@@ -42,6 +42,9 @@ export function AdvanceSheet({
 }) {
   const [step, setStep] = useState<Step>({ kind: 'reason' });
   const [busy, setBusy] = useState(false);
+  // The state above disables the buttons, but only after a re-render: a ref
+  // stops a second tap in the same instant from recording a second move.
+  const writing = useRef(false);
 
   useEffect(() => {
     if (runner) setStep({ kind: 'reason' });
@@ -53,6 +56,8 @@ export function AdvanceSheet({
   const blockedBy = nextBase < 4 && others.includes(nextBase as Base) ? (nextBase as Base) : null;
 
   async function record(move: AdvanceMove): Promise<boolean> {
+    if (writing.current) return false;
+    writing.current = true;
     setBusy(true);
     try {
       await onRecord(move);
@@ -65,6 +70,7 @@ export function AdvanceSheet({
       );
       return false;
     } finally {
+      writing.current = false;
       setBusy(false);
     }
   }
