@@ -6,12 +6,14 @@ export type OccupiedBase = 1 | 2 | 3;
 export type FinishBase = 2 | 3 | 4;
 
 /** What the scorer said happened to one runner already on base. A hold can
- *  be at 1st only on a sac bunt (a runner staying put while the batter is out). */
+ *  be at 1st only on a sac bunt (a runner staying put while the batter is out).
+ *  A thrown-out runner's `atBase` is the base he was put out at, or trying
+ *  for; unset means the base after his own (his first base of advancement). */
 export type HitRunnerChoice =
   | { kind: 'auto' }
   | { kind: 'held'; toBase: 1 | FinishBase }
   | { kind: 'advanced'; toBase: FinishBase }
-  | { kind: 'thrown_out' };
+  | { kind: 'thrown_out'; atBase?: FinishBase };
 
 /** The play a runner-outcome prompt is for: a hit, or a sacrifice (batter out). */
 export type RunnerOutcomePlay =
@@ -39,6 +41,23 @@ export interface HitRunnerEvaluation {
   error: string | null;
   /** Runners who score on the play — the batter's RBI on the hit (OBR 9.04). */
   rbis: number;
+  /**
+   * Set (true) when a runner put out on a sacrifice makes the third out while
+   * a run crosses: a time play, so the run counts only if it scored before
+   * the out (OBR 5.08(a)). Absent otherwise.
+   */
+  timePlay?: boolean;
+}
+
+/**
+ * The situation a sacrifice's runner outcomes are judged in: the outs before
+ * the play, and the scorer's answer on a time play (see
+ * HitRunnerEvaluation.timePlay). Without it no time play is detected.
+ */
+export interface RunnerOutcomeTiming {
+  outsBefore: number;
+  /** True: every run scored before the third out. False: the out came first. Unset: not asked yet. */
+  runsBeatThirdOut?: boolean;
 }
 
 const BATTER_BASE: Partial<Record<HitType, 1 | 2 | 3>> = {
@@ -169,11 +188,14 @@ export function evaluateHitRunnerOutcomes(
  * evaluateHitRunnerOutcomes for any RunnerOutcomePlay. On top of the per-
  * runner, collision and passing checks, a sacrifice must be one (OBR 9.08):
  * a sac fly needs a run to score; a sac bunt needs a runner to advance and
- * none put out.
+ * none put out at his first base of advancement. With `timing`, a sacrifice
+ * whose runner out ends the inning while a run crosses needs the scorer's
+ * answer on which came first (OBR 5.08(a)).
  */
 export function evaluatePlayRunnerOutcomes(
   play: RunnerOutcomePlay,
   runners: ReadonlyArray<{ fromBase: OccupiedBase; choice: HitRunnerChoice }>,
+  timing?: RunnerOutcomeTiming,
 ): HitRunnerEvaluation {
   const finishes: Array<{ fromBase: OccupiedBase; finish: 1 | FinishBase }> = [];
   // A runner thrown out on the play no longer forces anyone: once the runner
@@ -223,15 +245,38 @@ export function evaluatePlayRunnerOutcomes(
   if (play.kind === 'sac_fly' && !finishes.some((f) => f.finish === 4)) {
     return { error: 'No run scored — record it as a fly out instead.', rbis: 0 };
   }
-  // OBR 9.08(a): a runner put out attempting to advance one base on the bunt
-  // makes it no sacrifice — the batter is charged a time at bat. Which base
-  // the runner was out at isn't recorded, so any runner out counts.
-  if (play.kind === 'sac_bunt' && runners.some((r) => r.choice.kind === 'thrown_out')) {
+  // OBR 9.08(a), (c): a runner put out attempting to advance one base on the
+  // bunt makes it no sacrifice — the batter is charged a time at bat. A runner
+  // who reached that base and was put out going for another (atBase beyond
+  // it) leaves the sacrifice standing, and his base counts as an advance.
+  const outs = runners.filter((r) => r.choice.kind === 'thrown_out');
+  const reachedFirstBase = (r: { fromBase: OccupiedBase; choice: HitRunnerChoice }) =>
+    r.choice.kind === 'thrown_out' && (r.choice.atBase ?? r.fromBase + 1) > r.fromBase + 1;
+  if (play.kind === 'sac_bunt' && outs.some((r) => !reachedFirstBase(r))) {
     return { error: 'A runner was put out advancing — record it as an out instead.', rbis: 0 };
   }
-  if (play.kind === 'sac_bunt' && !finishes.some((f) => f.finish > f.fromBase)) {
+  if (play.kind === 'sac_bunt' && !finishes.some((f) => f.finish > f.fromBase) && !outs.some(reachedFirstBase)) {
     return { error: 'No runner advanced — record it as an out instead.', rbis: 0 };
   }
 
-  return { error: null, rbis: finishes.filter((f) => f.finish === 4).length };
+  const runs = finishes.filter((f) => f.finish === 4).length;
+  // OBR 5.08(a): when a runner put out on the play makes the third out, a run
+  // counts only if it crossed before the out. The batter's out comes first
+  // on a sacrifice, and no runner out on an accepted one is a force, so it
+  // is always a time play — the scorer says which came first.
+  const isTimePlay =
+    play.kind !== 'hit' && timing !== undefined && runs > 0 && outs.length > 0 &&
+    timing.outsBefore + 1 + outs.length >= 3;
+  if (!isTimePlay) return { error: null, rbis: runs };
+  if (timing.runsBeatThirdOut === undefined) {
+    return { error: 'Did the run score before the third out?', rbis: 0, timePlay: true };
+  }
+  if (!timing.runsBeatThirdOut) {
+    const error =
+      play.kind === 'sac_fly'
+        ? "The run didn't count, so it's no sac fly — record a fly out, then the runner out."
+        : "The run didn't count — record the out at 1st, then the runner out.";
+    return { error, rbis: 0, timePlay: true };
+  }
+  return { error: null, rbis: runs, timePlay: true };
 }

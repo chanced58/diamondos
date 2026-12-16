@@ -44,6 +44,7 @@ import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
 import type { Player } from '../../../../../src/db/models/Player';
 import type { BattedOutType, DoublePlayPick, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
+import { sacrificeOutcomeOrder } from '../../../../../src/features/scoring/linked-outcome-order';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
@@ -1085,6 +1086,8 @@ function ScoringScreenContent() {
           ...pitcherAttribution,
           relatedEventId: playId,
           reason: AdvanceReason.ON_PLAY,
+          // The base he was put out at, when the scorer said (a sac bunt).
+          ...(outcome.atBase ? { toBase: outcome.atBase } : {}),
           ...(outcome.fieldingSequence?.length ? { fieldingSequence: outcome.fieldingSequence } : {}),
         });
       } else {
@@ -1115,20 +1118,24 @@ function ScoringScreenContent() {
 
   /**
    * A sac fly or sac bunt with per-runner outcomes (OBR 9.08 checked again
-   * here; the prompt already refuses an invalid set). RBI rides on the
-   * sacrifice explicitly when any runner has a linked outcome — derivation
+   * here, and on a time play the scorer's answer that the run beat the third
+   * out, OBR 5.08(a); the prompt already refuses an invalid set). RBI rides on
+   * the sacrifice explicitly when any runner has a linked outcome — derivation
    * from the default would miss a runner who tagged home, or credit one who
-   * held — and is left to derivation otherwise.
+   * held — and is left to derivation otherwise. Runs are written before the
+   * runner outs (sacrificeOutcomeOrder) so every replay counts them.
    */
   async function handleSacrificeWithRunnerOutcomes(
     kind: 'sac_fly' | 'sac_bunt',
     outcomes: RunnerOutcome[],
     outType: BattedOutType | null,
+    runsBeatThirdOut: boolean | undefined,
   ) {
     if (!gameState) return;
     const evaluation = evaluatePlayRunnerOutcomes(
       { kind },
       outcomes.map(({ fromBase, runnerId: _runnerId, ...choice }) => ({ fromBase, choice })),
+      { outsBefore: gameState.outs, runsBeatThirdOut },
     );
     if (evaluation.error) {
       console.warn(`handleSacrificeWithRunnerOutcomes: refused game=${gameId}: ${evaluation.error}`);
@@ -1147,7 +1154,7 @@ function ScoringScreenContent() {
         ...(anyLinked ? { rbis: evaluation.rbis } : {}),
       },
     );
-    await recordLinkedRunnerOutcomes(sacId, outcomes);
+    await recordLinkedRunnerOutcomes(sacId, sacrificeOutcomeOrder(outcomes));
   }
 
   async function handleOut(outType: BattedOutType) {
@@ -2964,6 +2971,7 @@ function ScoringScreenContent() {
         sacBuntEligible={sacEligibility.sacBunt}
         doublePlayEligible={multipleOut.doublePlay}
         triplePlayEligible={multipleOut.triplePlay}
+        outs={gameState?.outs}
         sacEligibilityForTrajectory={(trajectory) =>
           gameState
             ? sacrificeEligibility(

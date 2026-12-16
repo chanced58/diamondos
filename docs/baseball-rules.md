@@ -734,6 +734,8 @@ The Game-Winning RBI statistic was an MLB official stat from 1980 to 1988, then 
 
 **App mapping.** `SACRIFICE_BUNT` and `SACRIFICE_FLY` events each (a) record the out, (b) advance runners per the sac model (bunt: everyone one base; fly: runner on 3rd scores), (c) auto-derive RBI if a runner scores, (d) count PA but not AB for the batter.
 
+On mobile, a runner thrown out on a sac bunt records the base he was put out at: an out at his first base of advancement means no sacrifice (the batter is charged an at bat), while a runner who reached that base and was tagged going for another leaves the sacrifice standing. When a runner out on a sacrifice makes the third out while a run crosses, it is a time play (§5.08(a)): the scorer says whether the run scored first. If it did, the run is written before the runner out so every replay counts it and the RBI; if the out came first, the run doesn't count and the prompt refuses the sacrifice (a sac fly then needs a run, §9.08(b); record the fly out or the out at 1st, then the runner out).
+
 ### 9.09 Putouts
 
 **9.09(a) — Credit a putout** to the fielder who:

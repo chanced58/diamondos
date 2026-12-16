@@ -70,7 +70,10 @@ export type RosterPlayer = {
  * - `thrown_out` — runner is thrown out advancing. Recorded as a
  *                BASERUNNER_OUT event linked via relatedEventId, carrying
  *                the putout order (e.g. [8, 6, 2]) when the scorer entered
- *                one; absent when skipped.
+ *                one; absent when skipped. On a sac bunt the scorer also
+ *                says the base he was put out at (`atBase`, recorded as the
+ *                out's `toBase`): only an out at his first base of
+ *                advancement voids the sacrifice (OBR 9.08(a), (c)).
  */
 export type RunnerOutcome = {
   runnerId: string;
@@ -79,7 +82,7 @@ export type RunnerOutcome = {
   | { kind: 'auto' }
   | { kind: 'held'; toBase: 1 | 2 | 3 }
   | { kind: 'advanced'; toBase: 3 | 4 }
-  | { kind: 'thrown_out'; fieldingSequence?: number[] }
+  | { kind: 'thrown_out'; fieldingSequence?: number[]; atBase?: 2 | 3 | 4 }
 );
 
 /** A double play's retired runner and what the scorer said about the play. */
@@ -132,6 +135,8 @@ interface PitchInputProps {
     kind: 'sac_fly' | 'sac_bunt',
     outcomes: RunnerOutcome[],
     outType: BattedOutType | null,
+    /** The scorer's answer on a time play (a runner out ends the inning while a run crosses): true when the run scored first. Unset when not asked. */
+    runsBeatThirdOut: boolean | undefined,
   ) => void;
   onRecordOut: (outType: BattedOutType) => void;
   // Walk and Strikeout no longer have manual buttons — auto-completion lives
@@ -192,6 +197,8 @@ interface PitchInputProps {
    * needs two runners and a clean inning.
    */
   doublePlayEligible: boolean;
+  /** Outs before this play. With it, a sacrifice whose runner out ends the inning while a run crosses asks which came first (OBR 5.08(a)). */
+  outs?: number;
   triplePlayEligible: boolean;
   onRecordPitchingChange: (newPitcherId: string) => void;
   onRecordPinchHitter: (newBatterId: string) => void;
@@ -319,6 +326,7 @@ export function PitchInput({
   onRecordTriplePlay,
   doublePlayEligible,
   triplePlayEligible,
+  outs,
   onRecordPitchingChange,
   onRecordPinchHitter,
   onRecordDefensiveSub,
@@ -374,6 +382,9 @@ export function PitchInput({
   const [runnerOutcomeChoices, setRunnerOutcomeChoices] = useState<
     Partial<Record<Base, RunnerOutcome>>
   >({});
+  // The scorer's answer on a sacrifice time play: did the run score before
+  // the third out? Unset until asked and answered.
+  const [runsBeatThirdOut, setRunsBeatThirdOut] = useState<boolean | undefined>(undefined);
   const [showOutModal, setShowOutModal] = useState(false);
   // Two-step Out modal: step 1 picks trajectory, step 2 asks "was this a sac?".
   // null = step 1 visible; non-null = step 2 visible with the picked trajectory.
@@ -644,6 +655,7 @@ export function PitchInput({
       seed[r.base] = { runnerId: r.runnerId, fromBase: r.base, kind: 'auto' };
     }
     setRunnerOutcomeChoices(seed);
+    setRunsBeatThirdOut(undefined);
   }
 
   /**
@@ -664,7 +676,11 @@ export function PitchInput({
   function setRunnerChoice(
     runnerId: string,
     fromBase: Base,
-    choice: { kind: 'auto' } | { kind: 'held'; toBase: 1 | 2 | 3 } | { kind: 'advanced'; toBase: 3 | 4 } | { kind: 'thrown_out' },
+    choice:
+      | { kind: 'auto' }
+      | { kind: 'held'; toBase: 1 | 2 | 3 }
+      | { kind: 'advanced'; toBase: 3 | 4 }
+      | { kind: 'thrown_out'; atBase?: 2 | 3 | 4 },
   ) {
     setRunnerOutcomeChoices((prev) => ({ ...prev, [fromBase]: { runnerId, fromBase, ...choice } }));
   }
@@ -680,6 +696,7 @@ export function PitchInput({
           fromBase: base,
           choice: runnerOutcomeChoices[base] ?? { kind: 'auto' as const },
         })),
+        outcomePlay.kind !== 'hit' && outs !== undefined ? { outsBefore: outs, runsBeatThirdOut } : undefined,
       )
     : null;
 
@@ -693,8 +710,10 @@ export function PitchInput({
     const outcomes = Object.values(runnerOutcomeChoices).filter(
       (o): o is RunnerOutcome => o !== undefined,
     );
+    const timePlayAnswer = runnerEvaluation?.timePlay ? runsBeatThirdOut : undefined;
     setPendingRunnerPlay(null);
     setRunnerOutcomeChoices({});
+    setRunsBeatThirdOut(undefined);
     if (!pending) return;
 
     const thrownOut = outcomes
@@ -717,7 +736,7 @@ export function PitchInput({
       if (!record) return;
       commitInPlay(
         pending.kind === 'sac_fly' ? EventType.SACRIFICE_FLY : EventType.SACRIFICE_BUNT,
-        () => record(pending.kind, withSequences, pending.outType),
+        () => record(pending.kind, withSequences, pending.outType, timePlayAnswer),
       );
     });
   }
@@ -726,6 +745,7 @@ export function PitchInput({
   function cancelRunnerPlay() {
     setPendingRunnerPlay(null);
     setRunnerOutcomeChoices({});
+    setRunsBeatThirdOut(undefined);
   }
 
   // Step 1: scorer picks the trajectory of the out. When neither sacrifice
@@ -1711,11 +1731,58 @@ export function PitchInput({
                         </Text>
                       </TouchableOpacity>
                     </View>
+                    {/* On a sac bunt, the base he was put out at decides the
+                     *  sacrifice: only an out at his first base of
+                     *  advancement voids it (OBR 9.08(a), (c)). */}
+                    {choice?.kind === 'thrown_out' && outcomePlay?.kind === 'sac_bunt' ? (
+                      <View className="flex-row flex-wrap items-center gap-2 mt-2">
+                        <Text className="text-score-sm text-gray-600">Out at</Text>
+                        {outAtBases(base).map((atBase) => {
+                          const selected = (choice.atBase ?? base + 1) === atBase;
+                          return (
+                            <TouchableOpacity
+                              key={atBase}
+                              testID={`out-at-${base}-${atBase}`}
+                              className={`px-3 py-2 rounded-lg ${selected ? 'bg-rose-700' : 'bg-slate-100'}`}
+                              onPress={() => setRunnerChoice(runnerId, base, { kind: 'thrown_out', atBase })}
+                            >
+                              <Text className={selected ? 'text-white font-semibold' : 'text-gray-700'}>
+                                {atBase === 4 ? 'home' : `${atBase}B`}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    ) : null}
                   </View>
                 );
               })}
             </ScrollView>
 
+            {/* A runner out ends the inning while a run crosses: the run
+             *  counts only if it scored first (OBR 5.08(a)). */}
+            {runnerEvaluation?.timePlay ? (
+              <View className="flex-row gap-2 mt-2">
+                <TouchableOpacity
+                  testID="time-play-run-first"
+                  className={`flex-1 px-3 py-3 rounded-lg ${runsBeatThirdOut === true ? 'bg-emerald-700' : 'bg-slate-100'}`}
+                  onPress={() => setRunsBeatThirdOut(true)}
+                >
+                  <Text className={`text-center ${runsBeatThirdOut === true ? 'text-white font-semibold' : 'text-gray-700'}`}>
+                    Run scored first
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  testID="time-play-out-first"
+                  className={`flex-1 px-3 py-3 rounded-lg ${runsBeatThirdOut === false ? 'bg-rose-700' : 'bg-slate-100'}`}
+                  onPress={() => setRunsBeatThirdOut(false)}
+                >
+                  <Text className={`text-center ${runsBeatThirdOut === false ? 'text-white font-semibold' : 'text-gray-700'}`}>
+                    Out came first
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             {runnerEvaluation?.error ? (
               <Text className="text-score-sm text-rose-700 mt-2">{runnerEvaluation.error}</Text>
             ) : null}
@@ -1967,6 +2034,13 @@ function hitName(hitType: HitType | null): string {
 }
 
 /** The runner-outcome prompt's play name: the hit, or the sacrifice. */
+/** The bases a runner from `fromBase` can be put out at, his first base of advancement first. */
+function outAtBases(fromBase: Base): Array<2 | 3 | 4> {
+  const bases: Array<2 | 3 | 4> = [];
+  for (let b = fromBase + 1; b <= 4; b++) bases.push(b as 2 | 3 | 4);
+  return bases;
+}
+
 function playName(play: { kind: 'hit'; hitType: HitType } | { kind: 'sac_fly' | 'sac_bunt' } | null): string {
   if (!play) return '';
   if (play.kind !== 'hit') return play.kind === 'sac_fly' ? 'Sac Fly' : 'Sac Bunt';

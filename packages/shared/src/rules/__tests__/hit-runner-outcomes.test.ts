@@ -275,3 +275,85 @@ describe('sac bunt with a runner put out (OBR 9.08(a))', () => {
     ).toEqual({ error: null, rbis: 1 });
   });
 });
+
+describe('sac bunt with a runner tagged going for an extra base (OBR 9.08(a), (c))', () => {
+  it('should keep the sacrifice when the runner reached his first base and was put out going for the next', () => {
+    // Runners on 1st and 3rd, nobody out: the runner from 3rd scores, the
+    // runner from 1st reaches 2nd safely and is tagged going for 3rd.
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+        { fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } },
+        { fromBase: 3, choice: { kind: 'auto' } },
+      ]),
+    ).toEqual({ error: null, rbis: 1 });
+  });
+
+  it('should refuse the sacrifice when the runner was put out at his first base of advancement', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+      { fromBase: 1, choice: { kind: 'thrown_out', atBase: 2 } },
+      { fromBase: 3, choice: { kind: 'auto' } },
+    ]);
+    expect(result.error).toBe('A runner was put out advancing — record it as an out instead.');
+  });
+
+  it('should count the runner who reached his first base as the advance the sacrifice needs', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [{ fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } }]),
+    ).toEqual({ error: null, rbis: 0 });
+  });
+});
+
+describe('a sacrifice whose runner out ends the inning while a run crosses (OBR 5.08(a))', () => {
+  // One out, runners on 1st and 2nd: the fly is caught (2 outs), the runner
+  // from 2nd tags and scores, the runner from 1st is thrown out (3 outs).
+  const TIME_PLAY = [
+    { fromBase: 1 as const, choice: { kind: 'thrown_out' as const } },
+    { fromBase: 2 as const, choice: { kind: 'advanced' as const, toBase: 4 as const } },
+  ];
+
+  it('should ask whether the run beat the third out', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, { outsBefore: 1 });
+    expect(result.timePlay).toBe(true);
+    expect(result.error).toBe('Did the run score before the third out?');
+  });
+
+  it('should accept it, with the RBI, when the run scored first', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, { outsBefore: 1, runsBeatThirdOut: true }),
+    ).toEqual({ error: null, rbis: 1, timePlay: true });
+  });
+
+  it('should refuse the sac fly when the out came first: no run counted', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, {
+      outsBefore: 1,
+      runsBeatThirdOut: false,
+    });
+    expect(result.error).toBe("The run didn't count, so it's no sac fly — record a fly out, then the runner out.");
+  });
+
+  it('should refuse the sac bunt when the out came first', () => {
+    const result = evaluatePlayRunnerOutcomes(
+      { kind: 'sac_bunt' },
+      [
+        { fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } },
+        { fromBase: 3, choice: { kind: 'auto' } },
+      ],
+      { outsBefore: 1, runsBeatThirdOut: false },
+    );
+    expect(result.error).toBe("The run didn't count — record the out at 1st, then the runner out.");
+  });
+
+  it('should not ask when the runner out leaves the inning going', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, { outsBefore: 0 });
+    expect(result).toEqual({ error: null, rbis: 1 });
+  });
+
+  it('should not ask when no run crosses', () => {
+    const result = evaluatePlayRunnerOutcomes(
+      { kind: 'sac_bunt' },
+      [{ fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } }],
+      { outsBefore: 1 },
+    );
+    expect(result).toEqual({ error: null, rbis: 0 });
+  });
+});
