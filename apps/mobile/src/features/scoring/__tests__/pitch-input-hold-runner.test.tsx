@@ -145,7 +145,7 @@ describe('PitchInput — holding an unforced runner at his base', () => {
     press(screen.getAllByText('Thrown out')[0]);
     press(screen.getByText('Held at 2B'));
     press(screen.getByText('Confirm Single'));
-    press(screen.getByTestId('throw-done'));
+    press(screen.getByTestId('play-record'));
 
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(
       HitType.SINGLE,

@@ -44,7 +44,6 @@ export function PlaySequenceSheet({
     setKind(null);
     setEdited(false);
     // initialSequence is read only when the sheet opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   const unconfirmedGuess = seedIsGuess && !edited;

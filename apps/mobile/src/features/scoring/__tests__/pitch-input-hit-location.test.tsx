@@ -139,7 +139,7 @@ describe('PitchInput hit location — outcome first', () => {
     placeAtShort();
     press(screen.getByTestId('suggestion-6-3'));
     expect(screen.queryByText('Groundout')).toBeNull();
-    expect(screen.queryByTestId('throw-done')).toBeNull();
+    expect(screen.queryByTestId('play-record')).toBeNull();
 
     expect(onBattedBall).toHaveBeenCalledWith({
       sprayX: expect.closeTo(0.36, 6),
@@ -176,7 +176,7 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('1B'));
     placeAtShortAndContinue();
 
-    expect(screen.queryByTestId('throw-done')).toBeNull();
+    expect(screen.queryByTestId('play-record')).toBeNull();
     expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ fieldingSequence: [6] }));
     expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE);
   });
@@ -361,7 +361,7 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
     expect(screen.getByText('Fielder\'s Choice')).toBeTruthy();
     press(screen.getByText('Runner on 1st retired'));
 
-    expect(screen.queryByTestId('throw-done')).toBeNull();
+    expect(screen.queryByTestId('play-record')).toBeNull();
     expect(onBattedBall).toHaveBeenCalledWith(
       expect.objectContaining({ fieldingSequence: [6] }),
     );

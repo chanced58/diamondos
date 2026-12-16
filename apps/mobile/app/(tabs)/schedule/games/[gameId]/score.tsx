@@ -25,6 +25,7 @@ import { hasStartedSinceLastReset } from '../../../../../src/features/scoring/si
 import { ScoreBoard } from '../../../../../src/features/scoring/ScoreBoard';
 import { CountDisplay } from '../../../../../src/features/scoring/CountDisplay';
 import { BaserunnerDisplay } from '../../../../../src/features/scoring/BaserunnerDisplay';
+import { PlaySequenceSheet } from '../../../../../src/features/scoring/PlaySequenceSheet';
 import { PitchInput, trajectoryForOutType } from '../../../../../src/features/scoring/PitchInput';
 import { GuestPlayerModal } from '../../../../../src/features/scoring/GuestPlayerModal';
 import { useDefensiveLineup } from '../../../../../src/features/scoring/use-defensive-lineup';
@@ -32,7 +33,7 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes, suggestFieldingSequences } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
@@ -2685,9 +2686,15 @@ function ScoringScreenContent() {
         onCancel={() => setShowChangeOpponentPitcher(false)}
       />
 
-      <CaughtStealingModal
-        runner={caughtStealingFor}
-        onRecord={(sequence) => {
+      <PlaySequenceSheet
+        visible={caughtStealingFor !== null}
+        title={caughtStealingFor ? `Caught stealing ${STOLEN_BASE_LABEL[caughtStealingFor.base]}` : ''}
+        subtitle={caughtStealingFor ? `${caughtStealingFor.name} — who made the play?` : undefined}
+        initialSequence={[]}
+        suggestionsFor={() =>
+          caughtStealingFor ? suggestFieldingSequences({ play: 'caught_stealing', fromBase: caughtStealingFor.base }) : []
+        }
+        onRecord={({ sequence }) => {
           if (caughtStealingFor) {
             recordCaughtStealing(
               caughtStealingFor.base,
@@ -3256,130 +3263,7 @@ function RunnersPanel({
   );
 }
 
-/**
- * Standard notations for a caught stealing, by the base being stolen.
- * Offered as one tap because they cover nearly every one that happens; the
- * grid underneath handles the rest.
- */
-const CS_PRESETS: Record<1 | 2 | 3, { seq: number[]; hint: string }[]> = {
-  1: [
-    { seq: [2, 4], hint: 'C to 2B' },
-    { seq: [2, 6], hint: 'C to SS' },
-  ],
-  2: [
-    { seq: [2, 5], hint: 'C to 3B' },
-    { seq: [2, 6], hint: 'C to SS' },
-  ],
-  3: [
-    { seq: [2], hint: 'C unassisted' },
-    { seq: [1, 2], hint: 'P to C' },
-  ],
-};
-
 const STOLEN_BASE_LABEL: Record<1 | 2 | 3, string> = { 1: '2nd', 2: '3rd', 3: 'home' };
-
-/**
- * How the caught stealing was turned — 2-6, 2-4, 2-5.
- *
- * The sequence is optional: a scorer who only saw the out should not be
- * blocked from recording it, and an absent sequence reads as "not recorded"
- * rather than as a claim about the play.
- */
-function CaughtStealingModal({
-  runner,
-  onRecord,
-  onCancel,
-}: {
-  runner: { base: 1 | 2 | 3; runnerId: string; name: string } | null;
-  onRecord: (sequence: number[]) => void;
-  onCancel: () => void;
-}) {
-  const [sequence, setSequence] = useState<number[]>([]);
-
-  useEffect(() => {
-    if (runner) setSequence([]);
-  }, [runner]);
-
-  if (!runner) return null;
-  const presets = CS_PRESETS[runner.base];
-
-  return (
-    <AppModal visible transparent animationType="slide" onRequestClose={onCancel}>
-      <View className="flex-1 justify-end bg-black/50">
-        <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5" style={{ maxHeight: '90%' }}>
-          <Text className="text-score-lg font-bold text-gray-900 mb-1">
-            Caught stealing {STOLEN_BASE_LABEL[runner.base]}
-          </Text>
-          <Text className="text-score-sm text-gray-500 mb-4">
-            {runner.name} — who made the play?
-          </Text>
-
-          <View className="flex-row items-center mb-4">
-            <Text className="text-score-xs text-gray-500 w-16">Sequence</Text>
-            <Text className="flex-1 text-score-2xl font-bold text-gray-900">
-              {sequence.length > 0 ? formatFieldingSequence(sequence) : '—'}
-            </Text>
-            {sequence.length > 0 && (
-              <TouchableOpacity
-                onPress={() => setSequence((prev) => prev.slice(0, -1))}
-                className="px-3 py-1.5 rounded-full bg-gray-100 border border-gray-200"
-              >
-                <Text className="text-score-xs font-semibold text-gray-700">Undo</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <ScrollView indicatorStyle="black" style={{ maxHeight: 400 }}>
-            <Text className="text-score-11px font-semibold text-gray-500 mb-2">COMMON</Text>
-            <View className="flex-row gap-2 mb-5">
-              {presets.map((preset) => (
-                <TouchableOpacity
-                  key={preset.seq.join('-')}
-                  onPress={() => setSequence(preset.seq)}
-                  className="px-4 py-2.5 rounded-xl bg-white border border-sky-300"
-                >
-                  <Text className="text-score-base font-bold text-sky-900">
-                    {formatFieldingSequence(preset.seq)}
-                  </Text>
-                  <Text className="text-score-11px text-gray-500">{preset.hint}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text className="text-score-11px font-semibold text-gray-500 mb-2">
-              OR TAP FIELDERS IN ORDER
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {FIELDING_POSITION_NUMBERS.map((pos) => (
-                <TouchableOpacity
-                  key={pos.number}
-                  onPress={() => setSequence((prev) => [...prev, pos.number])}
-                  className="rounded-xl bg-white border border-gray-300 px-3 py-2.5 items-center"
-                  style={{ width: 84 }}
-                >
-                  <Text className="text-score-base font-bold text-gray-900">{pos.number}</Text>
-                  <Text className="text-score-11px text-gray-500">{pos.abbr}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </ScrollView>
-
-          <TouchableOpacity
-            onPress={() => onRecord(sequence)}
-            className="mt-5 rounded-xl py-4 items-center bg-rose-600"
-          >
-            <Text className="text-white font-bold text-score-base">
-              Record out{sequence.length > 0 ? ` — ${formatFieldingSequence(sequence)}` : ''}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity className="mt-2 py-3 items-center" onPress={onCancel}>
-            <Text className="text-gray-500 font-semibold">Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </AppModal>
-  );
-}
 
 export type PickoffOutcome = 'safe' | 'out' | 'error';
 

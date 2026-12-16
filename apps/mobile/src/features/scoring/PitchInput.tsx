@@ -1,13 +1,12 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { AppModal } from '../../navigation/AppModal';
-import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import { HitType, PitchOutcome, PitchType, HitTrajectory, hitRunnerOptions, evaluateHitRunnerOutcomes, suggestFieldingSequences } from '@baseball/shared';
 import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall } from '@baseball/shared';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { FieldLocationModal, suggestionsForPlay, type FieldPlay, type FieldPlayResult } from './FieldLocationModal';
 import { PlaySequenceSheet } from './PlaySequenceSheet';
 import type { PlayKind } from './PlayEntryPanel';
-import { ThrowSequenceModal } from './ThrowSequenceModal';
 import { battedBallPayloadFields, type BattedBallPayloadFields } from './batted-ball-fields';
 
 interface DroppedThirdStrikeDetails {
@@ -414,6 +413,8 @@ export function PitchInput({
   const [putoutStep, setPutoutStep] = useState<null | {
     runnerId: string;
     fromBase: Base;
+    /** On a hit (relay from the outfield) or from the Runner Out sheet (no batted ball). */
+    play: 'runner_thrown_out' | 'runner_out';
     firstFielder: number | null;
     finish: (sequence: number[]) => void;
   }>(null);
@@ -617,6 +618,7 @@ export function PitchInput({
     setPutoutStep({
       runnerId,
       fromBase,
+      play: 'runner_out',
       firstFielder: null,
       finish: (sequence) => onRecordRunnerOut(runnerId, fromBase, sequence),
     });
@@ -641,6 +643,7 @@ export function PitchInput({
     }
     setPutoutStep({
       ...next,
+      play: 'runner_thrown_out',
       firstFielder,
       finish: (sequence) =>
         askPutoutOrder(rest, firstFielder, done, new Map(collected).set(next.fromBase, sequence)),
@@ -1730,22 +1733,32 @@ export function PitchInput({
         onCancel={() => setPlaySheet(null)}
       />
 
-      {/* Keyed per runner so two thrown-out runners on one hit each start fresh. */}
-      <ThrowSequenceModal
+      {/* Keyed per runner so two thrown-out runners on one hit each start fresh.
+          On a hit the fielder who fielded the ball is only a guess: Record
+          without touching it records no sequence. */}
+      <PlaySequenceSheet
         key={`putout-${putoutStep?.fromBase ?? 'none'}`}
         visible={putoutStep !== null}
-        firstFielder={putoutStep?.firstFielder ?? null}
-        title={
-          putoutStep
-            ? `Runner on ${baseLabel(putoutStep.fromBase)} thrown out — who made the play?`
-            : undefined
-        }
-        subtitle="Tap each fielder in order. A gray number is a guess until you tap. Not sure? Just tap Done."
-        lockFirstFielder={false}
-        onDone={(sequence) => {
+        title={putoutStep ? `Runner on ${baseLabel(putoutStep.fromBase)} thrown out — who made the play?` : ''}
+        initialSequence={putoutStep?.firstFielder != null ? [putoutStep.firstFielder] : []}
+        seedIsGuess={putoutStep?.firstFielder != null}
+        suggestionsFor={(firstFielder) => {
+          if (!putoutStep) return [];
+          return putoutStep.play === 'runner_out'
+            ? suggestFieldingSequences({ play: 'runner_out', fromBase: putoutStep.fromBase })
+            : suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: putoutStep.fromBase, firstFielder });
+        }}
+        onRecord={({ sequence }) => {
           const step = putoutStep;
           setPutoutStep(null);
           step?.finish(sequence);
+        }}
+        onCancel={() => {
+          const step = putoutStep;
+          setPutoutStep(null);
+          // A Runner Out not yet recorded is dropped; on a hit the scorer already
+          // confirmed the play, so it is recorded with no putout order.
+          if (step?.play === 'runner_thrown_out') step.finish([]);
         }}
       />
     </View>
