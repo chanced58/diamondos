@@ -26,6 +26,30 @@ describe('formatEventDescription', () => {
     ).toBe('Ball');
   });
 
+  it('names the error on a runner advance on an error', () => {
+    expect(
+      formatEventDescription(
+        { eventType: EventType.BASERUNNER_ADVANCE, payload: { runnerId: 'alice', fromBase: 2, toBase: 3, reason: 'error', errorBy: 6 } },
+        resolve,
+      ),
+    ).toBe('Alice to third on E6');
+  });
+
+  it('leaves other runner advances as they read today', () => {
+    expect(
+      formatEventDescription(
+        { eventType: EventType.BASERUNNER_ADVANCE, payload: { runnerId: 'alice', fromBase: 2, toBase: 4, reason: 'wild_pitch' } },
+        resolve,
+      ),
+    ).toBe('Alice scores');
+    expect(
+      formatEventDescription(
+        { eventType: EventType.BASERUNNER_ADVANCE, payload: { runnerId: 'alice', fromBase: 1, toBase: 2, reason: 'wild_pitch' } },
+        resolve,
+      ),
+    ).toBe('Alice to second');
+  });
+
   it('describes a linked baserunner out', () => {
     expect(
       formatEventDescription(

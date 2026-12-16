@@ -87,6 +87,28 @@ describe('deriveFieldingStats — FIELD_ERROR', () => {
   });
 });
 
+describe('deriveFieldingStats — runner advance on an error', () => {
+  beforeEach(resetSeq);
+
+  it('charges errorBy on a runner advance on an error', () => {
+    const events: Evt[] = [
+      e(EventType.BASERUNNER_ADVANCE, { runnerId: 'r1', fromBase: 1, toBase: 2, reason: 'error', errorBy: 6 }, true),
+    ];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveFieldingStats(events as any, players, ctxMap());
+    expect(stats.get('p-ss')!.errors).toBe(1);
+  });
+
+  it('charges no error on a wild-pitch advance', () => {
+    const events: Evt[] = [
+      e(EventType.BASERUNNER_ADVANCE, { runnerId: 'r1', fromBase: 1, toBase: 2, reason: 'wild_pitch' }, true),
+    ];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveFieldingStats(events as any, players, ctxMap());
+    expect(stats.get('p-ss')?.errors ?? 0).toBe(0);
+  });
+});
+
 describe('deriveFieldingStats — DROPPED_THIRD_STRIKE', () => {
   beforeEach(resetSeq);
 

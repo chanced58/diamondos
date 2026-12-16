@@ -299,6 +299,14 @@ export function deriveFieldingStats(
         continue;
       }
 
+      // A runner who moved up on a fielder's mistake (the Advance sheet's
+      // "On an error") charges that fielder, as a batted-ball error does.
+      if (etype === EventType.BASERUNNER_ADVANCE) {
+        const errPos = payload?.errorBy as number | undefined;
+        if (payload?.reason === 'error' && typeof errPos === 'number') creditError(errPos);
+        continue;
+      }
+
       if (etype === EventType.DROPPED_THIRD_STRIKE) {
         const outcome = payload?.outcome as string | undefined;
         if (outcome === 'thrown_out') {
