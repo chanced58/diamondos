@@ -3698,10 +3698,19 @@ function ScoringBoardContent({
                 isOpp
                   ? (opponentRoster ?? [])
                   : (teamRoster ?? lineup.map((l) => l.player).filter((p): p is typeof p & { id: string } => p.id !== null));
+              // The active lineup: the batting order with in-game subs folded
+              // in (so a pinch hitter who already entered counts and the player
+              // he replaced doesn't), plus our non-batting rows (a DH-game
+              // pitcher), which have no batting slot to substitute through.
               const currentLineupIds = new Set(
                 isOpp
                   ? effectiveOpponentStarters.map((l) => l.playerId)
-                  : lineup.map((l) => l.playerId),
+                  : [
+                      ...effectiveStarters.map((l) => l.playerId),
+                      ...lineup
+                        .filter((l) => !(l.battingOrder >= 1 && l.battingOrder <= 30))
+                        .map((l) => l.playerId),
+                    ],
               );
 
               const showDiamond = subType === 'defensive' || subType === 'position_change';

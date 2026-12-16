@@ -2931,9 +2931,7 @@ function ScoringScreenContent() {
         onRecordDefensiveSub={handleDefensiveSub}
         onRecordPositionChange={handlePositionChange}
         onRecordAddBatter={canExtendLineup ? handleAddBatter : undefined}
-        activeBattingOrderPlayerIds={lineupRows
-          .filter((l) => l.batting_order != null)
-          .map((l) => l.player_id)}
+        activeBattingOrderPlayerIds={battingSlots.map((slot) => slot.playerId)}
         defensiveLineup={defensiveLineup}
         roster={roster}
         pitcherBadges={pitcherBadges}
