@@ -71,6 +71,8 @@ export function FieldLocationModal({
   const [fielder, setFielder] = useState<number | null>(null);
   const [sequence, setSequence] = useState<number[]>([]);
   const [kind, setKind] = useState<PlayKind | null>(null);
+  // Set once the play is handed back, so a second tap can't record it twice.
+  const [recorded, setRecorded] = useState(false);
 
   useEffect(() => {
     if (visible) {
@@ -78,6 +80,7 @@ export function FieldLocationModal({
       setFielder(null);
       setSequence([]);
       setKind(null);
+      setRecorded(false);
     }
   }, [visible]);
 
@@ -97,11 +100,12 @@ export function FieldLocationModal({
     chooseFielder(fielder === position ? null : position);
   }
 
-  function recordPlay(recorded: number[]) {
-    if (!location || !onRecordPlay) return;
+  function recordPlay(entered: number[]) {
+    if (!location || !onRecordPlay || recorded) return;
+    setRecorded(true);
     onRecordPlay({
       battedBall: { ...location, firstFielder: fielderApplies ? fielder : null },
-      sequence: recorded,
+      sequence: entered,
       outKind: play === 'out' ? kind : null,
     });
   }

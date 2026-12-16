@@ -37,12 +37,16 @@ export function PlaySequenceSheet({
   const [sequence, setSequence] = useState<number[]>(initialSequence);
   const [kind, setKind] = useState<PlayKind | null>(null);
   const [edited, setEdited] = useState(false);
+  // Set once the play is handed back: a second tap before the sheet closes
+  // must not record the out twice.
+  const [recorded, setRecorded] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     setSequence(initialSequence);
     setKind(null);
     setEdited(false);
+    setRecorded(false);
     // initialSequence is read only when the sheet opens.
   }, [visible]);
 
@@ -51,10 +55,11 @@ export function PlaySequenceSheet({
   const suggestions = waitingForKind ? [] : suggestionsFor(sequence[0] ?? null, kind);
   const labelKind: OutKind | null = kind && kind !== 'other' ? kind : null;
 
-  function record(recorded: number[], fromSuggestion: boolean) {
-    if (waitingForKind) return;
+  function record(entered: number[], fromSuggestion: boolean) {
+    if (waitingForKind || recorded) return;
+    setRecorded(true);
     // Tapping a suggestion confirms the guess; Record on an untouched guess records none.
-    onRecord({ sequence: unconfirmedGuess && !fromSuggestion ? [] : recorded, outKind: kind });
+    onRecord({ sequence: unconfirmedGuess && !fromSuggestion ? [] : entered, outKind: kind });
   }
 
   return (
@@ -69,6 +74,7 @@ export function PlaySequenceSheet({
             <PlayEntryPanel
               sequence={sequence}
               onSequenceChange={(next) => {
+                if (recorded) return;
                 setEdited(true);
                 setSequence(next);
               }}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { Alert, View, Text, TouchableOpacity } from 'react-native';
 import { AdvanceReason, FIELDING_POSITION_NUMBERS } from '@baseball/shared';
 import { AppModal } from '../../navigation/AppModal';
 import { fartherBases, type AdvanceChoice, type AdvanceMove } from './advance-options';
@@ -19,7 +19,7 @@ const BASE_LABEL: Record<1 | 2 | 3 | 4, string> = { 1: '1st', 2: '2nd', 3: '3rd'
 type Step =
   | { kind: 'reason' }
   | { kind: 'error_fielder' }
-  | { kind: 'farther'; currentBase: 2 | 3; choice: AdvanceChoice; errorBy?: number };
+  | { kind: 'farther'; currentBase: 2 | 3; choice: AdvanceChoice };
 
 /**
  * Why a runner moved up, then how far. A reason records one base at once —
@@ -58,7 +58,11 @@ export function AdvanceSheet({
       await onRecord(move);
       return true;
     } catch (error) {
-      console.warn('Advance not recorded', { runnerId: move.runnerId, error });
+      console.warn('Advance not recorded', { runnerId: move.runnerId, fromBase: move.fromBase, toBase: move.toBase, error });
+      Alert.alert(
+        'Advance not recorded',
+        'The runner may have been moved without the run. Check the play feed before trying again.',
+      );
       return false;
     } finally {
       setBusy(false);
@@ -74,13 +78,14 @@ export function AdvanceSheet({
       onClose();
       return;
     }
-    setStep({ kind: 'farther', currentBase: nextBase, choice, errorBy });
+    // One misplay is one error (OBR 9.12): bases taken beyond the first are
+    // still "on an error" but carry no second charge.
+    setStep({ kind: 'farther', currentBase: nextBase, choice });
   }
 
   async function recordFarther(toBase: 3 | 4) {
     if (!runner || step.kind !== 'farther') return;
     const move: AdvanceMove = { runnerId: runner.runnerId, fromBase: step.currentBase, toBase, choice: step.choice };
-    if (step.errorBy !== undefined) move.errorBy = step.errorBy;
     if (!(await record(move))) return;
     if (toBase === 4) {
       onClose();

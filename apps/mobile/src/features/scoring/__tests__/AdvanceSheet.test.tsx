@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
 import { AdvanceSheet } from '../AdvanceSheet';
 
@@ -51,8 +52,9 @@ describe('AdvanceSheet', () => {
     await press('advance-error-fielder-6');
     expect(onRecord).toHaveBeenCalledWith({ runnerId: 'r1', fromBase: 1, toBase: 2, choice: 'error', errorBy: 6 });
 
+    // One misplay is one error (OBR 9.12): the extra base carries no second charge.
     await press('advance-farther-4');
-    expect(onRecord).toHaveBeenLastCalledWith({ runnerId: 'r1', fromBase: 2, toBase: 4, choice: 'error', errorBy: 6 });
+    expect(onRecord).toHaveBeenLastCalledWith({ runnerId: 'r1', fromBase: 2, toBase: 4, choice: 'error' });
   });
 
   it('should record an advance on the throw', async () => {
@@ -81,5 +83,23 @@ describe('AdvanceSheet', () => {
     expect(screen.getByText('Move the runner on 2nd first.')).toBeTruthy();
     await press('advance-reason-wild_pitch');
     expect(onRecord).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdvanceSheet when the write fails', () => {
+  it('should tell the scorer and stay on the reasons', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const onRecord = jest.fn(() => Promise.reject(new Error('offline')));
+    const onClose = jest.fn();
+    render(<AdvanceSheet runner={RUNNER} occupiedBases={[1]} onRecord={onRecord} onClose={onClose} />);
+
+    await press('advance-reason-wild_pitch');
+
+    expect(alert).toHaveBeenCalledWith('Advance not recorded', expect.stringContaining('play feed'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText('Went farther?')).toBeNull();
+    alert.mockRestore();
+    warn.mockRestore();
   });
 });

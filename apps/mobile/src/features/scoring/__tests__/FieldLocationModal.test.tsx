@@ -209,6 +209,16 @@ describe('FieldLocationModal for a batted out', () => {
     expect(onRecordPlay).toHaveBeenCalledWith(expect.objectContaining({ sequence: [6, 4, 3], outKind: null }));
   });
 
+  it('should record once however fast a suggestion is tapped', () => {
+    const onRecordPlay = jest.fn();
+    render(<FieldLocationModal visible play="out" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    fireEvent.press(screen.getByTestId('suggestion-6-3'));
+    fireEvent.press(screen.getByTestId('suggestion-6-3'));
+    press(screen.getByTestId('play-record'));
+    expect(onRecordPlay).toHaveBeenCalledTimes(1);
+  });
+
   it('should show nothing to record before the ball is placed', () => {
     render(<FieldLocationModal visible play="out" onRecordPlay={jest.fn()} onNext={jest.fn()} onSkip={jest.fn()} />);
     expect(screen.queryByTestId('play-record')).toBeNull();

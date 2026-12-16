@@ -1203,14 +1203,6 @@ function ScoringScreenContent() {
     }
   }
 
-  /**
-   * Opens the fielding-sequence prompt rather than recording immediately.
-   *
-   * A caught stealing is a putout and is scored like one — 2-6, 2-4, 2-5 —
-   * and the sequence is what a coach reads back later to see how the play
-   * went. Both entry points (the runners panel and the base-tap sheet) come
-   * through here, so the two cannot drift apart.
-   */
   /** Both entry points (the runners panel and the base-tap sheet) open the one Advance sheet. */
   function openAdvance(fromBase: 1 | 2 | 3, runnerId: string) {
     setAdvanceFor({ base: fromBase, runnerId, name: runnerName(runnerId) });
@@ -1224,6 +1216,14 @@ function ScoringScreenContent() {
     await handleRunnerAdvance(move.fromBase, move.runnerId, move.choice, move.toBase, move.errorBy);
   }
 
+  /**
+   * Opens the fielding-sequence prompt rather than recording immediately.
+   *
+   * A caught stealing is a putout and is scored like one — 2-6, 2-4, 2-5 —
+   * and the sequence is what a coach reads back later to see how the play
+   * went. Both entry points (the runners panel and the base-tap sheet) come
+   * through here, so the two cannot drift apart.
+   */
   function handleCaughtStealing(fromBase: 1 | 2 | 3, runnerId: string) {
     setCaughtStealingFor({ base: fromBase, runnerId, name: runnerName(runnerId) });
   }
@@ -1244,7 +1244,6 @@ function ScoringScreenContent() {
       ...(fieldingSequence.length > 0 ? { fieldingSequence } : {}),
     };
     await recordEvent(EventType.CAUGHT_STEALING, gameState.inning, gameState.isTopOfInning, payload);
-    setCaughtStealingFor(null);
   }
 
   async function advanceAllRunnersOneBase(reason: AdvanceReason) {
@@ -2729,12 +2728,11 @@ function ScoringScreenContent() {
           caughtStealingFor ? suggestFieldingSequences({ play: 'caught_stealing', fromBase: caughtStealingFor.base }) : []
         }
         onRecord={({ sequence }) => {
-          if (caughtStealingFor) {
-            recordCaughtStealing(
-              caughtStealingFor.base,
-              caughtStealingFor.runnerId,
-              sequence,
-            ).catch(console.warn);
+          // Close first, so the sheet can't take a second tap while the out is written.
+          const runner = caughtStealingFor;
+          setCaughtStealingFor(null);
+          if (runner) {
+            recordCaughtStealing(runner.base, runner.runnerId, sequence).catch(console.warn);
           }
         }}
         onCancel={() => setCaughtStealingFor(null)}

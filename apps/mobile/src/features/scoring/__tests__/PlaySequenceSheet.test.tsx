@@ -64,6 +64,14 @@ describe('PlaySequenceSheet', () => {
     expect(screen.getByTestId('play-sequence-readout').props.children).toBe('—');
   });
 
+  it('should record once however fast Record is tapped', () => {
+    const props = renderSheet({ initialSequence: [2] });
+    fireEvent.press(screen.getByTestId('play-record'));
+    fireEvent.press(screen.getByTestId('play-record'));
+    fireEvent.press(screen.getByTestId('fielder-6'));
+    expect(props.onRecord).toHaveBeenCalledTimes(1);
+  });
+
   it('should cancel without recording', () => {
     const props = renderSheet();
     fireEvent.press(screen.getByText('Cancel'));
