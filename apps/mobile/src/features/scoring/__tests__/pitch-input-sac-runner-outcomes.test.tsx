@@ -300,7 +300,7 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     press(screen.getByText('Confirm Sac Fly'));
     expect(onRecordSacrificeWithRunnerOutcomes).not.toHaveBeenCalled();
 
-    press(screen.getByTestId('time-play-run-first'));
+    press(screen.getByTestId('time-play-2-run-first'));
     press(screen.getByText('Confirm Sac Fly'));
     press(screen.getByTestId('throw-done'));
 
@@ -311,7 +311,7 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
         { runnerId: 'r2', fromBase: 2, kind: 'advanced', toBase: 4 },
       ]),
       null,
-      true,
+      { 2: true },
     );
   });
 
@@ -326,9 +326,9 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     sacToPrompt('Sac Fly');
     press(screen.getAllByText('Thrown out')[0]);
     press(screen.getAllByText('Advance home')[1]);
-    press(screen.getByTestId('time-play-out-first'));
+    press(screen.getByTestId('time-play-2-out-first'));
     expect(
-      screen.getByText("The run didn't count, so it's no sac fly — record a fly out, then the runner out."),
+      screen.getByText("No run counted, so it's no sac fly — record a fly out, then the runner out."),
     ).toBeTruthy();
     press(screen.getByText('Confirm Sac Fly'));
     expect(onRecordSacrificeWithRunnerOutcomes).not.toHaveBeenCalled();
@@ -372,4 +372,33 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     );
   });
 
+
+  it('should take an answer per run, so only the run that beat the tag counts', () => {
+    const onRecordSacrificeWithRunnerOutcomes = jest.fn();
+    render(
+      <PitchInput
+        {...sacProps({
+          outs: 1,
+          runnersOnBase: [...FIRST_AND_SECOND, { base: 3 as const, runnerId: 'r3' }],
+          onRecordSacrificeWithRunnerOutcomes,
+        })}
+      />,
+    );
+
+    sacToPrompt('Sac Fly');
+    press(screen.getAllByText('Thrown out')[0]); // runner from 1st: the 3rd out
+    press(screen.getAllByText('Advance home')[1]); // runner from 2nd crosses too
+    expect(screen.getByText('Did each run score before the third out?')).toBeTruthy();
+    press(screen.getByTestId('time-play-3-run-first'));
+    press(screen.getByTestId('time-play-2-out-first'));
+    press(screen.getByText('Confirm Sac Fly'));
+    press(screen.getByTestId('throw-done'));
+
+    expect(onRecordSacrificeWithRunnerOutcomes).toHaveBeenCalledWith(
+      'sac_fly',
+      expect.arrayContaining([{ runnerId: 'r3', fromBase: 3, kind: 'auto' }]),
+      null,
+      { 3: true, 2: false },
+    );
+  });
 });

@@ -67,6 +67,9 @@ export type RosterPlayer = {
  * - `advanced` — runner takes more than the default, to `toBase` (4 = scored).
  *                Recorded as a linked BASERUNNER_ADVANCE, plus a SCORE when
  *                they reach home — the advance never credits the run itself.
+ *                `afterThirdOut` (set by the scorer screen, never the
+ *                prompt) marks a time-play run that crossed after the third
+ *                out: the advance home is recorded with no SCORE.
  * - `thrown_out` — runner is thrown out advancing. Recorded as a
  *                BASERUNNER_OUT event linked via relatedEventId, carrying
  *                the putout order (e.g. [8, 6, 2]) when the scorer entered
@@ -81,7 +84,7 @@ export type RunnerOutcome = {
 } & (
   | { kind: 'auto' }
   | { kind: 'held'; toBase: 1 | 2 | 3 }
-  | { kind: 'advanced'; toBase: 3 | 4 }
+  | { kind: 'advanced'; toBase: 3 | 4; afterThirdOut?: boolean }
   | { kind: 'thrown_out'; fieldingSequence?: number[]; atBase?: 2 | 3 | 4 }
 );
 
@@ -135,8 +138,12 @@ interface PitchInputProps {
     kind: 'sac_fly' | 'sac_bunt',
     outcomes: RunnerOutcome[],
     outType: BattedOutType | null,
-    /** The scorer's answer on a time play (a runner out ends the inning while a run crosses): true when the run scored first. Unset when not asked. */
-    runsBeatThirdOut: boolean | undefined,
+    /**
+     * On a time play (a runner out ends the inning while runs cross), the
+     * scorer's answer per crossing runner, by starting base: true when his
+     * run scored before the third out. Unset when not asked.
+     */
+    scoredBeforeThirdOut: Partial<Record<Base, boolean>> | undefined,
   ) => void;
   onRecordOut: (outType: BattedOutType) => void;
   // Walk and Strikeout no longer have manual buttons — auto-completion lives
@@ -382,9 +389,9 @@ export function PitchInput({
   const [runnerOutcomeChoices, setRunnerOutcomeChoices] = useState<
     Partial<Record<Base, RunnerOutcome>>
   >({});
-  // The scorer's answer on a sacrifice time play: did the run score before
-  // the third out? Unset until asked and answered.
-  const [runsBeatThirdOut, setRunsBeatThirdOut] = useState<boolean | undefined>(undefined);
+  // The scorer's answers on a sacrifice time play, per crossing runner by
+  // starting base: did his run score before the third out?
+  const [scoredBeforeThirdOut, setScoredBeforeThirdOut] = useState<Partial<Record<Base, boolean>>>({});
   const [showOutModal, setShowOutModal] = useState(false);
   // Two-step Out modal: step 1 picks trajectory, step 2 asks "was this a sac?".
   // null = step 1 visible; non-null = step 2 visible with the picked trajectory.
@@ -655,7 +662,7 @@ export function PitchInput({
       seed[r.base] = { runnerId: r.runnerId, fromBase: r.base, kind: 'auto' };
     }
     setRunnerOutcomeChoices(seed);
-    setRunsBeatThirdOut(undefined);
+    setScoredBeforeThirdOut({});
   }
 
   /**
@@ -696,7 +703,7 @@ export function PitchInput({
           fromBase: base,
           choice: runnerOutcomeChoices[base] ?? { kind: 'auto' as const },
         })),
-        outcomePlay.kind !== 'hit' && outs !== undefined ? { outsBefore: outs, runsBeatThirdOut } : undefined,
+        outcomePlay.kind !== 'hit' && outs !== undefined ? { outsBefore: outs, scoredBeforeThirdOut } : undefined,
       )
     : null;
 
@@ -710,10 +717,12 @@ export function PitchInput({
     const outcomes = Object.values(runnerOutcomeChoices).filter(
       (o): o is RunnerOutcome => o !== undefined,
     );
-    const timePlayAnswer = runnerEvaluation?.timePlay ? runsBeatThirdOut : undefined;
+    const timePlayAnswer = runnerEvaluation?.timePlayRunners
+      ? Object.fromEntries(runnerEvaluation.timePlayRunners.map((b) => [b, scoredBeforeThirdOut[b]]))
+      : undefined;
     setPendingRunnerPlay(null);
     setRunnerOutcomeChoices({});
-    setRunsBeatThirdOut(undefined);
+    setScoredBeforeThirdOut({});
     if (!pending) return;
 
     const thrownOut = outcomes
@@ -745,7 +754,7 @@ export function PitchInput({
   function cancelRunnerPlay() {
     setPendingRunnerPlay(null);
     setRunnerOutcomeChoices({});
-    setRunsBeatThirdOut(undefined);
+    setScoredBeforeThirdOut({});
   }
 
   // Step 1: scorer picks the trajectory of the out. When neither sacrifice
@@ -1761,28 +1770,38 @@ export function PitchInput({
 
             {/* A runner out ends the inning while a run crosses: the run
              *  counts only if it scored first (OBR 5.08(a)). */}
-            {runnerEvaluation?.timePlay ? (
-              <View className="flex-row gap-2 mt-2">
-                <TouchableOpacity
-                  testID="time-play-run-first"
-                  className={`flex-1 px-3 py-3 rounded-lg ${runsBeatThirdOut === true ? 'bg-emerald-700' : 'bg-slate-100'}`}
-                  onPress={() => setRunsBeatThirdOut(true)}
-                >
-                  <Text className={`text-center ${runsBeatThirdOut === true ? 'text-white font-semibold' : 'text-gray-700'}`}>
-                    Run scored first
+            {runnerEvaluation?.timePlayRunners?.map((runnerBase) => {
+              const answer = scoredBeforeThirdOut[runnerBase];
+              const answerWith = (value: boolean) => () =>
+                setScoredBeforeThirdOut((prev) => ({ ...prev, [runnerBase]: value }));
+              return (
+                <View key={`time-play-${runnerBase}`} className="mt-2">
+                  <Text className="text-score-sm font-semibold text-gray-700 mb-1">
+                    Run from {baseLabel(runnerBase)}
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  testID="time-play-out-first"
-                  className={`flex-1 px-3 py-3 rounded-lg ${runsBeatThirdOut === false ? 'bg-rose-700' : 'bg-slate-100'}`}
-                  onPress={() => setRunsBeatThirdOut(false)}
-                >
-                  <Text className={`text-center ${runsBeatThirdOut === false ? 'text-white font-semibold' : 'text-gray-700'}`}>
-                    Out came first
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
+                  <View className="flex-row gap-2">
+                    <TouchableOpacity
+                      testID={`time-play-${runnerBase}-run-first`}
+                      className={`flex-1 px-3 py-3 rounded-lg ${answer === true ? 'bg-emerald-700' : 'bg-slate-100'}`}
+                      onPress={answerWith(true)}
+                    >
+                      <Text className={`text-center ${answer === true ? 'text-white font-semibold' : 'text-gray-700'}`}>
+                        Scored first
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`time-play-${runnerBase}-out-first`}
+                      className={`flex-1 px-3 py-3 rounded-lg ${answer === false ? 'bg-rose-700' : 'bg-slate-100'}`}
+                      onPress={answerWith(false)}
+                    >
+                      <Text className={`text-center ${answer === false ? 'text-white font-semibold' : 'text-gray-700'}`}>
+                        Out came first
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })}
             {runnerEvaluation?.error ? (
               <Text className="text-score-sm text-rose-700 mt-2">{runnerEvaluation.error}</Text>
             ) : null}

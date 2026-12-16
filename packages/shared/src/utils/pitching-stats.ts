@@ -805,7 +805,10 @@ export function derivePitchingStats(
           if (toBase === 4) reachedHome.set(runnerId, state);
           setBases(applyLinkedAdvance(currentBases(), payload, state, runnerIdOf));
         } else {
-          // Legacy event with no runner id: clear the named base, place a stand-in.
+          // Legacy event with no runner id: clear the named base, place a
+          // stand-in, and keep a runner going home (found on his base) for
+          // the SCORE that names him.
+          if (toBase === 4 && prev) reachedHome.set(prev.id, prev);
           if (fromBase === 1) r1 = null;
           else if (fromBase === 2) r2 = null;
           else if (fromBase === 3) r3 = null;

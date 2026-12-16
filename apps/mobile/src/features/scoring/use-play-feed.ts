@@ -91,6 +91,7 @@ function describeLinkedOutcome(
       ? `${name} thrown out advancing, ${formatFieldingSequence(p.fieldingSequence)}`
       : `${name} thrown out advancing`;
   }
+  if (p.toBase === 4 && p.afterThirdOut) return `${name} crossed after the third out, no run`;
   const base = p.toBase != null ? (BASE_LABELS[p.toBase] ?? `base ${p.toBase}`) : 'base';
   // On a hit or sacrifice, a linked advance is either a hold (short of the
   // standard advance) or an extra base (beyond it) — "held at home" would be

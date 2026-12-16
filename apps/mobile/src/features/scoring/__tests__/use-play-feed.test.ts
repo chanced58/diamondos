@@ -169,6 +169,15 @@ describe('usePlayFeed', () => {
     expect(feed.result.current[0].description).toContain('(Bob took 3B)');
   });
 
+  it('should say a runner crossed after the third out, not that he scored', () => {
+    const fly = mkEvent(EventType.SACRIFICE_FLY, { batterId: 'alice' });
+    const late = mkEvent(EventType.BASERUNNER_ADVANCE, {
+      runnerId: 'bob', fromBase: 2, toBase: 4, relatedEventId: fly.id, reason: AdvanceReason.ON_PLAY, afterThirdOut: true,
+    });
+    const { result } = renderHook(() => usePlayFeed([fly, late], names));
+    expect(result.current[0].description).toContain('(Bob crossed after the third out, no run)');
+  });
+
   it('CRITICAL 1: reflects a voided linked runner-outcome in the parent row instead of showing stale text', () => {
     const hit = mkEvent(EventType.HIT, { batterId: 'alice', hitType: HitType.DOUBLE });
     const outcome = mkEvent(EventType.BASERUNNER_OUT, {

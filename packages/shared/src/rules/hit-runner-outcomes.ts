@@ -42,22 +42,23 @@ export interface HitRunnerEvaluation {
   /** Runners who score on the play — the batter's RBI on the hit (OBR 9.04). */
   rbis: number;
   /**
-   * Set (true) when a runner put out on a sacrifice makes the third out while
-   * a run crosses: a time play, so the run counts only if it scored before
-   * the out (OBR 5.08(a)). Absent otherwise.
+   * Set when a runner put out on a sacrifice makes the third out while runs
+   * cross: a time play, on which a run counts only if it scored before the
+   * out (OBR 5.08(a)). The starting bases of the runners who cross, lead
+   * runner first; the scorer answers for each (RunnerOutcomeTiming).
    */
-  timePlay?: boolean;
+  timePlayRunners?: OccupiedBase[];
 }
 
 /**
  * The situation a sacrifice's runner outcomes are judged in: the outs before
- * the play, and the scorer's answer on a time play (see
- * HitRunnerEvaluation.timePlay). Without it no time play is detected.
+ * the play, and the scorer's answers on a time play (see
+ * HitRunnerEvaluation.timePlayRunners). Without it no time play is detected.
  */
 export interface RunnerOutcomeTiming {
   outsBefore: number;
-  /** True: every run scored before the third out. False: the out came first. Unset: not asked yet. */
-  runsBeatThirdOut?: boolean;
+  /** Per crossing runner, by starting base: true = scored before the third out, false = after it. Missing = not answered yet. */
+  scoredBeforeThirdOut?: Partial<Record<OccupiedBase, boolean>>;
 }
 
 const BATTER_BASE: Partial<Record<HitType, 1 | 2 | 3>> = {
@@ -189,8 +190,9 @@ export function evaluateHitRunnerOutcomes(
  * runner, collision and passing checks, a sacrifice must be one (OBR 9.08):
  * a sac fly needs a run to score; a sac bunt needs a runner to advance and
  * none put out at his first base of advancement. With `timing`, a sacrifice
- * whose runner out ends the inning while a run crosses needs the scorer's
- * answer on which came first (OBR 5.08(a)).
+ * whose runner out ends the inning while runs cross needs the scorer's
+ * answer, per run, on which came first (OBR 5.08(a)); only runs that beat
+ * the out count toward the RBI.
  */
 export function evaluatePlayRunnerOutcomes(
   play: RunnerOutcomePlay,
@@ -259,24 +261,35 @@ export function evaluatePlayRunnerOutcomes(
     return { error: 'No runner advanced — record it as an out instead.', rbis: 0 };
   }
 
-  const runs = finishes.filter((f) => f.finish === 4).length;
+  const crossing = finishes
+    .filter((f) => f.finish === 4)
+    .map((f) => f.fromBase)
+    .sort((a, b) => b - a);
   // OBR 5.08(a): when a runner put out on the play makes the third out, a run
   // counts only if it crossed before the out. The batter's out comes first
   // on a sacrifice, and no runner out on an accepted one is a force, so it
-  // is always a time play — the scorer says which came first.
+  // is always a time play — the scorer says, per run, which came first.
   const isTimePlay =
-    play.kind !== 'hit' && timing !== undefined && runs > 0 && outs.length > 0 &&
+    play.kind !== 'hit' && timing !== undefined && crossing.length > 0 && outs.length > 0 &&
     timing.outsBefore + 1 + outs.length >= 3;
-  if (!isTimePlay) return { error: null, rbis: runs };
-  if (timing.runsBeatThirdOut === undefined) {
-    return { error: 'Did the run score before the third out?', rbis: 0, timePlay: true };
+  if (!isTimePlay) return { error: null, rbis: crossing.length };
+
+  const answers = timing.scoredBeforeThirdOut ?? {};
+  if (crossing.some((base) => answers[base] === undefined)) {
+    const error = crossing.length === 1
+      ? 'Did the run score before the third out?'
+      : 'Did each run score before the third out?';
+    return { error, rbis: 0, timePlayRunners: crossing };
   }
-  if (!timing.runsBeatThirdOut) {
-    const error =
-      play.kind === 'sac_fly'
-        ? "The run didn't count, so it's no sac fly — record a fly out, then the runner out."
-        : "The run didn't count — record the out at 1st, then the runner out.";
-    return { error, rbis: 0, timePlay: true };
+  const counted = crossing.filter((base) => answers[base] === true).length;
+  // A sac fly needs a run that counts (OBR 9.08(b)); a sac bunt needs only
+  // the advance already checked above.
+  if (play.kind === 'sac_fly' && counted === 0) {
+    return {
+      error: "No run counted, so it's no sac fly — record a fly out, then the runner out.",
+      rbis: 0,
+      timePlayRunners: crossing,
+    };
   }
-  return { error: null, rbis: runs, timePlay: true };
+  return { error: null, rbis: counted, timePlayRunners: crossing };
 }

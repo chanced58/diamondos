@@ -1093,13 +1093,18 @@ function ScoringScreenContent() {
       } else {
         // 'held' stops short of the default advance; 'advanced' goes beyond
         // it. Both are a linked BASERUNNER_ADVANCE to the runner's real base.
+        const crossedAfterThirdOut = outcome.kind === 'advanced' && outcome.afterThirdOut === true;
         await recordEvent(EventType.BASERUNNER_ADVANCE, gameState.inning, gameState.isTopOfInning, {
           runnerId: outcome.runnerId,
           fromBase: outcome.fromBase,
           toBase: outcome.toBase,
           reason: AdvanceReason.ON_PLAY,
           relatedEventId: playId,
+          ...(crossedAfterThirdOut ? { afterThirdOut: true } : {}),
         });
+        // A run that crossed after the third out of a time play counts
+        // nowhere: no SCORE (OBR 5.08(a)).
+        if (crossedAfterThirdOut) continue;
         // An advance to home clears the base but never credits the run — the
         // SCORE does, same as a stolen base of home. RBI rides on the play
         // itself, so this carries none. Linked to the play so voiding the
@@ -1118,24 +1123,26 @@ function ScoringScreenContent() {
 
   /**
    * A sac fly or sac bunt with per-runner outcomes (OBR 9.08 checked again
-   * here, and on a time play the scorer's answer that the run beat the third
-   * out, OBR 5.08(a); the prompt already refuses an invalid set). RBI rides on
+   * here, and on a time play the scorer's answer per run on whether it beat
+   * the third out, OBR 5.08(a); the prompt already refuses an invalid set). RBI rides on
    * the sacrifice explicitly when any runner has a linked outcome — derivation
    * from the default would miss a runner who tagged home, or credit one who
-   * held — and is left to derivation otherwise. Runs are written before the
-   * runner outs (sacrificeOutcomeOrder) so every replay counts them.
+   * held — and is left to derivation otherwise; on a time play it counts only
+   * the runs that beat the third out. Those are written before the runner
+   * outs, and a run that came after it as an advance home with no SCORE
+   * (sacrificeOutcomeOrder), so every replay agrees.
    */
   async function handleSacrificeWithRunnerOutcomes(
     kind: 'sac_fly' | 'sac_bunt',
     outcomes: RunnerOutcome[],
     outType: BattedOutType | null,
-    runsBeatThirdOut: boolean | undefined,
+    scoredBeforeThirdOut: Partial<Record<1 | 2 | 3, boolean>> | undefined,
   ) {
     if (!gameState) return;
     const evaluation = evaluatePlayRunnerOutcomes(
       { kind },
       outcomes.map(({ fromBase, runnerId: _runnerId, ...choice }) => ({ fromBase, choice })),
-      { outsBefore: gameState.outs, runsBeatThirdOut },
+      { outsBefore: gameState.outs, scoredBeforeThirdOut },
     );
     if (evaluation.error) {
       console.warn(`handleSacrificeWithRunnerOutcomes: refused game=${gameId}: ${evaluation.error}`);
@@ -1154,7 +1161,10 @@ function ScoringScreenContent() {
         ...(anyLinked ? { rbis: evaluation.rbis } : {}),
       },
     );
-    await recordLinkedRunnerOutcomes(sacId, sacrificeOutcomeOrder(outcomes));
+    await recordLinkedRunnerOutcomes(
+      sacId,
+      sacrificeOutcomeOrder(outcomes, evaluation.timePlayRunners ? scoredBeforeThirdOut : undefined),
+    );
   }
 
   async function handleOut(outType: BattedOutType) {

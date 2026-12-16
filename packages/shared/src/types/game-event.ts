@@ -300,6 +300,12 @@ export interface BaserunnerMovePayload {
   relatedEventId?: string;
   /** Defensive play sequence as position numbers, e.g. [2, 6] for C-to-SS on a caught stealing. */
   fieldingSequence?: number[];
+  /**
+   * An advance home (toBase 4) that crossed after the third out of a time
+   * play (OBR 5.08(a)): no run, so no SCORE accompanies it. It only takes
+   * the runner off his base.
+   */
+  afterThirdOut?: boolean;
 }
 
 /** Payload for PICKOFF_ATTEMPT events.
