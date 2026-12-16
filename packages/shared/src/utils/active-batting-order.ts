@@ -269,6 +269,7 @@ export function createActiveBattingOrderReducer(
             nextBattingOrderPosition === slots[0]?.battingOrder &&
             lastCompletedSlotPosition === previousMaxPosition;
           slots.push({ playerId: inPlayerId, battingOrder: position });
+          droppedPlayerIds.delete(inPlayerId);
           slots.sort((a, b) => a.battingOrder - b.battingOrder);
           // The new batter fills an empty spot; if that spot was due, he is.
           vacancyCount = Math.min(vacancyCount, Math.max(0, FULL_BATTING_ORDER_LENGTH - slots.length));
@@ -312,7 +313,11 @@ export function createActiveBattingOrderReducer(
         : position === null
           ? -1
           : slots.findIndex((slot) => slot.battingOrder === position);
-      if (slotIndex >= 0) slots[slotIndex] = { ...slots[slotIndex], playerId: inPlayerId };
+      if (slotIndex >= 0) {
+        slots[slotIndex] = { ...slots[slotIndex], playerId: inPlayerId };
+        // Back in the order (e.g. events merged from two phones): no longer dropped.
+        droppedPlayerIds.delete(inPlayerId);
+      }
       return;
     }
 

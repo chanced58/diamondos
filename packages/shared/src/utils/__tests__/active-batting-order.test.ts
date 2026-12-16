@@ -103,6 +103,19 @@ describe('active batting order reducer', () => {
     ).droppedPlayerIds).toEqual([]);
   });
 
+  it('should not report a dropped batter who is back in the order', () => {
+    const state = deriveActiveBattingOrder(
+      initialSlots,
+      [
+        event(1, EventType.SUBSTITUTION, { substitutionType: SubstitutionType.LINEUP_CONTRACTION, outPlayerId: 'p2', battingOrderPosition: 2 }),
+        event(2, EventType.SUBSTITUTION, { substitutionType: SubstitutionType.PINCH_HITTER, outPlayerId: 'p3', inPlayerId: 'p2' }),
+      ],
+      { batsOnTop: false },
+    );
+    expect(state.slots.map((slot) => slot.playerId)).toEqual(['p1', 'p2']);
+    expect(state.droppedPlayerIds).toEqual([]);
+  });
+
   it('should keep a courtesy runner out of the batting order', () => {
     // p1 (the catcher) reaches; a courtesy runner runs for him. Two more PAs
     // finish the trip, so p1 is due again — not the courtesy runner.
