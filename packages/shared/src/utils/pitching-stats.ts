@@ -17,6 +17,7 @@ import {
   collectLinkedRunnerOutcomes,
   isRunnerOverridden,
   type Bases,
+  type RunnerPlay,
 } from '../rules/play-runners';
 
 // All 12 valid ball-strike counts
@@ -248,6 +249,28 @@ export function derivePitchingStats(
     // fate, keyed "<hit id>:<starting base>" — so a linked advance puts the
     // same runner (with his reached-on-error flag) back on base.
     const detachedByPlay = new Map<string, Runner>();
+    // Runners an advance took home, keyed by runner id, until the SCORE that
+    // credits the run: a SCORE names only the runner, and the advance home
+    // has already taken him off the bases with his reached-on-error flag.
+    const reachedHome = new Map<string, Runner>();
+
+    /**
+     * A play's default runner movement via the shared rule, charging each
+     * run to the pitcher. Runners left to a linked outcome are kept under
+     * "<play id>:<base>" so the linked advance restores the same runner.
+     */
+    const movePlayRunners = (play: RunnerPlay, batter: Runner | null, playId: string | undefined) => {
+      const overrides = linkedOutcomes.get(playId ?? '');
+      const before = currentBases();
+      for (const [base, runner] of [[1, before.first], [2, before.second], [3, before.third]] as const) {
+        if (runner && isRunnerOverridden(runner, base, overrides, runnerIdOf)) {
+          detachedByPlay.set(`${playId}:${base}`, runner);
+        }
+      }
+      const played = applyPlayToRunners(before, play, batter, overrides, runnerIdOf);
+      for (const runner of played.scoring) scoreRun(runner);
+      setBases(played.runners);
+    };
 
     // Per-half-inning out count (reset on INNING_CHANGE). Distinct from
     // the cumulative `inningsPitchedOuts` stat; used locally to guard the
@@ -357,6 +380,7 @@ export function derivePitchingStats(
         atBatState.clear();
         pendingContact.clear();
         clearRunners();
+        reachedHome.clear();
         outsThisInning = 0;
         // Flip the half-inning, then restore currentPitcherId from the cache
         // so out events at the top of the new half (before any PITCH_THROWN
@@ -514,22 +538,11 @@ export function derivePitchingStats(
             : p.hitType === 'triple' ? 3
             : p.hitType === 'double' ? 2
             : 1;
-          const overrides = linkedOutcomes.get((event as { id?: string }).id ?? '');
-          const before = currentBases();
-          for (const [base, runner] of [[1, before.first], [2, before.second], [3, before.third]] as const) {
-            if (runner && isRunnerOverridden(runner, base, overrides, runnerIdOf)) {
-              detachedByPlay.set(`${(event as { id?: string }).id}:${base}`, runner);
-            }
-          }
-          const played = applyPlayToRunners(
-            before,
+          movePlayRunners(
             { kind: 'hit', bases: bases as 1 | 2 | 3 | 4 },
             batterRunner as Runner,
-            overrides,
-            runnerIdOf,
+            (event as { id?: string }).id,
           );
-          for (const runner of played.scoring) scoreRun(runner);
-          setBases(played.runners);
         }
       }
 
@@ -715,19 +728,20 @@ export function derivePitchingStats(
             resetAtBat(batterId);
           }
         }
-        // Sac bunt: runners advance one base (runner on 3rd scores).
-        if (etype === EventType.SACRIFICE_BUNT) {
-          if (r3) {
-            scoreRun(r3);
-          }
-          r3 = r2;
-          r2 = r1;
-          r1 = null;
-        }
-        // Sac fly: runner on 3rd scores
-        if (etype === EventType.SACRIFICE_FLY && r3) {
-          scoreRun(r3);
-          r3 = null;
+        // Sacrifices (OBR 9.08): sac bunt moves everyone up one (a squeeze
+        // scores); sac fly scores the runner from 3rd. Runners with a linked
+        // outcome are left to it.
+        // The out is already counted above: a sacrifice that ends the inning
+        // moves no runner and charges no run.
+        if (
+          (etype === EventType.SACRIFICE_BUNT || etype === EventType.SACRIFICE_FLY) &&
+          outsThisInning < OUTS_PER_INNING
+        ) {
+          movePlayRunners(
+            { kind: etype === EventType.SACRIFICE_BUNT ? 'sac_bunt' : 'sac_fly' },
+            null,
+            (event as { id?: string }).id,
+          );
         }
         // Double play: remove the out runner and move up the forced ones
         // (play-runners) so earned-run classification stays accurate for
@@ -759,8 +773,19 @@ export function derivePitchingStats(
       }
 
       // ── SCORE (explicit — stolen home, balk, runner advance) ───────────
+      // No run is charged after the 3rd out (deriveGameState rules the same)
+      // — e.g. a linked advance home recorded after a runner was thrown out
+      // for the 3rd out on a sacrifice.
+      // A run whose runner an advance took home is charged with his own state,
+      // so one who reached on an error stays unearned (OBR 9.16).
       if (etype === EventType.SCORE) {
-        addRunToPitcher(1);
+        const scorerId: string | undefined = payload?.scoringPlayerId;
+        const runner = scorerId ? reachedHome.get(scorerId) : undefined;
+        if (scorerId) reachedHome.delete(scorerId);
+        if (outsThisInning < OUTS_PER_INNING) {
+          if (runner) scoreRun(runner);
+          else addRunToPitcher(1);
+        }
       }
 
       // ── STOLEN_BASE / BASERUNNER_ADVANCE → update runner state ─────────
@@ -775,10 +800,15 @@ export function derivePitchingStats(
           (fromBase === 1 ? r1 : fromBase === 2 ? r2 : fromBase === 3 ? r3 : null);
         const state: Runner = { id: runnerId ?? prev?.id ?? 'unknown', reachedOnError: prev?.reachedOnError ?? false };
         if (runnerId) {
-          // Score handled by SCORE event above; just track base state.
+          // The run is charged by the SCORE event; just track base state, and
+          // keep a runner going home for it.
+          if (toBase === 4) reachedHome.set(runnerId, state);
           setBases(applyLinkedAdvance(currentBases(), payload, state, runnerIdOf));
         } else {
-          // Legacy event with no runner id: clear the named base, place a stand-in.
+          // Legacy event with no runner id: clear the named base, place a
+          // stand-in, and keep a runner going home (found on his base) for
+          // the SCORE that names him.
+          if (toBase === 4 && prev) reachedHome.set(prev.id, prev);
           if (fromBase === 1) r1 = null;
           else if (fromBase === 2) r2 = null;
           else if (fromBase === 3) r3 = null;

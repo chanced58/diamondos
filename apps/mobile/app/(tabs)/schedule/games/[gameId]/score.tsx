@@ -32,7 +32,7 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes, evaluatePlayRunnerOutcomes } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
@@ -44,6 +44,7 @@ import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
 import type { Player } from '../../../../../src/db/models/Player';
 import type { BattedOutType, DoublePlayPick, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
+import { sacrificeOutcomeOrder } from '../../../../../src/features/scoring/linked-outcome-order';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
@@ -720,6 +721,7 @@ function ScoringScreenContent() {
       wrapInPlayHandlers(withInPlayPitch, {
         onRecordHit: handleHit,
         onRecordHitWithRunnerOutcomes: handleHitWithRunnerOutcomes,
+        onRecordSacrificeWithRunnerOutcomes: handleSacrificeWithRunnerOutcomes,
         onRecordOut: handleOut,
         onRecordError: handleError,
         onRecordSacFly: handleSacrificeFly,
@@ -1063,6 +1065,18 @@ function ScoringScreenContent() {
       gameState.isTopOfInning,
       payload,
     );
+    await recordLinkedRunnerOutcomes(hitId, outcomes);
+  }
+
+  /**
+   * Records each runner's linked outcome on a play (hit or sacrifice), with
+   * `relatedEventId` → the play: BASERUNNER_OUT (with the putout order when
+   * entered) for a thrown-out runner, BASERUNNER_ADVANCE for a hold or an
+   * extra base, and a SCORE (0 RBI — the play carries the RBI) for an advance
+   * home. The standard outcome ('auto') needs no event.
+   */
+  async function recordLinkedRunnerOutcomes(playId: string, outcomes: RunnerOutcome[]) {
+    if (!gameState) return;
     for (const outcome of outcomes) {
       if (outcome.kind === 'auto') continue;
       if (outcome.kind === 'thrown_out') {
@@ -1070,34 +1084,87 @@ function ScoringScreenContent() {
           runnerId: outcome.runnerId,
           fromBase: outcome.fromBase,
           ...pitcherAttribution,
-          relatedEventId: hitId,
+          relatedEventId: playId,
           reason: AdvanceReason.ON_PLAY,
+          // The base he was put out at, when the scorer said (a sac bunt).
+          ...(outcome.atBase ? { toBase: outcome.atBase } : {}),
           ...(outcome.fieldingSequence?.length ? { fieldingSequence: outcome.fieldingSequence } : {}),
         });
       } else {
         // 'held' stops short of the default advance; 'advanced' goes beyond
         // it. Both are a linked BASERUNNER_ADVANCE to the runner's real base.
+        const crossedAfterThirdOut = outcome.kind === 'advanced' && outcome.afterThirdOut === true;
         await recordEvent(EventType.BASERUNNER_ADVANCE, gameState.inning, gameState.isTopOfInning, {
           runnerId: outcome.runnerId,
           fromBase: outcome.fromBase,
           toBase: outcome.toBase,
           reason: AdvanceReason.ON_PLAY,
-          relatedEventId: hitId,
+          relatedEventId: playId,
+          ...(crossedAfterThirdOut ? { afterThirdOut: true } : {}),
         });
+        // A run that crossed after the third out of a time play counts
+        // nowhere: no SCORE (OBR 5.08(a)).
+        if (crossedAfterThirdOut) continue;
         // An advance to home clears the base but never credits the run — the
-        // SCORE does, same as a stolen base of home. RBI already rode on the
-        // HIT above, so this carries none. Linked to the hit so voiding the
-        // hit also voids the run (void-event.ts).
+        // SCORE does, same as a stolen base of home. RBI rides on the play
+        // itself, so this carries none. Linked to the play so voiding the
+        // play also voids the run (void-event.ts).
         if (outcome.kind === 'advanced' && outcome.toBase === 4) {
           const scorePayload: ScorePayload = {
             scoringPlayerId: outcome.runnerId,
             rbis: 0,
-            relatedEventId: hitId,
+            relatedEventId: playId,
           };
           await recordEvent(EventType.SCORE, gameState.inning, gameState.isTopOfInning, scorePayload);
         }
       }
     }
+  }
+
+  /**
+   * A sac fly or sac bunt with per-runner outcomes (OBR 9.08 checked again
+   * here, and on a time play the scorer's answer per run on whether it beat
+   * the third out, OBR 5.08(a); the prompt already refuses an invalid set). RBI rides on
+   * the sacrifice explicitly when any runner has a linked outcome — derivation
+   * from the default would miss a runner who tagged home, or credit one who
+   * held — and is left to derivation otherwise; on a time play it counts only
+   * the runs that beat the third out. Those are written before the runner
+   * outs, and a run that came after it as an advance home with no SCORE
+   * (sacrificeOutcomeOrder), so every replay agrees.
+   */
+  async function handleSacrificeWithRunnerOutcomes(
+    kind: 'sac_fly' | 'sac_bunt',
+    outcomes: RunnerOutcome[],
+    outType: BattedOutType | null,
+    scoredBeforeThirdOut: Partial<Record<1 | 2 | 3, boolean>> | undefined,
+  ) {
+    if (!gameState) return;
+    const evaluation = evaluatePlayRunnerOutcomes(
+      { kind },
+      outcomes.map(({ fromBase, runnerId: _runnerId, ...choice }) => ({ fromBase, choice })),
+      { outsBefore: gameState.outs, scoredBeforeThirdOut },
+    );
+    if (evaluation.error) {
+      console.warn(`handleSacrificeWithRunnerOutcomes: refused game=${gameId}: ${evaluation.error}`);
+      return;
+    }
+    const trajectory = outType ? trajectoryForOutType(outType) : undefined;
+    const anyLinked = outcomes.some((o) => o.kind !== 'auto');
+    const sacId = await recordEvent(
+      kind === 'sac_fly' ? EventType.SACRIFICE_FLY : EventType.SACRIFICE_BUNT,
+      gameState.inning,
+      gameState.isTopOfInning,
+      {
+        ...halfAttribution,
+        ...battedBallSlot.take(),
+        ...(trajectory ? { trajectory } : {}),
+        ...(anyLinked ? { rbis: evaluation.rbis } : {}),
+      },
+    );
+    await recordLinkedRunnerOutcomes(
+      sacId,
+      sacrificeOutcomeOrder(outcomes, evaluation.timePlayRunners ? scoredBeforeThirdOut : undefined),
+    );
   }
 
   async function handleOut(outType: BattedOutType) {
@@ -2914,6 +2981,7 @@ function ScoringScreenContent() {
         sacBuntEligible={sacEligibility.sacBunt}
         doublePlayEligible={multipleOut.doublePlay}
         triplePlayEligible={multipleOut.triplePlay}
+        outs={gameState?.outs}
         sacEligibilityForTrajectory={(trajectory) =>
           gameState
             ? sacrificeEligibility(
