@@ -249,6 +249,10 @@ export function derivePitchingStats(
     // fate, keyed "<hit id>:<starting base>" — so a linked advance puts the
     // same runner (with his reached-on-error flag) back on base.
     const detachedByPlay = new Map<string, Runner>();
+    // Runners an advance took home, keyed by runner id, until the SCORE that
+    // credits the run: a SCORE names only the runner, and the advance home
+    // has already taken him off the bases with his reached-on-error flag.
+    const reachedHome = new Map<string, Runner>();
 
     /**
      * A play's default runner movement via the shared rule, charging each
@@ -376,6 +380,7 @@ export function derivePitchingStats(
         atBatState.clear();
         pendingContact.clear();
         clearRunners();
+        reachedHome.clear();
         outsThisInning = 0;
         // Flip the half-inning, then restore currentPitcherId from the cache
         // so out events at the top of the new half (before any PITCH_THROWN
@@ -771,8 +776,16 @@ export function derivePitchingStats(
       // No run is charged after the 3rd out (deriveGameState rules the same)
       // — e.g. a linked advance home recorded after a runner was thrown out
       // for the 3rd out on a sacrifice.
-      if (etype === EventType.SCORE && outsThisInning < OUTS_PER_INNING) {
-        addRunToPitcher(1);
+      // A run whose runner an advance took home is charged with his own state,
+      // so one who reached on an error stays unearned (OBR 9.16).
+      if (etype === EventType.SCORE) {
+        const scorerId: string | undefined = payload?.scoringPlayerId;
+        const runner = scorerId ? reachedHome.get(scorerId) : undefined;
+        if (scorerId) reachedHome.delete(scorerId);
+        if (outsThisInning < OUTS_PER_INNING) {
+          if (runner) scoreRun(runner);
+          else addRunToPitcher(1);
+        }
       }
 
       // ── STOLEN_BASE / BASERUNNER_ADVANCE → update runner state ─────────
@@ -787,7 +800,9 @@ export function derivePitchingStats(
           (fromBase === 1 ? r1 : fromBase === 2 ? r2 : fromBase === 3 ? r3 : null);
         const state: Runner = { id: runnerId ?? prev?.id ?? 'unknown', reachedOnError: prev?.reachedOnError ?? false };
         if (runnerId) {
-          // Score handled by SCORE event above; just track base state.
+          // The run is charged by the SCORE event; just track base state, and
+          // keep a runner going home for it.
+          if (toBase === 4) reachedHome.set(runnerId, state);
           setBases(applyLinkedAdvance(currentBases(), payload, state, runnerIdOf));
         } else {
           // Legacy event with no runner id: clear the named base, place a stand-in.

@@ -92,6 +92,10 @@ function builder(side: Side) {
       add('pitch_thrown', { [batterKey]: batter, [pitcherKey]: 'p1', outcome: 'in_play' });
       add('field_error', { [batterKey]: batter, [pitcherKey]: 'p1', errorBy: 6 });
     },
+    /** Any event, as given. */
+    event(type: string, payload: Record<string, unknown>) {
+      add(type, payload);
+    },
     /** A pitch in play, then a double play retiring the batter and the runner from `runnerOutBase`. */
     doublePlay(batter: string, runnerOutBase: 1 | 2 | 3, extra: Record<string, unknown> = {}) {
       add('pitch_thrown', { [batterKey]: batter, [pitcherKey]: 'p1', outcome: 'in_play' });
@@ -288,6 +292,21 @@ const SCENARIOS: Scenario[] = [
     rbiBy: { a1: 0, a2: 0 },
     skipMaxPreps: 'the MaxPreps copy tracks no outs, so it cannot tell a run after the 3rd out',
   },
+  {
+    name: 'M: sac fly time play — the run from 2nd beat the tag, so it is recorded before the 3rd out',
+    build: (b) => {
+      b.out('x1'); // 1 out
+      b.hit('a1', 'single');
+      b.hit('a2', 'single'); // a1 2nd, a2 1st
+      const fly = b.sac('a3', 'sacrifice_fly', { rbis: 1 }); // 2 outs
+      b.linked('baserunner_advance', fly, { runnerId: 'a1', fromBase: 2, toBase: 4 });
+      b.score('a1', fly); // before the out: the run counts
+      b.linked('baserunner_out', fly, { runnerId: 'a2', fromBase: 1, toBase: 3 }); // 3rd out
+    },
+    runs: 1,
+    runsBy: { a1: 1, a2: 0, a3: 0 },
+    rbiBy: { a1: 0, a2: 0, a3: 1 },
+  },
 ];
 
 const PLAYERS = ['a1', 'a2', 'a3', 'a4', 'a5', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
@@ -352,6 +371,44 @@ describe('derivePitchingStats — a run scored on a double play', () => {
     b.hit('a2', 'single');
     b.hit('a3', 'single'); // a1 (on error) on 3rd, a2 on 2nd, a3 on 1st
     b.doublePlay('a4', 1, { forcedRunnersAdvance: true, runnerFromThirdScored: true });
+    const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
+    expect(pitcher?.runsAllowed).toBe(1);
+    expect(pitcher?.earnedRunsAllowed).toBe(0);
+  });
+});
+
+describe('derivePitchingStats — a run scored on a sacrifice\'s linked advance home', () => {
+  it('should stay unearned when the runner reached on an error (OBR 9.16)', () => {
+    const b = builder('theirs');
+    b.error('a1');
+    b.hit('a2', 'single'); // a1 (on error) to 2nd, a2 on 1st
+    const fly = b.sac('a3', 'sacrifice_fly', { rbis: 1 });
+    b.linked('baserunner_advance', fly, { runnerId: 'a1', fromBase: 2, toBase: 4 });
+    b.score('a1', fly);
+    const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
+    expect(pitcher?.runsAllowed).toBe(1);
+    expect(pitcher?.earnedRunsAllowed).toBe(0);
+  });
+
+  it('should still be earned when the runner reached on a hit', () => {
+    const b = builder('theirs');
+    b.hit('a1', 'double');
+    const fly = b.sac('a3', 'sacrifice_fly', { rbis: 1 });
+    b.linked('baserunner_advance', fly, { runnerId: 'a1', fromBase: 2, toBase: 4 });
+    b.score('a1', fly);
+    const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
+    expect(pitcher?.runsAllowed).toBe(1);
+    expect(pitcher?.earnedRunsAllowed).toBe(1);
+  });
+});
+
+describe('derivePitchingStats — stolen home', () => {
+  it('should stay unearned when the runner reached on an error', () => {
+    const b = builder('theirs');
+    b.error('a1');
+    b.hit('a2', 'double'); // a1 (on error) to 3rd
+    b.event('stolen_base', { runnerId: 'a1', fromBase: 3, toBase: 4, pitcherId: 'p1' });
+    b.event('score', { scoringPlayerId: 'a1', rbis: 0 });
     const pitcher = derivePitchingStats(b.rows, PLAYERS).get('p1');
     expect(pitcher?.runsAllowed).toBe(1);
     expect(pitcher?.earnedRunsAllowed).toBe(0);
