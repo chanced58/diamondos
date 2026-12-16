@@ -31,7 +31,7 @@ After **Out**, **Sac Fly**, **Sac Bunt**, **Double Play** or **Triple Play**, th
 field pop-up (`FieldLocationModal`) shows, once the ball is placed, below the
 diagram:
 
-- **Kind of out** — Ground · Fly · Line · Pop, the likeliest pre-selected from the
+- **Kind of out** — Ground · Fly · Line · Pop (plus Other, as today's list has), the likeliest pre-selected from the
   tap (outfield → Fly, infield dirt → Ground, near home or foul ground → Pop). One
   tap changes it. Shown for Out only; sacrifices and DP/TP imply or ask it
   already (DP keeps its On the ground / Caught in the air question).
@@ -77,11 +77,10 @@ kind of out, first fielder and the base involved. Initial table:
 | Sac bunt | 1-3, 2-3, 5-3, 3-4 |
 | Sac fly | the catch by the first fielder |
 | Ground-ball double play | 6-4-3, 4-6-3, 5-4-3, 1-6-3, 3-6-3, led by the first fielder |
-| Caught-in-the-air double play | first fielder, then the throw back to the runner's base |
 | Runner thrown out on a hit | outfielder to the base (7-2, 9-5), and the relay (8-6-2) |
 | Caught stealing / Runner out | per base: 2-4, 2-6 at 2nd; 2-5, 2-6 at 3rd; 2, 1-2 at home |
 
-Triple plays get no suggestion (grid only). The table is a builder's starting
+Triple plays, and double plays caught in the air (the runner is only known after the pop-up), get no suggestion beyond the ground-ball ones (grid only). The table is a builder's starting
 point; the function's tests pin it.
 
 ### 4. Kind-of-out pre-selection
