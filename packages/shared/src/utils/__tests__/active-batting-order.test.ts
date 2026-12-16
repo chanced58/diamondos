@@ -89,6 +89,30 @@ describe('active batting order reducer', () => {
     expect(reducer.snapshot().nextBatterId).toBe('p2');
   });
 
+  it('should report a dropped batter, and forget the drop when it is voided', () => {
+    const drop = event(1, EventType.SUBSTITUTION, {
+      substitutionType: SubstitutionType.LINEUP_CONTRACTION,
+      outPlayerId: 'p2',
+      battingOrderPosition: 2,
+    });
+    expect(deriveActiveBattingOrder(initialSlots, [drop], { batsOnTop: false }).droppedPlayerIds).toEqual(['p2']);
+    expect(deriveActiveBattingOrder(
+      initialSlots,
+      [drop, event(2, EventType.EVENT_VOIDED, { voidedEventId: drop.id })],
+      { batsOnTop: false },
+    ).droppedPlayerIds).toEqual([]);
+  });
+
+  it('should not count a substituted-out batter as dropped', () => {
+    const state = deriveActiveBattingOrder(
+      initialSlots,
+      [event(1, EventType.SUBSTITUTION, { substitutionType: SubstitutionType.PINCH_HITTER, outPlayerId: 'p2', inPlayerId: 'ph' })],
+      { batsOnTop: false },
+    );
+    expect(state.slots.map((slot) => slot.playerId)).toEqual(['p1', 'ph', 'p3']);
+    expect(state.droppedPlayerIds).toEqual([]);
+  });
+
   it('keeps the cursor stable when a slot after it is removed', () => {
     const state = deriveActiveBattingOrder(
       initialSlots,

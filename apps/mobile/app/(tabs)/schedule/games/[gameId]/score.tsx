@@ -2717,7 +2717,9 @@ function ScoringScreenContent() {
         }
         rosterLabel="ON YOUR ROSTER"
         roster={roster
-          .filter((p) => !battingSlots.some((slot) => slot.playerId === p.id))
+          .filter((p) =>
+            !battingSlots.some((slot) => slot.playerId === p.id) &&
+            !activeTeamOrder.droppedPlayerIds.includes(p.id))
           .map((p) => ({
             id: p.id,
             name: p.jerseyNumber != null ? `#${p.jerseyNumber} ${p.name}` : p.name,
@@ -2931,7 +2933,11 @@ function ScoringScreenContent() {
         onRecordDefensiveSub={handleDefensiveSub}
         onRecordPositionChange={handlePositionChange}
         onRecordAddBatter={canExtendLineup ? handleAddBatter : undefined}
-        activeBattingOrderPlayerIds={battingSlots.map((slot) => slot.playerId)}
+        activeBattingOrderPlayerIds={[
+          ...battingSlots.map((slot) => slot.playerId),
+          // A dropped batter is out for the rest of the game.
+          ...activeTeamOrder.droppedPlayerIds,
+        ]}
         defensiveLineup={defensiveLineup}
         roster={roster}
         pitcherBadges={pitcherBadges}

@@ -188,7 +188,7 @@ interface PitchInputProps {
   onRecordPositionChange?: (playerId: string, newPosition: string) => void;
   /** Add a batter to the end of the order mid-game (late arrival, courtesy player). */
   onRecordAddBatter?: (newBatterId: string) => void;
-  /** Player ids in the active batting order (subs folded in) — excluded from the Pinch Hitter and Add Batter pickers. */
+  /** Player ids in the active batting order (subs folded in) plus dropped batters — excluded from the Pinch Hitter and Add Batter pickers. */
   activeBattingOrderPlayerIds?: ReadonlyArray<string>;
   /** Current defensive alignment, shown above the defensive-sub / position-change pickers. */
   defensiveLineup?: DefensiveLineup | null;

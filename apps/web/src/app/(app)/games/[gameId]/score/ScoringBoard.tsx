@@ -1895,6 +1895,9 @@ function ScoringBoardContent({
     if (subType !== 'position_change' && !subInPlayerId) return;
     const isOpponent = subTeam === 'opponent';
     const effectiveInId = subType === 'position_change' ? subOutPlayerId : subInPlayerId;
+    // A dropped batter is out for the rest of the game.
+    const droppedIds = (isOpponent ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds;
+    if (subType !== 'position_change' && droppedIds.includes(effectiveInId)) return;
     const payload: Record<string, unknown> = {
       inPlayerId: effectiveInId,
       outPlayerId: subOutPlayerId,
@@ -3712,6 +3715,12 @@ function ScoringBoardContent({
                         .map((l) => l.playerId),
                     ],
               );
+              // Who may come in: nobody already in the game, and no dropped
+              // batter (out for the rest of the game).
+              const ineligibleInIds = new Set([
+                ...currentLineupIds,
+                ...(isOpp ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds,
+              ]);
 
               const showDiamond = subType === 'defensive' || subType === 'position_change';
               const defensiveLineup = showDiamond
@@ -3801,7 +3810,7 @@ function ScoringBoardContent({
                         >
                           <option value="">Select player…</option>
                           {currentRoster
-                            .filter((p) => !currentLineupIds.has(p.id) || p.id === subInPlayerId)
+                            .filter((p) => !ineligibleInIds.has(p.id) || p.id === subInPlayerId)
                             .map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.lastName}, {p.firstName}{p.jerseyNumber != null ? ` #${p.jerseyNumber}` : ''}
