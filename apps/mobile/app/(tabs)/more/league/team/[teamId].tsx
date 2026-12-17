@@ -81,19 +81,19 @@ export default function LeagueTeamScreen() {
             </View>
           )}
 
-        <View className="px-4 mt-2">
-          <SectionHeader title="Batting" />
-        </View>
-        <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
+          <View className="px-4 mt-2">
+            <SectionHeader title="Batting" />
+          </View>
+          <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
 
-        {page.pitching.rows.length > 0 && (
-          <>
-            <View className="px-4 mt-2">
-              <SectionHeader title="Pitching" />
-            </View>
-            <PlayerTable table={page.pitching} nameHeader="Pitcher" emptyText="No pitchers yet." />
-          </>
-        )}
+          {page.pitching.rows.length > 0 && (
+            <>
+              <View className="px-4 mt-2">
+                <SectionHeader title="Pitching" />
+              </View>
+              <PlayerTable table={page.pitching} nameHeader="Pitcher" emptyText="No pitchers yet." />
+            </>
+          )}
         </>
       )}
 

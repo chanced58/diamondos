@@ -53,8 +53,6 @@ function base(over: Record<string, unknown> = {}) {
 }
 
 describe('assembleLeagueStats player team pages', () => {
-  const opp = (id: string, name: string) => ({ ...standing('x', name, 0.5), team_id: null, opponent_team_id: id });
-
   it('marks a player on a league-owned team as having a team page, and one on a historical team as not', () => {
     const playerSnap = [
       player({ player_id: 'p1', team_id: null, opponent_team_id: 'ot1', team_name: 'Wolves' }),
