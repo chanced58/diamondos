@@ -62,15 +62,20 @@ export default async function TeamStatPage({
         rank={data.rank}
         divisionName={data.divisionName}
       />
-      <TeamStatPanel stats={data.teamStats} />
-      <section>
-        <h2 className="display mb-3 text-xl font-bold">Batting</h2>
-        <TeamBattingTable slug={data.slug} players={data.players} />
-      </section>
-      <section>
-        <h2 className="display mb-3 text-xl font-bold">Pitching</h2>
-        <TeamPitchingTable slug={data.slug} players={data.players} />
-      </section>
+      {!data.hasGames ? <p className="text-sm text-app-fg-muted">No games this season</p> : null}
+      {data.statsShown && (data.hasGames || data.players.length > 0) ? (
+        <>
+          <TeamStatPanel stats={data.teamStats} />
+          <section>
+            <h2 className="display mb-3 text-xl font-bold">Batting</h2>
+            <TeamBattingTable slug={data.slug} players={data.players} />
+          </section>
+          <section>
+            <h2 className="display mb-3 text-xl font-bold">Pitching</h2>
+            <TeamPitchingTable slug={data.slug} players={data.players} />
+          </section>
+        </>
+      ) : null}
     </main>
   );
 }

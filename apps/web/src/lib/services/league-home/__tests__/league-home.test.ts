@@ -190,6 +190,9 @@ describe('loadLeagueTeam', () => {
       team: { id: TEAM, name: 'Huskies', logoUrl: null },
       record: { wins: 3, losses: 1, ties: 0, winPct: 0.75, runsFor: 20, runsAgainst: 10 },
       rank: { rank: 1, total: 6 },
+      kind: 'team',
+      hasGames: true,
+      statsShown: true,
       divisionName: 'North',
       teamStats: [{ key: 'teamAvg', label: 'Team AVG', display: '.300' }],
       players: [player('Ann'), player('Bo', { pitched: true, inningsPitchedOuts: 19 }), player('Hid', { optedOut: true, plateAppearances: null, stats: null })],
@@ -204,6 +207,20 @@ describe('loadLeagueTeam', () => {
     expect(data.batting.rows[2]).toEqual(expect.objectContaining({ optedOut: true, cells: expect.objectContaining({ pa: { value: null, display: '—' } }) }));
     expect(data.pitching.rows.map((r) => r.playerId)).toEqual(['Bo']);
     expect(data.pitching.rows[0].cells.ip).toEqual({ value: 19, display: '6.1' });
+  });
+
+  it('should send empty tables for a team whose stats are hidden', async () => {
+    mockTeam.mockResolvedValue({
+      ok: true, slug: 'idaho-2a', league: { id: 'l1', name: 'Idaho 2A' }, theme: mergeWithThemeDefaults({}),
+      season: '2026', team: { id: TEAM, name: 'Aces', logoUrl: null }, kind: 'opponent_team', hasGames: true, statsShown: false,
+      record: { wins: 3, losses: 1, ties: 0, winPct: 0.75, runsFor: 20, runsAgainst: 10 },
+      rank: { rank: 1, total: 6 }, divisionName: null, teamStats: [], players: [],
+    });
+    const result = await loadLeagueTeam(fakeDb().db, 'u1', { slug: 'idaho-2a', teamId: TEAM });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.teamStats).toEqual([]);
+    expect(result.data.batting.rows).toEqual([]);
+    expect(result.data.pitching.rows).toEqual([]);
   });
 
   it("should answer not found for a team the league doesn't have", async () => {
