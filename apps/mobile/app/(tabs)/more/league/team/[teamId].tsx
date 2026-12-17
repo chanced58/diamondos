@@ -9,6 +9,7 @@ import {
   defaultPlayerSort,
   formatRecord,
   formatWinPct,
+  hasTeamStats,
   nextPlayerSort,
   playerTableColumns,
   sortPlayerRows,
@@ -16,6 +17,8 @@ import {
 import { describeApiError, isApiError } from '../../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../../src/theme/ThemeScope';
 import { TeamLogo } from '../../../../../src/features/teams/TeamLogo';
+import { SponsorsBlock } from '../../../../../src/features/league/promotions/PromoBlocks';
+import { usePromotionRefresh } from '../../../../../src/features/league/promotions/use-promotion-refresh';
 
 /**
  * A team's stat page in its league (the web /l/:slug/team/:teamId page): its
@@ -26,6 +29,8 @@ import { TeamLogo } from '../../../../../src/features/teams/TeamLogo';
 export default function LeagueTeamScreen() {
   const { slug = '', teamId = '', season } = useLocalSearchParams<{ slug: string; teamId: string; season?: string }>();
   const query = useLeagueTeam(slug, teamId, season || undefined);
+  // Reload when a sponsor ad next starts or ends.
+  usePromotionRefresh(query.data?.promotionsChangeAt, query.refetch);
 
   const header = <Stack.Screen options={{ title: query.data?.team.name ?? 'Team' }} />;
   if (query.isPending) {
@@ -60,33 +65,39 @@ export default function LeagueTeamScreen() {
       {header}
       <TeamHero page={page} />
 
-      {page.teamStats.length > 0 && (
-        <View className="px-4 mt-2">
-          <SectionHeader title="Team stats" />
-          <View className="flex-row flex-wrap gap-2">
-            {page.teamStats.map((stat) => (
-              <View key={stat.key} className="bg-white rounded-xl border border-gray-200 px-3 py-2" style={{ flexBasis: '31%', flexGrow: 1 }}>
-                <Text className="text-[11px] font-semibold text-gray-500 uppercase">{stat.label}</Text>
-                <Text className="text-lg font-bold text-gray-900">{stat.display}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
-
-      <View className="px-4 mt-2">
-        <SectionHeader title="Batting" />
-      </View>
-      <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
-
-      {page.pitching.rows.length > 0 && (
+      {hasTeamStats(page) && (
         <>
-          <View className="px-4 mt-2">
-            <SectionHeader title="Pitching" />
-          </View>
-          <PlayerTable table={page.pitching} nameHeader="Pitcher" emptyText="No pitchers yet." />
+          {page.teamStats.length > 0 && (
+            <View className="px-4 mt-2">
+              <SectionHeader title="Team stats" />
+              <View className="flex-row flex-wrap gap-2">
+                {page.teamStats.map((stat) => (
+                  <View key={stat.key} className="bg-white rounded-xl border border-gray-200 px-3 py-2" style={{ flexBasis: '31%', flexGrow: 1 }}>
+                    <Text className="text-[11px] font-semibold text-gray-500 uppercase">{stat.label}</Text>
+                    <Text className="text-lg font-bold text-gray-900">{stat.display}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+        <View className="px-4 mt-2">
+          <SectionHeader title="Batting" />
+        </View>
+        <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
+
+        {page.pitching.rows.length > 0 && (
+          <>
+            <View className="px-4 mt-2">
+              <SectionHeader title="Pitching" />
+            </View>
+            <PlayerTable table={page.pitching} nameHeader="Pitcher" emptyText="No pitchers yet." />
+          </>
+        )}
         </>
       )}
+
+      <SponsorsBlock block={page.sponsorAds} />
     </ScrollView>
   );
 }

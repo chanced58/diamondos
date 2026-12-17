@@ -14,6 +14,7 @@ jest.mock('server-only', () => ({}));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const RIVAL = '22222222-2222-4222-8222-222222222222';
+const OWNED = '33333333-3333-4333-8333-333333333333';
 
 const standing = (teamId: string | null, name: string, extra = {}) => ({
   team_id: teamId, opponent_team_id: null, division_id: null, team_name: name,
@@ -56,6 +57,12 @@ function homeData(theme: unknown = {}) {
     upcoming: [{ id: 'g2', label: 'Huskies vs Rams — Nov 1' }],
     counters: { teams: 2, games: 2 },
     updatedAt: '2026-10-25T12:00:00Z',
+    teams: [
+      { id: TEAM, kind: 'team', name: 'Huskies', logoUrl: 'https://cdn.test/h.png', divisionId: 'd1', isActiveMember: true },
+      { id: OWNED, kind: 'opponent_team', name: 'Eagles', logoUrl: null, divisionId: null, isActiveMember: true },
+    ],
+    teamDivisions: [{ id: 'd1', name: 'North' }],
+    leagueOwnedIds: [OWNED],
   };
 }
 
@@ -85,6 +92,23 @@ describe('loadLeagueHome', () => {
       expect.objectContaining({ kind: 'player', subjectTeamId: null, teamId: TEAM }),
       expect.objectContaining({ kind: 'team', subjectTeamId: RIVAL, teamId: null }),
     ]);
+  });
+
+  it('should list the league teams and link a league-owned standings row', async () => {
+    const data0 = homeData();
+    mockHome.mockResolvedValue({
+      ...data0,
+      standings: [standing(TEAM, 'Huskies'), standing(null, 'Eagles', { opponent_team_id: OWNED }), standing(null, 'Old Sox', { opponent_team_id: RIVAL })],
+    });
+    const { db } = fakeDb({});
+    const result = await loadLeagueHome(db, 'u1', { slug: 'idaho-2a' });
+    if (!result.ok) throw new Error(result.error);
+    const data = leagueHomeResponseSchema.parse(result.data);
+    expect(data.teams).toEqual([
+      { id: TEAM, name: 'Huskies', logoUrl: 'https://cdn.test/h.png', divisionName: 'North' },
+      { id: OWNED, name: 'Eagles', logoUrl: null, divisionName: null },
+    ]);
+    expect(data.standings.map((r) => r.teamId)).toEqual([TEAM, OWNED, null]);
   });
 
   it('should include current announcements and sponsor ads', async () => {

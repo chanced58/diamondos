@@ -166,6 +166,17 @@ export const leagueHomeResponseSchema = z.object({
   sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
   /** When an announcement or ad next starts or ends: reload the league home then. Absent when nothing changes. */
   promotionsChangeAt: z.string().optional(),
+  /** The Teams list for the shown season, by name; each opens its team page. Absent from older web deploys. */
+  teams: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        logoUrl: z.string().nullable(),
+        divisionName: z.string().nullable(),
+      }),
+    )
+    .optional(),
 });
 export type LeagueHomeResponse = z.infer<typeof leagueHomeResponseSchema>;
 

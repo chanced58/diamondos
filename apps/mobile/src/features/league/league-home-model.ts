@@ -1,4 +1,4 @@
-import { formatDate, type LeagueHomeStandingRow, type LeagueTeamPlayerTable } from '@baseball/shared';
+import { formatDate, type LeagueHomeStandingRow, type LeagueTeamPlayerTable, type LeagueTeamResponse } from '@baseball/shared';
 import type { StatColumn } from '../stats/StatTable';
 import { NAME_COLUMN_KEY } from '../stats/StatTable';
 import type { SortState } from '../stats/season-stats-model';
@@ -79,4 +79,9 @@ export function sortPlayerRows(rows: PlayerRow[], sort: SortState): PlayerRow[] 
 /** A season chip's label: its name, marked when the season is shown from imported history. */
 export function seasonChipLabel(season: string, importedSeasons: readonly string[] | undefined): string {
   return importedSeasons?.includes(season) ? `${season} (imported)` : season;
+}
+
+/** False for a league-owned team whose stats are hidden: no team stats and no player rows. */
+export function hasTeamStats(page: Pick<LeagueTeamResponse, 'teamStats' | 'batting' | 'pitching'>): boolean {
+  return page.teamStats.length > 0 || page.batting.rows.length > 0 || page.pitching.rows.length > 0;
 }

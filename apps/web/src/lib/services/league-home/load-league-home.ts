@@ -10,6 +10,7 @@ import {
 import { getLeagueHomeData, type ActiveTeamRef, type LeagueGameItem, type LeaderBoardResult, type StandingRow } from '@/lib/league-home/load';
 import { formatStat } from '@/lib/league-home/format-stat';
 import { teamIdByName } from '@/lib/league-home/team-load';
+import { linkableTeamId } from '@/lib/league-home/league-teams';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 
@@ -42,6 +43,8 @@ export async function loadLeagueHome(
     // Custom boards appear under Special only when the league shows them (as on the web).
     const special = [...data.defaultBoards.special, ...(enabled.includes('customLeaders') ? data.customBoards : [])];
     const teamIds = teamIdByName(data.standings);
+    const leagueOwnedIds = new Set(data.leagueOwnedIds);
+    const divisionNames = new Map(data.teamDivisions.map((d) => [d.id, d.name]));
 
     return serviceOk({
       slug,
@@ -56,8 +59,8 @@ export async function loadLeagueHome(
       // The app's contract has a number; an unknown count (imported season without team records) reads 0 there.
       counters: { teams: data.counters.teams, games: data.counters.games ?? 0 },
       updatedAt: data.updatedAt,
-      standings: data.standings.map(toStandingRow),
-      divisions: data.divisions.map((d) => ({ id: d.id, name: d.name, rows: d.rows.map(toStandingRow) })),
+      standings: data.standings.map((r) => toStandingRow(r, leagueOwnedIds)),
+      divisions: data.divisions.map((d) => ({ id: d.id, name: d.name, rows: d.rows.map((r) => toStandingRow(r, leagueOwnedIds)) })),
       leaders: {
         batting: data.defaultBoards.batting.map(toBoard),
         pitching: data.defaultBoards.pitching.map(toBoard),
@@ -92,6 +95,12 @@ export async function loadLeagueHome(
       // Optional and outside `sections`, so older apps keep parsing; the app places them (withPromotionBlocks).
       ...(data.announcements ? { announcements: data.announcements } : {}),
       ...(data.sponsorAds ? { sponsorAds: data.sponsorAds } : {}),
+      teams: data.teams.map((t) => ({
+        id: t.id,
+        name: t.name,
+        logoUrl: t.logoUrl,
+        divisionName: (t.divisionId && divisionNames.get(t.divisionId)) || null,
+      })),
       ...(data.promotionsChangeAt ? { promotionsChangeAt: data.promotionsChangeAt } : {}),
     });
   } catch (error) {
@@ -110,9 +119,9 @@ async function ownTeamRef(db: SupabaseClient, actorUserId: string, teamId: strin
 }
 
 /** A standings snapshot row on the wire. */
-function toStandingRow(row: StandingRow): LeagueHomeStandingRow {
+function toStandingRow(row: StandingRow, leagueOwnedIds: ReadonlySet<string>): LeagueHomeStandingRow {
   return {
-    teamId: row.team_id,
+    teamId: linkableTeamId(row, leagueOwnedIds),
     name: row.team_name,
     wins: row.wins,
     losses: row.losses,

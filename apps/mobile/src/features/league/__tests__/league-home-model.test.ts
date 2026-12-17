@@ -1,5 +1,5 @@
 import type { LeagueHomeStandingRow, LeagueTeamPlayerTable } from '@baseball/shared';
-import { HOME_STANDINGS_COLUMNS, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
+import { HOME_STANDINGS_COLUMNS, hasTeamStats, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
 
 const table: LeagueTeamPlayerTable = {
   columns: [
@@ -64,5 +64,19 @@ describe('seasonChipLabel', () => {
     expect(seasonChipLabel('Summer 2009', ['Summer 2009'])).toBe('Summer 2009 (imported)');
     expect(seasonChipLabel('Spring 2026', ['Summer 2009'])).toBe('Spring 2026');
     expect(seasonChipLabel('Spring 2026', undefined)).toBe('Spring 2026');
+  });
+});
+
+describe('team page stats', () => {
+  const empty = { columns: [], rows: [] };
+  const page = (over: Record<string, unknown>) => ({ teamStats: [], batting: empty, pitching: empty, ...over }) as never;
+
+  it('should show stats when there are team stats or player rows', () => {
+    expect(hasTeamStats(page({ teamStats: [{ key: 'a', label: 'A', display: '1' }] }))).toBe(true);
+    expect(hasTeamStats(page({ batting: table }))).toBe(true);
+  });
+
+  it('should hide stats when the team stats and both tables are empty', () => {
+    expect(hasTeamStats(page({}))).toBe(false);
   });
 });
