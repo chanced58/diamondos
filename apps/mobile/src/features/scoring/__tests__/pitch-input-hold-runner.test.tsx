@@ -1,5 +1,5 @@
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
-import { HitType } from '@baseball/shared';
+import { HitType, HitTrajectory } from '@baseball/shared';
 import { PitchInput } from '../PitchInput';
 
 jest.mock('react-native-svg', () => {
@@ -76,11 +76,12 @@ function baseProps(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** In play → Single → skip the field → the runner-outcome prompt. */
+/** In play → Single → skip the field → line drive → the runner-outcome prompt. */
 function singleToPrompt() {
   press(screen.getByText('In play'));
   press(screen.getByText('1B'));
   press(screen.getByText('Skip'));
+  press(screen.getByText('Line drive'));
 }
 
 describe('PitchInput — holding an unforced runner at his base', () => {
@@ -98,7 +99,7 @@ describe('PitchInput — holding an unforced runner at his base', () => {
 
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(HitType.SINGLE, [
       { runnerId: 'r2', fromBase: 2, kind: 'held', toBase: 2 },
-    ]);
+    ], HitTrajectory.LINE_DRIVE);
   });
 
   it('should not offer a hold at 2B when a runner on 1st forces him', () => {
@@ -153,6 +154,7 @@ describe('PitchInput — holding an unforced runner at his base', () => {
         { runnerId: 'r1', fromBase: 1, kind: 'thrown_out' },
         { runnerId: 'r2', fromBase: 2, kind: 'held', toBase: 2 },
       ]),
+      HitTrajectory.LINE_DRIVE,
     );
   });
 });

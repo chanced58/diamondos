@@ -1,5 +1,5 @@
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
-import { HitType } from '@baseball/shared';
+import { HitType, HitTrajectory } from '@baseball/shared';
 import { PitchInput } from '../PitchInput';
 
 jest.mock('react-native-svg', () => {
@@ -117,8 +117,9 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('In play'));
     press(screen.getByText('1B'));
     expect(screen.queryByText('Where did it go?')).toBeNull();
+    press(screen.getByText('Ground ball'));
     expect(onBattedBall).toHaveBeenCalledWith({});
-    expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE);
+    expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE, HitTrajectory.GROUND_BALL);
   });
 
   it('should open the field immediately after Out, before the out type, and record a 6-3 groundout', () => {
@@ -157,11 +158,11 @@ describe('PitchInput hit location — outcome first', () => {
     tapField(120, 10);
     expect(screen.queryByTestId('fielder-marker-8')).toBeNull();
     press(screen.getByText('Next'));
+    expect(onRecordHit).not.toHaveBeenCalled();
+    press(screen.getByText('Fly ball'));
 
-    // A home run records the moment Next is tapped: this fails if the capture
-    // is read from stale state rather than from where Next just put it.
     expect(onBattedBall).toHaveBeenCalledWith({ sprayX: 0.5, sprayY: 1 });
-    expect(onRecordHit).toHaveBeenCalledWith(HitType.HOME_RUN);
+    expect(onRecordHit).toHaveBeenCalledWith(HitType.HOME_RUN, HitTrajectory.FLY_BALL);
   });
 
   it('should record the first fielder on a single with the bases empty, without a throw step', () => {
@@ -172,10 +173,11 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('In play'));
     press(screen.getByText('1B'));
     placeAtShortAndContinue();
+    press(screen.getByText('Ground ball'));
 
     expect(screen.queryByTestId('throw-done')).toBeNull();
     expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ fieldingSequence: [6] }));
-    expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE);
+    expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE, HitTrajectory.GROUND_BALL);
   });
 
   it('should record no batted-ball fields when the scorer skips', () => {
@@ -185,6 +187,7 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('In play'));
     press(screen.getByText('1B'));
     press(screen.getByText('Skip'));
+    press(screen.getByText('Line drive'));
 
     expect(onBattedBall).toHaveBeenCalledWith({});
   });
@@ -225,9 +228,90 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('In play'));
     press(screen.getByText('1B'));
     press(screen.getByText('Skip'));
+    press(screen.getByText('Line drive'));
 
     expect(onBattedBall).toHaveBeenCalledTimes(1);
     expect(onBattedBall).toHaveBeenCalledWith({});
+  });
+});
+
+describe('PitchInput — how was the hit hit?', () => {
+  it('should ask how it was hit after the field, not before', () => {
+    render(<PitchInput {...baseProps()} />);
+
+    press(screen.getByText('In play'));
+    press(screen.getByText('2B'));
+    expect(screen.getByText('Where did it go?')).toBeTruthy();
+    expect(screen.queryByText('How was it hit?')).toBeNull();
+
+    placeAtShortAndContinue();
+    expect(screen.getByText('How was it hit?')).toBeTruthy();
+    expect(screen.getByText('Ground ball')).toBeTruthy();
+    expect(screen.getByText('Line drive')).toBeTruthy();
+    expect(screen.getByText('Fly ball')).toBeTruthy();
+  });
+
+  it.each([
+    { label: '1B', hitType: HitType.SINGLE },
+    { label: '2B', hitType: HitType.DOUBLE },
+    { label: '3B', hitType: HitType.TRIPLE },
+    { label: 'HR', hitType: HitType.HOME_RUN },
+  ])('should record the chosen trajectory on a $label', ({ label, hitType }) => {
+    const onRecordHit = jest.fn();
+    render(<PitchInput {...baseProps({ onRecordHit })} />);
+
+    press(screen.getByText('In play'));
+    press(screen.getByText(label));
+    press(screen.getByText('Skip'));
+    press(screen.getByText('Line drive'));
+
+    expect(onRecordHit).toHaveBeenCalledTimes(1);
+    expect(onRecordHit).toHaveBeenCalledWith(hitType, HitTrajectory.LINE_DRIVE);
+  });
+
+  it('should record nothing and drop the location when the scorer cancels', () => {
+    const onBattedBall = jest.fn();
+    const onRecordHit = jest.fn();
+    render(<PitchInput {...baseProps({ onBattedBall, onRecordHit })} />);
+
+    press(screen.getByText('In play'));
+    press(screen.getByText('1B'));
+    placeAtShortAndContinue();
+    press(screen.getByText('Cancel'));
+
+    expect(screen.queryByText('How was it hit?')).toBeNull();
+    expect(onRecordHit).not.toHaveBeenCalled();
+    expect(onBattedBall).not.toHaveBeenCalled();
+
+    // The next play starts clean: the cancelled hit's location never attaches to it.
+    press(screen.getByText('In play'));
+    press(screen.getByText('1B'));
+    press(screen.getByText('Skip'));
+    press(screen.getByText('Fly ball'));
+    expect(onBattedBall).toHaveBeenCalledWith({});
+    expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE, HitTrajectory.FLY_BALL);
+  });
+
+  it('should ask before the runner prompt and carry the trajectory to the runner outcomes', () => {
+    const onRecordHitWithRunnerOutcomes = jest.fn();
+    render(
+      <PitchInput
+        {...baseProps({ runnersOnBase: [{ base: 1, runnerId: 'r1' }], onRecordHitWithRunnerOutcomes })}
+      />,
+    );
+
+    press(screen.getByText('In play'));
+    press(screen.getByText('1B'));
+    press(screen.getByText('Skip'));
+    expect(screen.queryByText('Confirm Single')).toBeNull();
+    press(screen.getByText('Ground ball'));
+    press(screen.getByText('Confirm Single'));
+
+    expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(
+      HitType.SINGLE,
+      [{ runnerId: 'r1', fromBase: 1, kind: 'auto' }],
+      HitTrajectory.GROUND_BALL,
+    );
   });
 });
 
