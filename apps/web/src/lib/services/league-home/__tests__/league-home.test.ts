@@ -226,6 +226,8 @@ describe('loadLeagueTeam', () => {
     const data = leagueTeamResponseSchema.parse(result.data);
 
     expect(mockTeam).toHaveBeenCalledWith('idaho-2a', TEAM, true, undefined);
+    expect(data.hasGames).toBe(true);
+    expect(data.statsShown).toBe(true);
     expect(data.batting.columns[0]).toEqual({ key: 'pa', label: 'PA', sortDir: 'desc' });
     expect(data.batting.rows[0].cells.pa).toEqual({ value: 10, display: '10' });
     expect(data.batting.rows[2]).toEqual(expect.objectContaining({ optedOut: true, cells: expect.objectContaining({ pa: { value: null, display: '—' } }) }));

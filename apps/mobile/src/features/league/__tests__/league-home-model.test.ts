@@ -1,5 +1,5 @@
 import type { LeagueHomeStandingRow, LeagueTeamPlayerTable } from '@baseball/shared';
-import { HOME_STANDINGS_COLUMNS, hasTeamStats, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
+import { HOME_STANDINGS_COLUMNS, hasTeamStats, teamPageView, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
 
 const table: LeagueTeamPlayerTable = {
   columns: [
@@ -78,5 +78,32 @@ describe('team page stats', () => {
 
   it('should hide stats when the team stats and both tables are empty', () => {
     expect(hasTeamStats(page({}))).toBe(false);
+  });
+});
+
+describe('teamPageView', () => {
+  const empty = { columns: [], rows: [] };
+  const base = { teamStats: [], batting: empty, pitching: empty };
+  const players = { ...base, batting: table };
+
+  it('should say no games and hide stats for a team with no games and no players', () => {
+    expect(teamPageView({ ...base, hasGames: false, statsShown: true } as never)).toEqual({ showStats: false, noGames: true });
+  });
+
+  it('should show stats for a team with games', () => {
+    expect(teamPageView({ ...base, hasGames: true, statsShown: true } as never)).toEqual({ showStats: true, noGames: false });
+  });
+
+  it('should show stats for imported players with no standings games', () => {
+    expect(teamPageView({ ...players, hasGames: false, statsShown: true } as never)).toEqual({ showStats: true, noGames: false });
+  });
+
+  it('should hide stats but not claim no games for a hidden-stats team with games', () => {
+    expect(teamPageView({ ...base, hasGames: true, statsShown: false } as never)).toEqual({ showStats: false, noGames: false });
+  });
+
+  it('should fall back to hasTeamStats when an older web sends neither field', () => {
+    expect(teamPageView(players as never)).toEqual({ showStats: true, noGames: false });
+    expect(teamPageView(base as never)).toEqual({ showStats: false, noGames: false });
   });
 });

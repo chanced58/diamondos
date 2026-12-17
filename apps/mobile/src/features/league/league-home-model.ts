@@ -81,6 +81,19 @@ export function seasonChipLabel(season: string, importedSeasons: readonly string
   return importedSeasons?.includes(season) ? `${season} (imported)` : season;
 }
 
+/**
+ * What a team page shows under the hero, as the web page decides: with `hasGames` and
+ * `statsShown` (current web) stats need shown stats and a game or a player row, and a
+ * team with neither says "No games this season"; older web deploys fall back to `hasTeamStats`.
+ */
+export function teamPageView(
+  page: Pick<LeagueTeamResponse, 'teamStats' | 'batting' | 'pitching' | 'hasGames' | 'statsShown'>,
+): { showStats: boolean; noGames: boolean } {
+  if (page.hasGames === undefined) return { showStats: hasTeamStats(page), noGames: false };
+  const noGames = !page.hasGames && page.batting.rows.length === 0;
+  return { showStats: page.statsShown !== false && !noGames, noGames };
+}
+
 /** False for a league-owned team whose stats are hidden: no team stats and no player rows. */
 export function hasTeamStats(page: Pick<LeagueTeamResponse, 'teamStats' | 'batting' | 'pitching'>): boolean {
   return page.teamStats.length > 0 || page.batting.rows.length > 0 || page.pitching.rows.length > 0;

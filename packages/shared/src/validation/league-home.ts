@@ -216,6 +216,10 @@ export const leagueTeamResponseSchema = z.object({
   batting: playerTableSchema,
   /** Only players who pitched. */
   pitching: playerTableSchema,
+  /** The season's standings row has at least one game. Absent from older web deploys. */
+  hasGames: z.boolean().optional(),
+  /** false: a league-owned team whose stats are hidden. Absent from older web deploys. */
+  statsShown: z.boolean().optional(),
   /** The team's current sponsor ads, when it shows any now. Absent from older web deploys. */
   sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
   /** When a sponsor ad next starts or ends: reload the team page then. Absent when nothing changes. */

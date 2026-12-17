@@ -15,7 +15,7 @@ jest.mock('@/lib/team-sponsors/actions', () => ({
   setTeamSponsorDisplayAction: jest.fn(),
 }));
 
-function view(noLeague: boolean): TeamSponsorsAdminView {
+function view(noLeague: boolean, overrides: Partial<TeamSponsorsAdminView> = {}): TeamSponsorsAdminView {
   return {
     allowed: !noLeague,
     noLeague,
@@ -23,8 +23,22 @@ function view(noLeague: boolean): TeamSponsorsAdminView {
     sponsorAdsDisplay: 'constant',
     announcements: [],
     sponsorAds: [],
+    ...overrides,
   };
 }
+
+const AD = {
+  id: 'ad1',
+  sponsorName: 'Acme',
+  imageUrl: 'https://example.com/a.png',
+  linkUrl: null,
+  startsAt: null,
+  endsAt: null,
+  timeZone: 'UTC',
+  sortOrder: 0,
+  updatedAt: '2026-01-01T00:00:00Z',
+} as unknown as TeamSponsorsAdminView['sponsorAds'][number];
+const HINT = /Sponsors won.t show on the team page until you choose Constant or Slideshow/;
 
 describe('TeamSponsorsManager', () => {
   it('should show only the no-league note and no Add button for a team in no league', () => {
@@ -49,5 +63,29 @@ describe('PromotionsManager sponsors-only mode', () => {
     );
     expect(screen.queryByRole('heading', { name: 'Announcements' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Sponsor ads' })).toBeTruthy();
+  });
+});
+
+describe('team sponsors display hint and plan copy', () => {
+  const owner = { kind: 'team', id: TEAM_ID } as const;
+  it('should hint when the display is hidden and there are ads', () => {
+    render(<TeamSponsorsManager owner={owner} initial={view(false, { sponsorAdsDisplay: 'hidden', sponsorAds: [AD] })} />);
+    expect(screen.getByText(HINT)).toBeTruthy();
+  });
+  it('should not hint when the display is constant', () => {
+    render(<TeamSponsorsManager owner={owner} initial={view(false, { sponsorAds: [AD] })} />);
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+  it('should not hint with no ads', () => {
+    render(<TeamSponsorsManager owner={owner} initial={view(false, { sponsorAdsDisplay: 'hidden' })} />);
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+  it('should name the plan needed for an app team', () => {
+    render(<TeamSponsorsManager owner={owner} initial={view(false, { allowed: false })} />);
+    expect(screen.getByText(/Custom branding on the team's plan, or a league plan with league management/)).toBeTruthy();
+  });
+  it('should name the league plan for a league-owned team', () => {
+    render(<TeamSponsorsManager owner={{ kind: 'opponent_team', id: TEAM_ID }} initial={view(false, { allowed: false })} />);
+    expect(screen.getByText(/Sponsors need a league plan with league management/)).toBeTruthy();
   });
 });

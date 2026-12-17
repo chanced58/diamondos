@@ -1,6 +1,7 @@
 import type { LeagueHomePromotionBlock, LeagueHomeSponsorAd } from '@baseball/shared';
 import type { Database } from '@baseball/database';
 import 'server-only';
+import * as React from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { STAT_CATALOG, memberDisplayName, publicDisplayName, mergeWithThemeDefaults } from '@baseball/shared';
 import { formatStat } from './format-stat';
@@ -12,6 +13,19 @@ import { loadLeagueTeams, type LeagueTeamKind } from './league-teams';
 import { loadTeamSponsorAds } from './promotions';
 
 export { teamHref } from './team-href';
+
+// React's request-scoped `cache` (absent outside the Next server runtime, e.g. in jest).
+const requestCache: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => R =
+  (React as unknown as { cache?: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => R }).cache ??
+  ((fn) => fn);
+
+/** The league's teams, read once per request: `generateMetadata` and the page share it. */
+const loadLeagueTeamsForRequest = requestCache((leagueId: string) =>
+  loadLeagueTeams(
+    createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!),
+    leagueId,
+  ),
+);
 
 import { compareStandings, type RankStandingRow } from './standings-order';
 
@@ -146,7 +160,7 @@ export async function getTeamMeta(
   // league's team name in this page's metadata (service role bypasses RLS).
   let teamName = 'Team';
   try {
-    teamName = (await loadLeagueTeams(db, league.id)).find((t) => t.id === teamId)?.name || 'Team';
+    teamName = (await loadLeagueTeamsForRequest(league.id)).find((t) => t.id === teamId)?.name || 'Team';
   } catch (err) {
     console.error(`[team-page] meta team lookup failed league=${league.id} team=${teamId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -199,7 +213,7 @@ export async function getTeamStatPageData(
 
   let leagueTeam;
   try {
-    leagueTeam = (await loadLeagueTeams(db, league.id)).find((t) => t.id === teamId);
+    leagueTeam = (await loadLeagueTeamsForRequest(league.id)).find((t) => t.id === teamId);
   } catch (err) {
     console.error(`[team-page] league teams failed league=${league.id}: ${err instanceof Error ? err.message : String(err)}`);
     throw new Error('Failed to load team data. Please try again.');
@@ -211,7 +225,7 @@ export async function getTeamStatPageData(
 
   // An app team's stats always show; a league-owned team's follow `stats_visible`.
   let statsShown = true;
-  let sponsorDisplay: string | null = null;
+  let ownedSponsorDisplay: string | null = null;
   if (kind === 'opponent_team') {
     const { data: owned, error: ownedErr } = await db
       .from('opponent_teams')
@@ -223,26 +237,32 @@ export async function getTeamStatPageData(
       throw new Error('Failed to load team data. Please try again.');
     }
     statsShown = owned?.stats_visible === true;
-    sponsorDisplay = owned?.sponsor_ads_display ?? null;
-  } else {
-    const { data: appTeam, error: appTeamErr } = await db
-      .from('teams')
-      .select('sponsor_ads_display')
-      .eq('id', teamId)
-      .maybeSingle();
-    if (appTeamErr) {
-      console.error(`[team-page] team read failed league=${league.id} team=${teamId}: ${appTeamErr.message}`);
-      throw new Error('Failed to load team data. Please try again.');
-    }
-    sponsorDisplay = appTeam?.sponsor_ads_display ?? null;
+    ownedSponsorDisplay = owned?.sponsor_ads_display ?? null;
   }
-  const { sponsorAds, promotionsChangeAt } = await loadTeamSponsorAds(db, { kind, id: teamId }, sponsorDisplay, new Date());
+  // The sponsor display, its plan gate and the ads, read alongside the snapshots.
+  const loadSponsors = async () => {
+    let sponsorDisplay = ownedSponsorDisplay;
+    if (kind === 'team') {
+      const { data: appTeam, error: appTeamErr } = await db
+        .from('teams')
+        .select('sponsor_ads_display')
+        .eq('id', teamId)
+        .maybeSingle();
+      if (appTeamErr) {
+        console.error(`[team-page] team read failed league=${league.id} team=${teamId}: ${appTeamErr.message}`);
+        throw new Error('Failed to load team data. Please try again.');
+      }
+      sponsorDisplay = appTeam?.sponsor_ads_display ?? null;
+    }
+    return loadTeamSponsorAds(db, { kind, id: teamId }, sponsorDisplay, new Date());
+  };
 
   // Rows that must not reach the page (hidden stats) are not read at all.
   const [
     { data: standings, error: standingsErr },
     { data: teamRow, error: teamStatErr },
     { data: playerSnap, error: playerErr },
+    { sponsorAds, promotionsChangeAt },
   ] = await Promise.all([
     db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     statsShown
@@ -266,6 +286,7 @@ export async function getTeamStatPageData(
           .eq('scope', 'team')
           .eq(teamColumn, teamId)
       : Promise.resolve({ data: [], error: null }),
+    loadSponsors(),
   ]);
   const snapErr = standingsErr || teamStatErr || playerErr;
   if (snapErr) {

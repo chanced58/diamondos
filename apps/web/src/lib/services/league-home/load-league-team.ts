@@ -47,6 +47,8 @@ export async function loadLeagueTeam(
       record: data.record,
       rank: data.rank,
       divisionName: data.divisionName,
+      hasGames: data.hasGames,
+      statsShown: data.statsShown,
       teamStats: data.teamStats,
       batting: toTable(data.players, BATTING_COLUMNS),
       pitching: toTable(data.players.filter((p) => p.pitched), PITCHING_COLUMNS),

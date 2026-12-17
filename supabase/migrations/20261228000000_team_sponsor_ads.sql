@@ -41,7 +41,7 @@ create table public.team_sponsor_ads (
 comment on table public.team_sponsor_ads is
   'Sold sponsor spots shown on a team page from starts_at until ends_at (exclusive). One owner: an app team or a league-owned team. Service role only.';
 comment on column public.team_sponsor_ads.image_path is
-  'Object path in the league-media bucket (teams/<team_id>/ads/<uuid>.<ext> or teams/<opponent_team_id>/ads/<uuid>.<ext>).';
+  'Object path in the league-media bucket (teams/<team_id>/ads/<uuid>.<ext> or opponent-teams/<opponent_team_id>/ads/<uuid>.<ext>).';
 comment on column public.team_sponsor_ads.time_zone is
   'IANA zone the start and end dates were entered in.';
 

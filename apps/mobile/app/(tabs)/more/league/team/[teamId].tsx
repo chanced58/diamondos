@@ -9,10 +9,10 @@ import {
   defaultPlayerSort,
   formatRecord,
   formatWinPct,
-  hasTeamStats,
   nextPlayerSort,
   playerTableColumns,
   sortPlayerRows,
+  teamPageView,
 } from '../../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../../src/theme/ThemeScope';
@@ -56,6 +56,7 @@ export default function LeagueTeamScreen() {
   }
 
   const page = query.data;
+  const view = teamPageView(page);
   return (
     <ScrollView
       className="flex-1 bg-gray-50"
@@ -65,7 +66,11 @@ export default function LeagueTeamScreen() {
       {header}
       <TeamHero page={page} />
 
-      {hasTeamStats(page) && (
+      {view.noGames && (
+        <Text className="px-4 mt-3 text-sm text-gray-500">No games this season</Text>
+      )}
+
+      {view.showStats && (
         <>
           {page.teamStats.length > 0 && (
             <View className="px-4 mt-2">
@@ -80,6 +85,8 @@ export default function LeagueTeamScreen() {
               </View>
             </View>
           )}
+
+          <SponsorsBlock block={page.sponsorAds} />
 
           <View className="px-4 mt-2">
             <SectionHeader title="Batting" />
@@ -97,7 +104,7 @@ export default function LeagueTeamScreen() {
         </>
       )}
 
-      <SponsorsBlock block={page.sponsorAds} />
+      {!view.showStats && <SponsorsBlock block={page.sponsorAds} />}
     </ScrollView>
   );
 }
