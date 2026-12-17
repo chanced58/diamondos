@@ -3,7 +3,7 @@
     "name": "DiamondOS",
     "slug": "baseball-coaches-app",
     "owner": "cd5813s-team",
-    "version": "1.3.3",
+    "version": "1.3.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
