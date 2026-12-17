@@ -77,14 +77,14 @@ describe('teamsForSeason', () => {
     expect(teamsForSeason(teams, new Map([['b', null]]), false).map((t) => t.id)).toEqual(['b']);
   });
 
-  it("groups by the season row's division, else the member's own", () => {
+  it("groups by the season row's division (none when the row has none), else the member's own", () => {
     const moved: LeagueTeam[] = [
       { ...mk('a', true), divisionId: 'south' },
       { ...mk('b', true), divisionId: 'south' },
       { ...mk('c', true), divisionId: 'south' },
     ];
     const out = teamsForSeason(moved, new Map<string, string | null>([['a', 'north'], ['b', null]]), true);
-    expect(out.map((t) => [t.id, t.divisionId])).toEqual([['a', 'north'], ['b', 'south'], ['c', 'south']]);
+    expect(out.map((t) => [t.id, t.divisionId])).toEqual([['a', 'north'], ['b', null], ['c', 'south']]);
   });
 });
 
