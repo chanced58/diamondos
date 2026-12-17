@@ -17,6 +17,8 @@ import { loadSeasonView, type SeasonOption, type SeasonView } from '../league-ho
 import { BATTING_COLUMNS, PITCHING_COLUMNS } from './columns';
 import { computeRankTable, type RankablePlayer, type StatsPlayer, type RankTable } from './ranks';
 import { fetchAllPlayerSnapshots } from '../league-home/player-snapshots';
+import { leagueOwnedIdSet, linkableTeamId, loadLeagueTeams } from '../league-home/league-teams';
+import { reportError } from '@/lib/errors/report-error';
 
 export { PLAYER_SNAPSHOT_PAGE } from '../league-home/player-snapshots';
 
@@ -30,6 +32,8 @@ export interface StatsTeam {
   losses: number;
   ties: number;
   winPct: number;
+  /** The team has a page to link: an app team or a league-owned team, never a historical one. */
+  hasTeamPage: boolean;
   rank: number | null;
   stats: unknown;
 }
@@ -77,6 +81,8 @@ export interface AssembleInput {
   teamSnap: TeamSnapshotRow[];
   myPlayerIds: Set<string>;
   activeTeam: ActiveTeamRef | null;
+  /** Ids of the league's league-owned teams (they have team pages); none when omitted. */
+  leagueOwnedIds?: ReadonlySet<string>;
 }
 
 /** The viewer's own players first, then their children's; deduped; only ids in this league's snapshot. */
@@ -102,6 +108,7 @@ export function resolveMyPlayerIds(
  */
 export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsData, { ok: true }> {
   const { slug, league, season, seasonOptions, isAuthed, standings, playerSnap, teamSnap, myPlayerIds, activeTeam } = input;
+  const leagueOwnedIds = input.leagueOwnedIds ?? new Set<string>();
   const seasons = seasonOptions.map((option) => option.season);
 
   const theme = mergeWithThemeDefaults(league.home_theme);
@@ -133,7 +140,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
       playerId: r.player_id,
       name: nameOf(r),
       teamId: r.team_id ?? r.opponent_team_id ?? r.team_name,
-      hasTeamPage: r.team_id !== null,
+      hasTeamPage: linkableTeamId(r, leagueOwnedIds) !== null,
       teamName: r.team_name,
       pa: r.plate_appearances,
       ipOuts: r.innings_pitched_outs,
@@ -157,18 +164,23 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     p.mine ? { ...p, paMin, ipOutsMin } : p,
   );
 
-  const teamStatsById = new Map(teamSnap.map((t) => [t.team_id, t.stats]));
-  const teams: StatsTeam[] = [...platformStandings]
+  const teamStatsById = new Map(teamSnap.map((t) => [t.team_id ?? t.opponent_team_id, t.stats]));
+  // Teams with a page: app teams and league-owned teams (historical teams and opponent aggregates stay out).
+  const teamRows = standings
+    .filter((r) => linkableTeamId(r, leagueOwnedIds) !== null)
+    .map((r) => ({ ...r, linkId: linkableTeamId(r, leagueOwnedIds)! }));
+  const teams: StatsTeam[] = [...teamRows]
     .sort(compareStandings)
     .map((s) => ({
-      teamId: s.team_id,
+      teamId: s.linkId,
+      hasTeamPage: true,
       name: s.team_name,
       wins: s.wins,
       losses: s.losses,
       ties: s.ties,
       winPct: s.win_pct,
-      rank: standingsRankEnabled ? computeTeamRank(platformStandings, s.team_id).rank : null,
-      stats: teamStatsById.get(s.team_id) ?? {},
+      rank: standingsRankEnabled ? computeTeamRank(teamRows, s.linkId).rank : null,
+      stats: teamStatsById.get(s.linkId) ?? {},
     }));
 
   const byId = new Map(players.map((p) => [p.playerId, p]));
@@ -244,6 +256,14 @@ export async function getLeagueStatsData(
     throw new Error('Failed to load league data. Please try again.');
   }
 
+  // League-owned teams have pages like app teams; a failed read just leaves them unlinked.
+  let leagueOwnedIds = new Set<string>();
+  try {
+    leagueOwnedIds = leagueOwnedIdSet(await loadLeagueTeams(db, league.id));
+  } catch (error) {
+    reportError('league.teams', error, { details: { leagueId: league.id, step: 'getLeagueStatsData' } });
+  }
+
   const snapshotPlayerIds = new Set((playerSnap ?? []).map((r) => r.player_id));
   let myPlayerIds: string[] = [];
   if (viewer.userId) {
@@ -277,5 +297,6 @@ export async function getLeagueStatsData(
     teamSnap: teamSnap ?? [],
     myPlayerIds: new Set(myPlayerIds),
     activeTeam: isAuthed ? viewer.activeTeam : null,
+    leagueOwnedIds,
   });
 }

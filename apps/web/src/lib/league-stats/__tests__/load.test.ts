@@ -52,6 +52,28 @@ function base(over: Record<string, unknown> = {}) {
   } as Parameters<typeof assembleLeagueStats>[0];
 }
 
+describe('assembleLeagueStats team pages', () => {
+  const opp = (id: string, name: string) => ({ ...standing('x', name, 0.5), team_id: null, opponent_team_id: id });
+
+  it('lists league-owned teams as linkable and leaves out historical ones', () => {
+    const result = assembleLeagueStats(
+      base({ standings: [opp('ot1', 'Wolves'), opp('hist', 'Old Timers')], leagueOwnedIds: new Set(['ot1']) }),
+    );
+    expect(result.teams.map((t) => [t.teamId, t.hasTeamPage])).toEqual([['ot1', true]]);
+  });
+
+  it('marks a player on a league-owned team as having a team page, and one on a historical team as not', () => {
+    const playerSnap = [
+      player({ player_id: 'p1', team_id: null, opponent_team_id: 'ot1', team_name: 'Wolves' }),
+      player({ player_id: 'p2', team_id: null, opponent_team_id: 'hist', team_name: 'Old Timers' }),
+    ];
+    const result = assembleLeagueStats(base({ playerSnap, leagueOwnedIds: new Set(['ot1']) }));
+    const byId = Object.fromEntries(result.players.map((p) => [p.playerId, p]));
+    expect(byId.p1).toMatchObject({ teamId: 'ot1', hasTeamPage: true });
+    expect(byId.p2.hasTeamPage).toBe(false);
+  });
+});
+
 describe('assembleLeagueStats', () => {
   it('public viewers never receive opted-out players or counts influenced by them', () => {
     const playerSnap = [

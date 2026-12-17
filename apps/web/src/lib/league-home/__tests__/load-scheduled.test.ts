@@ -121,6 +121,25 @@ describe('league home for a league that schedules its games', () => {
     expect(data.upcoming).toEqual([]);
   });
 
+  it('should list league-owned teams: a member with no games this season, not a past-season one', async () => {
+    mockTables.league_members = [
+      { league_id: 'L1', team_id: null, opponent_team_id: 'ot-new', division_id: null, is_active: true },
+      { league_id: 'L1', team_id: null, opponent_team_id: 'ot-old', division_id: null, is_active: false },
+    ];
+    mockTables.opponent_teams = [
+      { id: 'ot-new', league_id: 'L1', name: 'Wolves', logo_url: null, linked_team_id: null, is_historical: false },
+      { id: 'ot-old', league_id: 'L1', name: 'Bears', logo_url: null, linked_team_id: null, is_historical: false },
+    ];
+    mockTables.league_standings_snapshot.push({ ...standing('ot-old', 'Bears'), season: '2026', team_id: null, opponent_team_id: 'ot-old' });
+    const current = await load();
+    expect(current.leagueOwnedIds.sort()).toEqual(['ot-new', 'ot-old']);
+    expect(current.teams.map((t) => t.name)).toContain('Wolves');
+    expect(current.teams.map((t) => t.name)).not.toContain('Bears');
+    const past = await getLeagueHomeData('lg', false, '2026');
+    if (!('ok' in past)) throw new Error('league did not load');
+    expect(past.teams.map((t) => t.name)).toEqual(['Bears']);
+  });
+
   it('should only list the selected season', async () => {
     const data = await load();
     const ids = [...(data.leagueGames?.recent ?? []), ...(data.leagueGames?.upcoming ?? [])].map((g) => g.id);

@@ -119,7 +119,16 @@ export function RecentUpcoming({
                   <a href={teamHref(slug, g.team_id, season)} className="font-medium text-app-fg hover:underline">
                     {g.team}
                   </a>
-                  <span className="text-app-fg-subtle"> vs {g.opponent}</span>
+                  <span className="text-app-fg-subtle">
+                    {' vs '}
+                    {g.opponent_team_id ? (
+                      <a href={teamHref(slug, g.opponent_team_id, season)} className="hover:underline">
+                        {g.opponent}
+                      </a>
+                    ) : (
+                      g.opponent
+                    )}
+                  </span>
                 </span>
                 <span className="mono shrink-0 font-semibold text-app-fg">
                   {g.ourScore}–{g.theirScore}

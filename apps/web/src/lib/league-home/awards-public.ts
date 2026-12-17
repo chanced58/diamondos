@@ -71,12 +71,14 @@ async function readByIds<T>(
   columns: string,
   key: string,
   ids: string[],
-  options: { inLeague?: boolean } = {},
+  options: { inLeague?: boolean; leagueOwned?: boolean } = {},
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let i = 0; i < ids.length; i += ID_CHUNK) {
-    const query = db.from(table).select(columns).in(key, ids.slice(i, i + ID_CHUNK));
-    const { data, error } = await (options.inLeague ? query.eq('league_id', leagueId) : query);
+    let query = db.from(table).select(columns).in(key, ids.slice(i, i + ID_CHUNK));
+    if (options.inLeague) query = query.eq('league_id', leagueId);
+    if (options.leagueOwned) query = query.is('linked_team_id', null).eq('is_historical', false);
+    const { data, error } = await query;
     if (error) fail(leagueId, `${table} read`, error);
     rows.push(...((data ?? []) as T[]));
   }
@@ -137,7 +139,7 @@ export async function loadLeagueAwardsPublic(
   const teamIds = [...new Set(winnerRows.flatMap((w) => (w.team_id ? [w.team_id] : [])))];
   const opponentIds = [...new Set(winnerRows.flatMap((w) => (w.opponent_team_id ? [w.opponent_team_id] : [])))];
 
-  const [players, optOuts, playerLines, teams, opponents, standingRows, teamStatRows] = await Promise.all([
+  const [players, optOuts, playerLines, teams, opponents, standingRows, teamStatRows, ownedRows, oppStandingRows, oppStatRows] = await Promise.all([
     readByIds<{ id: string; first_name: string | null; last_name: string | null }>(
       db, leagueId, 'players', 'id, first_name, last_name', 'id', playerIds,
     ),
@@ -159,6 +161,16 @@ export async function loadLeagueAwardsPublic(
     readByIds<{ team_id: string; season: string }>(
       db, leagueId, 'league_team_stat_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
     ),
+    // League-owned teams (not historical, not roster records) have pages by the same rule.
+    readByIds<{ id: string }>(
+      db, leagueId, 'opponent_teams', 'id', 'id', opponentIds, { inLeague: true, leagueOwned: true },
+    ),
+    readByIds<{ opponent_team_id: string; season: string }>(
+      db, leagueId, 'league_standings_snapshot', 'opponent_team_id, season', 'opponent_team_id', opponentIds, { inLeague: true },
+    ),
+    readByIds<{ opponent_team_id: string; season: string }>(
+      db, leagueId, 'league_team_stat_snapshot', 'opponent_team_id, season', 'opponent_team_id', opponentIds, { inLeague: true },
+    ),
   ]);
   const playerById = new Map(players.map((p) => [p.id, p]));
   const optOut = new Map(optOuts.map((r) => [r.player_id, !!r.public_opt_out]));
@@ -166,6 +178,8 @@ export async function loadLeagueAwardsPublic(
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const opponentName = new Map(opponents.map((t) => [t.id, t.name]));
   const teamSeasons = new Set([...standingRows, ...teamStatRows].map((r) => `${r.team_id}|${r.season}`));
+  const ownedIds = new Set(ownedRows.map((r) => r.id));
+  const ownedSeasons = new Set([...oppStandingRows, ...oppStatRows].map((r) => `${r.opponent_team_id}|${r.season}`));
 
   const teamOf = (w: WinnerRow) => {
     if (w.team_id && teamName.has(w.team_id)) {
@@ -173,7 +187,8 @@ export async function loadLeagueAwardsPublic(
       return { teamName: teamName.get(w.team_id)!, teamId: linked ? w.team_id : null };
     }
     if (w.opponent_team_id && opponentName.has(w.opponent_team_id)) {
-      return { teamName: opponentName.get(w.opponent_team_id)!, teamId: null };
+      const linked = ownedIds.has(w.opponent_team_id) && ownedSeasons.has(`${w.opponent_team_id}|${w.season}`);
+      return { teamName: opponentName.get(w.opponent_team_id)!, teamId: linked ? w.opponent_team_id : null };
     }
     return { teamName: w.team_name, teamId: null };
   };

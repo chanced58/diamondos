@@ -12,6 +12,25 @@ import { buildLeaderboard, getStatDef, type StatKey } from '@baseball/shared';
 
 const noMins = () => ({ paMin: 0, ipOutsMin: 0 });
 
+describe('league-owned team links', () => {
+  const snap = (opponent_team_id: string) => ({
+    player_id: 'p', first_name: 'A', last_name: 'B', public_opt_out: false, team_id: null, opponent_team_id,
+    team_name: 'T', stats: { avg: 0.3 }, plate_appearances: 30, innings_pitched_outs: 0,
+  });
+
+  it('links a leaderboard row of a league-owned team and not a historical one', () => {
+    const owned = new Set(['ot1']);
+    expect(toLeaderRows([snap('ot1')], 'avg', true, noMins, owned)[0].teamId).toBe('ot1');
+    expect(toLeaderRows([snap('hist')], 'avg', true, noMins, owned)[0].teamId).toBeUndefined();
+  });
+
+  it('carries the opponent id of a recent game only when the opponent is league-owned', () => {
+    const game = { id: 'g', opponent_name: 'Wolves', home_score: 2, away_score: 1, location_type: 'home', opponent_team_id: 'ot1' };
+    expect(mapRecentGame(game, 'Reds', 'r', new Set(['ot1'])).opponent_team_id).toBe('ot1');
+    expect(mapRecentGame(game, 'Reds', 'r', new Set()).opponent_team_id).toBeUndefined();
+  });
+});
+
 describe('league-home load helpers', () => {
   it("stamps each row's own minimum: PA for batting rate stats, IP outs for pitching, none for counting stats", () => {
     const snap = [

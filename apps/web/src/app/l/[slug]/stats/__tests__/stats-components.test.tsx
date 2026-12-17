@@ -38,8 +38,8 @@ const battingRanks = computeRankTable(players, BATTING_COLUMNS, 'batting');
 const pitchingRanks = computeRankTable(players, PITCHING_COLUMNS, 'pitching');
 
 const teams: StatsTeam[] = [
-  { teamId: 't1', name: 'Hawks', wins: 5, losses: 2, ties: 1, winPct: 0.688, rank: 1, stats: { teamAvg: 0.31 } },
-  { teamId: 't2', name: 'Owls', wins: 2, losses: 5, ties: 1, winPct: 0.313, rank: 2, stats: { teamAvg: 0.27 } },
+  { teamId: 't1', name: 'Hawks', wins: 5, losses: 2, ties: 1, winPct: 0.688, hasTeamPage: true, rank: 1, stats: { teamAvg: 0.31 } },
+  { teamId: 't2', name: 'Owls', wins: 2, losses: 5, ties: 1, winPct: 0.313, hasTeamPage: true, rank: 2, stats: { teamAvg: 0.27 } },
 ];
 
 const tableProps = {
@@ -237,6 +237,19 @@ describe('TeamStatsTable', () => {
     const owls = screen.getByRole('link', { name: 'Owls' });
     expect(owls.getAttribute('href')).toBe('/l/metro/team/t2?season=2026');
     expect(within(owls.closest('tr') as HTMLElement).getAllByRole('cell')[0].textContent).toBe('2');
+  });
+});
+
+describe('TeamStatsTable links', () => {
+  it('links a team with a page and leaves a team without one as plain text', () => {
+    const rows: StatsTeam[] = [
+      { ...teams[0], teamId: 'ot1', name: 'Wolves' },
+      { ...teams[1], teamId: 'ot2', name: 'Old Timers', hasTeamPage: false },
+    ];
+    render(<TeamStatsTable teams={rows} showRank slug="metro" season="2026" highlightTeamId={null} ourTeamId={null} />);
+    expect(screen.getByRole('link', { name: 'Wolves' }).getAttribute('href')).toBe('/l/metro/team/ot1?season=2026');
+    expect(screen.queryByRole('link', { name: 'Old Timers' })).toBeNull();
+    expect(screen.getByText('Old Timers')).toBeTruthy();
   });
 });
 
