@@ -148,3 +148,36 @@ export const setOrganizationPromotionDisplayInputSchema = z.object({
   kind: z.enum(PROMOTION_KINDS),
   display: z.enum(PROMOTION_DISPLAYS),
 });
+
+/*
+ * Team sponsor ads: the sponsors on a team's page on its league's site. The
+ * owner is an app team (`team`) or a league-owned opponent team
+ * (`opponent_team`). See TeamSponsor in CLAUDE.md.
+ */
+export const MAX_TEAM_SPONSOR_ADS = 30;
+export const TEAM_SPONSOR_OWNER_KINDS = ['team', 'opponent_team'] as const;
+export type TeamSponsorOwnerKind = (typeof TEAM_SPONSOR_OWNER_KINDS)[number];
+
+export const teamSponsorOwnerSchema = z.object({
+  ownerKind: z.enum(TEAM_SPONSOR_OWNER_KINDS),
+  ownerId: z.string().uuid(),
+});
+
+export const teamSponsorsInputSchema = teamSponsorOwnerSchema;
+
+export const saveTeamSponsorAdInputSchema = z
+  .object({ ...teamSponsorOwnerSchema.shape, ...sponsorAdFields })
+  .refine(adEndsAfterStart, AD_DATES_REFINEMENT)
+  .refine(editHasVersion, EDIT_VERSION_REFINEMENT);
+export type SaveTeamSponsorAdInput = z.input<typeof saveTeamSponsorAdInputSchema>;
+
+export const teamSponsorItemInputSchema = teamSponsorOwnerSchema.extend({ id: z.string().uuid() });
+
+export const moveTeamSponsorAdInputSchema = teamSponsorOwnerSchema.extend({
+  id: z.string().uuid(),
+  direction: z.enum(['up', 'down']),
+});
+
+export const setTeamSponsorDisplayInputSchema = teamSponsorOwnerSchema.extend({
+  display: z.enum(PROMOTION_DISPLAYS),
+});
