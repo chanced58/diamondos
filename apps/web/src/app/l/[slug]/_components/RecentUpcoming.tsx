@@ -1,5 +1,5 @@
 import { formatDate, formatTime } from '@baseball/shared';
-import type { LeagueGameItem, LeagueGamesAround, RecentGame } from '@/lib/league-home/load';
+import type { LeagueGameItem, LeagueGamesAround, RecentGame, UpcomingGame } from '@/lib/league-home/load';
 import { teamHref } from '@/lib/league-home/team-href';
 
 const RESULT_STYLE: Record<RecentGame['result'], string> = {
@@ -92,7 +92,7 @@ export function RecentUpcoming({
   season,
 }: {
   recent: RecentGame[];
-  upcoming: Array<{ id: string; label: string }>;
+  upcoming: UpcomingGame[];
   /** Set for leagues that schedule their own games; shown instead of `recent` / `upcoming`. */
   leagueGames?: LeagueGamesAround | null;
   slug: string;
@@ -149,7 +149,17 @@ export function RecentUpcoming({
                 key={g.id}
                 className="rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-fg"
               >
-                {g.label}
+                {g.opponent_team_id && g.team && g.opponent ? (
+                  <>
+                    {g.team} vs{' '}
+                    <a href={teamHref(slug, g.opponent_team_id, season)} className="hover:underline">
+                      {g.opponent}
+                    </a>
+                    {g.when ? ` — ${g.when}` : ''}
+                  </>
+                ) : (
+                  g.label
+                )}
               </li>
             ))}
           </ul>

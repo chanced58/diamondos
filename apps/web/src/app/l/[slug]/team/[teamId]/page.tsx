@@ -54,7 +54,9 @@ export default async function TeamStatPage({
   }
 
   const hasContent = teamPageHasContent(data.hasGames, data.players.length);
-  const showStats = data.statsShown && hasContent;
+  const showStatPanel = data.statsShown && data.teamStats.length > 0;
+  const showBatting = data.statsShown && data.players.length > 0;
+  const showPitching = data.statsShown && data.players.some((p) => p.pitched);
 
   return (
     <main className={`league-scheme-${data.theme.colorScheme} mx-auto max-w-5xl space-y-8 p-4 md:p-8`}>
@@ -69,20 +71,24 @@ export default async function TeamStatPage({
       />
       {!hasContent ? <p className="text-sm text-app-fg-muted">No games this season</p> : null}
       {/* Sponsors follow the stat panel when it shows, else the hero (and the empty note). */}
-      {!showStats ? <Sponsors block={data.sponsorAds} /> : null}
-      {showStats ? (
+      {!showStatPanel ? <Sponsors block={data.sponsorAds} /> : null}
+      {showStatPanel ? (
         <>
           <TeamStatPanel stats={data.teamStats} />
           <Sponsors block={data.sponsorAds} />
-          <section>
-            <h2 className="display mb-3 text-xl font-bold">Batting</h2>
-            <TeamBattingTable slug={data.slug} players={data.players} />
-          </section>
-          <section>
-            <h2 className="display mb-3 text-xl font-bold">Pitching</h2>
-            <TeamPitchingTable slug={data.slug} players={data.players} />
-          </section>
         </>
+      ) : null}
+      {showBatting ? (
+        <section>
+          <h2 className="display mb-3 text-xl font-bold">Batting</h2>
+          <TeamBattingTable slug={data.slug} players={data.players} />
+        </section>
+      ) : null}
+      {showPitching ? (
+        <section>
+          <h2 className="display mb-3 text-xl font-bold">Pitching</h2>
+          <TeamPitchingTable slug={data.slug} players={data.players} />
+        </section>
       ) : null}
       <PromotionRefresh changeAt={data.promotionsChangeAt} />
     </main>

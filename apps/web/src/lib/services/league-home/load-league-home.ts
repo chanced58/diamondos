@@ -90,7 +90,7 @@ export async function loadLeagueHome(
         theirScore: g.theirScore,
         result: g.result,
       }))),
-      upcoming: data.leagueGames ? data.leagueGames.upcoming.map(toLegacyUpcoming) : data.upcoming,
+      upcoming: data.leagueGames ? data.leagueGames.upcoming.map(toLegacyUpcoming) : data.upcoming.map((g) => ({ id: g.id, label: g.label })),
       ...(data.leagueGames ? { leagueGames: data.leagueGames } : {}),
       // Optional and outside `sections`, so older apps keep parsing; the app places them (withPromotionBlocks).
       ...(data.announcements ? { announcements: data.announcements } : {}),

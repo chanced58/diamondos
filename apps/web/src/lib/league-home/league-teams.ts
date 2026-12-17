@@ -89,15 +89,20 @@ export function buildLeagueTeams(input: {
   );
 }
 
-/** Teams section: teams with a standings row in the season, plus active members when it is the current season. */
+/**
+ * Teams section: teams with a standings row in the season, plus active members when it is the
+ * current season. A team is grouped under its season row's division (as its team page and the
+ * standings show it), else its member division. `seasonDivisions` maps each standings row's
+ * team id to that row's `division_id`.
+ */
 export function teamsForSeason(
   teams: LeagueTeam[],
-  seasonStandingIds: ReadonlySet<string>,
+  seasonDivisions: ReadonlyMap<string, string | null>,
   isCurrentSeason: boolean,
 ): LeagueTeam[] {
-  return teams.filter(
-    (t) => seasonStandingIds.has(t.id) || (isCurrentSeason && t.isActiveMember),
-  );
+  return teams
+    .filter((t) => seasonDivisions.has(t.id) || (isCurrentSeason && t.isActiveMember))
+    .map((t) => ({ ...t, divisionId: seasonDivisions.get(t.id) ?? t.divisionId }));
 }
 
 /** The id to link a snapshot or game row to, or null (historical teams, roster records, unknown ids). */

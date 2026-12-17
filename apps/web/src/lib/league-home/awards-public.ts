@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { compareSeasonNames, type AwardRecipient } from '@baseball/shared';
 import { awardPlayerLinkable, awardPlayerName } from '@/lib/league-awards/public-names';
+import { reportError } from '@/lib/errors/report-error';
+import { loadLeagueTeams } from './league-teams';
 import { combinedOptOut, finalTarget, loadActiveMerges, mergeMapForSeason } from '@/lib/league-snapshot/player-merges';
 
 /**
@@ -16,7 +18,7 @@ export interface PublicAwardWinner {
   /** The player page to link; null for a team award, a removed player, a player with no stat line in the league, or an opted-out player signed out. */
   playerId: string | null;
   teamName: string;
-  /** Set when the team's page exists for the season (an app team with a record or stats in it); null otherwise. */
+  /** Set when the team has a page in the league (one of its teams, see `loadLeagueTeams`); null for historical teams and unknown ones. */
   teamId: string | null;
   note: string;
 }
@@ -85,6 +87,54 @@ async function readByIds<T>(
   return rows;
 }
 
+interface TeamPages {
+  has(teamId: string, season: string): boolean;
+}
+
+/**
+ * Which winner teams have a team page: the league's teams per `loadLeagueTeams` (the rule the team
+ * route applies), whatever the season. If that read fails it is reported and each team links only
+ * for a season it has a standings or team-stat row in (league-owned: not historical or roster records).
+ */
+async function loadTeamPages(
+  db: SupabaseClient,
+  leagueId: string,
+  teamIds: string[],
+  opponentIds: string[],
+): Promise<TeamPages> {
+  try {
+    const leagueTeams = await loadLeagueTeams(db as Parameters<typeof loadLeagueTeams>[0], leagueId);
+    const ids = new Set(leagueTeams.map((t) => t.id));
+    return { has: (teamId) => ids.has(teamId) };
+  } catch (error) {
+    reportError('league.teams', error, { details: { leagueId, step: 'loadLeagueAwardsPublic' } });
+  }
+  const [standingRows, teamStatRows, ownedRows, oppStandingRows, oppStatRows] = await Promise.all([
+    readByIds<{ team_id: string; season: string }>(
+      db, leagueId, 'league_standings_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
+    ),
+    readByIds<{ team_id: string; season: string }>(
+      db, leagueId, 'league_team_stat_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
+    ),
+    readByIds<{ id: string }>(
+      db, leagueId, 'opponent_teams', 'id', 'id', opponentIds, { inLeague: true, leagueOwned: true },
+    ),
+    readByIds<{ opponent_team_id: string; season: string }>(
+      db, leagueId, 'league_standings_snapshot', 'opponent_team_id, season', 'opponent_team_id', opponentIds, { inLeague: true },
+    ),
+    readByIds<{ opponent_team_id: string; season: string }>(
+      db, leagueId, 'league_team_stat_snapshot', 'opponent_team_id, season', 'opponent_team_id', opponentIds, { inLeague: true },
+    ),
+  ]);
+  const teamSeasons = new Set([...standingRows, ...teamStatRows].map((r) => `${r.team_id}|${r.season}`));
+  const ownedIds = new Set(ownedRows.map((r) => r.id));
+  const ownedSeasons = new Set([...oppStandingRows, ...oppStatRows].map((r) => `${r.opponent_team_id}|${r.season}`));
+  return {
+    has: (teamId, season) =>
+      teamSeasons.has(`${teamId}|${season}`) || (ownedIds.has(teamId) && ownedSeasons.has(`${teamId}|${season}`)),
+  };
+}
+
 /** Every champion and award winner of a league, grouped by season. Throws with the league id on a read error. */
 export async function loadLeagueAwardsPublic(
   db: SupabaseClient,
@@ -139,7 +189,7 @@ export async function loadLeagueAwardsPublic(
   const teamIds = [...new Set(winnerRows.flatMap((w) => (w.team_id ? [w.team_id] : [])))];
   const opponentIds = [...new Set(winnerRows.flatMap((w) => (w.opponent_team_id ? [w.opponent_team_id] : [])))];
 
-  const [players, optOuts, playerLines, teams, opponents, standingRows, teamStatRows, ownedRows, oppStandingRows, oppStatRows] = await Promise.all([
+  const [players, optOuts, playerLines, teams, opponents, teamPages] = await Promise.all([
     readByIds<{ id: string; first_name: string | null; last_name: string | null }>(
       db, leagueId, 'players', 'id, first_name, last_name', 'id', playerIds,
     ),
@@ -154,40 +204,21 @@ export async function loadLeagueAwardsPublic(
     ),
     readByIds<{ id: string; name: string }>(db, leagueId, 'teams', 'id, name', 'id', teamIds),
     readByIds<{ id: string; name: string }>(db, leagueId, 'opponent_teams', 'id, name', 'id', opponentIds),
-    // A team page exists for a season only when the team has a record or stats in it.
-    readByIds<{ team_id: string; season: string }>(
-      db, leagueId, 'league_standings_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
-    ),
-    readByIds<{ team_id: string; season: string }>(
-      db, leagueId, 'league_team_stat_snapshot', 'team_id, season', 'team_id', teamIds, { inLeague: true },
-    ),
-    // League-owned teams (not historical, not roster records) have pages by the same rule.
-    readByIds<{ id: string }>(
-      db, leagueId, 'opponent_teams', 'id', 'id', opponentIds, { inLeague: true, leagueOwned: true },
-    ),
-    readByIds<{ opponent_team_id: string; season: string }>(
-      db, leagueId, 'league_standings_snapshot', 'opponent_team_id, season', 'opponent_team_id', opponentIds, { inLeague: true },
-    ),
-    readByIds<{ opponent_team_id: string; season: string }>(
-      db, leagueId, 'league_team_stat_snapshot', 'opponent_team_id, season', 'opponent_team_id', opponentIds, { inLeague: true },
-    ),
+    loadTeamPages(db, leagueId, teamIds, opponentIds),
   ]);
   const playerById = new Map(players.map((p) => [p.id, p]));
   const optOut = new Map(optOuts.map((r) => [r.player_id, !!r.public_opt_out]));
   const hasPlayerPage = new Set(playerLines.filter((r) => isAuthed || !r.public_opt_out).map((r) => r.player_id));
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const opponentName = new Map(opponents.map((t) => [t.id, t.name]));
-  const teamSeasons = new Set([...standingRows, ...teamStatRows].map((r) => `${r.team_id}|${r.season}`));
-  const ownedIds = new Set(ownedRows.map((r) => r.id));
-  const ownedSeasons = new Set([...oppStandingRows, ...oppStatRows].map((r) => `${r.opponent_team_id}|${r.season}`));
 
   const teamOf = (w: WinnerRow) => {
     if (w.team_id && teamName.has(w.team_id)) {
-      const linked = teamSeasons.has(`${w.team_id}|${w.season}`);
+      const linked = teamPages.has(w.team_id, w.season);
       return { teamName: teamName.get(w.team_id)!, teamId: linked ? w.team_id : null };
     }
     if (w.opponent_team_id && opponentName.has(w.opponent_team_id)) {
-      const linked = ownedIds.has(w.opponent_team_id) && ownedSeasons.has(`${w.opponent_team_id}|${w.season}`);
+      const linked = teamPages.has(w.opponent_team_id, w.season);
       return { teamName: opponentName.get(w.opponent_team_id)!, teamId: linked ? w.opponent_team_id : null };
     }
     return { teamName: w.team_name, teamId: null };

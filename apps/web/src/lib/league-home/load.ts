@@ -203,6 +203,45 @@ export function mapRecentGame(
   };
 }
 
+/** An upcoming game: the one-line `label`, plus the opponent for linking. */
+export interface UpcomingGame {
+  id: string;
+  label: string;
+  team?: string;
+  opponent?: string;
+  /** Set only for a league-owned opponent, which has a team page. */
+  opponent_team_id?: string;
+  /** The formatted date the label ends with. */
+  when?: string;
+}
+
+interface RawUpcomingGame {
+  id: string;
+  opponent_name: string | null;
+  opponent_team_id?: string | null;
+  scheduled_at: string;
+  time_zone: string | null;
+}
+
+/** An upcoming game for the home page, linking only a league-owned opponent. */
+export function mapUpcomingGame(
+  g: RawUpcomingGame,
+  teamName: string,
+  leagueOwnedIds: ReadonlySet<string> = NO_TEAM_IDS,
+): UpcomingGame {
+  const opponentName = g.opponent_name ?? 'Opponent';
+  const when = formatDate(g.scheduled_at, g.time_zone);
+  const opponentTeamId = linkableTeamId({ team_id: null, opponent_team_id: g.opponent_team_id ?? null }, leagueOwnedIds);
+  return {
+    id: g.id,
+    label: `${teamName} vs ${opponentName} — ${when}`,
+    team: teamName,
+    opponent: opponentName,
+    ...(opponentTeamId ? { opponent_team_id: opponentTeamId } : {}),
+    when,
+  };
+}
+
 /**
  * Whether a leaderboard row belongs to the viewer's active team. Team boards
  * match on id; player boards match on (case/whitespace-folded) team name. A null
@@ -290,7 +329,7 @@ export type LeagueHomeData =
       customBoards: LeaderBoardResult[];
       spotlights: Database['public']['Tables']['league_spotlight_snapshot']['Row'][];
       recent: RecentGame[];
-      upcoming: Array<{ id: string; label: string }>;
+      upcoming: UpcomingGame[];
       /** The season shown comes from imported history: it has no games here, so no Around the League. */
       isImported: boolean;
       /** Set for leagues that schedule their own games; `recent`/`upcoming` are then empty. */
@@ -552,10 +591,13 @@ export async function getLeagueHomeData(
   const ourRef: ActiveTeamRef | null = isAuthed ? activeTeam ?? null : null;
 
   const leagueOwnedIds = leagueOwnedIdSet(leagueTeams);
-  const seasonStandingIds = new Set(
-    standingsSorted.flatMap((r) => (r.team_id ?? r.opponent_team_id ? [(r.team_id ?? r.opponent_team_id)!] : [])),
+  const seasonDivisions = new Map<string, string | null>(
+    standingsSorted.flatMap((r) => {
+      const id = r.team_id ?? r.opponent_team_id;
+      return id ? [[id, r.division_id ?? null] as [string, string | null]] : [];
+    }),
   );
-  const teams = teamsForSeason(leagueTeams, seasonStandingIds, season === league.current_season);
+  const teams = teamsForSeason(leagueTeams, seasonDivisions, season === league.current_season);
 
   const board = (statKey: StatKey, label?: string, limit = 10): LeaderBoardResult => {
     const def = getStatDef(statKey);
@@ -589,7 +631,7 @@ export async function getLeagueHomeData(
   // opponent teams (team_id null) appear in standings but never as games.team_id.
   const teamIds = platformStandings.map((r) => r.team_id);
   let recent: RecentGame[] = [];
-  let upcoming: Array<{ id: string; label: string }> = [];
+  let upcoming: UpcomingGame[] = [];
   let leagueGames: LeagueGamesAround | null = null;
   let completedLeagueGames = 0;
   // An imported season has no games in DiamondOS to show.
@@ -617,7 +659,7 @@ export async function getLeagueHomeData(
         .limit(6),
       db
         .from('games')
-        .select('id, team_id, opponent_name, scheduled_at, time_zone')
+        .select('id, team_id, opponent_name, opponent_team_id, scheduled_at, time_zone')
         .in('team_id', teamIds)
         .in('season_id', seasonIds)
         .is('tournament_id', null)
@@ -634,10 +676,7 @@ export async function getLeagueHomeData(
       );
     }
     recent = (recentGames ?? []).map((g) => mapRecentGame(g, teamNameById.get(g.team_id) ?? 'Team', g.team_id, leagueOwnedIds));
-    upcoming = (upcomingGames ?? []).map((g) => ({
-      id: g.id,
-      label: `${teamNameById.get(g.team_id) ?? 'Team'} vs ${g.opponent_name} — ${formatDate(g.scheduled_at, g.time_zone)}`,
-    }));
+    upcoming = (upcomingGames ?? []).map((g) => mapUpcomingGame(g, teamNameById.get(g.team_id) ?? 'Team', leagueOwnedIds));
   }
 
   // Count games from platform rows only (each league matchup is recorded by both

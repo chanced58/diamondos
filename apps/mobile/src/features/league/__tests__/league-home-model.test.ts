@@ -1,5 +1,5 @@
 import type { LeagueHomeStandingRow, LeagueTeamPlayerTable } from '@baseball/shared';
-import { HOME_STANDINGS_COLUMNS, hasTeamStats, teamPageView, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
+import { HOME_STANDINGS_COLUMNS, hasTeamStats, teamPageView, teamPageSections, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
 
 const table: LeagueTeamPlayerTable = {
   columns: [
@@ -105,5 +105,26 @@ describe('teamPageView', () => {
   it('should fall back to hasTeamStats when an older web sends neither field', () => {
     expect(teamPageView(players as never)).toEqual({ showStats: true, noGames: false });
     expect(teamPageView(base as never)).toEqual({ showStats: false, noGames: false });
+  });
+});
+
+describe('teamPageSections', () => {
+  const empty = { columns: [], rows: [] };
+  const base = { teamStats: [], batting: empty, pitching: empty, hasGames: true, statsShown: true };
+  const stat = [{ key: 'a', label: 'A', display: '1' }];
+
+  it('should show no stat section for a team with a record but no stat data', () => {
+    expect(teamPageSections(base as never)).toEqual({ statPanel: false, batting: false, pitching: false });
+  });
+
+  it('should show each section only when its data exists', () => {
+    expect(teamPageSections({ ...base, teamStats: stat } as never)).toEqual({ statPanel: true, batting: false, pitching: false });
+    expect(teamPageSections({ ...base, batting: table } as never)).toEqual({ statPanel: false, batting: true, pitching: false });
+    expect(teamPageSections({ ...base, batting: table, pitching: table } as never)).toEqual({ statPanel: false, batting: true, pitching: true });
+  });
+
+  it('should show nothing when stats are hidden or the team has no games and no players', () => {
+    expect(teamPageSections({ ...base, teamStats: stat, batting: table, statsShown: false } as never)).toEqual({ statPanel: false, batting: false, pitching: false });
+    expect(teamPageSections({ ...base, hasGames: false, teamStats: stat } as never)).toEqual({ statPanel: false, batting: false, pitching: false });
   });
 });

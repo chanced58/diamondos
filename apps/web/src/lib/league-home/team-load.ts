@@ -338,7 +338,8 @@ export async function getTeamStatPageData(
     record,
     rank: computeTeamRank(allStandings, teamId),
     divisionName,
-    teamStats: statsShown ? buildTeamStatList(teamRow?.stats ?? {}) : [],
+    // No team-stat row (a league-owned team's live snapshot has none) means no panel, not zeros.
+    teamStats: statsShown && teamRow ? buildTeamStatList(teamRow.stats ?? {}) : [],
     players,
     sponsorAds,
     promotionsChangeAt,

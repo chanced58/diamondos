@@ -226,6 +226,16 @@ describe('team page loader', () => {
     expect(data.players).toHaveLength(1);
   });
 
+  it('returns no team stats when the snapshot has no team-stat row, keeping the record', async () => {
+    mockLeagueTeams.mockResolvedValue([owned]);
+    setup({
+      'league_standings_snapshot.select': { data: [standing({ opponent_team_id: 'O1' })] },
+      'league_team_stat_snapshot.select': { data: null },
+    });
+    const data = await getTeamStatPageData('valley', 'O1', true);
+    expect(data).toMatchObject({ ok: true, statsShown: true, hasGames: true, teamStats: [], players: [] });
+  });
+
   it('shows an active member with no rows this season as 0-0 instead of 404', async () => {
     mockLeagueTeams.mockResolvedValue([app]);
     setup();

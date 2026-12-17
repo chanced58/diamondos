@@ -12,6 +12,7 @@ import {
   nextPlayerSort,
   playerTableColumns,
   sortPlayerRows,
+  teamPageSections,
   teamPageView,
 } from '../../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../../src/lib/api-client';
@@ -57,6 +58,7 @@ export default function LeagueTeamScreen() {
 
   const page = query.data;
   const view = teamPageView(page);
+  const sections = teamPageSections(page);
   return (
     <ScrollView
       className="flex-1 bg-gray-50"
@@ -70,41 +72,39 @@ export default function LeagueTeamScreen() {
         <Text className="px-4 mt-3 text-sm text-gray-500">No games this season</Text>
       )}
 
-      {view.showStats && (
-        <>
-          {page.teamStats.length > 0 && (
-            <View className="px-4 mt-2">
-              <SectionHeader title="Team stats" />
-              <View className="flex-row flex-wrap gap-2">
-                {page.teamStats.map((stat) => (
-                  <View key={stat.key} className="bg-white rounded-xl border border-gray-200 px-3 py-2" style={{ flexBasis: '31%', flexGrow: 1 }}>
-                    <Text className="text-[11px] font-semibold text-gray-500 uppercase">{stat.label}</Text>
-                    <Text className="text-lg font-bold text-gray-900">{stat.display}</Text>
-                  </View>
-                ))}
+      {sections.statPanel && (
+        <View className="px-4 mt-2">
+          <SectionHeader title="Team stats" />
+          <View className="flex-row flex-wrap gap-2">
+            {page.teamStats.map((stat) => (
+              <View key={stat.key} className="bg-white rounded-xl border border-gray-200 px-3 py-2" style={{ flexBasis: '31%', flexGrow: 1 }}>
+                <Text className="text-[11px] font-semibold text-gray-500 uppercase">{stat.label}</Text>
+                <Text className="text-lg font-bold text-gray-900">{stat.display}</Text>
               </View>
-            </View>
-          )}
+            ))}
+          </View>
+        </View>
+      )}
 
-          <SponsorsBlock block={page.sponsorAds} />
+      <SponsorsBlock block={page.sponsorAds} />
 
+      {sections.batting && (
+        <>
           <View className="px-4 mt-2">
             <SectionHeader title="Batting" />
           </View>
           <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
-
-          {page.pitching.rows.length > 0 && (
-            <>
-              <View className="px-4 mt-2">
-                <SectionHeader title="Pitching" />
-              </View>
-              <PlayerTable table={page.pitching} nameHeader="Pitcher" emptyText="No pitchers yet." />
-            </>
-          )}
         </>
       )}
 
-      {!view.showStats && <SponsorsBlock block={page.sponsorAds} />}
+      {sections.pitching && (
+        <>
+          <View className="px-4 mt-2">
+            <SectionHeader title="Pitching" />
+          </View>
+          <PlayerTable table={page.pitching} nameHeader="Pitcher" emptyText="No pitchers yet." />
+        </>
+      )}
     </ScrollView>
   );
 }

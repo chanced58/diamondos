@@ -3,6 +3,7 @@ import {
   resolveVisibility,
   isOursRow,
   mapRecentGame,
+  mapUpcomingGame,
   groupBoardsByCategory,
   boardIsRecorded,
   type LeaderBoardResult,
@@ -232,5 +233,22 @@ describe('groupBoardsByCategory', () => {
   it('preserves input order within a group', () => {
     const grouped = groupBoardsByCategory([mk('ops'), mk('avg'), mk('obp')]);
     expect(grouped.batting.map((b) => b.def.key)).toEqual(['ops', 'avg', 'obp']);
+  });
+});
+
+describe('mapUpcomingGame', () => {
+  const g = { id: 'g1', team_id: 't1', opponent_name: 'Aces', opponent_team_id: 'ot1', scheduled_at: '2027-05-01T18:00:00Z', time_zone: 'UTC' };
+
+  it('keeps the label and carries a league-owned opponent id and name', () => {
+    const out = mapUpcomingGame(g, 'Reds', new Set(['ot1']));
+    expect(out).toMatchObject({ id: 'g1', opponent: 'Aces', opponent_team_id: 'ot1' });
+    expect(out.label).toContain('Reds vs Aces');
+    expect(out.when).toBeTruthy();
+    expect(out.label).toBe(`Reds vs Aces — ${out.when}`);
+  });
+
+  it('leaves an external or unknown opponent without an id', () => {
+    expect(mapUpcomingGame(g, 'Reds', new Set()).opponent_team_id).toBeUndefined();
+    expect(mapUpcomingGame({ ...g, opponent_team_id: null }, 'Reds', new Set(['ot1'])).opponent_team_id).toBeUndefined();
   });
 });
