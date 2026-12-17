@@ -1,5 +1,7 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { reportError } from '@/lib/errors/report-error';
+import { loadActiveLeagueTeamsByLeague } from '@/lib/league-home/league-teams';
 import { loadOrganizationPromotions, type LeaguePromotionBlocks } from '@/lib/league-home/promotions';
 import { loadOpenRegistrationBanner } from '@/lib/services/registration/open-banner';
 import { visibleHomeLeagues, type OrganizationHomeLeague, type OrganizationLeagueRow } from './leagues';
@@ -37,7 +39,12 @@ interface OrganizationRow {
  * (it is not a 404); failed league reads log and show no leagues; promotions
  * never fail the page.
  */
-export async function loadOrganizationHomeData(db: SupabaseClient, slug: string, now: Date): Promise<OrganizationHomeData | null> {
+export async function loadOrganizationHomeData(
+  db: SupabaseClient,
+  slug: string,
+  now: Date,
+  isAuthed: boolean,
+): Promise<OrganizationHomeData | null> {
   const { data, error } = await db
     .from('organizations')
     .select('id, name, slug, logo_url, state_code, auto_created, announcements_display, sponsor_ads_display')
@@ -53,7 +60,7 @@ export async function loadOrganizationHomeData(db: SupabaseClient, slug: string,
   const [leaguesRead, hiddenRead, promotions, registerBanner] = await Promise.all([
     db
       .from('leagues')
-      .select('id, name, slug, setup_completed_at, logo_url, current_season')
+      .select('id, name, slug, setup_completed_at, logo_url, current_season, visibility')
       .eq('organization_id', organization.id)
       .order('name'),
     db.from('organization_home_hidden_leagues').select('league_id').eq('organization_id', organization.id),
@@ -66,6 +73,7 @@ export async function loadOrganizationHomeData(db: SupabaseClient, slug: string,
   }
   const hiddenIds = new Set(((hiddenRead.data ?? []) as Array<{ league_id: string }>).map((row) => row.league_id));
   const leagues = leagueReadError ? [] : visibleHomeLeagues((leaguesRead.data ?? []) as OrganizationLeagueRow[], hiddenIds);
+  await attachTeams(db, organization.id, leagues, isAuthed);
 
   return {
     organization: {
@@ -81,9 +89,27 @@ export async function loadOrganizationHomeData(db: SupabaseClient, slug: string,
   };
 }
 
-export function getOrganizationHomeData(slug: string): Promise<OrganizationHomeData | null> {
+/**
+ * Fills each league's teams: never read for a signed-in-only league when the viewer is
+ * signed out. A failed read is reported and leaves every league's teams null.
+ */
+async function attachTeams(db: SupabaseClient, organizationId: string, leagues: OrganizationHomeLeague[], isAuthed: boolean): Promise<void> {
+  const readable = leagues.filter((league) => league.visibility !== 'signed_in' || isAuthed);
+  if (readable.length === 0) return;
+  try {
+    const byLeague = await loadActiveLeagueTeamsByLeague(db, readable.map((league) => league.id));
+    for (const league of readable) {
+      league.teams = (byLeague.get(league.id) ?? []).map((team) => ({ id: team.id, name: team.name }));
+    }
+  } catch (error) {
+    reportError('organization.home', error, { details: { organizationId, step: 'loadActiveLeagueTeamsByLeague' } });
+    for (const league of leagues) league.teams = null;
+  }
+}
+
+export function getOrganizationHomeData(slug: string, isAuthed: boolean): Promise<OrganizationHomeData | null> {
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-  return loadOrganizationHomeData(db, slug, new Date());
+  return loadOrganizationHomeData(db, slug, new Date(), isAuthed);
 }
 
 /** The name for the page title, or null when there is no page (unknown or automatic). */
