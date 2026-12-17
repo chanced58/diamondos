@@ -57,6 +57,10 @@ jest.mock('@supabase/supabase-js', () => ({
 }));
 
 import { getLeagueHomeData } from '../load';
+import * as leagueTeams from '../league-teams';
+import { reportError } from '@/lib/errors/report-error';
+
+jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const LEAGUE = {
   id: 'L1', slug: 'lg', name: 'League', visibility: 'public', current_season: '2027',
@@ -138,6 +142,16 @@ describe('league home for a league that schedules its games', () => {
     const past = await getLeagueHomeData('lg', false, '2026');
     if (!('ok' in past)) throw new Error('league did not load');
     expect(past.teams.map((t) => t.name)).toEqual(['Bears']);
+  });
+
+  it('should still load, with no teams or league-owned links, when reading the league teams fails', async () => {
+    const spy = jest.spyOn(leagueTeams, 'loadLeagueTeams').mockRejectedValueOnce(new Error('boom'));
+    const data = await load();
+    expect(data.teams).toEqual([]);
+    expect(data.leagueOwnedIds).toEqual([]);
+    expect(data.standings).toHaveLength(2);
+    expect(reportError).toHaveBeenCalledWith('league.teams', expect.any(Error), expect.anything());
+    spy.mockRestore();
   });
 
   it('should only list the selected season', async () => {

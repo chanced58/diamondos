@@ -504,6 +504,7 @@ export async function getLeagueHomeData(
     { data: teamSnap, error: teamErr },
     { data: spots, error: spotsErr },
     { data: leagueDivisions, error: divisionsErr },
+    leagueTeams,
   ] = await Promise.all([
     db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     // Leaderboards rank each player's whole-season line (a traded player once),
@@ -512,6 +513,14 @@ export async function getLeagueHomeData(
     db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_spotlight_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_divisions').select('id, name').eq('league_id', league.id),
+    // League-owned teams have pages like app teams. A failed read is reported and the page still renders.
+    loadLeagueTeams(db, league.id).then(
+      (teams) => teams,
+      (error): LeagueTeam[] => {
+        reportError('league.teams', error, { details: { leagueId: league.id, step: 'getLeagueHomeData' } });
+        return [];
+      },
+    ),
   ]);
   const snapErr = standingsErr || playerErr || teamErr || spotsErr || divisionsErr;
   if (snapErr) {
@@ -542,13 +551,6 @@ export async function getLeagueHomeData(
   // "Your team" marking only applies to authenticated viewers with an active team.
   const ourRef: ActiveTeamRef | null = isAuthed ? activeTeam ?? null : null;
 
-  // League-owned teams have pages like app teams. A failed read is reported and the page still renders.
-  let leagueTeams: LeagueTeam[] = [];
-  try {
-    leagueTeams = await loadLeagueTeams(db, league.id);
-  } catch (error) {
-    reportError('league.teams', error, { details: { leagueId: league.id, step: 'getLeagueHomeData' } });
-  }
   const leagueOwnedIds = leagueOwnedIdSet(leagueTeams);
   const seasonStandingIds = new Set(
     standingsSorted.flatMap((r) => (r.team_id ?? r.opponent_team_id ? [(r.team_id ?? r.opponent_team_id)!] : [])),

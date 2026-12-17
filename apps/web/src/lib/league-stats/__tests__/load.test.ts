@@ -52,15 +52,8 @@ function base(over: Record<string, unknown> = {}) {
   } as Parameters<typeof assembleLeagueStats>[0];
 }
 
-describe('assembleLeagueStats team pages', () => {
+describe('assembleLeagueStats player team pages', () => {
   const opp = (id: string, name: string) => ({ ...standing('x', name, 0.5), team_id: null, opponent_team_id: id });
-
-  it('lists league-owned teams as linkable and leaves out historical ones', () => {
-    const result = assembleLeagueStats(
-      base({ standings: [opp('ot1', 'Wolves'), opp('hist', 'Old Timers')], leagueOwnedIds: new Set(['ot1']) }),
-    );
-    expect(result.teams.map((t) => [t.teamId, t.hasTeamPage])).toEqual([['ot1', true]]);
-  });
 
   it('marks a player on a league-owned team as having a team page, and one on a historical team as not', () => {
     const playerSnap = [
@@ -203,7 +196,8 @@ describe('assembleLeagueStats', () => {
 
   it("a league-owned row doesn't shift a platform team's rank", () => {
     const owned = { ...standing('x', 'Aces', 0.9), team_id: null, opponent_team_id: 'o1' };
-    const result = assembleLeagueStats(base({ standings: [owned, standing('reds', 'Reds', 0.6), standing('jays', 'Jays', 0.4)] }));
+    const result = assembleLeagueStats(base({ standings: [owned, standing('reds', 'Reds', 0.6), standing('jays', 'Jays', 0.4)], leagueOwnedIds: new Set(['o1']) }));
+    expect(result.teams.map((t) => t.teamId)).not.toContain('o1');
     expect(result.teams.map((t) => [t.teamId, t.rank])).toEqual([['reds', 1], ['jays', 2]]);
   });
 

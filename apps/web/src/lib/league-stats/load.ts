@@ -32,8 +32,6 @@ export interface StatsTeam {
   losses: number;
   ties: number;
   winPct: number;
-  /** The team has a page to link: an app team or a league-owned team, never a historical one. */
-  hasTeamPage: boolean;
   rank: number | null;
   stats: unknown;
 }
@@ -164,23 +162,18 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
     p.mine ? { ...p, paMin, ipOutsMin } : p,
   );
 
-  const teamStatsById = new Map(teamSnap.map((t) => [t.team_id ?? t.opponent_team_id, t.stats]));
-  // Teams with a page: app teams and league-owned teams (historical teams and opponent aggregates stay out).
-  const teamRows = standings
-    .filter((r) => linkableTeamId(r, leagueOwnedIds) !== null)
-    .map((r) => ({ ...r, linkId: linkableTeamId(r, leagueOwnedIds)! }));
-  const teams: StatsTeam[] = [...teamRows]
+  const teamStatsById = new Map(teamSnap.map((t) => [t.team_id, t.stats]));
+  const teams: StatsTeam[] = [...platformStandings]
     .sort(compareStandings)
     .map((s) => ({
-      teamId: s.linkId,
-      hasTeamPage: true,
+      teamId: s.team_id,
       name: s.team_name,
       wins: s.wins,
       losses: s.losses,
       ties: s.ties,
       winPct: s.win_pct,
-      rank: standingsRankEnabled ? computeTeamRank(teamRows, s.linkId).rank : null,
-      stats: teamStatsById.get(s.linkId) ?? {},
+      rank: standingsRankEnabled ? computeTeamRank(platformStandings, s.team_id).rank : null,
+      stats: teamStatsById.get(s.team_id) ?? {},
     }));
 
   const byId = new Map(players.map((p) => [p.playerId, p]));
@@ -245,23 +238,24 @@ export async function getLeagueStatsData(
     { data: standings, error: standingsErr },
     { data: playerSnap, error: playerErr },
     { data: teamSnap, error: teamErr },
+    leagueOwnedIds,
   ] = await Promise.all([
     db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     fetchAllPlayerSnapshots(db, league.id, season, source),
     db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
+    // League-owned teams have pages like app teams (player rows link to them); a failed read just leaves them unlinked.
+    loadLeagueTeams(db, league.id).then(
+      (teams) => leagueOwnedIdSet(teams),
+      (error) => {
+        reportError('league.teams', error, { details: { leagueId: league.id, step: 'getLeagueStatsData' } });
+        return new Set<string>();
+      },
+    ),
   ]);
   const snapErr = standingsErr || playerErr || teamErr;
   if (snapErr) {
     console.error(`[league-stats] snapshot read failed league=${league.id} season=${season}: ${snapErr.message}`);
     throw new Error('Failed to load league data. Please try again.');
-  }
-
-  // League-owned teams have pages like app teams; a failed read just leaves them unlinked.
-  let leagueOwnedIds = new Set<string>();
-  try {
-    leagueOwnedIds = leagueOwnedIdSet(await loadLeagueTeams(db, league.id));
-  } catch (error) {
-    reportError('league.teams', error, { details: { leagueId: league.id, step: 'getLeagueStatsData' } });
   }
 
   const snapshotPlayerIds = new Set((playerSnap ?? []).map((r) => r.player_id));

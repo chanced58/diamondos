@@ -119,13 +119,9 @@ export function TeamStatsTable({
                   <td className="mono px-3 py-2.5 text-center text-app-fg-subtle">{t.rank ?? '—'}</td>
                 ) : null}
                 <td className="whitespace-nowrap px-3 py-2.5 font-medium text-app-fg">
-                  {t.hasTeamPage ? (
-                    <a href={teamHref(slug, t.teamId, season)} className="hover:underline">
-                      {t.name}
-                    </a>
-                  ) : (
-                    t.name
-                  )}
+                  <a href={teamHref(slug, t.teamId, season)} className="hover:underline">
+                    {t.name}
+                  </a>
                   {highlighted ? (
                     <span
                       aria-label="Your team"
