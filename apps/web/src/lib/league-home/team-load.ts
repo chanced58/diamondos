@@ -151,6 +151,11 @@ export async function getTeamMeta(
   };
 }
 
+/** Whether a team page has anything to show under the hero (games played or player lines). */
+export function teamPageHasContent(hasGames: boolean, playerCount: number): boolean {
+  return hasGames || playerCount > 0;
+}
+
 export async function getTeamStatPageData(
   slug: string,
   teamId: string,
@@ -252,17 +257,18 @@ export async function getTeamStatPageData(
   const standingRow = allStandings.find((r) => (r.team_id ?? r.opponent_team_id) === teamId);
   const players = statsShown ? toTeamPlayerRows(playerSnap ?? [], isAuthed) : [];
 
-  // Resolve division name (only if the standings row carries a division_id).
+  // Resolve division name: the standings row's division, else the member's own (a 0-0 team has no row).
+  const divisionId = standingRow?.division_id ?? leagueTeam.divisionId;
   let divisionName: string | null = null;
-  if (standingRow?.division_id) {
+  if (divisionId) {
     const { data: div, error: divErr } = await db
       .from('league_divisions')
       .select('name')
-      .eq('id', standingRow.division_id)
+      .eq('id', divisionId)
       .maybeSingle();
     if (divErr) {
       console.error(
-        `[team-page] division lookup failed league=${league.id} division=${standingRow.division_id}: ${divErr.message}`,
+        `[team-page] division lookup failed league=${league.id} division=${divisionId}: ${divErr.message}`,
       );
     }
     divisionName = div?.name ?? null;

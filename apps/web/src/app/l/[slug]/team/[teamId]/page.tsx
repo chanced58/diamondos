@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
-import { getTeamStatPageData, getTeamMeta, teamHref } from '@/lib/league-home/team-load';
+import { getTeamStatPageData, getTeamMeta, teamHref, teamPageHasContent } from '@/lib/league-home/team-load';
 import { TeamHero } from './_components/TeamHero';
 import { TeamStatPanel } from './_components/TeamStatPanel';
 import { TeamBattingTable } from './_components/TeamBattingTable';
@@ -62,8 +62,8 @@ export default async function TeamStatPage({
         rank={data.rank}
         divisionName={data.divisionName}
       />
-      {!data.hasGames ? <p className="text-sm text-app-fg-muted">No games this season</p> : null}
-      {data.statsShown && (data.hasGames || data.players.length > 0) ? (
+      {!teamPageHasContent(data.hasGames, data.players.length) ? <p className="text-sm text-app-fg-muted">No games this season</p> : null}
+      {data.statsShown && teamPageHasContent(data.hasGames, data.players.length) ? (
         <>
           <TeamStatPanel stats={data.teamStats} />
           <section>

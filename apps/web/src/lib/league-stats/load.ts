@@ -167,7 +167,7 @@ export function assembleLeagueStats(input: AssembleInput): Extract<LeagueStatsDa
       losses: s.losses,
       ties: s.ties,
       winPct: s.win_pct,
-      rank: standingsRankEnabled ? computeTeamRank(standings, s.team_id).rank : null,
+      rank: standingsRankEnabled ? computeTeamRank(platformStandings, s.team_id).rank : null,
       stats: teamStatsById.get(s.team_id) ?? {},
     }));
 

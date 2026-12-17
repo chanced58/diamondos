@@ -9,6 +9,7 @@ jest.mock('../league-teams', () => ({ loadLeagueTeams: (...a: unknown[]) => mock
 import {
   getTeamStatPageData,
   getTeamMeta,
+  teamPageHasContent,
   teamHref,
   computeTeamRank,
   toTeamPlayerRows,
@@ -227,6 +228,19 @@ describe('team page loader', () => {
       ok: true, kind: 'team', hasGames: false, statsShown: true,
       record: { wins: 0, losses: 0, ties: 0 }, team: { name: 'Huskies' },
     });
+  });
+
+  it("falls back to the member's division for a 0-0 team with no standings row", async () => {
+    mockLeagueTeams.mockResolvedValue([{ ...app, divisionId: 'D1' }]);
+    const { calls } = setup({ 'league_divisions.select': { data: { name: 'North' } } });
+    expect(await getTeamStatPageData('valley', 'T1', true)).toMatchObject({ ok: true, divisionName: 'North' });
+    expect(calls.find((c) => c.table === 'league_divisions')?.filters).toMatchObject({ id: 'D1' });
+  });
+
+  it('counts imported player lines as content even with no standings games', () => {
+    expect(teamPageHasContent(false, 3)).toBe(true);
+    expect(teamPageHasContent(false, 0)).toBe(false);
+    expect(teamPageHasContent(true, 0)).toBe(true);
   });
 
   it('shows a team that left the league for a season it has a row in', async () => {

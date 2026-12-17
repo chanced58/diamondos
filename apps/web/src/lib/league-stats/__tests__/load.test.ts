@@ -179,6 +179,12 @@ describe('assembleLeagueStats', () => {
     expect(result.teams[0].stats).toEqual({});
   });
 
+  it("a league-owned row doesn't shift a platform team's rank", () => {
+    const owned = { ...standing('x', 'Aces', 0.9), team_id: null, opponent_team_id: 'o1' };
+    const result = assembleLeagueStats(base({ standings: [owned, standing('reds', 'Reds', 0.6), standing('jays', 'Jays', 0.4)] }));
+    expect(result.teams.map((t) => [t.teamId, t.rank])).toEqual([['reds', 1], ['jays', 2]]);
+  });
+
   it('teams tied on win pct are listed in rank order by name', () => {
     const standings = [standing('a', 'Beta', 0.5), standing('z', 'Alpha', 0.5)];
     const result = assembleLeagueStats(base({ standings }));
