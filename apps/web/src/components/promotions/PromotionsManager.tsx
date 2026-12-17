@@ -4,7 +4,7 @@ import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { promotionStatus, type PromotionDisplay, type PromotionKind, type PromotionStatus } from '@baseball/shared';
 import type { AdminAnnouncement, AdminSponsorAd, PromotionsAdminView } from '@/lib/services/promotions/promotion-core';
-import type { PromotionOwner } from '@/lib/services/promotions/owner';
+import type { LeagueOrOrganizationOwner as PromotionOwner } from '@/lib/services/promotions/owner';
 import type { AnnouncementFields, SponsorAdFields } from './promotion-form';
 import { AnnouncementForm } from './AnnouncementForm';
 import { DisplayChoice } from './DisplayChoice';

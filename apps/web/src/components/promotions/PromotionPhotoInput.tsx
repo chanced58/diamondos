@@ -3,7 +3,7 @@
 import { useState, type JSX } from 'react';
 import NextImage from 'next/image';
 import type { PromotionKind } from '@baseball/shared';
-import type { PromotionOwner } from '@/lib/services/promotions/owner';
+import type { LeagueOrOrganizationOwner as PromotionOwner } from '@/lib/services/promotions/owner';
 
 export interface PromotionPhoto {
   path: string;
