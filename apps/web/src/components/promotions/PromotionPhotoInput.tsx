@@ -3,7 +3,14 @@
 import { useState, type JSX } from 'react';
 import NextImage from 'next/image';
 import type { PromotionKind } from '@baseball/shared';
-import type { LeagueOrOrganizationOwner as PromotionOwner } from '@/lib/services/promotions/owner';
+import type { PromotionOwner } from '@/lib/services/promotions/owner';
+
+const OWNER_FIELD = {
+  league: 'leagueId',
+  organization: 'organizationId',
+  team: 'teamId',
+  opponent_team: 'opponentTeamId',
+} as const;
 
 export interface PromotionPhoto {
   path: string;
@@ -43,7 +50,7 @@ export function PromotionPhotoInput({
     try {
       const form = new FormData();
       form.append('file', file);
-      form.append(owner.kind === 'league' ? 'leagueId' : 'organizationId', owner.id);
+      form.append(OWNER_FIELD[owner.kind], owner.id);
       form.append('kind', kind);
       const response = await fetch('/api/league/media', { method: 'POST', body: form });
       const body = (await response.json().catch(() => ({}))) as { path?: string; publicUrl?: string; error?: string };

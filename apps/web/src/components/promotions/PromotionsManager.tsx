@@ -4,7 +4,7 @@ import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { promotionStatus, type PromotionDisplay, type PromotionKind, type PromotionStatus } from '@baseball/shared';
 import type { AdminAnnouncement, AdminSponsorAd, PromotionsAdminView } from '@/lib/services/promotions/promotion-core';
-import type { LeagueOrOrganizationOwner as PromotionOwner } from '@/lib/services/promotions/owner';
+import { isTeamOwner, type LeagueOrOrganizationOwner, type PromotionOwner } from '@/lib/services/promotions/owner';
 import type { AnnouncementFields, SponsorAdFields } from './promotion-form';
 import { AnnouncementForm } from './AnnouncementForm';
 import { DisplayChoice } from './DisplayChoice';
@@ -44,7 +44,21 @@ const COPY = {
     sponsorAdsIntro: 'Sponsor photos in “Our sponsors”, after the leagues. Each ad shows only between its dates.',
     pageName: 'organization page',
   },
+  team: {
+    planLapsed: "This team's plan doesn't include sponsors, so they're hidden from the team page.",
+    announcementsIntro: '',
+    sponsorAdsIntro: 'Sponsor photos in “Our sponsors” on the team page. Each ad shows only between its dates.',
+    pageName: 'team page',
+  },
+  opponent_team: {
+    planLapsed: "This team's plan doesn't include sponsors, so they're hidden from the team page.",
+    announcementsIntro: '',
+    sponsorAdsIntro: 'Sponsor photos in “Our sponsors” on the team page. Each ad shows only between its dates.',
+    pageName: 'team page',
+  },
 } as const;
+
+const ALL_KINDS: readonly PromotionKind[] = ['announcements', 'sponsorAds'];
 
 /**
  * The owner's announcements and sponsor ads (a league's for its league home,
@@ -56,12 +70,17 @@ export function PromotionsManager({
   owner,
   initial,
   actions,
+  kinds = ALL_KINDS,
 }: {
   owner: PromotionOwner;
   initial: PromotionsAdminView;
   actions: PromotionActions;
+  /** Which lists to show; a team has sponsor ads only. */
+  kinds?: readonly PromotionKind[];
 }): JSX.Element {
   const copy = COPY[owner.kind];
+  // Teams have sponsor ads only.
+  const announcementOwner: LeagueOrOrganizationOwner | null = isTeamOwner(owner) ? null : (owner as LeagueOrOrganizationOwner);
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState(false);
@@ -145,6 +164,7 @@ export function PromotionsManager({
         </p>
       ) : null}
 
+      {kinds.includes('announcements') && announcementOwner ? (
       <Panel
         title="Announcements"
         intro={copy.announcementsIntro}
@@ -164,7 +184,7 @@ export function PromotionsManager({
           editing?.kind === 'announcements' ? (
             <AnnouncementForm
               key={editing.id ?? 'new'}
-              owner={owner}
+              owner={announcementOwner}
               item={announcementBeingEdited}
               onSave={actions.saveAnnouncement}
               onSaved={saved}
@@ -188,7 +208,9 @@ export function PromotionsManager({
           />
         ))}
       />
+      ) : null}
 
+      {kinds.includes('sponsorAds') ? (
       <Panel
         title="Sponsor ads"
         intro={copy.sponsorAdsIntro}
@@ -232,6 +254,7 @@ export function PromotionsManager({
           />
         ))}
       />
+      ) : null}
     </div>
   );
 }

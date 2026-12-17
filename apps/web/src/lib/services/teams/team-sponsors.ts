@@ -16,6 +16,7 @@ import { isPlatformAdmin } from '@/lib/auth/platform-admin-landing';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import type { TeamSponsorOwner } from '../promotions/owner';
+import { TEAM_SPONSORS_NO_LEAGUE, TEAM_SPONSORS_PLAN_REQUIRED } from './team-sponsors-copy';
 import {
   deletePromotionRow,
   movePromotionRow,
@@ -36,9 +37,7 @@ import {
  * league.
  */
 
-export const TEAM_SPONSORS_PLAN_REQUIRED = "This team's plan doesn't include sponsors.";
-export const TEAM_SPONSORS_NO_LEAGUE =
-  "Sponsors show on your team's page on your league's site. They're available once your team is in a league.";
+export { TEAM_SPONSORS_PLAN_REQUIRED, TEAM_SPONSORS_NO_LEAGUE };
 const NOT_A_WRITER = "Only the team's coaches and league admins can manage its sponsors.";
 const SPONSOR_AD_NOT_FOUND = 'Sponsor ad not found.';
 const TEAM_NOT_FOUND = 'Team not found.';

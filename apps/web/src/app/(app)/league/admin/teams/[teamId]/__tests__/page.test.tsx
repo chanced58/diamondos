@@ -16,6 +16,10 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => mockFake.current
 const mockResolve = jest.fn();
 jest.mock('@/lib/league-admin/resolve-admin-league', () => ({ resolveAdminLeague: (...args: unknown[]) => mockResolve(...args) }));
 
+jest.mock('@/components/promotions/TeamSponsorsCard', () => ({
+  TeamSponsorsCard: ({ owner }: { owner: { kind: string; id: string } }) => <div data-testid="sponsors-card">{owner.kind}:{owner.id}</div>,
+}));
+
 const ok: Record<string, FakeResult> = {
   'league_members.select': { data: { teams: { name: 'Falcons' } } },
   'players.select': { data: [
@@ -89,4 +93,9 @@ it.each(['league_members.select', 'players.select', 'player_team_memberships.sel
   mockFake.current = fakeDb({ ...ok, [key]: { error: { message: 'boom' } } });
   await expect(open()).rejects.toThrow('Unable to load');
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining(TEAM), expect.anything());
+});
+
+it('should show the sponsors card for the team', async () => {
+  render(await open(LEAGUE));
+  expect(screen.getByTestId('sponsors-card').textContent).toBe(`team:${TEAM}`);
 });

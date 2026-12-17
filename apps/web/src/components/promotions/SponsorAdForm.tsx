@@ -3,7 +3,7 @@
 import { useState, type JSX } from 'react';
 import { promotionDatesForForm } from '@baseball/shared';
 import type { AdminSponsorAd } from '@/lib/services/promotions/promotion-core';
-import type { LeagueOrOrganizationOwner as PromotionOwner } from '@/lib/services/promotions/owner';
+import type { PromotionOwner } from '@/lib/services/promotions/owner';
 import type { SponsorAdFields } from './promotion-form';
 import { PromotionPhotoInput, type PromotionPhoto } from './PromotionPhotoInput';
 import { INPUT_CLASS, LABEL_CLASS, dateOrNull, formTimeZone } from './promotion-form';

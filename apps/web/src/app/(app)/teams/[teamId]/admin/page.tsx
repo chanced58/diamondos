@@ -10,6 +10,7 @@ import { TeamBrandingForm } from './TeamBrandingForm';
 import { MyProfileForm } from './MyProfileForm';
 import { getTeamFeatures } from '@/lib/features/effective-features';
 import { Feature } from '@baseball/shared';
+import { TeamSponsorsCard } from '@/components/promotions/TeamSponsorsCard';
 
 export const metadata: Metadata = { title: 'Team Admin' };
 
@@ -165,6 +166,9 @@ export default async function TeamAdminPage({
           </div>
         )}
       </section>
+
+      {/* Sponsors: shown on the team's page on its league's site */}
+      <TeamSponsorsCard db={db} userId={user.id} owner={{ kind: 'team', id: params.teamId }} />
 
       {/* The sidebar's Admin opens this page, so the team list's create action lives here too. */}
       {!isPlatformAdmin && (
