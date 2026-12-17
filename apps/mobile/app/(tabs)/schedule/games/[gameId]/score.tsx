@@ -34,7 +34,7 @@ import { createBattedBallSlot } from '../../../../../src/features/scoring/batted
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
 import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes, evaluatePlayRunnerOutcomes } from '@baseball/shared';
-import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
+import type { PitchThrownPayload, HitPayload, HitTrajectory, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
 import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
 import { useLeagueContext } from '../../../../../src/lib/league-settings';
@@ -1020,12 +1020,13 @@ function ScoringScreenContent() {
     }
   }
 
-  async function handleHit(hitType: HitType) {
+  async function handleHit(hitType: HitType, trajectory: HitTrajectory) {
     if (!gameState) return;
     const payload: HitPayload = {
       ...halfAttribution,
       ...battedBallSlot.take(),
       hitType,
+      trajectory,
     };
     await recordEvent(EventType.HIT, gameState.inning, gameState.isTopOfInning, payload);
   }
@@ -1037,7 +1038,11 @@ function ScoringScreenContent() {
    * shows e.g. "Double (Runner thrown out at 3B)". A thrown-out runner's
    * putout order rides on its BASERUNNER_OUT when the scorer entered one.
    */
-  async function handleHitWithRunnerOutcomes(hitType: HitType, outcomes: RunnerOutcome[]) {
+  async function handleHitWithRunnerOutcomes(
+    hitType: HitType,
+    outcomes: RunnerOutcome[],
+    trajectory: HitTrajectory,
+  ) {
     if (!gameState) return;
     // The prompt refuses to confirm an impossible combination, so this is a
     // second line of defence rather than the gate.
@@ -1059,6 +1064,7 @@ function ScoringScreenContent() {
       ...halfAttribution,
       ...battedBallSlot.take(),
       hitType,
+      trajectory,
       ...(anyAdvancedHome ? { rbis: evaluation.rbis } : {}),
     };
     const hitId = await recordEvent(

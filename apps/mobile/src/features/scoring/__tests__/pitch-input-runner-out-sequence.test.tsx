@@ -1,5 +1,5 @@
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
-import { HitType } from '@baseball/shared';
+import { HitType, HitTrajectory } from '@baseball/shared';
 import { PitchInput } from '../PitchInput';
 
 jest.mock('react-native-svg', () => {
@@ -97,11 +97,12 @@ function readout() {
 
 const ON_FIRST = [{ base: 1 as const, runnerId: 'r1' }];
 
-/** In play → Double → field at short (SS fields it) → the runner-outcome prompt. */
+/** In play → Double → field at short (SS fields it) → line drive → the runner-outcome prompt. */
 function doubleFieldedAtShort() {
   press(screen.getByText('In play'));
   press(screen.getByText('2B'));
   placeAtShortAndContinue();
+  press(screen.getByText('Line drive'));
 }
 
 describe('PitchInput — putout order for a runner thrown out on a hit', () => {
@@ -123,7 +124,7 @@ describe('PitchInput — putout order for a runner thrown out on a hit', () => {
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledTimes(1);
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(HitType.DOUBLE, [
       { runnerId: 'r1', fromBase: 1, kind: 'thrown_out', fieldingSequence: [6, 2] },
-    ]);
+    ], HitTrajectory.LINE_DRIVE);
   });
 
   it('should let Undo clear the prefilled fielder when the relay started elsewhere', () => {
@@ -140,7 +141,7 @@ describe('PitchInput — putout order for a runner thrown out on a hit', () => {
 
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(HitType.DOUBLE, [
       expect.objectContaining({ runnerId: 'r1', fieldingSequence: [8, 2] }),
-    ]);
+    ], HitTrajectory.LINE_DRIVE);
   });
 
   it('should record no sequence when the scorer just taps Done on the prefilled fielder', () => {
@@ -154,7 +155,7 @@ describe('PitchInput — putout order for a runner thrown out on a hit', () => {
 
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(HitType.DOUBLE, [
       { runnerId: 'r1', fromBase: 1, kind: 'thrown_out' },
-    ]);
+    ], HitTrajectory.LINE_DRIVE);
   });
 
   it('should record the out without a sequence when the scorer clears it and taps Done', () => {
@@ -169,7 +170,7 @@ describe('PitchInput — putout order for a runner thrown out on a hit', () => {
 
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(HitType.DOUBLE, [
       { runnerId: 'r1', fromBase: 1, kind: 'thrown_out' },
-    ]);
+    ], HitTrajectory.LINE_DRIVE);
   });
 
   it('should start empty when hit location was skipped', () => {
@@ -178,6 +179,7 @@ describe('PitchInput — putout order for a runner thrown out on a hit', () => {
     press(screen.getByText('In play'));
     press(screen.getByText('2B'));
     press(screen.getByText('Skip'));
+    press(screen.getByText('Line drive'));
     press(screen.getByText('Thrown out'));
     press(screen.getByText('Confirm Double'));
 
@@ -262,7 +264,7 @@ describe('PitchInput — putout order for a runner thrown out on a hit', () => {
     expect(screen.queryByTestId('throw-done')).toBeNull();
     expect(onRecordHitWithRunnerOutcomes).toHaveBeenCalledWith(HitType.DOUBLE, [
       { runnerId: 'r1', fromBase: 1, kind: 'auto' },
-    ]);
+    ], HitTrajectory.LINE_DRIVE);
   });
 });
 

@@ -117,7 +117,8 @@ interface PitchInputProps {
    * receiver never holds a previous play's location.
    */
   onBattedBall?: (fields: BattedBallPayloadFields) => void;
-  onRecordHit: (hitType: HitType) => void;
+  /** `trajectory` is the scorer's answer to "How was it hit?", asked after the field pop-up. */
+  onRecordHit: (hitType: HitType, trajectory: HitTrajectory) => void;
   /**
    * Optional: when present and the scorer taps 2B / 3B with runners on base,
    * the post-hit "runner outcomes" modal collects per-runner held / thrown-out
@@ -125,7 +126,11 @@ interface PitchInputProps {
    * BASERUNNER_ADVANCE events in one coordinated submission. Falls back to
    * onRecordHit when omitted or when no runners are on base (one-tap path).
    */
-  onRecordHitWithRunnerOutcomes?: (hitType: HitType, outcomes: RunnerOutcome[]) => void;
+  onRecordHitWithRunnerOutcomes?: (
+    hitType: HitType,
+    outcomes: RunnerOutcome[],
+    trajectory: HitTrajectory,
+  ) => void;
   /**
    * Optional: when present, a sac fly or sac bunt with runners on opens the
    * same runner-outcome prompt (OBR 9.08 enforced — a sac fly needs a run, a
@@ -304,6 +309,13 @@ const HIT_TYPES: Array<{ label: string; emoji: string; hitType: HitType; color: 
   { label: 'HR', emoji: '💥', hitType: HitType.HOME_RUN, color: 'bg-amber-600' },
 ];
 
+/** "How was it hit?" — the web scorer's three trajectories, in its order. */
+const HIT_TRAJECTORIES: Array<{ label: string; trajectory: HitTrajectory }> = [
+  { label: 'Ground ball', trajectory: HitTrajectory.GROUND_BALL },
+  { label: 'Line drive', trajectory: HitTrajectory.LINE_DRIVE },
+  { label: 'Fly ball', trajectory: HitTrajectory.FLY_BALL },
+];
+
 /**
  * Primary pitch and plate-appearance input interface.
  * Records individual pitches (ball/strike/foul) and plate outcomes (hit/out/walk/K).
@@ -383,10 +395,12 @@ export function PitchInput({
   // runners can share an id (e.g. hits credited to one batter when no batting
   // order is set), but never a base.
   const [pendingRunnerPlay, setPendingRunnerPlay] = useState<
-    | { kind: 'hit'; hitType: HitType }
+    | { kind: 'hit'; hitType: HitType; trajectory: HitTrajectory }
     | { kind: 'sac_fly' | 'sac_bunt'; outType: BattedOutType | null }
     | null
   >(null);
+  // The hit waiting on "How was it hit?" (after the field pop-up). null = closed.
+  const [hitAwaitingTrajectory, setHitAwaitingTrajectory] = useState<HitType | null>(null);
   const outcomePlay: RunnerOutcomePlay | null = pendingRunnerPlay
     ? pendingRunnerPlay.kind === 'hit'
       ? { kind: 'hit', hitType: pendingRunnerPlay.hitType }
@@ -643,22 +657,38 @@ export function PitchInput({
   }
 
   /**
-   * A single, double or triple. With runners on, opens the per-runner outcome
-   * prompt (every runner seeded to the standard advance); otherwise records
-   * the hit straight through.
+   * The scorer answered "How was it hit?": carry on with the hit that was
+   * waiting on it.
    */
-  function handleHitTap(hitType: HitType) {
+  function handleHitTrajectoryPick(trajectory: HitTrajectory) {
+    const hitType = hitAwaitingTrajectory;
+    setHitAwaitingTrajectory(null);
+    if (hitType !== null) handleHitTap(hitType, trajectory);
+  }
+
+  /** Cancel on "How was it hit?": nothing is recorded, and the location is dropped. */
+  function cancelHitTrajectory() {
+    setHitAwaitingTrajectory(null);
+    discardBattedBall();
+  }
+
+  /**
+   * A single, double, triple or home run once its trajectory is known. With
+   * runners on, opens the per-runner outcome prompt (every runner seeded to
+   * the standard advance); otherwise records the hit straight through.
+   */
+  function handleHitTap(hitType: HitType, trajectory: HitTrajectory) {
     const supportsOutcomes = !!onRecordHitWithRunnerOutcomes;
     const needsPrompt =
       supportsOutcomes &&
       runnersOnBase.length > 0 &&
       (hitType === HitType.SINGLE || hitType === HitType.DOUBLE || hitType === HitType.TRIPLE);
     if (!needsPrompt) {
-      commitInPlay(EventType.HIT, () => onRecordHit(hitType));
+      commitInPlay(EventType.HIT, () => onRecordHit(hitType, trajectory));
       return;
     }
     seedRunnerChoices();
-    setPendingRunnerPlay({ kind: 'hit', hitType });
+    setPendingRunnerPlay({ kind: 'hit', hitType, trajectory });
   }
 
   /** Every runner starts on the play's standard outcome. */
@@ -744,7 +774,9 @@ export function PitchInput({
       });
       if (pending.kind === 'hit') {
         const record = onRecordHitWithRunnerOutcomes;
-        if (record) commitInPlay(EventType.HIT, () => record(pending.hitType, withSequences));
+        if (record) {
+          commitInPlay(EventType.HIT, () => record(pending.hitType, withSequences, pending.trajectory));
+        }
         return;
       }
       const record = onRecordSacrificeWithRunnerOutcomes;
@@ -1005,7 +1037,7 @@ export function PitchInput({
                 key={hitType}
                 label={label}
                 emoji={emoji}
-                onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => handleHitTap(hitType), { fielderApplies: hitType !== HitType.HOME_RUN }))}
+                onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => setHitAwaitingTrajectory(hitType), { fielderApplies: hitType !== HitType.HOME_RUN }))}
                 color={color}
               />
             ))}
@@ -1585,6 +1617,40 @@ export function PitchInput({
         </View>
       </AppModal>
 
+      {/* "How was it hit?" — every hit, after the field pop-up and before the
+       *  runner prompt. Feeds the hard-hit stat, as on the web scorer. */}
+      <AppModal
+        visible={hitAwaitingTrajectory !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={cancelHitTrajectory}
+      >
+        <View className="flex-1 justify-end bg-black/50">
+          <View className="bg-white rounded-t-2xl px-5 pb-8 pt-5">
+            <Text className="text-score-lg font-bold text-gray-900 mb-1">
+              {hitName(hitAwaitingTrajectory)}
+            </Text>
+            <Text className="text-score-sm text-gray-500 mb-4">How was it hit?</Text>
+
+            <View className="gap-3">
+              {HIT_TRAJECTORIES.map(({ label, trajectory }) => (
+                <TouchableOpacity
+                  key={trajectory}
+                  className="bg-white border border-slate-300 rounded-xl px-5 py-4"
+                  onPress={() => handleHitTrajectoryPick(trajectory)}
+                >
+                  <Text className="text-slate-800 font-semibold">{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity className="mt-4 py-3 items-center" onPress={cancelHitTrajectory}>
+              <Text className="text-gray-500 font-semibold">Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </AppModal>
+
       {/* Fielder's choice: scorer picks which runner was forced out */}
       <AppModal
         visible={showFCModal}
@@ -2066,6 +2132,7 @@ function finishLabel(base: 2 | 3 | 4): string {
 function hitName(hitType: HitType | null): string {
   if (hitType === HitType.SINGLE) return 'Single';
   if (hitType === HitType.TRIPLE) return 'Triple';
+  if (hitType === HitType.HOME_RUN) return 'Home run';
   return 'Double';
 }
 
