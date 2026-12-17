@@ -117,7 +117,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const path = `${mediaPrefix(owner, kind)}${crypto.randomUUID()}.${EXTENSION_BY_TYPE[type]}`;
   const { error } = await db.storage.from(LEAGUE_MEDIA_BUCKET).upload(path, bytes, { contentType: type, upsert: false });
   if (error) {
-    const ownerDetail = { ownerKind: owner.kind, ownerId: owner.id };
+    const ownerDetail =
+      owner.kind === 'league'
+        ? { leagueId: owner.id }
+        : owner.kind === 'organization'
+          ? { organizationId: owner.id }
+          : owner.kind === 'team'
+            ? { teamId: owner.id }
+            : { opponentTeamId: owner.id };
     reportError(promotionErrorArea(owner), error, { userId: user.id, details: { ...ownerDetail, kind, step: 'upload' } });
     return NextResponse.json({ error: 'Upload failed. Please try again.' }, { status: 500 });
   }

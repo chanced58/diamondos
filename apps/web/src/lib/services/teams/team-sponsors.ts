@@ -11,6 +11,7 @@ import {
 } from '@baseball/shared';
 import { loadFeaturesWithTier } from '@/lib/features/effective-features';
 import { leaguePromotionsAllowed } from '@/lib/league-home/promotions';
+import { reportError } from '@/lib/errors/report-error';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin-landing';
 import { authorizeLeagueStaff } from '../league-admin/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -52,6 +53,9 @@ async function readOwnerLeagues(
   owner: TeamSponsorOwner,
 ): Promise<ServiceResult<{ leagueIds: string[] }>> {
   if (owner.kind === 'team') {
+    const team = await db.from('teams').select('id').eq('id', owner.id).maybeSingle();
+    if (team.error) return promotionFailed('read team', owner, actorUserId, team.error);
+    if (!team.data) return serviceError('not_found', TEAM_NOT_FOUND);
     const { data, error } = await db.from('league_members').select('league_id').eq('team_id', owner.id).eq('is_active', true);
     if (error) return promotionFailed('read team leagues', owner, actorUserId, error);
     const leagueIds = [...new Set(((data ?? []) as { league_id: string }[]).map((row) => row.league_id))];
@@ -118,7 +122,12 @@ export async function teamSponsorsAllowed(
   owner: TeamSponsorOwner,
 ): Promise<{ allowed: boolean; noLeague: boolean }> {
   const leagues = await readOwnerLeagues(db, '', owner);
-  if (!leagues.ok) return { allowed: false, noLeague: false };
+  if (!leagues.ok) {
+    reportError('team.sponsors', new Error(leagues.error), {
+      details: { ownerKind: owner.kind, ownerId: owner.id, code: leagues.code, step: 'teamSponsorsAllowed' },
+    });
+    return { allowed: false, noLeague: false };
+  }
   const { leagueIds } = leagues.data;
   const noLeague = owner.kind === 'team' && leagueIds.length === 0;
   return { allowed: !noLeague && (await planIncludesSponsors(db, owner, leagueIds)), noLeague };

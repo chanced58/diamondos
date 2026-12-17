@@ -18,6 +18,7 @@ jest.mock('@/lib/features/effective-features', () => ({ loadFeaturesWithTier: je
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const { authorizeLeagueStaff } = jest.requireMock('../../league-admin/authorize') as { authorizeLeagueStaff: jest.Mock };
+const { reportError } = jest.requireMock('@/lib/errors/report-error') as { reportError: jest.Mock };
 const { loadFeaturesWithTier, loadLeagueFeatures } = jest.requireMock('@/lib/features/effective-features') as {
   loadFeaturesWithTier: jest.Mock;
   loadLeagueFeatures: jest.Mock;
@@ -59,6 +60,8 @@ interface Setup {
   teamTier?: string | null;
   leaguesWithManagement?: string[];
   extra?: Record<string, Row[]>;
+  noTeam?: boolean;
+  failTable?: string;
   rpcResult?: { data: unknown; error: null };
 }
 
@@ -67,13 +70,14 @@ const SAVED = { data: id(99), error: null };
 
 function setup(s: Setup = {}) {
   const fake = promotionFakeDb({
+    teams: s.noTeam ? [] : [{ id: TEAM_A }],
     team_members: s.role ? [{ team_id: TEAM_A, user_id: 'u1', role: s.role, is_active: true }] : [],
     league_members: (s.memberLeagues ?? []).map((league_id) => ({ team_id: TEAM_A, league_id, is_active: true })),
     opponent_teams: [{ id: OWNED, league_id: LEAGUE_X, linked_team_id: null, is_historical: false }],
     user_profiles: [{ id: 'u1', is_platform_admin: s.platformAdmin === true }],
     team_sponsor_ads: [],
     ...s.extra,
-  }, { rpcResult: s.rpcResult });
+  }, { rpcResult: s.rpcResult, failTable: s.failTable });
   authorizeLeagueStaff.mockImplementation(async (_db: unknown, _actor: string, leagueId: string) =>
     (s.adminOf ?? []).includes(leagueId) ? serviceOk({}) : serviceError('not_found', 'League not found.'),
   );
@@ -183,9 +187,11 @@ describe('saveTeamSponsorAd', () => {
   });
 
   it("should refuse another team's photo path", async () => {
-    const { db } = setup({ rpcResult: SAVED, role: 'head_coach', memberLeagues: [LEAGUE_X], teamFeatures: [Feature.CUSTOM_BRANDING] });
+    const { db, rpcCalls, tables } = setup({ rpcResult: SAVED, role: 'head_coach', memberLeagues: [LEAGUE_X], teamFeatures: [Feature.CUSTOM_BRANDING] });
     const result = await saveTeamSponsorAd(db, 'u1', adInput({ imagePath: `teams/${TEAM_B}/ads/${FILE}` }));
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(rpcCalls).toEqual([]);
+    expect(tables.team_sponsor_ads).toEqual([]);
   });
 });
 
@@ -257,6 +263,21 @@ describe('loadTeamSponsorsAdmin', () => {
 });
 
 describe('teamSponsorsAllowed and authorizeTeamSponsorWrite', () => {
+  it('should report a failed lookup and answer not allowed', async () => {
+    const { db } = setup({ memberLeagues: [LEAGUE_X], leaguesWithManagement: [LEAGUE_X], failTable: 'league_members' });
+    expect(await teamSponsorsAllowed(db, { kind: 'team', id: TEAM_A })).toEqual({ allowed: false, noLeague: false });
+    expect(reportError).toHaveBeenCalledWith(
+      'team.sponsors',
+      expect.any(Error),
+      expect.objectContaining({ details: expect.objectContaining({ ownerKind: 'team', ownerId: TEAM_A, step: 'teamSponsorsAllowed' }) }),
+    );
+  });
+
+  it('should answer not_found for a team that does not exist, platform admins included', async () => {
+    const { db } = setup({ noTeam: true, platformAdmin: true });
+    expect(await saveTeamSponsorAd(db, 'u1', adInput())).toEqual({ ok: false, code: 'not_found', error: 'Team not found.' });
+  });
+
   it('should allow an app team through a league with league management', async () => {
     const { db } = setup({ memberLeagues: [LEAGUE_X], leaguesWithManagement: [LEAGUE_X] });
     expect(await teamSponsorsAllowed(db, { kind: 'team', id: TEAM_A })).toEqual({ allowed: true, noLeague: false });

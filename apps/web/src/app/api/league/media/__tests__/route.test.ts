@@ -209,6 +209,13 @@ describe('POST /api/league/media', () => {
     expect(mockUpload).not.toHaveBeenCalled();
   });
 
+  it('should refuse announcements for a league-owned team', async () => {
+    const response = await POST(form(image('image/png'), { opponentTeamId: OPPONENT_TEAM_ID, kind: 'announcements' }) as never);
+    expect(response.status).toBe(400);
+    expect(mockAuthorizeTeam).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
   it('should refuse a team together with a league', async () => {
     const response = await POST(form(image('image/png'), { teamId: TEAM_ID, leagueId: LEAGUE_ID, kind: 'sponsorAds' }) as never);
     expect(response.status).toBe(400);
