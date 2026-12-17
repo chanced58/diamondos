@@ -263,14 +263,20 @@ describe('loadTeamSponsorsAdmin', () => {
 });
 
 describe('teamSponsorsAllowed and authorizeTeamSponsorWrite', () => {
-  it('should report a failed lookup and answer not allowed', async () => {
+  it('should report the failed read with its cause and answer not allowed', async () => {
     const { db } = setup({ memberLeagues: [LEAGUE_X], leaguesWithManagement: [LEAGUE_X], failTable: 'league_members' });
     expect(await teamSponsorsAllowed(db, { kind: 'team', id: TEAM_A })).toEqual({ allowed: false, noLeague: false });
-    expect(reportError).toHaveBeenCalledWith(
-      'team.sponsors',
-      expect.any(Error),
-      expect.objectContaining({ details: expect.objectContaining({ ownerKind: 'team', ownerId: TEAM_A, step: 'teamSponsorsAllowed' }) }),
-    );
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [area, error, context] = reportError.mock.calls[0];
+    expect(area).toBe('team.sponsors');
+    expect(error).toMatchObject({ message: 'league_members failed' });
+    expect(context.details).toMatchObject({ ownerKind: 'team', ownerId: TEAM_A, step: 'read team leagues' });
+  });
+
+  it('should report nothing for a missing team', async () => {
+    const { db } = setup({ noTeam: true });
+    expect(await teamSponsorsAllowed(db, { kind: 'team', id: TEAM_A })).toEqual({ allowed: false, noLeague: false });
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it('should answer not_found for a team that does not exist, platform admins included', async () => {

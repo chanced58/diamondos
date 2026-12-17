@@ -28,9 +28,13 @@ jest.mock('@/lib/services/organizations/organization-promotions', () => ({
   authorizeOrganizationPromotionWrite: (...args: unknown[]) => mockAuthorizeOrganization(...args),
 }));
 
+jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+
 jest.mock('@/lib/services/teams/team-sponsors', () => ({
   authorizeTeamSponsorWrite: (...args: unknown[]) => mockAuthorizeTeam(...args),
 }));
+
+const { reportError } = jest.requireMock('@/lib/errors/report-error') as { reportError: jest.Mock };
 
 const TEAM_ID = '33333333-3333-4333-8333-333333333333';
 const OPPONENT_TEAM_ID = '44444444-4444-4444-8444-444444444444';
@@ -227,5 +231,21 @@ describe('POST /api/league/media', () => {
     const response = await POST(form(image('image/png'), { teamId: TEAM_ID, kind: 'sponsorAds' }) as never);
     expect(response.status).toBe(403);
     expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['league', { leagueId: LEAGUE_ID }, 'league.promotions'],
+    ['organization', { organizationId: ORG_ID }, 'organization.promotions'],
+    ['team', { teamId: TEAM_ID }, 'team.sponsors'],
+    ['league-owned team', { opponentTeamId: OPPONENT_TEAM_ID }, 'team.sponsors'],
+  ])('should report a failed %s upload with its own id', async (_name, ids, area) => {
+    mockUpload.mockResolvedValue({ data: null, error: { message: 'storage down' } });
+    const response = await POST(form(image('image/png'), { ...ids, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(500);
+    expect(reportError).toHaveBeenCalledWith(
+      area,
+      expect.anything(),
+      expect.objectContaining({ details: { ...ids, kind: 'sponsorAds', step: 'upload' } }),
+    );
   });
 });

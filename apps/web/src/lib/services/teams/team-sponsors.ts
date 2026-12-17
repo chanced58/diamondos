@@ -46,6 +46,12 @@ const COACH_ROLES = ['head_coach', 'assistant_coach', 'athletic_director'];
 
 export type TeamSponsorsAdminView = PromotionsAdminView & { noLeague: boolean };
 
+/** Reports a failed read with its cause to the ErrorLog, then answers the generic failure. */
+function readFailed<T = never>(step: string, owner: TeamSponsorOwner, actorUserId: string, error: unknown): ServiceResult<T> {
+  reportError('team.sponsors', error, { userId: actorUserId || undefined, details: { ownerKind: owner.kind, ownerId: owner.id, step } });
+  return promotionFailed(step, owner, actorUserId, error);
+}
+
 /** The leagues a team's page is shown in: an app team's active memberships, a league-owned team's own league. */
 async function readOwnerLeagues(
   db: SupabaseClient,
@@ -54,10 +60,10 @@ async function readOwnerLeagues(
 ): Promise<ServiceResult<{ leagueIds: string[] }>> {
   if (owner.kind === 'team') {
     const team = await db.from('teams').select('id').eq('id', owner.id).maybeSingle();
-    if (team.error) return promotionFailed('read team', owner, actorUserId, team.error);
+    if (team.error) return readFailed('read team', owner, actorUserId, team.error);
     if (!team.data) return serviceError('not_found', TEAM_NOT_FOUND);
     const { data, error } = await db.from('league_members').select('league_id').eq('team_id', owner.id).eq('is_active', true);
-    if (error) return promotionFailed('read team leagues', owner, actorUserId, error);
+    if (error) return readFailed('read team leagues', owner, actorUserId, error);
     const leagueIds = [...new Set(((data ?? []) as { league_id: string }[]).map((row) => row.league_id))];
     return serviceOk({ leagueIds });
   }
@@ -66,7 +72,7 @@ async function readOwnerLeagues(
     .select('league_id, linked_team_id, is_historical')
     .eq('id', owner.id)
     .maybeSingle();
-  if (error) return promotionFailed('read league-owned team', owner, actorUserId, error);
+  if (error) return readFailed('read league-owned team', owner, actorUserId, error);
   const row = data as { league_id: string | null; linked_team_id: string | null; is_historical: boolean | null } | null;
   if (!row || !row.league_id || row.linked_team_id || row.is_historical) return serviceError('not_found', TEAM_NOT_FOUND);
   return serviceOk({ leagueIds: [row.league_id] });
@@ -122,12 +128,8 @@ export async function teamSponsorsAllowed(
   owner: TeamSponsorOwner,
 ): Promise<{ allowed: boolean; noLeague: boolean }> {
   const leagues = await readOwnerLeagues(db, '', owner);
-  if (!leagues.ok) {
-    reportError('team.sponsors', new Error(leagues.error), {
-      details: { ownerKind: owner.kind, ownerId: owner.id, code: leagues.code, step: 'teamSponsorsAllowed' },
-    });
-    return { allowed: false, noLeague: false };
-  }
+  // A failed read was reported where it happened; a missing team is an expected answer.
+  if (!leagues.ok) return { allowed: false, noLeague: false };
   const { leagueIds } = leagues.data;
   const noLeague = owner.kind === 'team' && leagueIds.length === 0;
   return { allowed: !noLeague && (await planIncludesSponsors(db, owner, leagueIds)), noLeague };
