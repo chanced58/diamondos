@@ -7,25 +7,34 @@ import { serviceResponse } from '@/lib/api/service-response';
 import { LEAGUE_MEDIA_BUCKET, leagueMediaPublicUrl } from '@/lib/league-home/promotions';
 import { authorizePromotionWrite } from '@/lib/services/league-admin/league-promotions';
 import { authorizeOrganizationPromotionWrite } from '@/lib/services/organizations/organization-promotions';
-import { mediaPrefix, promotionErrorArea, type PromotionOwner } from '@/lib/services/promotions/owner';
+import { authorizeTeamSponsorWrite } from '@/lib/services/teams/team-sponsors';
+import { isTeamOwner, mediaPrefix, promotionErrorArea, type PromotionOwner } from '@/lib/services/promotions/owner';
 import { reportError } from '@/lib/errors/report-error';
 
 /**
  * POST /api/league/media — uploads a photo for a league's or an
  * organization's announcement or sponsor ad to the league-media bucket.
- * Multipart: "file", exactly one of "leagueId" or "organizationId", and "kind"
- * (announcements | sponsorAds). League admins (organization admins for an
- * organization) and platform admins, on a plan with league management. The photo gets a fresh name, so a replaced photo is
- * never served from a cache; the save then sends the returned path.
+ * Multipart: "file", exactly one of "leagueId", "organizationId", "teamId" or
+ * "opponentTeamId", and "kind" (announcements | sponsorAds). League admins
+ * (organization admins for an organization) and platform admins, on a plan
+ * with league management. A team's sponsor photos (kind sponsorAds only) are
+ * uploaded by its coaches and its leagues' admins, where its plan includes
+ * sponsors (`authorizeTeamSponsorWrite`). The photo gets a fresh name, so a
+ * replaced photo is never served from a cache; the save then sends the
+ * returned path.
  */
 
 const fieldsSchema = z
   .object({
     leagueId: z.string().uuid().optional(),
     organizationId: z.string().uuid().optional(),
+    teamId: z.string().uuid().optional(),
+    opponentTeamId: z.string().uuid().optional(),
     kind: z.enum(PROMOTION_KINDS),
   })
-  .refine((fields) => Boolean(fields.leagueId) !== Boolean(fields.organizationId));
+  .refine((fields) => [fields.leagueId, fields.organizationId, fields.teamId, fields.opponentTeamId].filter(Boolean).length === 1)
+  // A team has sponsor ads only.
+  .refine((fields) => !(fields.teamId || fields.opponentTeamId) || fields.kind === 'sponsorAds');
 
 const EXTENSION_BY_TYPE: Record<MediaType, string> = {
   'image/png': 'png',
@@ -76,6 +85,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const fields = fieldsSchema.safeParse({
     leagueId: formData.get('leagueId') ?? undefined,
     organizationId: formData.get('organizationId') ?? undefined,
+    teamId: formData.get('teamId') ?? undefined,
+    opponentTeamId: formData.get('opponentTeamId') ?? undefined,
     kind: formData.get('kind'),
   });
   if (!fields.success) return NextResponse.json({ error: 'Invalid league or kind.' }, { status: 400 });
@@ -86,19 +97,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const type = sniffMediaType(bytes);
   if (!type) return NextResponse.json({ error: 'Use a PNG, JPEG or WebP photo.' }, { status: 400 });
 
-  const { leagueId, organizationId, kind } = fields.data;
-  const owner: PromotionOwner = leagueId ? { kind: 'league', id: leagueId } : { kind: 'organization', id: organizationId! };
+  const { leagueId, organizationId, teamId, opponentTeamId, kind } = fields.data;
+  const owner: PromotionOwner = leagueId
+    ? { kind: 'league', id: leagueId }
+    : organizationId
+      ? { kind: 'organization', id: organizationId }
+      : teamId
+        ? { kind: 'team', id: teamId }
+        : { kind: 'opponent_team', id: opponentTeamId! };
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   const access =
     owner.kind === 'league'
       ? await authorizePromotionWrite(db, user.id, owner.id)
-      : await authorizeOrganizationPromotionWrite(db, user.id, owner.id);
+      : isTeamOwner(owner)
+        ? await authorizeTeamSponsorWrite(db, user.id, owner)
+        : await authorizeOrganizationPromotionWrite(db, user.id, owner.id);
   if (!access.ok) return serviceResponse(access);
 
   const path = `${mediaPrefix(owner, kind)}${crypto.randomUUID()}.${EXTENSION_BY_TYPE[type]}`;
   const { error } = await db.storage.from(LEAGUE_MEDIA_BUCKET).upload(path, bytes, { contentType: type, upsert: false });
   if (error) {
-    const ownerDetail = owner.kind === 'league' ? { leagueId: owner.id } : { organizationId: owner.id };
+    const ownerDetail = { ownerKind: owner.kind, ownerId: owner.id };
     reportError(promotionErrorArea(owner), error, { userId: user.id, details: { ...ownerDetail, kind, step: 'upload' } });
     return NextResponse.json({ error: 'Upload failed. Please try again.' }, { status: 500 });
   }
