@@ -5,6 +5,9 @@ export interface OrganizationHomeLeague {
   slug: string;
   logoUrl: string | null;
   currentSeason: string | null;
+  visibility: string;
+  /** Active teams; null when this viewer may not see them (never read or sent). */
+  teams: Array<{ id: string; name: string }> | null;
 }
 
 export interface OrganizationLeagueRow {
@@ -14,6 +17,7 @@ export interface OrganizationLeagueRow {
   setup_completed_at: string | null;
   logo_url: string | null;
   current_season: string | null;
+  visibility: string;
 }
 
 /**
@@ -34,6 +38,8 @@ export function visibleHomeLeagues(
       slug: league.slug,
       logoUrl: league.logo_url,
       currentSeason: league.current_season,
+      visibility: league.visibility,
+      teams: null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

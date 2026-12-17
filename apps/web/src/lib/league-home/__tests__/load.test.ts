@@ -3,6 +3,7 @@ import {
   resolveVisibility,
   isOursRow,
   mapRecentGame,
+  mapUpcomingGame,
   groupBoardsByCategory,
   boardIsRecorded,
   type LeaderBoardResult,
@@ -11,6 +12,25 @@ import { qualifierBasisFor } from '../league-context';
 import { buildLeaderboard, getStatDef, type StatKey } from '@baseball/shared';
 
 const noMins = () => ({ paMin: 0, ipOutsMin: 0 });
+
+describe('league-owned team links', () => {
+  const snap = (opponent_team_id: string) => ({
+    player_id: 'p', first_name: 'A', last_name: 'B', public_opt_out: false, team_id: null, opponent_team_id,
+    team_name: 'T', stats: { avg: 0.3 }, plate_appearances: 30, innings_pitched_outs: 0,
+  });
+
+  it('links a leaderboard row of a league-owned team and not a historical one', () => {
+    const owned = new Set(['ot1']);
+    expect(toLeaderRows([snap('ot1')], 'avg', true, noMins, owned)[0].teamId).toBe('ot1');
+    expect(toLeaderRows([snap('hist')], 'avg', true, noMins, owned)[0].teamId).toBeUndefined();
+  });
+
+  it('carries the opponent id of a recent game only when the opponent is league-owned', () => {
+    const game = { id: 'g', opponent_name: 'Wolves', home_score: 2, away_score: 1, location_type: 'home', opponent_team_id: 'ot1' };
+    expect(mapRecentGame(game, 'Reds', 'r', new Set(['ot1'])).opponent_team_id).toBe('ot1');
+    expect(mapRecentGame(game, 'Reds', 'r', new Set()).opponent_team_id).toBeUndefined();
+  });
+});
 
 describe('league-home load helpers', () => {
   it("stamps each row's own minimum: PA for batting rate stats, IP outs for pitching, none for counting stats", () => {
@@ -213,5 +233,22 @@ describe('groupBoardsByCategory', () => {
   it('preserves input order within a group', () => {
     const grouped = groupBoardsByCategory([mk('ops'), mk('avg'), mk('obp')]);
     expect(grouped.batting.map((b) => b.def.key)).toEqual(['ops', 'avg', 'obp']);
+  });
+});
+
+describe('mapUpcomingGame', () => {
+  const g = { id: 'g1', team_id: 't1', opponent_name: 'Aces', opponent_team_id: 'ot1', scheduled_at: '2027-05-01T18:00:00Z', time_zone: 'UTC' };
+
+  it('keeps the label and carries a league-owned opponent id and name', () => {
+    const out = mapUpcomingGame(g, 'Reds', new Set(['ot1']));
+    expect(out).toMatchObject({ id: 'g1', opponent: 'Aces', opponent_team_id: 'ot1' });
+    expect(out.label).toContain('Reds vs Aces');
+    expect(out.when).toBeTruthy();
+    expect(out.label).toBe(`Reds vs Aces — ${out.when}`);
+  });
+
+  it('leaves an external or unknown opponent without an id', () => {
+    expect(mapUpcomingGame(g, 'Reds', new Set()).opponent_team_id).toBeUndefined();
+    expect(mapUpcomingGame({ ...g, opponent_team_id: null }, 'Reds', new Set(['ot1'])).opponent_team_id).toBeUndefined();
   });
 });

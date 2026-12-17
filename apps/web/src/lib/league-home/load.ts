@@ -28,6 +28,14 @@ import { loadOpenRegistrationBanner } from '@/lib/services/registration/open-ban
 import { loadLeagueOrganizationLink, type LeagueOrganizationLink } from './organization-link';
 import { loadLeagueAwardsPublic, type PublicAwardSeasonBlock } from './awards-public';
 import { pickSectionSeason } from '../league-awards/seasons';
+import {
+  leagueOwnedIdSet,
+  linkableTeamId,
+  loadLeagueTeams,
+  teamsForSeason,
+  type LeagueTeam,
+} from './league-teams';
+import { reportError } from '@/lib/errors/report-error';
 
 export { getStatValue } from './stat-value';
 
@@ -53,6 +61,8 @@ export interface RecentGame {
   team: string;
   team_id: string;
   opponent: string | null;
+  /** The opponent's team id, set only when it is a league-owned team with a page. */
+  opponent_team_id?: string | null;
   ourScore: number;
   theirScore: number;
   result: 'W' | 'L' | 'T';
@@ -82,6 +92,8 @@ export function resolveVisibility(visibility: string, isAuthed: boolean): 'ok' |
   return 'ok';
 }
 
+const NO_TEAM_IDS: ReadonlySet<string> = new Set();
+
 type PlayerSnapshot = Database['public']['Tables']['league_player_stat_snapshot']['Row'];
 
 export type TeamPlayerSnapshot = Pick<PlayerSnapshot,
@@ -101,6 +113,7 @@ export function toLeaderRows(
   statKey: StatKey,
   isAuthed: boolean,
   minsFor: (row: Pick<PlayerSnapshot, 'team_id' | 'opponent_team_id'>) => QualifierMins,
+  leagueOwnedIds: ReadonlySet<string> = NO_TEAM_IDS,
 ): LeaderRow[] {
   const def = getStatDef(statKey);
   return snap
@@ -117,7 +130,7 @@ export function toLeaderRows(
         : publicDisplayName({ firstName: r.first_name, lastName: r.last_name }),
       teamName: r.team_name,
       // A historical (imported) team has no team page, so no link.
-      teamId: r.team_id ?? undefined,
+      teamId: linkableTeamId(r, leagueOwnedIds) ?? undefined,
       value,
       qualifierValue: def.qualifier === 'ip' ? r.innings_pitched_outs : r.plate_appearances,
       qualifierMin: qualifierMinFor(def, minsFor(r)),
@@ -163,15 +176,70 @@ export interface RawRecentGame {
   away_score: number;
   location_type: string;
   neutral_home_team?: string | null;
+  opponent_team_id?: string | null;
 }
 
 /** Summarize a completed game from the home team's perspective (W/L/T + our/their score). */
-export function mapRecentGame(g: RawRecentGame, teamName: string, teamId: string): RecentGame {
+export function mapRecentGame(
+  g: RawRecentGame,
+  teamName: string,
+  teamId: string,
+  leagueOwnedIds: ReadonlySet<string> = NO_TEAM_IDS,
+): RecentGame {
   const isHome = weAreHome(g.location_type, g.neutral_home_team);
   const ourScore = isHome ? g.home_score : g.away_score;
   const theirScore = isHome ? g.away_score : g.home_score;
   const result: 'W' | 'L' | 'T' = ourScore > theirScore ? 'W' : ourScore < theirScore ? 'L' : 'T';
-  return { id: g.id, team: teamName, team_id: teamId, opponent: g.opponent_name, ourScore, theirScore, result };
+  const opponentTeamId = linkableTeamId({ team_id: null, opponent_team_id: g.opponent_team_id ?? null }, leagueOwnedIds);
+  return {
+    id: g.id,
+    team: teamName,
+    team_id: teamId,
+    opponent: g.opponent_name,
+    ...(opponentTeamId ? { opponent_team_id: opponentTeamId } : {}),
+    ourScore,
+    theirScore,
+    result,
+  };
+}
+
+/** An upcoming game: the one-line `label`, plus the opponent for linking. */
+export interface UpcomingGame {
+  id: string;
+  label: string;
+  team?: string;
+  opponent?: string;
+  /** Set only for a league-owned opponent, which has a team page. */
+  opponent_team_id?: string;
+  /** The formatted date the label ends with. */
+  when?: string;
+}
+
+interface RawUpcomingGame {
+  id: string;
+  opponent_name: string | null;
+  opponent_team_id?: string | null;
+  scheduled_at: string;
+  time_zone: string | null;
+}
+
+/** An upcoming game for the home page, linking only a league-owned opponent. */
+export function mapUpcomingGame(
+  g: RawUpcomingGame,
+  teamName: string,
+  leagueOwnedIds: ReadonlySet<string> = NO_TEAM_IDS,
+): UpcomingGame {
+  const opponentName = g.opponent_name ?? 'Opponent';
+  const when = formatDate(g.scheduled_at, g.time_zone);
+  const opponentTeamId = linkableTeamId({ team_id: null, opponent_team_id: g.opponent_team_id ?? null }, leagueOwnedIds);
+  return {
+    id: g.id,
+    label: `${teamName} vs ${opponentName} — ${when}`,
+    team: teamName,
+    opponent: opponentName,
+    ...(opponentTeamId ? { opponent_team_id: opponentTeamId } : {}),
+    when,
+  };
 }
 
 /**
@@ -261,7 +329,7 @@ export type LeagueHomeData =
       customBoards: LeaderBoardResult[];
       spotlights: Database['public']['Tables']['league_spotlight_snapshot']['Row'][];
       recent: RecentGame[];
-      upcoming: Array<{ id: string; label: string }>;
+      upcoming: UpcomingGame[];
       /** The season shown comes from imported history: it has no games here, so no Around the League. */
       isImported: boolean;
       /** Set for leagues that schedule their own games; `recent`/`upcoming` are then empty. */
@@ -287,6 +355,12 @@ export type LeagueHomeData =
       awards: { block: PublicAwardSeasonBlock; isFallback: boolean } | null;
       /** The league has a champion or award winner, so the page links its awards page. */
       hasAwards: boolean;
+      /** Teams section: the shown season's teams (see `teamsForSeason`); empty when the read failed. */
+      teams: LeagueTeam[];
+      /** The league's divisions by name, for grouping the Teams section. */
+      teamDivisions: Array<{ id: string; name: string }>;
+      /** Ids of league-owned teams, which have team pages (a serializable `Set`). */
+      leagueOwnedIds: string[];
     };
 
 /** Minimal league identity/visibility lookup for metadata (no snapshot reads). */
@@ -469,6 +543,7 @@ export async function getLeagueHomeData(
     { data: teamSnap, error: teamErr },
     { data: spots, error: spotsErr },
     { data: leagueDivisions, error: divisionsErr },
+    leagueTeams,
   ] = await Promise.all([
     db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     // Leaderboards rank each player's whole-season line (a traded player once),
@@ -477,6 +552,14 @@ export async function getLeagueHomeData(
     db.from('league_team_stat_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_spotlight_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
     db.from('league_divisions').select('id, name').eq('league_id', league.id),
+    // League-owned teams have pages like app teams. A failed read is reported and the page still renders.
+    loadLeagueTeams(db, league.id).then(
+      (teams) => teams,
+      (error): LeagueTeam[] => {
+        reportError('league.teams', error, { details: { leagueId: league.id, step: 'getLeagueHomeData' } });
+        return [];
+      },
+    ),
   ]);
   const snapErr = standingsErr || playerErr || teamErr || spotsErr || divisionsErr;
   if (snapErr) {
@@ -507,6 +590,15 @@ export async function getLeagueHomeData(
   // "Your team" marking only applies to authenticated viewers with an active team.
   const ourRef: ActiveTeamRef | null = isAuthed ? activeTeam ?? null : null;
 
+  const leagueOwnedIds = leagueOwnedIdSet(leagueTeams);
+  const seasonDivisions = new Map<string, string | null>(
+    standingsSorted.flatMap((r) => {
+      const id = r.team_id ?? r.opponent_team_id;
+      return id ? [[id, r.division_id ?? null] as [string, string | null]] : [];
+    }),
+  );
+  const teams = teamsForSeason(leagueTeams, seasonDivisions, season === league.current_season);
+
   const board = (statKey: StatKey, label?: string, limit = 10): LeaderBoardResult => {
     const def = getStatDef(statKey);
     const rows: LeaderRow[] =
@@ -514,11 +606,11 @@ export async function getLeagueHomeData(
         ? (teamSnap ?? []).map((t) => ({
             id: t.team_id ?? t.opponent_team_id ?? t.team_name,
             name: t.team_name,
-            teamId: t.team_id ?? undefined,
+            teamId: linkableTeamId(t, leagueOwnedIds) ?? undefined,
             value: getStatValue(t.stats, def.field),
             qualifierValue: 1,
           }))
-        : toLeaderRows(playerSnap ?? [], statKey, isAuthed, minsFor);
+        : toLeaderRows(playerSnap ?? [], statKey, isAuthed, minsFor, leagueOwnedIds);
     // Each player row carries its own minimum (qualifierMin); team rows need none.
     const ranked = buildLeaderboard(rows, def, { minQualifier: 0, limit });
     // prevRank is left null for v1 — there is no retained prior-period snapshot to
@@ -539,7 +631,7 @@ export async function getLeagueHomeData(
   // opponent teams (team_id null) appear in standings but never as games.team_id.
   const teamIds = platformStandings.map((r) => r.team_id);
   let recent: RecentGame[] = [];
-  let upcoming: Array<{ id: string; label: string }> = [];
+  let upcoming: UpcomingGame[] = [];
   let leagueGames: LeagueGamesAround | null = null;
   let completedLeagueGames = 0;
   // An imported season has no games in DiamondOS to show.
@@ -558,7 +650,7 @@ export async function getLeagueHomeData(
     ] = await Promise.all([
       db
         .from('games')
-        .select('id, team_id, opponent_name, home_score, away_score, location_type, neutral_home_team, scheduled_at')
+        .select('id, team_id, opponent_name, opponent_team_id, home_score, away_score, location_type, neutral_home_team, scheduled_at')
         .in('team_id', teamIds)
         .in('season_id', seasonIds)
         .is('tournament_id', null)
@@ -567,7 +659,7 @@ export async function getLeagueHomeData(
         .limit(6),
       db
         .from('games')
-        .select('id, team_id, opponent_name, scheduled_at, time_zone')
+        .select('id, team_id, opponent_name, opponent_team_id, scheduled_at, time_zone')
         .in('team_id', teamIds)
         .in('season_id', seasonIds)
         .is('tournament_id', null)
@@ -583,11 +675,8 @@ export async function getLeagueHomeData(
         `[league-home] games read failed league=${league.id} season=${season} teams=${teamIds.length}: ${(recentErr ?? upcomingErr)!.message}`,
       );
     }
-    recent = (recentGames ?? []).map((g) => mapRecentGame(g, teamNameById.get(g.team_id) ?? 'Team', g.team_id));
-    upcoming = (upcomingGames ?? []).map((g) => ({
-      id: g.id,
-      label: `${teamNameById.get(g.team_id) ?? 'Team'} vs ${g.opponent_name} — ${formatDate(g.scheduled_at, g.time_zone)}`,
-    }));
+    recent = (recentGames ?? []).map((g) => mapRecentGame(g, teamNameById.get(g.team_id) ?? 'Team', g.team_id, leagueOwnedIds));
+    upcoming = (upcomingGames ?? []).map((g) => mapUpcomingGame(g, teamNameById.get(g.team_id) ?? 'Team', leagueOwnedIds));
   }
 
   // Count games from platform rows only (each league matchup is recorded by both
@@ -670,5 +759,8 @@ export async function getLeagueHomeData(
     registerSeasonName: registerBanner?.seasonName ?? null,
     awards,
     hasAwards,
+    teams,
+    teamDivisions: [...(leagueDivisions ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    leagueOwnedIds: [...leagueOwnedIds],
   };
 }

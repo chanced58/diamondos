@@ -15,6 +15,7 @@ import { NotStartedNote, notStartedNoteAfter } from './_components/NotStartedNot
 import { LeagueFooter } from './_components/LeagueFooter';
 import { Announcements } from './_components/Announcements';
 import { Sponsors } from './_components/Sponsors';
+import { TeamsSection } from './_components/TeamsSection';
 import { AwardsSection } from './_components/AwardsSection';
 import { PromotionRefresh } from './_components/PromotionRefresh';
 import { withPromotionBlocks } from '@baseball/shared';
@@ -81,6 +82,7 @@ export default async function LeagueHomePage({
   ];
   const showSeasonFallback = !enabled.has('hero');
   const teamIds = teamIdByName(data.standings);
+  const leagueOwnedIds = new Set(data.leagueOwnedIds);
   const statsHref = leagueStatsHref(params.slug, data.season);
 
   const sectionNode = (id: string): JSX.Element | null => {
@@ -113,19 +115,19 @@ export default async function LeagueHomePage({
               <div className="space-y-6">
                 <div className="space-y-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-app-fg-muted">League</h3>
-                  <StandingsTable rows={data.standings} slug={params.slug} season={data.season} />
+                  <StandingsTable rows={data.standings} slug={params.slug} season={data.season} leagueOwnedIds={leagueOwnedIds} />
                 </div>
                 {data.divisions.map((div) => (
                   <div key={div.id} className="space-y-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-app-fg-muted">
                       {div.name}
                     </h3>
-                    <StandingsTable rows={div.rows} slug={params.slug} season={data.season} />
+                    <StandingsTable rows={div.rows} slug={params.slug} season={data.season} leagueOwnedIds={leagueOwnedIds} />
                   </div>
                 ))}
               </div>
             ) : (
-              <StandingsTable rows={data.standings} slug={params.slug} season={data.season} />
+              <StandingsTable rows={data.standings} slug={params.slug} season={data.season} leagueOwnedIds={leagueOwnedIds} />
             )}
             <div className="mt-3 flex justify-end gap-4">
               {data.hasHistory && (
@@ -210,6 +212,7 @@ export default async function LeagueHomePage({
         );
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
+      <TeamsSection slug={params.slug} season={data.season} teams={data.teams} divisions={data.teamDivisions} />
       <PromotionRefresh changeAt={data.promotionsChangeAt} />
       <LeagueFooter
         slug={params.slug}

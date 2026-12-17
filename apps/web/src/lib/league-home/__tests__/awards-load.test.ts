@@ -1,6 +1,8 @@
 import { awardFakeDb, type AwardFakeDb, type Row } from '../../services/league-admin/__tests__/award-fake-db';
 
 jest.mock('server-only', () => ({}));
+const mockReportError = jest.fn();
+jest.mock('@/lib/errors/report-error', () => ({ reportError: (...a: unknown[]) => mockReportError(...a) }));
 let mockDb: AwardFakeDb;
 jest.mock('@supabase/supabase-js', () => ({ createClient: () => mockDb.db }));
 
@@ -173,6 +175,68 @@ describe('loadLeagueAwardsPublic', () => {
     );
     const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
     expect(result.seasons[0].champion?.teamId).toBe(TEAM_A);
+  });
+
+  it('should link a league-owned team with a record that season and not a historical one', async () => {
+    mockDb = awardFakeDb(
+      tables({
+        league_award_winners: [
+          winner('w1', { award_id: CHAMPION, opponent_team_id: 'opp-owned', team_name: 'Wolves' }),
+          winner('w22', { award_id: SPORTS, opponent_team_id: HIST, team_name: 'Eastside Expos' }),
+        ],
+        opponent_teams: [
+          { id: 'opp-owned', name: 'Wolves', league_id: LEAGUE, linked_team_id: null, is_historical: false },
+          { id: HIST, name: 'Eastside Expos', league_id: LEAGUE, linked_team_id: null, is_historical: true },
+        ],
+        league_standings_snapshot: [
+          { league_id: LEAGUE, season: '2025 Summer', team_id: null, opponent_team_id: 'opp-owned' },
+          { league_id: LEAGUE, season: '2025 Summer', team_id: null, opponent_team_id: HIST },
+        ],
+      }),
+    );
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
+    expect(result.seasons[0].champion).toMatchObject({ teamName: 'Wolves', teamId: 'opp-owned' });
+    expect(result.seasons[0].awards[0].winners[0]).toMatchObject({ teamName: 'Eastside Expos', teamId: null });
+  });
+
+  it('should link an active league-owned member with no snapshot rows, and not a historical team', async () => {
+    mockDb = awardFakeDb(
+      tables({
+        league_award_winners: [
+          winner('w1', { award_id: CHAMPION, opponent_team_id: 'opp-owned', team_name: 'Wolves' }),
+          winner('w22', { award_id: SPORTS, opponent_team_id: HIST, team_name: 'Eastside Expos' }),
+        ],
+        opponent_teams: [
+          { id: 'opp-owned', name: 'Wolves', league_id: LEAGUE, linked_team_id: null, is_historical: false },
+          { id: HIST, name: 'Eastside Expos', league_id: LEAGUE, linked_team_id: null, is_historical: true },
+        ],
+        league_members: [{ league_id: LEAGUE, team_id: null, opponent_team_id: 'opp-owned', division_id: null, is_active: true }],
+        league_standings_snapshot: [],
+      }),
+    );
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
+    expect(result.seasons[0].champion).toMatchObject({ teamName: 'Wolves', teamId: 'opp-owned' });
+    expect(result.seasons[0].awards[0].winners[0]).toMatchObject({ teamName: 'Eastside Expos', teamId: null });
+  });
+
+  it('should link an active app team with no snapshot rows', async () => {
+    mockDb = awardFakeDb(
+      tables({
+        league_members: [{ league_id: LEAGUE, team_id: TEAM_A, opponent_team_id: null, division_id: null, is_active: true }],
+        league_standings_snapshot: [],
+      }),
+    );
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
+    expect(result.seasons[0].champion?.teamId).toBe(TEAM_A);
+  });
+
+  it('should report a failed league teams read and fall back to the per-season rule', async () => {
+    mockReportError.mockClear();
+    mockDb = awardFakeDb(tables(), { errors: { 'league_members:select': { message: 'boom' } } });
+    const result = await loadLeagueAwardsPublic(mockDb.db, LEAGUE, true);
+    expect(mockReportError).toHaveBeenCalledWith('league.teams', expect.anything(), expect.anything());
+    expect(result.seasons[0].champion?.teamId).toBe(TEAM_A); // standing row in 2025 Summer
+    expect(result.seasons[1].champion?.teamId).toBeNull();
   });
 
   it('should show a deleted player by the copied name with no link', async () => {

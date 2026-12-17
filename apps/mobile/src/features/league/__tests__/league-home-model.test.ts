@@ -1,5 +1,5 @@
 import type { LeagueHomeStandingRow, LeagueTeamPlayerTable } from '@baseball/shared';
-import { HOME_STANDINGS_COLUMNS, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
+import { HOME_STANDINGS_COLUMNS, hasTeamStats, teamPageView, teamPageSections, defaultPlayerSort, formatRecord, formatWinPct, nextPlayerSort, seasonChipLabel, sortPlayerRows } from '../league-home-model';
 
 const table: LeagueTeamPlayerTable = {
   columns: [
@@ -64,5 +64,67 @@ describe('seasonChipLabel', () => {
     expect(seasonChipLabel('Summer 2009', ['Summer 2009'])).toBe('Summer 2009 (imported)');
     expect(seasonChipLabel('Spring 2026', ['Summer 2009'])).toBe('Spring 2026');
     expect(seasonChipLabel('Spring 2026', undefined)).toBe('Spring 2026');
+  });
+});
+
+describe('team page stats', () => {
+  const empty = { columns: [], rows: [] };
+  const page = (over: Record<string, unknown>) => ({ teamStats: [], batting: empty, pitching: empty, ...over }) as never;
+
+  it('should show stats when there are team stats or player rows', () => {
+    expect(hasTeamStats(page({ teamStats: [{ key: 'a', label: 'A', display: '1' }] }))).toBe(true);
+    expect(hasTeamStats(page({ batting: table }))).toBe(true);
+  });
+
+  it('should hide stats when the team stats and both tables are empty', () => {
+    expect(hasTeamStats(page({}))).toBe(false);
+  });
+});
+
+describe('teamPageView', () => {
+  const empty = { columns: [], rows: [] };
+  const base = { teamStats: [], batting: empty, pitching: empty };
+  const players = { ...base, batting: table };
+
+  it('should say no games and hide stats for a team with no games and no players', () => {
+    expect(teamPageView({ ...base, hasGames: false, statsShown: true } as never)).toEqual({ showStats: false, noGames: true });
+  });
+
+  it('should show stats for a team with games', () => {
+    expect(teamPageView({ ...base, hasGames: true, statsShown: true } as never)).toEqual({ showStats: true, noGames: false });
+  });
+
+  it('should show stats for imported players with no standings games', () => {
+    expect(teamPageView({ ...players, hasGames: false, statsShown: true } as never)).toEqual({ showStats: true, noGames: false });
+  });
+
+  it('should hide stats but not claim no games for a hidden-stats team with games', () => {
+    expect(teamPageView({ ...base, hasGames: true, statsShown: false } as never)).toEqual({ showStats: false, noGames: false });
+  });
+
+  it('should fall back to hasTeamStats when an older web sends neither field', () => {
+    expect(teamPageView(players as never)).toEqual({ showStats: true, noGames: false });
+    expect(teamPageView(base as never)).toEqual({ showStats: false, noGames: false });
+  });
+});
+
+describe('teamPageSections', () => {
+  const empty = { columns: [], rows: [] };
+  const base = { teamStats: [], batting: empty, pitching: empty, hasGames: true, statsShown: true };
+  const stat = [{ key: 'a', label: 'A', display: '1' }];
+
+  it('should show no stat section for a team with a record but no stat data', () => {
+    expect(teamPageSections(base as never)).toEqual({ statPanel: false, batting: false, pitching: false });
+  });
+
+  it('should show each section only when its data exists', () => {
+    expect(teamPageSections({ ...base, teamStats: stat } as never)).toEqual({ statPanel: true, batting: false, pitching: false });
+    expect(teamPageSections({ ...base, batting: table } as never)).toEqual({ statPanel: false, batting: true, pitching: false });
+    expect(teamPageSections({ ...base, batting: table, pitching: table } as never)).toEqual({ statPanel: false, batting: true, pitching: true });
+  });
+
+  it('should show nothing when stats are hidden or the team has no games and no players', () => {
+    expect(teamPageSections({ ...base, teamStats: stat, batting: table, statsShown: false } as never)).toEqual({ statPanel: false, batting: false, pitching: false });
+    expect(teamPageSections({ ...base, hasGames: false, teamStats: stat } as never)).toEqual({ statPanel: false, batting: false, pitching: false });
   });
 });

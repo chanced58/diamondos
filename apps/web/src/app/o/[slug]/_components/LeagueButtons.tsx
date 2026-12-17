@@ -30,6 +30,20 @@ export function LeagueButtons({ leagues }: { leagues: OrganizationHomeLeague[] }
               {league.currentSeason ? <span className="block text-sm text-app-fg-muted">{league.currentSeason}</span> : null}
             </span>
           </a>
+          {league.teams && league.teams.length > 0 ? (
+            <details className="mt-2 px-1 text-sm">
+              <summary className="cursor-pointer text-app-fg-muted">Teams ({league.teams.length})</summary>
+              <ul className="mt-1 space-y-1">
+                {league.teams.map((team) => (
+                  <li key={team.id}>
+                    <a href={`/l/${league.slug}/team/${team.id}`} className="text-app-fg hover:underline">
+                      {team.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </li>
       ))}
     </ul>

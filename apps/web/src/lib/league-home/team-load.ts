@@ -1,5 +1,7 @@
+import type { LeagueHomePromotionBlock, LeagueHomeSponsorAd } from '@baseball/shared';
 import type { Database } from '@baseball/database';
 import 'server-only';
+import * as React from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { STAT_CATALOG, memberDisplayName, publicDisplayName, mergeWithThemeDefaults } from '@baseball/shared';
 import { formatStat } from './format-stat';
@@ -7,25 +9,41 @@ import { type TeamPlayerSnapshot, resolveVisibility } from './load';
 import { getStatValue } from './stat-value';
 import { loadSeasonView } from './season-view';
 import type { SnapshotSource } from '../league-snapshot/aggregate';
+import { loadLeagueTeams, type LeagueTeamKind } from './league-teams';
+import { loadTeamSponsorAds } from './promotions';
 
 export { teamHref } from './team-href';
+
+// React's request-scoped `cache` (absent outside the Next server runtime, e.g. in jest).
+const requestCache: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => R =
+  (React as unknown as { cache?: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => R }).cache ??
+  ((fn) => fn);
+
+/** The league's teams, read once per request: `generateMetadata` and the page share it. */
+const loadLeagueTeamsForRequest = requestCache((leagueId: string) =>
+  loadLeagueTeams(
+    createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!),
+    leagueId,
+  ),
+);
 
 import { compareStandings, type RankStandingRow } from './standings-order';
 
 export { compareStandings, type RankStandingRow } from './standings-order';
 
 /**
- * Rank a team among the league's *platform* teams (rows with a non-null team_id)
- * ordered by `compareStandings`, 1-based. `rank` is null when the team is absent.
+ * Rank a team among every team with a standings row (app and league-owned, keyed by
+ * `team_id ?? opponent_team_id`) ordered by `compareStandings`, 1-based. `rank` is null
+ * when the team is absent.
  */
 export function computeTeamRank(
   standings: RankStandingRow[],
   teamId: string,
 ): { rank: number | null; total: number } {
-  const platform = standings.filter((r) => r.team_id);
-  const sorted = [...platform].sort(compareStandings);
-  const idx = sorted.findIndex((r) => r.team_id === teamId);
-  return { rank: idx === -1 ? null : idx + 1, total: platform.length };
+  const keyed = standings.filter((r) => r.team_id ?? r.opponent_team_id);
+  const sorted = [...keyed].sort(compareStandings);
+  const idx = sorted.findIndex((r) => (r.team_id ?? r.opponent_team_id) === teamId);
+  return { rank: idx === -1 ? null : idx + 1, total: keyed.length };
 }
 
 /** Map case/whitespace-folded team names to team ids (skips null-id rows). */
@@ -105,11 +123,20 @@ export type TeamStatPageData =
       theme: ReturnType<typeof mergeWithThemeDefaults>;
       season: string;
       team: { id: string; name: string; logoUrl: string | null };
+      kind: LeagueTeamKind;
+      /** The season's standings row has at least one game. */
+      hasGames: boolean;
+      /** false: a league-owned team whose stats are hidden; teamStats and players are then empty. */
+      statsShown: boolean;
       record: TeamRecord;
       rank: { rank: number | null; total: number };
       divisionName: string | null;
       teamStats: TeamStatItem[];
       players: TeamPlayerStatRow[];
+      /** The team's current sponsor ads; null when none show. */
+      sponsorAds: LeagueHomePromotionBlock<LeagueHomeSponsorAd> | null;
+      /** When a shown sponsor ad next starts or ends; null when nothing changes. */
+      promotionsChangeAt: string | null;
     };
 
 /** Lightweight identity/visibility lookup for team-page metadata (no snapshot reads). */
@@ -128,24 +155,25 @@ export async function getTeamMeta(
     return null;
   }
   if (!league) return null;
-  // Resolve the team name from a *league-scoped* snapshot row, never the global
-  // `teams` table — otherwise a teamId from another league would surface that
+  // Resolve the name only through this league's own teams, never the global `teams` /
+  // `opponent_teams` tables — otherwise a teamId from another league would surface that
   // league's team name in this page's metadata (service role bypasses RLS).
-  // A team can have multiple standings rows (one per season), so take the first.
-  const { data: teamRows, error: teamErr } = await db
-    .from('league_standings_snapshot')
-    .select('team_name')
-    .eq('league_id', league.id)
-    .eq('team_id', teamId)
-    .limit(1);
-  if (teamErr) {
-    console.error(`[team-page] meta team lookup failed league=${league.id} team=${teamId}: ${teamErr.message}`);
+  let teamName = 'Team';
+  try {
+    teamName = (await loadLeagueTeamsForRequest(league.id)).find((t) => t.id === teamId)?.name || 'Team';
+  } catch (err) {
+    console.error(`[team-page] meta team lookup failed league=${league.id} team=${teamId}: ${err instanceof Error ? err.message : String(err)}`);
   }
   return {
     leagueName: league.name,
     visibility: league.visibility,
-    teamName: teamRows?.[0]?.team_name ?? 'Team',
+    teamName,
   };
+}
+
+/** Whether a team page has anything to show under the hero (games played or player lines). */
+export function teamPageHasContent(hasGames: boolean, playerCount: number): boolean {
+  return hasGames || playerCount > 0;
 }
 
 export async function getTeamStatPageData(
@@ -183,62 +211,111 @@ export async function getTeamStatPageData(
     throw new Error('Failed to load team. Please try again.');
   }
 
+  let leagueTeam;
+  try {
+    leagueTeam = (await loadLeagueTeamsForRequest(league.id)).find((t) => t.id === teamId);
+  } catch (err) {
+    console.error(`[team-page] league teams failed league=${league.id}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error('Failed to load team data. Please try again.');
+  }
+  // Not one of this league's teams (another league's, historical, a roster record): no page.
+  if (!leagueTeam) return { notFound: true };
+  const kind = leagueTeam.kind;
+  const teamColumn = kind === 'team' ? 'team_id' : 'opponent_team_id';
+
+  // An app team's stats always show; a league-owned team's follow `stats_visible`.
+  let statsShown = true;
+  let ownedSponsorDisplay: string | null = null;
+  if (kind === 'opponent_team') {
+    const { data: owned, error: ownedErr } = await db
+      .from('opponent_teams')
+      .select('stats_visible, sponsor_ads_display')
+      .eq('id', teamId)
+      .maybeSingle();
+    if (ownedErr) {
+      console.error(`[team-page] team read failed league=${league.id} team=${teamId}: ${ownedErr.message}`);
+      throw new Error('Failed to load team data. Please try again.');
+    }
+    statsShown = owned?.stats_visible === true;
+    ownedSponsorDisplay = owned?.sponsor_ads_display ?? null;
+  }
+  // The sponsor display, its plan gate and the ads, read alongside the snapshots.
+  const loadSponsors = async () => {
+    let sponsorDisplay = ownedSponsorDisplay;
+    if (kind === 'team') {
+      const { data: appTeam, error: appTeamErr } = await db
+        .from('teams')
+        .select('sponsor_ads_display')
+        .eq('id', teamId)
+        .maybeSingle();
+      if (appTeamErr) {
+        console.error(`[team-page] team read failed league=${league.id} team=${teamId}: ${appTeamErr.message}`);
+        throw new Error('Failed to load team data. Please try again.');
+      }
+      sponsorDisplay = appTeam?.sponsor_ads_display ?? null;
+    }
+    return loadTeamSponsorAds(db, { kind, id: teamId }, sponsorDisplay, new Date());
+  };
+
+  // Rows that must not reach the page (hidden stats) are not read at all.
   const [
     { data: standings, error: standingsErr },
     { data: teamRow, error: teamStatErr },
     { data: playerSnap, error: playerErr },
-    { data: teamMeta, error: teamMetaErr },
+    { sponsorAds, promotionsChangeAt },
   ] = await Promise.all([
     db.from('league_standings_snapshot').select('*').eq('league_id', league.id).eq('season', season).eq('source', source),
-    db
-      .from('league_team_stat_snapshot')
-      .select('*')
-      .eq('league_id', league.id)
-      .eq('season', season)
-      .eq('source', source)
-      .eq('team_id', teamId)
-      .maybeSingle(),
+    statsShown
+      ? db
+          .from('league_team_stat_snapshot')
+          .select('*')
+          .eq('league_id', league.id)
+          .eq('season', season)
+          .eq('source', source)
+          .eq(teamColumn, teamId)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
     // The player's line for this team only (a traded player's other team keeps its own).
-    db
-      .from('league_player_stat_snapshot')
-      .select('*')
-      .eq('league_id', league.id)
-      .eq('season', season)
-      .eq('source', source)
-      .eq('scope', 'team')
-      .eq('team_id', teamId),
-    db.from('teams').select('id, name, logo_url').eq('id', teamId).maybeSingle(),
+    statsShown
+      ? db
+          .from('league_player_stat_snapshot')
+          .select('*')
+          .eq('league_id', league.id)
+          .eq('season', season)
+          .eq('source', source)
+          .eq('scope', 'team')
+          .eq(teamColumn, teamId)
+      : Promise.resolve({ data: [], error: null }),
+    loadSponsors(),
   ]);
-  const snapErr = standingsErr || teamStatErr || playerErr || teamMetaErr;
+  const snapErr = standingsErr || teamStatErr || playerErr;
   if (snapErr) {
     console.error(`[team-page] snapshot read failed league=${league.id} team=${teamId} season=${season}: ${snapErr.message}`);
     throw new Error('Failed to load team data. Please try again.');
   }
 
   const allStandings = standings ?? [];
-  const standingRow = allStandings.find((r) => r.team_id === teamId);
-  const players = toTeamPlayerRows(playerSnap ?? [], isAuthed);
+  const standingRow = allStandings.find((r) => (r.team_id ?? r.opponent_team_id) === teamId);
+  const players = statsShown ? toTeamPlayerRows(playerSnap ?? [], isAuthed) : [];
 
-  // A team unknown to this league/season has no record, no stat row, and no roster.
-  if (!standingRow && !teamRow && players.length === 0) return { notFound: true };
-
-  // Resolve division name (only if the standings row carries a division_id).
+  // Resolve division name: the standings row's division, else the member's own (a 0-0 team has no row).
+  const divisionId = standingRow?.division_id ?? leagueTeam.divisionId;
   let divisionName: string | null = null;
-  if (standingRow?.division_id) {
+  if (divisionId) {
     const { data: div, error: divErr } = await db
       .from('league_divisions')
       .select('name')
-      .eq('id', standingRow.division_id)
+      .eq('id', divisionId)
       .maybeSingle();
     if (divErr) {
       console.error(
-        `[team-page] division lookup failed league=${league.id} division=${standingRow.division_id}: ${divErr.message}`,
+        `[team-page] division lookup failed league=${league.id} division=${divisionId}: ${divErr.message}`,
       );
     }
     divisionName = div?.name ?? null;
   }
 
-  const teamName = teamMeta?.name ?? standingRow?.team_name ?? 'Team';
+  const teamName = leagueTeam.name || standingRow?.team_name || 'Team';
   const record: TeamRecord = {
     wins: standingRow?.wins ?? 0,
     losses: standingRow?.losses ?? 0,
@@ -254,11 +331,17 @@ export async function getTeamStatPageData(
     league: { id: league.id, name: league.name },
     theme,
     season,
-    team: { id: teamId, name: teamName, logoUrl: teamMeta?.logo_url ?? null },
+    team: { id: teamId, name: teamName, logoUrl: leagueTeam.logoUrl },
+    kind,
+    hasGames: record.wins + record.losses + record.ties > 0,
+    statsShown,
     record,
     rank: computeTeamRank(allStandings, teamId),
     divisionName,
-    teamStats: buildTeamStatList(teamRow?.stats ?? {}),
+    // No team-stat row (a league-owned team's live snapshot has none) means no panel, not zeros.
+    teamStats: statsShown && teamRow ? buildTeamStatList(teamRow.stats ?? {}) : [],
     players,
+    sponsorAds,
+    promotionsChangeAt,
   };
 }

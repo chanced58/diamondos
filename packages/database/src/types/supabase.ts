@@ -3430,6 +3430,7 @@ export type Database = {
           logo_url: string | null
           name: string
           notes: string | null
+          sponsor_ads_display: string
           state_code: string | null
           stats_visible: boolean
           team_id: string | null
@@ -3447,6 +3448,7 @@ export type Database = {
           logo_url?: string | null
           name: string
           notes?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           stats_visible?: boolean
           team_id?: string | null
@@ -3464,6 +3466,7 @@ export type Database = {
           logo_url?: string | null
           name?: string
           notes?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           stats_visible?: boolean
           team_id?: string | null
@@ -6697,6 +6700,69 @@ export type Database = {
           },
         ]
       }
+      team_sponsor_ads: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          image_path: string
+          link_url: string | null
+          opponent_team_id: string | null
+          sort_order: number
+          sponsor_name: string
+          starts_at: string | null
+          team_id: string | null
+          time_zone: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path: string
+          link_url?: string | null
+          opponent_team_id?: string | null
+          sort_order?: number
+          sponsor_name: string
+          starts_at?: string | null
+          team_id?: string | null
+          time_zone: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string
+          link_url?: string | null
+          opponent_team_id?: string | null
+          sort_order?: number
+          sponsor_name?: string
+          starts_at?: string | null
+          team_id?: string | null
+          time_zone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_sponsor_ads_opponent_team_id_fkey"
+            columns: ["opponent_team_id"]
+            isOneToOne: false
+            referencedRelation: "opponent_teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_sponsor_ads_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       teams: {
         Row: {
           created_at: string
@@ -6709,6 +6775,7 @@ export type Database = {
           practice_notification_lead_minutes: number
           primary_color: string | null
           secondary_color: string | null
+          sponsor_ads_display: string
           state_code: string | null
           updated_at: string
         }
@@ -6723,6 +6790,7 @@ export type Database = {
           practice_notification_lead_minutes?: number
           primary_color?: string | null
           secondary_color?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
         }
@@ -6737,6 +6805,7 @@ export type Database = {
           practice_notification_lead_minutes?: number
           primary_color?: string | null
           secondary_color?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
         }
@@ -7146,6 +7215,25 @@ export type Database = {
           p_organization_id: string
         }
         Returns: string
+      }
+      insert_team_sponsor_ad: {
+        Args: {
+          p_actor: string
+          p_fields: Json
+          p_max: number
+          p_owner_id: string
+          p_owner_kind: string
+        }
+        Returns: string
+      }
+      move_team_sponsor_ad: {
+        Args: {
+          p_direction: string
+          p_id: string
+          p_owner_id: string
+          p_owner_kind: string
+        }
+        Returns: boolean
       }
       set_organization_home_league_hidden: {
         Args: {

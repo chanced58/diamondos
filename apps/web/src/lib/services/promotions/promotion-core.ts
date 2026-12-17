@@ -6,6 +6,7 @@ import {
   ownerColumn,
   ownerNoun,
   ownerTable,
+  isTeamOwner,
   ownsOwnerMediaPath,
   promotionErrorArea,
   promotionTable,
@@ -64,12 +65,14 @@ export interface PromotionsAdminView {
   sponsorAds: AdminSponsorAd[];
 }
 
-function ownerIdKey(owner: PromotionOwner): 'leagueId' | 'organizationId' {
+function ownerIdKey(owner: PromotionOwner): 'leagueId' | 'organizationId' | 'teamId' | 'opponentTeamId' {
+  if (owner.kind === 'team') return 'teamId';
+  if (owner.kind === 'opponent_team') return 'opponentTeamId';
   return owner.kind === 'league' ? 'leagueId' : 'organizationId';
 }
 
 function article(owner: PromotionOwner): string {
-  return owner.kind === 'league' ? 'A' : 'An';
+  return owner.kind === 'organization' ? 'An' : 'A';
 }
 
 /** Removes photos no item uses any more. Never fails the caller; a failure is reported. */
@@ -205,6 +208,22 @@ async function insertPromotionItem(
   const table = promotionTable(owner, kind);
   const noun = kind === 'announcements' ? 'announcements' : 'sponsor ads';
   const limitReached = serviceError('conflict', `${article(owner)} ${ownerNoun(owner)} can have at most ${max} ${noun}. Delete one first.`);
+
+  if (isTeamOwner(owner)) {
+    const { data, error } = await db.rpc('insert_team_sponsor_ad', {
+      p_owner_kind: owner.kind,
+      p_owner_id: owner.id,
+      p_fields: fields,
+      p_max: max,
+      p_actor: actorUserId,
+    });
+    if (error) {
+      if ((error as { hint?: string }).hint === 'promotion_limit_reached') return limitReached;
+      return promotionFailed(`insert ${table}`, owner, actorUserId, error);
+    }
+    if (typeof data !== 'string') return promotionFailed(`insert ${table}`, owner, actorUserId, new Error('no id returned'));
+    return serviceOk({ id: data });
+  }
 
   if (owner.kind === 'organization') {
     // The limit check, the position and the insert run as one database step
@@ -375,8 +394,14 @@ export async function movePromotionRow(
   direction: 'up' | 'down',
   notFoundMessage: string,
 ): Promise<ServiceResult<{ id: string }>> {
-  const { data, error } =
-    owner.kind === 'league'
+  const { data, error } = isTeamOwner(owner)
+    ? await db.rpc('move_team_sponsor_ad', {
+        p_owner_kind: owner.kind,
+        p_owner_id: owner.id,
+        p_id: id,
+        p_direction: direction,
+      })
+    : owner.kind === 'league'
       ? await db.rpc('move_league_promotion', { p_kind: kind, p_league_id: owner.id, p_id: id, p_direction: direction })
       : await db.rpc('move_organization_promotion', {
           p_kind: kind,
@@ -395,14 +420,24 @@ export async function readPromotionsAdminView(
   owner: PromotionOwner,
 ): Promise<{ view: Omit<PromotionsAdminView, 'allowed'> } | { error: unknown }> {
   const flag = owner.kind === 'organization' ? ', show_on_league_homes' : '';
+  const teamOwner = isTeamOwner(owner);
+  // A team has sponsor ads only: no announcements table to read, and a display
+  // that stays hidden until someone turns it on (the column's default).
+  const noAnnouncements = Promise.resolve({ data: [] as unknown[], error: null });
   const [ownerRead, announcementRead, adRead] = await Promise.all([
-    db.from(ownerTable(owner)).select('announcements_display, sponsor_ads_display').eq('id', owner.id).maybeSingle(),
     db
-      .from(promotionTable(owner, 'announcements'))
-      .select(`id, title, body, image_path, link_url, ends_at, time_zone, sort_order, updated_at${flag}`)
-      .eq(ownerColumn(owner), owner.id)
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
+      .from(ownerTable(owner))
+      .select(teamOwner ? 'sponsor_ads_display' : 'announcements_display, sponsor_ads_display')
+      .eq('id', owner.id)
+      .maybeSingle(),
+    teamOwner
+      ? noAnnouncements
+      : db
+          .from(promotionTable(owner, 'announcements'))
+          .select(`id, title, body, image_path, link_url, ends_at, time_zone, sort_order, updated_at${flag}`)
+          .eq(ownerColumn(owner), owner.id)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true }),
     db
       .from(promotionTable(owner, 'sponsorAds'))
       .select(`id, sponsor_name, image_path, link_url, starts_at, ends_at, time_zone, sort_order, updated_at${flag}`)
@@ -445,8 +480,8 @@ export async function readPromotionsAdminView(
 
   return {
     view: {
-      announcementsDisplay: displays.announcements_display ?? 'constant',
-      sponsorAdsDisplay: displays.sponsor_ads_display ?? 'constant',
+      announcementsDisplay: teamOwner ? 'hidden' : (displays.announcements_display ?? 'constant'),
+      sponsorAdsDisplay: displays.sponsor_ads_display ?? (teamOwner ? 'hidden' : 'constant'),
       announcements,
       sponsorAds,
     },

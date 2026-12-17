@@ -4,7 +4,7 @@ import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { promotionStatus, type PromotionDisplay, type PromotionKind, type PromotionStatus } from '@baseball/shared';
 import type { AdminAnnouncement, AdminSponsorAd, PromotionsAdminView } from '@/lib/services/promotions/promotion-core';
-import type { PromotionOwner } from '@/lib/services/promotions/owner';
+import { isTeamOwner, type LeagueOrOrganizationOwner, type PromotionOwner } from '@/lib/services/promotions/owner';
 import type { AnnouncementFields, SponsorAdFields } from './promotion-form';
 import { AnnouncementForm } from './AnnouncementForm';
 import { DisplayChoice } from './DisplayChoice';
@@ -44,7 +44,23 @@ const COPY = {
     sponsorAdsIntro: 'Sponsor photos in “Our sponsors”, after the leagues. Each ad shows only between its dates.',
     pageName: 'organization page',
   },
+  team: {
+    planLapsed:
+      "Sponsors need Custom branding on the team's plan, or a league plan with league management. Until then they're hidden from the team page.",
+    announcementsIntro: '',
+    sponsorAdsIntro: 'Sponsor photos in “Our sponsors” on the team page. Each ad shows only between its dates.',
+    pageName: 'team page',
+  },
+  opponent_team: {
+    planLapsed:
+      "Sponsors need a league plan with league management. Until then they're hidden from the team page.",
+    announcementsIntro: '',
+    sponsorAdsIntro: 'Sponsor photos in “Our sponsors” on the team page. Each ad shows only between its dates.',
+    pageName: 'team page',
+  },
 } as const;
+
+const ALL_KINDS: readonly PromotionKind[] = ['announcements', 'sponsorAds'];
 
 /**
  * The owner's announcements and sponsor ads (a league's for its league home,
@@ -56,12 +72,17 @@ export function PromotionsManager({
   owner,
   initial,
   actions,
+  kinds = ALL_KINDS,
 }: {
   owner: PromotionOwner;
   initial: PromotionsAdminView;
   actions: PromotionActions;
+  /** Which lists to show; a team has sponsor ads only. */
+  kinds?: readonly PromotionKind[];
 }): JSX.Element {
   const copy = COPY[owner.kind];
+  // Teams have sponsor ads only.
+  const announcementOwner: LeagueOrOrganizationOwner | null = isTeamOwner(owner) ? null : (owner as LeagueOrOrganizationOwner);
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState(false);
@@ -145,6 +166,7 @@ export function PromotionsManager({
         </p>
       ) : null}
 
+      {kinds.includes('announcements') && announcementOwner ? (
       <Panel
         title="Announcements"
         intro={copy.announcementsIntro}
@@ -164,7 +186,7 @@ export function PromotionsManager({
           editing?.kind === 'announcements' ? (
             <AnnouncementForm
               key={editing.id ?? 'new'}
-              owner={owner}
+              owner={announcementOwner}
               item={announcementBeingEdited}
               onSave={actions.saveAnnouncement}
               onSaved={saved}
@@ -188,7 +210,9 @@ export function PromotionsManager({
           />
         ))}
       />
+      ) : null}
 
+      {kinds.includes('sponsorAds') ? (
       <Panel
         title="Sponsor ads"
         intro={copy.sponsorAdsIntro}
@@ -200,6 +224,13 @@ export function PromotionsManager({
             pageName={copy.pageName}
             onChange={(d) => changeDisplay('sponsorAds', d)}
           />
+        }
+        note={
+          isTeamOwner(owner) && displays.sponsorAds === 'hidden' && initial.sponsorAds.length > 0 ? (
+            <p className="text-sm text-amber-900">
+              Sponsors won&apos;t show on the team page until you choose Constant or Slideshow.
+            </p>
+          ) : null
         }
         addLabel="Add sponsor ad"
         canAdd={!locked && editing === null}
@@ -232,6 +263,7 @@ export function PromotionsManager({
           />
         ))}
       />
+      ) : null}
     </div>
   );
 }
@@ -240,6 +272,7 @@ function Panel({
   title,
   intro,
   display,
+  note,
   addLabel,
   canAdd,
   onAdd,
@@ -250,6 +283,8 @@ function Panel({
   title: string;
   intro: string;
   display: ReactNode;
+  /** An optional hint under the heading. */
+  note?: ReactNode;
   addLabel: string;
   canAdd: boolean;
   onAdd: () => void;
@@ -269,6 +304,7 @@ function Panel({
         </div>
         {display}
       </div>
+      {note}
       {rows.length > 0 ? <ul className="divide-y divide-gray-100">{rows}</ul> : <p className="text-sm text-gray-500">{empty}</p>}
       {form ?? (
         <button

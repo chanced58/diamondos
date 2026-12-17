@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
+import { TeamSponsorsCard } from '@/components/promotions/TeamSponsorsCard';
 import { TeamRosterPanel } from '@/components/admin/TeamRosterPanel';
 import { loadTeamDetail } from '@/lib/services/platform-admin/platform-admin-tree';
 import { RemoveTeamButton } from '@/app/(app)/admin/teams/RemoveTeamButton';
@@ -43,6 +44,7 @@ export default async function PlatformAdminLeagueTeamPage({
         Features
       </Link>
       <TeamRosterPanel team={detail.team} roster={detail.roster} staff={detail.staff} />
+      <TeamSponsorsCard db={db} userId={userId} owner={{ kind: 'team', id: detail.team.id }} />
     </div>
   );
 }

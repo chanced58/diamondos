@@ -14,10 +14,24 @@ describe('StandingsTable', () => {
         rows={[row({ team_id: 't1', team_name: 'Reds' }), row({ opponent_team_id: 'ot1', team_name: 'Old Team' })] as never}
         slug="metro"
         season="Summer 2009"
+        leagueOwnedIds={new Set()}
       />,
     );
     expect(screen.getByRole('link', { name: 'Reds' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Old Team' })).toBeNull();
     expect(screen.getByText('Old Team')).toBeTruthy();
+  });
+
+  it('should link a league-owned team row to its team page', () => {
+    render(
+      <StandingsTable
+        rows={[row({ opponent_team_id: 'ot1', team_name: 'Wolves' }), row({ opponent_team_id: 'ot2', team_name: 'Old Timers' })] as never}
+        slug="metro"
+        season="2027"
+        leagueOwnedIds={new Set(['ot1'])}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Wolves' }).getAttribute('href')).toBe('/l/metro/team/ot1?season=2027');
+    expect(screen.queryByRole('link', { name: 'Old Timers' })).toBeNull();
   });
 });

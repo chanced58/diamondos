@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getOrganizationHomeData, getOrganizationMeta } from '@/lib/organization-home/load';
+import { createServerClient } from '@/lib/supabase/server';
 import { Announcements } from '@/app/l/[slug]/_components/Announcements';
 import { Sponsors } from '@/app/l/[slug]/_components/Sponsors';
 import { PromotionRefresh } from '@/app/l/[slug]/_components/PromotionRefresh';
@@ -21,7 +22,10 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 
 /** The public organization home page: news, a button per league, sponsors. See OrganizationHome in CLAUDE.md. */
 export default async function OrganizationHomePage({ params }: { params: { slug: string } }): Promise<JSX.Element> {
-  const data = await getOrganizationHomeData(params.slug);
+  const {
+    data: { user },
+  } = await createServerClient().auth.getUser();
+  const data = await getOrganizationHomeData(params.slug, Boolean(user));
   if (!data) notFound();
 
   return (
