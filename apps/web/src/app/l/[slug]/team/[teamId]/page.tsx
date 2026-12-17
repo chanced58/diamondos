@@ -6,6 +6,8 @@ import { TeamHero } from './_components/TeamHero';
 import { TeamStatPanel } from './_components/TeamStatPanel';
 import { TeamBattingTable } from './_components/TeamBattingTable';
 import { TeamPitchingTable } from './_components/TeamPitchingTable';
+import { Sponsors } from '../../_components/Sponsors';
+import { PromotionRefresh } from '../../_components/PromotionRefresh';
 import { SignedInOnlyNotice } from '../../_components/SignedInOnlyNotice';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +53,9 @@ export default async function TeamStatPage({
     return <SignedInOnlyNotice leagueName={data.league.name} loginHref={`/login?redirectTo=${encodeURIComponent(target)}`} />;
   }
 
+  const hasContent = teamPageHasContent(data.hasGames, data.players.length);
+  const showStats = data.statsShown && hasContent;
+
   return (
     <main className={`league-scheme-${data.theme.colorScheme} mx-auto max-w-5xl space-y-8 p-4 md:p-8`}>
       <TeamHero
@@ -62,10 +67,13 @@ export default async function TeamStatPage({
         rank={data.rank}
         divisionName={data.divisionName}
       />
-      {!teamPageHasContent(data.hasGames, data.players.length) ? <p className="text-sm text-app-fg-muted">No games this season</p> : null}
-      {data.statsShown && teamPageHasContent(data.hasGames, data.players.length) ? (
+      {!hasContent ? <p className="text-sm text-app-fg-muted">No games this season</p> : null}
+      {/* Sponsors follow the stat panel when it shows, else the hero (and the empty note). */}
+      {!showStats ? <Sponsors block={data.sponsorAds} /> : null}
+      {showStats ? (
         <>
           <TeamStatPanel stats={data.teamStats} />
+          <Sponsors block={data.sponsorAds} />
           <section>
             <h2 className="display mb-3 text-xl font-bold">Batting</h2>
             <TeamBattingTable slug={data.slug} players={data.players} />
@@ -76,6 +84,7 @@ export default async function TeamStatPage({
           </section>
         </>
       ) : null}
+      <PromotionRefresh changeAt={data.promotionsChangeAt} />
     </main>
   );
 }

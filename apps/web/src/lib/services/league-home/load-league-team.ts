@@ -50,6 +50,8 @@ export async function loadLeagueTeam(
       teamStats: data.teamStats,
       batting: toTable(data.players, BATTING_COLUMNS),
       pitching: toTable(data.players.filter((p) => p.pitched), PITCHING_COLUMNS),
+      ...(data.sponsorAds ? { sponsorAds: data.sponsorAds } : {}),
+      ...(data.promotionsChangeAt ? { promotionsChangeAt: data.promotionsChangeAt } : {}),
     });
   } catch (error) {
     console.error(`[loadLeagueTeam] slug=${slug} team=${teamId} actor=${actorUserId} failed:`, error);

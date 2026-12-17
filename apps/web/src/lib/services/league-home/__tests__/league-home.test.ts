@@ -209,6 +209,31 @@ describe('loadLeagueTeam', () => {
     expect(data.pitching.rows[0].cells.ip).toEqual({ value: 19, display: '6.1' });
   });
 
+  it('should carry sponsor ads and when they next change, and omit them when none show', async () => {
+    const base = {
+      ok: true, slug: 'idaho-2a', league: { id: 'l1', name: 'Idaho 2A' }, theme: mergeWithThemeDefaults({}), season: '2026',
+      team: { id: TEAM, name: 'Huskies', logoUrl: null }, kind: 'team', hasGames: true, statsShown: true, divisionName: null,
+      record: { wins: 3, losses: 1, ties: 0, winPct: 0.75, runsFor: 20, runsAgainst: 10 },
+      rank: { rank: 1, total: 6 }, teamStats: [], players: [],
+    };
+    const sponsorAds = {
+      display: 'constant' as const,
+      items: [{ id: 's1', sponsorName: "Joe's Pizza", imageUrl: 'https://cdn.test/a.png', linkUrl: null }],
+    };
+    mockTeam.mockResolvedValueOnce({ ...base, sponsorAds, promotionsChangeAt: '2027-05-02T07:00:00.000Z' });
+    const withAds = await loadLeagueTeam(fakeDb().db, 'u1', { slug: 'idaho-2a', teamId: TEAM });
+    if (!withAds.ok) throw new Error(withAds.error);
+    const parsed = leagueTeamResponseSchema.parse(withAds.data);
+    expect(parsed.sponsorAds).toEqual(sponsorAds);
+    expect(parsed.promotionsChangeAt).toBe('2027-05-02T07:00:00.000Z');
+
+    mockTeam.mockResolvedValueOnce({ ...base, sponsorAds: null, promotionsChangeAt: null });
+    const without = await loadLeagueTeam(fakeDb().db, 'u1', { slug: 'idaho-2a', teamId: TEAM });
+    if (!without.ok) throw new Error(without.error);
+    expect(without.data).not.toHaveProperty('sponsorAds');
+    expect(without.data).not.toHaveProperty('promotionsChangeAt');
+  });
+
   it('should send empty tables for a team whose stats are hidden', async () => {
     mockTeam.mockResolvedValue({
       ok: true, slug: 'idaho-2a', league: { id: 'l1', name: 'Idaho 2A' }, theme: mergeWithThemeDefaults({}),

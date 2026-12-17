@@ -6,6 +6,9 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => mockDb.db }));
 const mockLeagueTeams = jest.fn();
 jest.mock('../league-teams', () => ({ loadLeagueTeams: (...a: unknown[]) => mockLeagueTeams(...a) }));
 
+const mockSponsors = jest.fn();
+jest.mock('../promotions', () => ({ loadTeamSponsorAds: (...a: unknown[]) => mockSponsors(...a) }));
+
 import {
   getTeamStatPageData,
   getTeamMeta,
@@ -163,6 +166,8 @@ describe('team page loader', () => {
   const app = { id: 'T1', kind: 'team', name: 'Huskies', logoUrl: null, divisionId: null, isActiveMember: true };
   const owned = { id: 'O1', kind: 'opponent_team', name: 'Aces', logoUrl: 'a.png', divisionId: null, isActiveMember: true };
 
+  beforeEach(() => mockSponsors.mockReset().mockResolvedValue({ sponsorAds: null, promotionsChangeAt: null }));
+
   function setup(extra: Record<string, FakeResult | ((c: FakeCall) => FakeResult)> = {}) {
     mockDb = fakeDb({
       'leagues.select': { data: LEAGUE },
@@ -171,6 +176,7 @@ describe('team page loader', () => {
       'league_team_stat_snapshot.select': { data: null },
       'league_player_stat_snapshot.select': { data: [] },
       'opponent_teams.select': { data: { stats_visible: true } },
+      'teams.select': { data: { sponsor_ads_display: 'constant' } },
       ...extra,
     });
     return mockDb;
@@ -235,6 +241,21 @@ describe('team page loader', () => {
     const { calls } = setup({ 'league_divisions.select': { data: { name: 'North' } } });
     expect(await getTeamStatPageData('valley', 'T1', true)).toMatchObject({ ok: true, divisionName: 'North' });
     expect(calls.find((c) => c.table === 'league_divisions')?.filters).toMatchObject({ id: 'D1' });
+  });
+
+  it("loads sponsors with the owner's own display, even for a league-owned team with stats hidden", async () => {
+    const block = { display: 'slideshow', items: [{ id: 's1', sponsorName: 'Joe', imageUrl: 'u', linkUrl: null }] };
+    mockSponsors.mockResolvedValue({ sponsorAds: block, promotionsChangeAt: '2027-05-02T07:00:00.000Z' });
+    mockLeagueTeams.mockResolvedValue([owned]);
+    setup({ 'opponent_teams.select': { data: { stats_visible: false, sponsor_ads_display: 'slideshow' } } });
+    const data = await getTeamStatPageData('valley', 'O1', true);
+    expect(data).toMatchObject({ ok: true, statsShown: false, sponsorAds: block, promotionsChangeAt: '2027-05-02T07:00:00.000Z' });
+    expect(mockSponsors).toHaveBeenCalledWith(expect.anything(), { kind: 'opponent_team', id: 'O1' }, 'slideshow', expect.any(Date));
+
+    mockLeagueTeams.mockResolvedValue([app]);
+    setup();
+    await getTeamStatPageData('valley', 'T1', true);
+    expect(mockSponsors).toHaveBeenLastCalledWith(expect.anything(), { kind: 'team', id: 'T1' }, 'constant', expect.any(Date));
   });
 
   it('counts imported player lines as content even with no standings games', () => {

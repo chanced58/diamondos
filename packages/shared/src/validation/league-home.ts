@@ -205,5 +205,9 @@ export const leagueTeamResponseSchema = z.object({
   batting: playerTableSchema,
   /** Only players who pitched. */
   pitching: playerTableSchema,
+  /** The team's current sponsor ads, when it shows any now. Absent from older web deploys. */
+  sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
+  /** When a sponsor ad next starts or ends: reload the team page then. Absent when nothing changes. */
+  promotionsChangeAt: z.string().optional(),
 });
 export type LeagueTeamResponse = z.infer<typeof leagueTeamResponseSchema>;

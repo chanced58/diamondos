@@ -1,3 +1,4 @@
+import type { LeagueHomePromotionBlock, LeagueHomeSponsorAd } from '@baseball/shared';
 import type { Database } from '@baseball/database';
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
@@ -8,6 +9,7 @@ import { getStatValue } from './stat-value';
 import { loadSeasonView } from './season-view';
 import type { SnapshotSource } from '../league-snapshot/aggregate';
 import { loadLeagueTeams, type LeagueTeamKind } from './league-teams';
+import { loadTeamSponsorAds } from './promotions';
 
 export { teamHref } from './team-href';
 
@@ -117,6 +119,10 @@ export type TeamStatPageData =
       divisionName: string | null;
       teamStats: TeamStatItem[];
       players: TeamPlayerStatRow[];
+      /** The team's current sponsor ads; null when none show. */
+      sponsorAds: LeagueHomePromotionBlock<LeagueHomeSponsorAd> | null;
+      /** When a shown sponsor ad next starts or ends; null when nothing changes. */
+      promotionsChangeAt: string | null;
     };
 
 /** Lightweight identity/visibility lookup for team-page metadata (no snapshot reads). */
@@ -205,10 +211,11 @@ export async function getTeamStatPageData(
 
   // An app team's stats always show; a league-owned team's follow `stats_visible`.
   let statsShown = true;
+  let sponsorDisplay: string | null = null;
   if (kind === 'opponent_team') {
     const { data: owned, error: ownedErr } = await db
       .from('opponent_teams')
-      .select('stats_visible')
+      .select('stats_visible, sponsor_ads_display')
       .eq('id', teamId)
       .maybeSingle();
     if (ownedErr) {
@@ -216,7 +223,20 @@ export async function getTeamStatPageData(
       throw new Error('Failed to load team data. Please try again.');
     }
     statsShown = owned?.stats_visible === true;
+    sponsorDisplay = owned?.sponsor_ads_display ?? null;
+  } else {
+    const { data: appTeam, error: appTeamErr } = await db
+      .from('teams')
+      .select('sponsor_ads_display')
+      .eq('id', teamId)
+      .maybeSingle();
+    if (appTeamErr) {
+      console.error(`[team-page] team read failed league=${league.id} team=${teamId}: ${appTeamErr.message}`);
+      throw new Error('Failed to load team data. Please try again.');
+    }
+    sponsorDisplay = appTeam?.sponsor_ads_display ?? null;
   }
+  const { sponsorAds, promotionsChangeAt } = await loadTeamSponsorAds(db, { kind, id: teamId }, sponsorDisplay, new Date());
 
   // Rows that must not reach the page (hidden stats) are not read at all.
   const [
@@ -299,5 +319,7 @@ export async function getTeamStatPageData(
     divisionName,
     teamStats: statsShown ? buildTeamStatList(teamRow?.stats ?? {}) : [],
     players,
+    sponsorAds,
+    promotionsChangeAt,
   };
 }
