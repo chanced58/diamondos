@@ -348,6 +348,7 @@ export default async function GameDetailPage({
               placeId: game.place_id,
             }}
             notes={game.notes ?? ''}
+            updatedAt={game.updated_at}
           />
         </div>
       )}

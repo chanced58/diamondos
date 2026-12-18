@@ -73,6 +73,12 @@ export function AddressAutocomplete({
   function onPlaceChanged() {
     const place = autocompleteRef.current?.getPlace();
     if (!place) return;
+    // Enter on typed text with no suggestion chosen gives a result holding only
+    // that text as its name: a typed label, not a new place.
+    if (!place.place_id && !place.geometry) {
+      onType(place.name ?? displayValue);
+      return;
+    }
 
     const loc = place.geometry?.location;
     const shortName = place.name ?? place.formatted_address ?? '';

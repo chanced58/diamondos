@@ -154,4 +154,19 @@ describe('AddressAutocomplete', () => {
     fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: '9 Elm St' } });
     expect(values()).toEqual({ venue: '9 Elm St', ...NO_PLACE });
   });
+
+  // Pressing Enter on typed text, with no suggestion chosen, fires place_changed
+  // with a result holding only that text as its name.
+  it('should treat a name-only result as typing, keeping a saved place', () => {
+    const values = renderInForm('Riverside Park', false, SAVED);
+    fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: 'Riverside – Field 2' } });
+    pick({ name: 'Riverside – Field 2' });
+    expect(values()).toEqual({ venue: 'Riverside – Field 2', ...SAVED_VALUES });
+  });
+
+  it('should treat a name-only result as typing, forgetting the place when asked to', () => {
+    const values = renderInForm('1 River Rd, Boise', true, SAVED);
+    pick({ name: '2 Main St' });
+    expect(values()).toEqual({ venue: '2 Main St', ...NO_PLACE });
+  });
 });

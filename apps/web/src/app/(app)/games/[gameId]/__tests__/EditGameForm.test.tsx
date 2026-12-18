@@ -104,6 +104,23 @@ describe('EditGameForm venue', () => {
     });
   });
 
+  it('should keep the saved place when Enter is pressed on a typed label', async () => {
+    const form = renderForm();
+    fireEvent.change(venueSearch(), { target: { value: 'Wrigley – Field 2' } });
+    // Enter with no suggestion chosen: Places returns only the typed name.
+    act(() => {
+      mockAutocomplete.onLoad?.({ getPlace: () => ({ name: 'Wrigley – Field 2' }) });
+      mockAutocomplete.onPlaceChanged?.();
+    });
+    expect(await save(form)).toMatchObject({
+      venue_name: 'Wrigley – Field 2',
+      address: '1060 W Addison St, Chicago',
+      latitude: 41.948,
+      longitude: -87.655,
+      place_id: 'place-wrigley',
+    });
+  });
+
   it('should replace all of them when a new place is picked', async () => {
     const form = renderForm();
     act(() => {
