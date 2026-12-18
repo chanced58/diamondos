@@ -44,8 +44,8 @@ function renderForm() {
       defaultOpponentTeamId=""
       defaultDate="2026-10-22"
       defaultTime="18:00"
-      scheduledAt="2026-10-23T00:00:00.000Z"
-      timeZone="America/Denver"
+      scheduledAt="2026-10-22T23:00:00.000Z"
+      timeZone="America/Chicago"
       defaultLocationType="home"
       defaultNeutralHomeTeam=""
       defaultVenue="Wrigley"
@@ -61,7 +61,16 @@ function renderForm() {
 async function save(form: HTMLFormElement) {
   const { db, calls } = fakeDb({
     'team_members.select': { data: { role: 'head_coach' } },
-    'games.select': { data: { team_id: TEAM, status: 'scheduled', time_zone: 'America/Denver', tournament_id: null } },
+    'games.select': {
+      data: {
+        team_id: TEAM,
+        status: 'scheduled',
+        time_zone: 'America/Chicago',
+        tournament_id: null,
+        latitude: 41.948,
+        longitude: -87.655,
+      },
+    },
   });
   const result = await updateGame(db, 'coach', { gameId: GAME, ...gameFormFieldsFromFormData(new FormData(form)) });
   expect(result).toEqual({ ok: true, data: { gameId: GAME } });
@@ -79,8 +88,9 @@ describe('EditGameForm venue', () => {
       latitude: 41.948,
       longitude: -87.655,
       place_id: 'place-wrigley',
-      // The zone still comes from the venue's coordinates.
       time_zone: 'America/Chicago',
+      // 18:00 CDT, as saved.
+      scheduled_at: '2026-10-22T23:00:00.000Z',
     });
   });
 
@@ -113,7 +123,9 @@ describe('EditGameForm venue', () => {
       latitude: 43.6,
       longitude: -116.2,
       place_id: 'place-riverside',
+      // The typed time is game-local at the new venue: 18:00 MDT.
       time_zone: 'America/Boise',
+      scheduled_at: '2026-10-23T00:00:00.000Z',
     });
   });
 
@@ -127,7 +139,8 @@ describe('EditGameForm venue', () => {
       longitude: null,
       place_id: null,
       // With no coordinates the game keeps its saved zone.
-      time_zone: 'America/Denver',
+      time_zone: 'America/Chicago',
+      scheduled_at: '2026-10-22T23:00:00.000Z',
     });
   });
 });
