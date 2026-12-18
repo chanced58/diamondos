@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { EditGameForm } from './EditGameForm';
+import type { SavedPlace } from '@/components/maps/AddressAutocomplete';
 import { resetGameAction, recalculateScoresAction } from './actions';
 
 type OpponentTeamOption = {
@@ -26,6 +27,7 @@ type GameEditProps = {
   locationType: string;
   neutralHomeTeam: string;
   venueName: string;
+  venuePlace: SavedPlace;
   notes: string;
 };
 
@@ -81,6 +83,7 @@ export function EditGameButton(props: GameEditProps): JSX.Element {
               defaultLocationType={props.locationType}
               defaultNeutralHomeTeam={props.neutralHomeTeam}
               defaultVenue={props.venueName}
+              savedPlace={props.venuePlace}
               defaultNotes={props.notes}
               opponentTeams={props.opponentTeams}
               onCancel={() => setEditing(false)}

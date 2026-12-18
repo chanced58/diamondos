@@ -341,6 +341,12 @@ export default async function GameDetailPage({
             locationType={game.location_type}
             neutralHomeTeam={game.neutral_home_team ?? ''}
             venueName={game.venue_name ?? ''}
+            venuePlace={{
+              address: game.address,
+              latitude: game.latitude,
+              longitude: game.longitude,
+              placeId: game.place_id,
+            }}
             notes={game.notes ?? ''}
           />
         </div>

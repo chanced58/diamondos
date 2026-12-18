@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import type { ReactNode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { AddressAutocomplete } from '../AddressAutocomplete';
+import { AddressAutocomplete, type SavedPlace } from '../AddressAutocomplete';
 
 const mockLoader = { isLoaded: true, loadError: undefined as Error | undefined };
 const mockAutocomplete: {
@@ -25,13 +25,23 @@ jest.mock('@react-google-maps/api', () => ({
   },
 }));
 
-function renderInForm(defaultValue?: string, forgetPlaceOnEdit?: boolean) {
+const SAVED: SavedPlace = { address: '1 River Rd, Boise', latitude: 43.6, longitude: -116.2, placeId: 'place-a' };
+const SAVED_VALUES = {
+  venue_address: '1 River Rd, Boise',
+  venue_latitude: '43.6',
+  venue_longitude: '-116.2',
+  venue_place_id: 'place-a',
+};
+const NO_PLACE = { venue_address: '', venue_latitude: '', venue_longitude: '', venue_place_id: '' };
+
+function renderInForm(defaultValue?: string, forgetPlaceOnEdit?: boolean, defaultPlace?: SavedPlace) {
   render(
     <form aria-label="venue form">
       <AddressAutocomplete
         name="venue"
         placeholder="Search"
         defaultValue={defaultValue}
+        defaultPlace={defaultPlace}
         forgetPlaceOnEdit={forgetPlaceOnEdit}
       />
     </form>,
@@ -101,6 +111,47 @@ describe('AddressAutocomplete', () => {
   it('should keep sending the saved address while address search loads', () => {
     mockLoader.isLoaded = false;
     const values = renderInForm('1 River Rd, Boise');
-    expect(values()).toEqual({ venue: '1 River Rd, Boise' });
+    expect(values()).toEqual({ venue: '1 River Rd, Boise', ...NO_PLACE });
+  });
+
+  it('should send a saved place unchanged until another is picked', () => {
+    const values = renderInForm('Riverside Park', false, SAVED);
+    expect(values()).toEqual({ venue: 'Riverside Park', ...SAVED_VALUES });
+
+    pick({
+      name: 'Wrigley',
+      formatted_address: 'Chicago',
+      place_id: 'place-b',
+      geometry: { location: { lat: () => 41.9, lng: () => -87.6 } },
+    });
+    expect(values()).toEqual({
+      venue: 'Wrigley',
+      venue_address: 'Chicago',
+      venue_latitude: '41.9',
+      venue_longitude: '-87.6',
+      venue_place_id: 'place-b',
+    });
+  });
+
+  it('should send a saved place while address search loads', () => {
+    mockLoader.isLoaded = false;
+    const values = renderInForm('Riverside Park', false, SAVED);
+    expect(values()).toEqual({ venue: 'Riverside Park', ...SAVED_VALUES });
+  });
+
+  it('should send a saved place when address search fails to load', () => {
+    mockLoader.loadError = new Error('blocked');
+    const values = renderInForm('Riverside Park', false, SAVED);
+    expect(values()).toEqual({ venue: 'Riverside Park', ...SAVED_VALUES });
+
+    fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: 'Riverside Park – Field 2' } });
+    expect(values()).toEqual({ venue: 'Riverside Park – Field 2', ...SAVED_VALUES });
+  });
+
+  it('should forget a saved place once the address is typed over, when asked to', () => {
+    mockLoader.loadError = new Error('blocked');
+    const values = renderInForm('1 River Rd, Boise', true, SAVED);
+    fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: '9 Elm St' } });
+    expect(values()).toEqual({ venue: '9 Elm St', ...NO_PLACE });
   });
 });
