@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { readJsonObject } from '@/lib/api/read-json-object';
 import { getAppOrigin } from '@/lib/auth/app-url';
 import { RESET_PASSWORD_PATH } from '@/lib/auth/safe-next-path';
 
@@ -17,12 +18,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * Body: { email: string }
  */
 export async function POST(request: NextRequest) {
-  let body: { email?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
+  const body = await readJsonObject(request);
+  if (!body) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
 
   const email = typeof body.email === 'string' ? body.email.toLowerCase().trim() : '';
   if (!EMAIL_PATTERN.test(email)) {

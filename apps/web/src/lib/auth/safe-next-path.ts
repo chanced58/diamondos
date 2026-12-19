@@ -13,8 +13,11 @@ export function safeNextPath(raw: unknown, fallback = '/dashboard'): string {
   return raw;
 }
 
+/** The set-password page (Settings → Password). */
+export const PASSWORD_SETTINGS_PATH = '/settings/password';
+
 /** Where a password-reset (recovery) link lands: the set-password page. */
-export const RESET_PASSWORD_PATH = '/settings/password?reset=1';
+export const RESET_PASSWORD_PATH = `${PASSWORD_SETTINGS_PATH}?reset=1`;
 
 /**
  * Where an email link goes once its session is set. A recovery link goes to

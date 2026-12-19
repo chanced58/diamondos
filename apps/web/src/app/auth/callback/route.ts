@@ -19,7 +19,7 @@ import { authLinkDestination } from '@/lib/auth/safe-next-path';
  *
  * The hash variant is invisible to a server route, so on "no params" we
  * forward to /auth/callback/hash — a client page that extracts the hash
- * and POSTs the tokens to /api/auth/set-session, which writes HTTP-only
+ * and POSTs the tokens to /api/auth/set-session, which writes the session
  * cookies and completes the flow.
  *
  * GET /auth/callback?code=xxx[&team=...&role=...&player=...&players=...]

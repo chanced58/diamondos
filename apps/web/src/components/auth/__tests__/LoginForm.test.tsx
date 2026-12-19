@@ -4,6 +4,11 @@ import { LoginForm } from '../LoginForm';
 
 const fetchMock = jest.fn();
 const assignMock = jest.fn();
+const signInMock = jest.fn();
+
+jest.mock('@/lib/supabase/client', () => ({
+  createBrowserClient: () => ({ auth: { signInWithPassword: signInMock } }),
+}));
 
 const originalLocation = Object.getOwnPropertyDescriptor(window, 'location');
 
@@ -33,28 +38,44 @@ function lastCall() {
 }
 
 describe('LoginForm', () => {
-  it('should sign in with a password and go to the returned page', async () => {
+  it('should sign in from the browser, finish on the server and go to the requested page', async () => {
     render(<LoginForm redirectTo="/teams/t1/roster" />);
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'Coach@Example.com' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret123' } });
-    respond(200, { ok: true, next: '/teams/t1/roster' });
+    signInMock.mockResolvedValueOnce({ data: { user: { id: 'u1' } }, error: null });
+    respond(200, { ok: true });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/teams/t1/roster'));
-    expect(lastCall()).toEqual({
-      url: '/api/auth/sign-in-with-password',
-      body: { email: 'coach@example.com', password: 'secret123', next: '/teams/t1/roster' },
-    });
+    expect(signInMock).toHaveBeenCalledWith({ email: 'coach@example.com', password: 'secret123' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/finish-sign-in', { method: 'POST' });
   });
 
-  it('should show the server’s message when the password is wrong', async () => {
+  it('should still go on when finishing the sign-in fails', async () => {
+    render(<LoginForm />);
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret123' } });
+    signInMock.mockResolvedValueOnce({ data: { user: { id: 'u1' } }, error: null });
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/dashboard'));
+    errorSpy.mockRestore();
+  });
+
+  it('should show a plain message when the password is wrong', async () => {
     render(<LoginForm />);
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'nope' } });
-    respond(401, { error: 'Incorrect email or password.' });
+    signInMock.mockResolvedValueOnce({
+      data: { user: null },
+      error: { code: 'invalid_credentials', status: 400, message: 'Invalid login credentials' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Incorrect email or password.');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Incorrect email or password\./);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(assignMock).not.toHaveBeenCalled();
   });
 

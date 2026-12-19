@@ -42,6 +42,12 @@ describe('POST /api/auth/send-password-reset', () => {
     });
   });
 
+  it.each([null, [], 'a@b.co', 7])('should answer 400 for a JSON body that is not an object (%p)', async (body) => {
+    const res = await send(body);
+    expect(res.status).toBe(400);
+    expect(mockMaybeSingle).not.toHaveBeenCalled();
+  });
+
   it('should answer the same for an unknown address without sending anything', async () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     const res = await send({ email: 'stranger@example.com' });

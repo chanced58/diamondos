@@ -4,15 +4,17 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
 import { MIN_PASSWORD_LENGTH, newPasswordProblem, setPasswordErrorMessage } from '@baseball/shared';
-import { createBrowserClient } from '@/lib/supabase/client';
 
 const INPUT_CLASS =
   'w-full border border-gray-300 bg-white rounded-lg px-3 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent';
 
 export function PasswordSettingsClient({
+  userId,
   email,
   isReset,
 }: {
+  /** The account the page was rendered for; the server changes only its password. */
+  userId: string | null;
   email: string | null;
   isReset: boolean;
 }): JSX.Element {
@@ -33,19 +35,23 @@ export function PasswordSettingsClient({
     setSaving(true);
     setError(null);
     try {
-      const { error: updateError } = await createBrowserClient().auth.updateUser({ password });
-      if (updateError) {
-        if (updateError.code !== 'same_password' && updateError.code !== 'weak_password') {
-          console.error('[settings/password] updateUser failed:', updateError.status, updateError.code, updateError.message);
-        }
-        setError(setPasswordErrorMessage(updateError));
+      // Through the server, which changes the password only while this
+      // browser's session is still `userId` (see /api/auth/update-password).
+      const res = await fetch('/api/auth/update-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+      if (!res.ok) {
+        setError(typeof data.error === 'string' ? data.error : setPasswordErrorMessage({}));
       } else {
         setSaved(true);
         setPassword('');
         setConfirmation('');
       }
     } catch (err) {
-      console.error('[settings/password] updateUser threw:', err);
+      console.error('[settings/password] saving the password failed:', err);
       setError(setPasswordErrorMessage({}));
     } finally {
       setSaving(false);

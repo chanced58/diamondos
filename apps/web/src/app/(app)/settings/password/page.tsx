@@ -32,7 +32,7 @@ export default async function PasswordSettingsPage({
           ? 'You’re signed in from your reset link. Choose the password you’ll use from now on.'
           : 'Sign in with your email and a password, on the web and in the app. Setting one replaces any password you had. You can still sign in with an email link.'}
       </p>
-      <PasswordSettingsClient email={user?.email ?? null} isReset={isReset} />
+      <PasswordSettingsClient userId={user?.id ?? null} email={user?.email ?? null} isReset={isReset} />
     </div>
   );
 }

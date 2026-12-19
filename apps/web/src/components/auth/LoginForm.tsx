@@ -2,6 +2,8 @@
 import type { JSX } from 'react';
 
 import { useState } from 'react';
+import { passwordSignInErrorMessage } from '@baseball/shared';
+import { createBrowserClient } from '@/lib/supabase/client';
 
 /**
  * password: email + password (the default).
@@ -61,17 +63,33 @@ export function LoginForm({ redirectTo }: { redirectTo?: string } = {}): JSX.Ele
   function handlePasswordSignIn(e: React.FormEvent) {
     e.preventDefault();
     void run(async () => {
-      const { ok, data } = await postJson('/api/auth/sign-in-with-password', {
+      // Straight from the browser to Supabase, so Supabase rate-limits each
+      // visitor by their own address rather than all sign-ins by this
+      // server's. It never creates an account: someone with no account gets
+      // the same "incorrect" answer as a wrong password.
+      const { error: signInError } = await createBrowserClient().auth.signInWithPassword({
         email: normalizedEmail,
         password,
-        next: redirectTo,
       });
-      if (!ok) {
-        setError(errorFrom(data, 'Sign-in failed. Please try again.'));
+      if (signInError) {
+        if (signInError.code !== 'invalid_credentials') {
+          console.error('[LoginForm] sign-in failed:', signInError.status, signInError.code, signInError.message);
+        }
+        setError(passwordSignInErrorMessage(signInError));
         return;
       }
-      // A full navigation, so the server sees the new session cookies.
-      window.location.assign(typeof data.next === 'string' ? data.next : '/dashboard');
+      // What /auth/callback does at sign-in (a platform admin starts outside
+      // any team). The session is already set, so a failure here only leaves
+      // that undone: log it and go on.
+      try {
+        const res = await fetch('/api/auth/finish-sign-in', { method: 'POST' });
+        if (!res.ok) console.error('[LoginForm] finish-sign-in answered', res.status);
+      } catch (err) {
+        console.error('[LoginForm] finish-sign-in failed:', err);
+      }
+      // A full navigation, so the server renders with the new session.
+      // `redirectTo` was made safe by the login page (`safeNextPath`).
+      window.location.assign(redirectTo ?? '/dashboard');
     }, 'Sign-in failed. Please try again.');
   }
 
