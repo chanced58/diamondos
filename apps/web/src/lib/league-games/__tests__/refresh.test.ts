@@ -64,6 +64,25 @@ const HOME_BOOK: EventRow[] = [
   event(HOME_GAME, 3, 'game_end', true),
 ];
 
+/** Home book as a GameChanger import: the Hawks won 5-2. */
+const HOME_IMPORT: EventRow[] = [
+  event(HOME_GAME, 1, 'game_start', true, { imported: 'gamechanger', importId: 'imp-1' }),
+  event(HOME_GAME, 2, 'imported_game_summary', true, {
+    source: 'gamechanger',
+    importId: 'imp-1',
+    fileName: 'hawks-bears.csv',
+    ourSide: 'home',
+    ourRuns: 5,
+    ourHits: 7,
+    ourErrors: 1,
+    opponentRuns: 2,
+    opponentHits: 4,
+    defensiveOuts: 21,
+    importedBy: 'home-coach',
+  }),
+  event(HOME_GAME, 3, 'game_end', true, { homeScore: 5, awayScore: 2 }),
+];
+
 /** Away book: the same batter hits two home runs. */
 const AWAY_BOOK: EventRow[] = [
   event(AWAY_GAME, 1, 'game_start', true),
@@ -139,7 +158,11 @@ function leagueGameDb(scenario: Scenario) {
       return {};
     },
     'game_events.select': (call: FakeCall) => {
-      const list = events[call.filters.game_id as string] ?? [];
+      const gameIds = [call.filters.game_id].flat() as string[];
+      const types = call.filters.event_type as string[] | undefined;
+      const list = gameIds
+        .flatMap((gameId) => events[gameId] ?? [])
+        .filter((row) => !types || types.includes(row.event_type as string));
       return { data: list, count: list.length };
     },
     'game_reconciliations.select': () => ({ data: reconciliation }),
@@ -334,6 +357,37 @@ describe('refreshLeagueGame', () => {
     expect(writes(calls, 'game_reconciliations', 'upsert')).toHaveLength(0);
     expect(invoke).not.toHaveBeenCalled();
     expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
+  });
+
+  it('should write the score from an import when it is the only book', async () => {
+    const { db, calls, invoke, rows } = leagueGameDb({
+      home: gameRow('home', { status: 'completed', home_score: 5, away_score: 2 }),
+      away: gameRow('away'),
+      events: { [HOME_GAME]: HOME_IMPORT },
+    });
+
+    await refreshLeagueGame(db, LEAGUE_GAME, 'home-coach');
+
+    expect(writes(calls, 'league_games', 'update').map((c) => c.payload)).toEqual([
+      { status: 'completed', home_runs: 5, away_runs: 2 },
+    ]);
+    expect(rows.get(AWAY_GAME)).toMatchObject({ status: 'completed', home_score: 5, away_score: 2, result_source: 'paired' });
+    expect(writes(calls, 'game_reconciliations', 'upsert')).toHaveLength(0);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
+  });
+
+  it('should not read a book for import markers until its team has finished it', async () => {
+    const { db, calls } = leagueGameDb({
+      home: gameRow('home', { status: 'completed', home_score: 5, away_score: 2 }),
+      away: gameRow('away', { status: 'in_progress' }),
+      events: { [HOME_GAME]: HOME_IMPORT, [AWAY_GAME]: AWAY_BOOK.slice(0, 2) },
+    });
+
+    await refreshLeagueGame(db, LEAGUE_GAME);
+
+    const markerReads = writes(calls, 'game_events', 'select').filter((c) => c.filters.event_type);
+    expect(markerReads.map((c) => c.filters.game_id)).toEqual([[HOME_GAME]]);
   });
 
   it('should never write onto an in-progress row', async () => {

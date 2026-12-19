@@ -390,12 +390,13 @@ const CAREER_EVENT_TYPES: string[] = [...Object.values(EventType), 'game_reset']
 /**
  * Events through which a player can enter a game without a `game_lineups` row
  * of their own: the starting pitcher named at the start, a substitute off the
- * bench, a reliever.
+ * bench, a reliever, a player line of an imported GameChanger game.
  */
 const ENTRY_EVENT_TYPES: string[] = [
   EventType.GAME_START,
   EventType.SUBSTITUTION,
   EventType.PITCHING_CHANGE,
+  EventType.IMPORTED_PLAYER_LINE,
 ];
 
 /**

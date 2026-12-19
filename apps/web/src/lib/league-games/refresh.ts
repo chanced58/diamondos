@@ -1,8 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  EventType,
   Feature,
   isFinishedBook,
+  isImportedBook,
   selectResultSource,
+  type BookState,
   type ReconciliationOverride,
   type ResultSource,
   type ScoreConflict,
@@ -12,6 +15,7 @@ import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { sendPush } from '@/lib/notifications/send-push';
 import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { reportError } from '@/lib/errors/report-error';
+import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 
 /**
  * Bring a league game up to date after one of its inputs changed: a team
@@ -44,6 +48,8 @@ interface TeamRow {
   away_score: number | null;
   eventCount: number;
   latestEventAt: string | null;
+  /** A finished book that is a GameChanger import (`isImportedBook`); false for any other row. */
+  imported: boolean;
 }
 
 interface ReconciliationRow {
@@ -73,7 +79,28 @@ async function loadLeagueGame(db: SupabaseClient, leagueGameId: string): Promise
   return (data as LeagueGameRow | null) ?? null;
 }
 
-/** A team's row with its event count and the time its latest event reached the server. */
+/**
+ * The events that decide whether a book is an import: the summary, and the
+ * resets and reverts that can take it out of the effective log.
+ */
+const IMPORT_MARKER_TYPES = [EventType.IMPORTED_GAME_SUMMARY, 'game_reset', 'pitch_reverted', 'event_voided'] as const;
+
+/** Whether a finished book's effective log holds a GameChanger summary; read only for a finished book with events. */
+async function loadImported(
+  db: SupabaseClient,
+  row: { id: string; status: string; result_source: string | null },
+  eventCount: number,
+  leagueGameId: string,
+): Promise<boolean> {
+  if (!isFinishedBook(row) || eventCount === 0) return false;
+  try {
+    return isImportedBook(await fetchAllEventsForGames(db, [row.id], IMPORT_MARKER_TYPES));
+  } catch (error) {
+    fail(`game_events import markers load ${row.id}`, leagueGameId, error);
+  }
+}
+
+/** A team's row with its event count, the time its latest event reached the server and whether it is an import. */
 async function loadTeamRow(db: SupabaseClient, gameId: string | null, leagueGameId: string): Promise<TeamRow | null> {
   if (!gameId) return null;
   const [game, events] = await Promise.all([
@@ -89,7 +116,10 @@ async function loadTeamRow(db: SupabaseClient, gameId: string | null, leagueGame
   if (events.error) fail(`game_events load ${gameId}`, leagueGameId, events.error);
   if (!game.data) return null;
   const latest = (events.data as { synced_at: string }[] | null)?.[0]?.synced_at ?? null;
-  return { ...(game.data as Omit<TeamRow, 'eventCount' | 'latestEventAt'>), eventCount: events.count ?? 0, latestEventAt: latest };
+  const row = game.data as Omit<TeamRow, 'eventCount' | 'latestEventAt' | 'imported'>;
+  const eventCount = events.count ?? 0;
+  const imported = await loadImported(db, row, eventCount, leagueGameId);
+  return { ...row, eventCount, latestEventAt: latest, imported };
 }
 
 async function loadReconciliation(
@@ -112,8 +142,8 @@ async function loadReconciliation(
   };
 }
 
-function bookState(row: TeamRow | null) {
-  return { completed: isFinishedBook(row), eventCount: row?.eventCount ?? 0 };
+function bookState(row: TeamRow | null): BookState {
+  return { completed: isFinishedBook(row), eventCount: row?.eventCount ?? 0, imported: row?.imported ?? false };
 }
 
 function bookCounts(row: TeamRow | null): row is TeamRow {
@@ -171,8 +201,9 @@ async function loadManualRuns(db: SupabaseClient, leagueGameId: string): Promise
   return { home: (data.home_runs as number | null) ?? 0, away: (data.away_runs as number | null) ?? 0 };
 }
 
+/** The runs of the book the score comes from: the one book, or `scoreFrom` with two books or an import. */
 function bookRuns(source: ResultSource, home: TeamRow | null, away: TeamRow | null): Runs | null {
-  if (source.kind !== 'single' && source.kind !== 'dual') return null;
+  if (source.kind === 'none' || source.kind === 'manual') return null;
   const side = source.kind === 'single' ? source.side : source.scoreFrom;
   const row = side === 'home' ? home : away;
   if (!row) return null;
