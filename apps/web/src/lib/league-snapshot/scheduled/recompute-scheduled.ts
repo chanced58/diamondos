@@ -174,6 +174,15 @@ export function resolveGameContribution(
         },
       };
     }
+    case 'per_side': {
+      // An imported book speaks only for its own team: each team's lines come from the book named for it.
+      const linesFor = (team: Side): SideStats => {
+        const from = source.playerLinesFrom[team];
+        return from ? bookLines(game, from, players, statInnings)[team] : emptyLines();
+      };
+      const lines = { home: linesFor('home'), away: linesFor('away') };
+      return { result: bookRuns(game, source.scoreFrom), teamLines: lines, playerLines: lines };
+    }
   }
 }
 
