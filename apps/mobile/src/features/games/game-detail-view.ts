@@ -83,8 +83,15 @@ export interface GameDetailSections {
 /**
  * @param canScore The viewer may run the scorer for this game's team: coaching
  *   staff, or the team's scorekeeper.
+ * @param imported The device's synced log of the game is a GameChanger import
+ *   (`useLocalGameImported`): only removing the import (on the web) resets it,
+ *   and the server refuses a reset of one the device hasn't synced yet.
  */
-export function gameDetailSections(detail: GameDetailResponse, canScore: boolean): GameDetailSections {
+export function gameDetailSections(
+  detail: GameDetailResponse,
+  canScore: boolean,
+  imported = false,
+): GameDetailSections {
   const { game, viewer } = detail;
   const coach = viewer.isCoach;
   const started = game.status === 'in_progress' || game.status === 'completed';
@@ -115,7 +122,7 @@ export function gameDetailSections(detail: GameDetailResponse, canScore: boolean
     // rules the server enforces).
     canEdit: coach && !leagueGameControlRefusal('edit', controlRow),
     canRecalculate: coach && started && !leagueGameControlRefusal('recalculate', controlRow),
-    canReset: coach && game.status !== 'scheduled' && !leagueGameControlRefusal('reset', controlRow),
+    canReset: coach && !imported && game.status !== 'scheduled' && !leagueGameControlRefusal('reset', controlRow),
     canCancel: coach && game.status !== 'cancelled' && !leagueGameControlRefusal('cancel', controlRow),
   };
 }

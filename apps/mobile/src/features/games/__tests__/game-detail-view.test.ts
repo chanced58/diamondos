@@ -141,6 +141,11 @@ describe('gameDetailSections', () => {
     expect(sections.canReset).toBe(false);
   });
 
+  it('should hide reset on a game imported from GameChanger, which only removing the import resets', () => {
+    expect(gameDetailSections(detail({ status: 'completed' }, true), true, true).canReset).toBe(false);
+    expect(gameDetailSections(detail({ status: 'completed' }, true), true, false).canReset).toBe(true);
+  });
+
   it("should let coaches recalculate their own finished league book but not reset it", () => {
     const sections = gameDetailSections(detail({ status: 'completed', leagueGameId: 'lg-1' }, true), true);
     expect(sections.canRecalculate).toBe(true);
