@@ -391,6 +391,10 @@ export async function commitGameChangerImport(
   const loaded = await loadImportableGame(db, actorUserId, teamId, gameId);
   if (!loaded.ok) return loaded.result;
   const { game } = loaded.value;
+  // Checked again under the row lock by import_game_box_score; checked here
+  // first so a stale commit adds no new player to the roster. Exact strings:
+  // the preview sent the row's updated_at as read, microseconds included.
+  if (game.updated_at !== expectedUpdatedAt) return serviceError('conflict', STALE_EDIT_MESSAGE);
 
   const file = parseGameChangerGameExport(fileText);
   if (!file.ok) return serviceError('invalid', file.error);
@@ -419,10 +423,15 @@ export async function commitGameChangerImport(
     }
   }
 
+  // One player per row: the schema refuses a repeated player or new id, and a
+  // new id that is another row's matched player; held here too, where it counts.
+  const playerIdByLine = new Map(decisions.map((d) => [d.line, d.kind === 'existing' ? d.playerId : d.newPlayerId]));
+  if (new Set(playerIdByLine.values()).size !== playerIdByLine.size) {
+    return serviceError('invalid', 'Each new player needs its own id.');
+  }
+
   const added = await addNewPlayers(db, actorUserId, teamId, decisions);
   if (!added.ok) return added;
-
-  const playerIdByLine = new Map(decisions.map((d) => [d.line, d.kind === 'existing' ? d.playerId : d.newPlayerId]));
   const ourSide = ourSideOf(game);
   const events = buildGameChangerImportEvents({
     importId, fileName, ourSide, importedBy: actorUserId, parsed: file.export, playerIdByLine,

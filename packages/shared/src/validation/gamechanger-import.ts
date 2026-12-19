@@ -39,6 +39,11 @@ export const gameChangerCommitInputSchema = gameChangerPreviewInputSchema
     const lines = new Set<number>();
     const players = new Set<string>();
     const newPlayers = new Set<string>();
+    // A new player's id must not be a player another row is matched to, or
+    // two rows would be credited to one player.
+    const matchedPlayers = new Set(
+      input.decisions.flatMap((decision) => (decision.kind === 'existing' ? [decision.playerId] : [])),
+    );
     input.decisions.forEach((decision, index) => {
       if (lines.has(decision.line)) {
         ctx.addIssue({ code: 'custom', message: 'Each row can have only one match.', path: ['decisions', index, 'line'] });
@@ -54,7 +59,7 @@ export const gameChangerCommitInputSchema = gameChangerPreviewInputSchema
         }
         players.add(decision.playerId);
       } else {
-        if (newPlayers.has(decision.newPlayerId)) {
+        if (newPlayers.has(decision.newPlayerId) || matchedPlayers.has(decision.newPlayerId)) {
           ctx.addIssue({
             code: 'custom',
             message: 'Each new player needs its own id.',

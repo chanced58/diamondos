@@ -360,6 +360,38 @@ describe('commitGameChangerImport', () => {
     expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
   });
 
+  it('should refuse a stale commit before adding any new player to the roster', async () => {
+    const { db, calls } = setup({ game: gameRow({ updated_at: '2026-12-01T10:05:00.000001+00:00' }) });
+    const decisions = allExisting.map((d) =>
+      d.line === 4
+        ? { line: 4, kind: 'new' as const, newPlayerId: NEW_PLAYER, firstName: 'Ben', lastName: 'Baker', jerseyNumber: 3 }
+        : d,
+    );
+    const result = await commitGameChangerImport(db, COACH, commitInput(decisions), 'web');
+    expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
+    expect(calls.filter((c) => c.table.startsWith('rpc.'))).toEqual([]);
+  });
+
+  it('should compare updated_at exactly, so a microsecond difference is stale', async () => {
+    const { db, calls } = setup({ game: gameRow({ updated_at: '2026-12-01T10:00:00.123457+00:00' }) });
+    const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
+    expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
+    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+  });
+
+  it("should refuse a new player whose id is another row's matched player, adding no one", async () => {
+    const { db, calls } = setup();
+    const decisions = allExisting.map((d) =>
+      d.line === 4
+        ? { line: 4, kind: 'new' as const, newPlayerId: ADAMS, firstName: 'Ben', lastName: 'Baker', jerseyNumber: 3 }
+        : d,
+    );
+    const result = await commitGameChangerImport(db, COACH, commitInput(decisions), 'web');
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(JSON.stringify(result)).toContain('Each new player needs its own id.');
+    expect(calls.filter((c) => c.table.startsWith('rpc.'))).toEqual([]);
+  });
+
   it('should answer a stale game as a conflict', async () => {
     const { db } = setup({
       rpc: { 'rpc.import_game_box_score': { error: { code: 'P0001', hint: 'game_changed', message: 'changed' } } },

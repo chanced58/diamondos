@@ -81,6 +81,15 @@ describe('gameChangerCommitInputSchema', () => {
   it('refuses a repeated new player id', () => {
     expect(gameChangerCommitInputSchema.safeParse(commit([fresh(3, 5), fresh(4, 5)])).success).toBe(false);
   });
+  it("refuses a new player id that is another row's matched player, in either order", () => {
+    for (const decisions of [[existing(3, 5), fresh(4, 5)], [fresh(3, 5), existing(4, 5)]]) {
+      const result = gameChangerCommitInputSchema.safeParse(commit(decisions));
+      expect(result.success).toBe(false);
+      expect(result.error?.issues).toEqual([
+        expect.objectContaining({ message: 'Each new player needs its own id.', path: ['decisions', decisions[0].kind === 'new' ? 0 : 1, 'newPlayerId'] }),
+      ]);
+    }
+  });
 });
 
 describe('gameImportRemoveInputSchema', () => {
