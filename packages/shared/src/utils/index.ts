@@ -51,3 +51,4 @@ export * from './subscription-plan';
 export * from './league-promotions';
 export * from './goal-progress';
 export * from './registration';
+export * from './game-import-refusal';
