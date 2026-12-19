@@ -5,6 +5,7 @@ import { processInvite } from '@/lib/auth/process-invite';
 import { getAppOrigin } from '@/lib/auth/app-url';
 import { ACTIVE_TEAM_COOKIE, isPlatformAdmin } from '@/lib/auth/platform-admin-landing';
 import { normalizePlayerHandle } from '@/lib/player-handle';
+import { authLinkDestination } from '@/lib/auth/safe-next-path';
 
 /**
  * Server-side auth callback route handler.
@@ -40,7 +41,6 @@ export async function GET(request: NextRequest) {
   const playerId = searchParams.get('player');
   const playersParam = searchParams.get('players');
   const intent = searchParams.get('intent');
-  const nextParam = searchParams.get('next') ?? '/dashboard';
 
   // Use the public app URL for redirects. In hosted environments like Render,
   // request.url resolves to the internal address (e.g. 0.0.0.0:PORT).
@@ -63,9 +63,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(`/login?error=${errorCode}`, origin));
   }
 
-  const next = (nextParam.startsWith('/') && !nextParam.startsWith('//'))
-    ? nextParam
-    : '/dashboard';
+  // A recovery (password reset) link lands on the set-password page.
+  const next = authLinkDestination(searchParams.get('next'), type);
 
   // Hash-fragment (implicit) flow: nothing for the server to read.
   // Forward to the client bridge, preserving the full original querystring

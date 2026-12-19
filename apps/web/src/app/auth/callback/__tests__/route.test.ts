@@ -3,11 +3,12 @@ import { GET } from '../route';
 
 const mockExchange = jest.fn();
 const mockGetUser = jest.fn();
+const mockVerifyOtp = jest.fn();
 const mockMaybeSingle = jest.fn();
 
 jest.mock('@supabase/ssr', () => ({
   createServerClient: () => ({
-    auth: { exchangeCodeForSession: mockExchange, getUser: mockGetUser },
+    auth: { exchangeCodeForSession: mockExchange, getUser: mockGetUser, verifyOtp: mockVerifyOtp },
   }),
 }));
 jest.mock('@supabase/supabase-js', () => ({
@@ -49,5 +50,27 @@ describe('auth callback for platform admins', () => {
     mockMaybeSingle.mockResolvedValue({ data: { is_platform_admin: false }, error: null });
     const res = await callback('/dashboard');
     expect(res.headers.get('set-cookie') ?? '').not.toContain('active-team-id');
+  });
+});
+
+describe('auth callback for password reset links', () => {
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://supabase.test';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
+    mockVerifyOtp.mockResolvedValue({ error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1', user_metadata: {} } } });
+    mockMaybeSingle.mockResolvedValue({ data: { is_platform_admin: false }, error: null });
+  });
+
+  it('should land a recovery link with no next on the set-password page', async () => {
+    const res = await GET(new NextRequest(`${ORIGIN}/auth/callback?token_hash=h&type=recovery`));
+    expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: 'h', type: 'recovery' });
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/settings/password?reset=1`);
+  });
+
+  it('should still send a magic link to the dashboard', async () => {
+    const res = await GET(new NextRequest(`${ORIGIN}/auth/callback?token_hash=h&type=magiclink`));
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/dashboard`);
   });
 });

@@ -201,6 +201,7 @@ function profileItems(input: SidebarMenuInput): MenuItem[] {
 }
 
 const APPEARANCE = link('/settings/appearance', 'Appearance', 'gear');
+const PASSWORD = link('/settings/password', 'Password', 'gear');
 const PLATFORM_ADMIN = link('/admin', 'Platform Admin', 'gear');
 const DIVIDER: MenuItem = { type: 'divider' };
 
@@ -210,6 +211,7 @@ function alwaysMenu(input: SidebarMenuInput): MenuItem[] {
     ...profileItems(input),
     ...(input.isPlatformAdmin ? [PLATFORM_ADMIN] : []),
     APPEARANCE,
+    PASSWORD,
   ];
 }
 
@@ -222,6 +224,7 @@ function singleTeamMenu(input: SidebarMenuInput): MenuItem[] {
     ...teamMenu(input, { afterStats: trainingItems(input), beforeAdmin: profileItems(input) }),
     ...(input.isPlatformAdmin ? [DIVIDER, PLATFORM_ADMIN] : []),
     APPEARANCE,
+    PASSWORD,
   ];
 }
 
