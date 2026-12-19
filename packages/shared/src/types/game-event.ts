@@ -4,6 +4,10 @@ export enum EventType {
   GAME_END = 'game_end',
   INNING_CHANGE = 'inning_change',
 
+  // Imported from another scorer (GameChanger): summary events, not plays
+  IMPORTED_GAME_SUMMARY = 'imported_game_summary',
+  IMPORTED_PLAYER_LINE = 'imported_player_line',
+
   // Pitching
   PITCH_THROWN = 'pitch_thrown',
   PICKOFF_ATTEMPT = 'pickoff_attempt',
