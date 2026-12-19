@@ -136,8 +136,12 @@ export function deriveFieldingStats(
 
   // Imported GameChanger lines are a game's totals, not plays, so they need no
   // lineup alignment: credit them for every game that has any.
-  for (const gameEvents of gameMap.values()) {
+  // The per-game sets are shared with the alignment loop below, so a player
+  // credited here and seeded as a starter there still counts once per game.
+  const appearedByGame = new Map<string, Set<string>>();
+  for (const [importedGameId, gameEvents] of gameMap.entries()) {
     const appeared = new Set<string>();
+    appearedByGame.set(importedGameId, appeared);
     for (const event of gameEvents) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const raw = event as any;
@@ -174,7 +178,7 @@ export function deriveFieldingStats(
     // Track which players have been credited with an appearance this game.
     // Arrow function so it satisfies no-inner-declarations while still
     // closing over appearedThisGame and getStats.
-    const appearedThisGame = new Set<string>();
+    const appearedThisGame = appearedByGame.get(gameId) ?? new Set<string>();
     const markAppeared = (playerId: string): void => {
       if (!appearedThisGame.has(playerId)) {
         appearedThisGame.add(playerId);

@@ -75,6 +75,12 @@ describe('stat reducers count imported GameChanger lines', () => {
     expect(stats).toMatchObject({ putouts: 16, assists: 1, errors: 0, gamesAppeared: 1 });
   });
 
+  it('counts an imported fielder once per game when the game also has a lineup alignment', () => {
+    const alignment = new Map([['g1', { isHome: true, startingPositions: new Map([[6, DIAZ]]) }]]);
+    const stats = deriveFieldingStats(importRows('g1') as never, players, alignment).get(DIAZ)!;
+    expect(stats).toMatchObject({ putouts: 16, gamesAppeared: 1 });
+  });
+
   it('counts only the newest import after a reset', () => {
     const first = importRows('g1');
     const reset = {
