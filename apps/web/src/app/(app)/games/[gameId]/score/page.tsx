@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
-import { isScorerRole, visibleOpponentRoster } from '@baseball/shared';
+import { importedGameSummary, isScorerRole, visibleOpponentRoster } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getScoringSettingsForGame } from '@/lib/game-scoring-settings';
@@ -106,6 +106,11 @@ export default async function ScorePage({ params }: { params: { gameId: string }
           .order('batting_order', { ascending: true, nullsFirst: false })
       : Promise.resolve({ data: [] as { opponent_player_id: string; batting_order: number | null; starting_position: string | null; opponent_players: unknown }[] }),
   ]);
+
+  // A GameChanger import has no plays to score: its game page replaces or removes it.
+  if (importedGameSummary((eventsResult.data ?? []) as Record<string, unknown>[])) {
+    redirect(isLeagueScorer ? '/league/admin/games' : `/games/${params.gameId}`);
+  }
 
   const lineup = (lineupResult.data ?? []).map((l) => {
     const p = l.players as unknown as { id: string; first_name: string; last_name: string; jersey_number: number | null } | null;

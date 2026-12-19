@@ -2,10 +2,11 @@
 import type { JSX } from 'react';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useFormState, useFormStatus } from 'react-dom';
 import { EditGameForm } from './EditGameForm';
 import type { SavedPlace } from '@/components/maps/AddressAutocomplete';
-import { resetGameAction, recalculateScoresAction } from './actions';
+import { resetGameAction, recalculateScoresAction, removeGameImportAction } from './actions';
 
 type OpponentTeamOption = {
   id: string;
@@ -176,6 +177,65 @@ export function RecalculateScoresForm({
         <input type="hidden" name="gameId" value={gameId} />
         <RecalculateButton />
       </form>
+    </div>
+  );
+}
+
+/**
+ * "Remove import" for a game imported from GameChanger: the game goes back to
+ * scheduled, and its imported stats, pitch counts and catcher innings go.
+ * Sends the game's `updated_at` as shown, so a game changed since is refused.
+ */
+export function RemoveImportButton({
+  gameId,
+  updatedAt,
+}: {
+  gameId: string;
+  updatedAt: string;
+}): JSX.Element {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function remove() {
+    const confirmed = window.confirm(
+      'Remove this import? The game goes back to scheduled, and its imported stats and pitch counts are removed.',
+    );
+    if (!confirmed) return;
+    setError(null);
+    setPending(true);
+    void (async () => {
+      try {
+        const result = await removeGameImportAction({ gameId, expectedUpdatedAt: updatedAt });
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        router.refresh();
+      } catch (err) {
+        console.error(`[games.import] remove failed game=${gameId}:`, err);
+        setError('Something went wrong. Please try again.');
+      } finally {
+        setPending(false);
+      }
+    })();
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={remove}
+        disabled={pending}
+        className="text-sm font-medium text-red-700 border border-red-300 bg-red-50 hover:bg-red-100 disabled:opacity-50 px-4 py-2 rounded-lg transition-colors"
+      >
+        {pending ? 'Removing...' : 'Remove import'}
+      </button>
+      {error && (
+        <p role="alert" className="text-xs text-red-700 mt-1 font-medium">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

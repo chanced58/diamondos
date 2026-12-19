@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
@@ -111,6 +112,20 @@ export default async function IntegrationsPage({
 
         <PlayerExternalIdsTable rows={rows} />
 
+        <section className="bg-white border border-gray-200 rounded-xl p-5">
+          <h2 className="font-semibold text-gray-900 mb-1">GameChanger</h2>
+          <p className="text-sm text-gray-500 mb-4">
+            Bring a game your team scored in GameChanger into its game on your schedule: upload the
+            game&apos;s stats export and match each player to your roster.
+          </p>
+          <Link
+            href={`/teams/${params.teamId}/import/gamechanger`}
+            className="inline-block text-sm font-medium bg-brand-700 text-white px-4 py-2 rounded-lg hover:bg-brand-800 transition-colors"
+          >
+            Import a game from GameChanger
+          </Link>
+        </section>
+
         <section>
           <h2 className="text-lg font-semibold text-gray-900 mb-3">Available in a later release</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -125,10 +140,6 @@ export default async function IntegrationsPage({
             <ComingSoonCard
               name="HitTrax"
               description="Import cage-session exports from HitTrax."
-            />
-            <ComingSoonCard
-              name="GameChanger"
-              description="Import box-score CSV exports from a coach's GameChanger account."
             />
           </div>
         </section>
