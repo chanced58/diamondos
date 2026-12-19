@@ -87,14 +87,18 @@ grant execute on function private.game_import_lock_key(uuid) to service_role;
 --   * an id already in the log: a phone re-sending an event it synced before
 --     adds no play; its ON CONFLICT (id) DO NOTHING drops it.
 --
--- A play racing an import: the import holds the game's import lock
--- (game_import_lock_key) exclusively for its whole transaction, and every
--- other insert tries it shared without waiting. While an import is being
--- written the play is refused like a play on an imported game (a phone holds
--- it and retries next sync, so it still uploads if that import fails); a play
--- holding the shared lock makes the import wait, then find the play and refuse.
--- Never waiting here means the guard can't deadlock with the row locks other
--- game_events triggers and the game-start functions take.
+-- A play racing an import: the import takes the game's import lock
+-- (game_import_lock_key) exclusively, as its first step, and holds it for its
+-- whole transaction; every other insert tries it shared without waiting.
+-- While an import holds the lock, or is waiting for it, every new play for
+-- that game (other than the exceptions above) is refused with game_imported,
+-- even if the import is then itself refused (a stale updated_at, a game that
+-- can't take an import, bad input) or fails. The phone holds such plays and
+-- retries them each sync, so they upload once no import is running and the
+-- log isn't one; a web scorer sees the refusal and records the play again.
+-- A play that already holds the shared lock makes the import wait, then find
+-- the play and refuse. Never waiting here means the guard can't deadlock with
+-- the row locks other game_events triggers and the game-start functions take.
 create or replace function private.guard_imported_game_events()
 returns trigger
 language plpgsql
@@ -140,8 +144,11 @@ create trigger game_events_guard_imported
 -- p_events: [{ event_type, inning, is_top_of_inning, payload }] in log order;
 --   only game_start, imported_game_summary (exactly one),
 --   imported_player_line and game_end.
--- p_pitch_counts: [{ player_id, pitch_count }]
+-- p_pitch_counts: [{ player_id, pitch_count, required_rest_days?, can_pitch_next_day? }]
+--   (the rest fields the Stats page's rest status reads; absent or null = null)
 -- p_catcher_innings: [{ player_id, outs }]
+-- Each player appears at most once per list and must be a player of the
+-- game's team (players.team_id, or any player_team_memberships row for it).
 -- Under the game row's lock: refuses a stale p_expected_updated_at and a game
 -- that can't take an import; appends a game_reset first when the log already
 -- is an import (the new import replaces it); appends the events after the
@@ -175,6 +182,8 @@ declare
   v_summary_count     integer := 0;
   v_row               jsonb;
   v_amount            numeric;
+  v_uuid_pattern      constant text :=
+    '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
   v_game              public.games%rowtype;
   v_last_reset        integer;
   v_has_events        boolean;
@@ -244,12 +253,38 @@ begin
       raise exception 'Each pitch count needs a player and a pitch count.'
         using errcode = '22023', hint = 'invalid_import_input';
     end if;
+    if (v_row ->> 'player_id') !~ v_uuid_pattern then
+      raise exception 'Each pitch count and catcher line needs a player id.'
+        using errcode = '22023', hint = 'invalid_import_input';
+    end if;
     v_amount := (v_row ->> 'pitch_count')::numeric;
     if v_amount <> trunc(v_amount) or v_amount < 0 or v_amount > 999 then
       raise exception 'Pitch counts must be whole numbers from 0 to 999.'
         using errcode = '22023', hint = 'invalid_import_input';
     end if;
+    -- Optional rest fields: absent or null, else a whole number / a boolean.
+    if coalesce(jsonb_typeof(v_row -> 'required_rest_days'), 'null') not in ('null', 'number')
+       or coalesce(jsonb_typeof(v_row -> 'can_pitch_next_day'), 'null') not in ('null', 'boolean') then
+      raise exception 'Rest days must be a whole number and pitching tomorrow a yes or no.'
+        using errcode = '22023', hint = 'invalid_import_input';
+    end if;
+    if jsonb_typeof(v_row -> 'required_rest_days') = 'number' then
+      v_amount := (v_row ->> 'required_rest_days')::numeric;
+      if v_amount <> trunc(v_amount) or v_amount < 0 or v_amount > 365 then
+        raise exception 'Rest days must be whole numbers from 0 to 365.'
+          using errcode = '22023', hint = 'invalid_import_input';
+      end if;
+    end if;
   end loop;
+
+  if exists (
+    select 1 from jsonb_array_elements(v_pitch_counts) as e(value)
+    group by (e.value ->> 'player_id')::uuid
+    having count(*) > 1
+  ) then
+    raise exception 'A player appears twice in the pitch counts.'
+      using errcode = '22023', hint = 'invalid_import_input';
+  end if;
 
   if jsonb_typeof(v_catcher_innings) is distinct from 'array' then
     raise exception 'Catcher innings must be a list.'
@@ -262,6 +297,10 @@ begin
       raise exception 'Each catcher line needs a player and the outs caught.'
         using errcode = '22023', hint = 'invalid_import_input';
     end if;
+    if (v_row ->> 'player_id') !~ v_uuid_pattern then
+      raise exception 'Each pitch count and catcher line needs a player id.'
+        using errcode = '22023', hint = 'invalid_import_input';
+    end if;
     -- innings_caught is at most 99 innings, 297 outs.
     v_amount := (v_row ->> 'outs')::numeric;
     if v_amount <> trunc(v_amount) or v_amount < 0 or v_amount > 297 then
@@ -269,6 +308,15 @@ begin
         using errcode = '22023', hint = 'invalid_import_input';
     end if;
   end loop;
+
+  if exists (
+    select 1 from jsonb_array_elements(v_catcher_innings) as e(value)
+    group by (e.value ->> 'player_id')::uuid
+    having count(*) > 1
+  ) then
+    raise exception 'A player appears twice in the catcher innings.'
+      using errcode = '22023', hint = 'invalid_import_input';
+  end if;
 
   -- The game, locked -----------------------------------------------------------
   -- The import lock first (plays being written hold it shared), then the row.
@@ -312,6 +360,28 @@ begin
   if v_refusal is not null then
     raise exception '%', v_refusal
       using errcode = 'P0001', hint = 'game_not_importable';
+  end if;
+
+  -- Every pitcher and catcher is a player of the game's team: on its roster
+  -- now, or ever (a membership row, active or ended).
+  if exists (
+    select 1
+    from (
+      select (e.value ->> 'player_id')::uuid as player_id from jsonb_array_elements(v_pitch_counts) as e(value)
+      union
+      select (e.value ->> 'player_id')::uuid from jsonb_array_elements(v_catcher_innings) as e(value)
+    ) workload
+    where not exists (
+            select 1 from public.players p
+            where p.id = workload.player_id and p.team_id = v_game.team_id
+          )
+      and not exists (
+            select 1 from public.player_team_memberships m
+            where m.player_id = workload.player_id and m.team_id = v_game.team_id
+          )
+  ) then
+    raise exception 'Every pitcher and catcher must be a player of this game''s team.'
+      using errcode = '22023', hint = 'invalid_import_input';
   end if;
 
   -- The log --------------------------------------------------------------------
@@ -373,9 +443,15 @@ begin
       'UTC'
     ))::date;
 
-    insert into public.pitch_counts (game_id, player_id, season_id, game_date, pitch_count)
+    insert into public.pitch_counts (
+      game_id, player_id, season_id, game_date, pitch_count, required_rest_days, can_pitch_next_day
+    )
     select p_game_id, (e.value ->> 'player_id')::uuid, v_game.season_id, v_game_date,
-           (e.value ->> 'pitch_count')::numeric::smallint
+           (e.value ->> 'pitch_count')::numeric::smallint,
+           case when jsonb_typeof(e.value -> 'required_rest_days') = 'number'
+                then (e.value ->> 'required_rest_days')::numeric::smallint end,
+           case when jsonb_typeof(e.value -> 'can_pitch_next_day') = 'boolean'
+                then (e.value ->> 'can_pitch_next_day')::boolean end
     from jsonb_array_elements(v_pitch_counts) as e(value);
 
     insert into public.catcher_innings (game_id, player_id, season_id, game_date, innings_caught)
@@ -391,7 +467,7 @@ end;
 $$;
 
 comment on function public.import_game_box_score(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb) is
-  'Imports one GameChanger box score into a game''s log (replacing an earlier import), completes the game and replaces its pitch counts and catcher innings. HINTs: game_changed, game_not_importable, game_not_found, invalid_import_input. Service role only.';
+  'Imports one GameChanger box score into a game''s log (replacing an earlier import), completes the game and replaces its pitch counts and catcher innings. HINTs: game_changed, game_not_importable, game_not_found, invalid_import_input (also a repeated player, a bad player id, or a player not of the game''s team). Service role only.';
 
 revoke all on function public.import_game_box_score(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb)
   from public, anon, authenticated;

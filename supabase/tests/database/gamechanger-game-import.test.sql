@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(44);
+SELECT plan(54);
 
 -- One coach (the actor) of team 1. Team 2 is a league opponent.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -20,10 +20,15 @@ INSERT INTO public.seasons (id, team_id, name, start_date, end_date, is_active) 
   ('c7a30000-0000-4000-8000-000000000001', 'c7a20000-0000-4000-8000-000000000001', 'Summer 2026', '2026-05-01', '2026-08-31', true),
   ('c7a30000-0000-4000-8000-000000000002', 'c7a20000-0000-4000-8000-000000000001', 'Import Cup', '2026-07-10', '2026-07-12', false);
 
--- Player 1 pitches, player 2 catches.
-INSERT INTO public.players (id, team_id, first_name, last_name) VALUES
-  ('c7a40000-0000-4000-8000-000000000001', 'c7a20000-0000-4000-8000-000000000001', 'Pat', 'Pitcher'),
-  ('c7a40000-0000-4000-8000-000000000002', 'c7a20000-0000-4000-8000-000000000001', 'Cal', 'Catcher');
+-- Player 1 pitches, player 2 catches. Player 3 left team 1 (an ended
+-- membership, no team now); player 4 plays for team 2.
+INSERT INTO public.players (id, team_id, first_name, last_name, is_active) VALUES
+  ('c7a40000-0000-4000-8000-000000000001', 'c7a20000-0000-4000-8000-000000000001', 'Pat', 'Pitcher', true),
+  ('c7a40000-0000-4000-8000-000000000002', 'c7a20000-0000-4000-8000-000000000001', 'Cal', 'Catcher', true),
+  ('c7a40000-0000-4000-8000-000000000003', NULL, 'Fran', 'Former', false),
+  ('c7a40000-0000-4000-8000-000000000004', 'c7a20000-0000-4000-8000-000000000002', 'Otto', 'Other', true);
+INSERT INTO public.player_team_memberships (player_id, team_id, is_active, left_at) VALUES
+  ('c7a40000-0000-4000-8000-000000000003', 'c7a20000-0000-4000-8000-000000000001', false, now());
 
 INSERT INTO public.tournaments (id, name, created_by, start_date, end_date, scoring_settings, request_id, request_payload)
 VALUES ('c7a80000-0000-4000-8000-000000000001', 'Import Cup', 'c7a10000-0000-4000-8000-000000000001',
@@ -47,6 +52,8 @@ VALUES ('c7a70000-0000-4000-8000-000000000001', 'c7a60000-0000-4000-8000-0000000
 --   4 scheduled with a play scored in DiamondOS
 --   5 a league game with a hand-entered result
 --   6 scheduled with no season
+--   7 scheduled: a play, then a game_reset
+--   8 scheduled: a play, a game_reset, then another play
 INSERT INTO public.games (id, team_id, season_id, tournament_id, league_game_id, opponent_name, scheduled_at, time_zone, status, created_by) VALUES
   ('c7a50000-0000-4000-8000-000000000001', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
    NULL, NULL, 'Trash Pandas', '2026-06-02 02:00:00+00', 'America/Chicago', 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
@@ -59,11 +66,25 @@ INSERT INTO public.games (id, team_id, season_id, tournament_id, league_game_id,
   ('c7a50000-0000-4000-8000-000000000005', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
    NULL, 'c7a70000-0000-4000-8000-000000000001', 'Import Opponent', '2026-06-10 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
   ('c7a50000-0000-4000-8000-000000000006', 'c7a20000-0000-4000-8000-000000000001', NULL,
-   NULL, NULL, 'Seasonless Opponent', '2026-06-12 23:00:00+00', NULL, 'scheduled', 'c7a10000-0000-4000-8000-000000000001');
+   NULL, NULL, 'Seasonless Opponent', '2026-06-12 23:00:00+00', NULL, 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
+  ('c7a50000-0000-4000-8000-000000000007', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
+   NULL, NULL, 'Reset Opponent', '2026-06-14 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
+  ('c7a50000-0000-4000-8000-000000000008', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
+   NULL, NULL, 'Rescored Opponent', '2026-06-16 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001');
 
-INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
-VALUES ('c7ae0000-0000-4000-8000-000000000001', 'c7a50000-0000-4000-8000-000000000004', 1, 'pitch_thrown', 1, true, '{}',
-        now(), 'c7a10000-0000-4000-8000-000000000001', 'phone');
+INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id) VALUES
+  ('c7ae0000-0000-4000-8000-000000000001', 'c7a50000-0000-4000-8000-000000000004', 1, 'pitch_thrown', 1, true, '{}',
+   now(), 'c7a10000-0000-4000-8000-000000000001', 'phone'),
+  ('c7ae0000-0000-4000-8000-000000000071', 'c7a50000-0000-4000-8000-000000000007', 1, 'pitch_thrown', 1, true, '{}',
+   now(), 'c7a10000-0000-4000-8000-000000000001', 'phone'),
+  ('c7ae0000-0000-4000-8000-000000000072', 'c7a50000-0000-4000-8000-000000000007', 2, 'game_reset', 1, true, '{}',
+   now(), 'c7a10000-0000-4000-8000-000000000001', 'phone'),
+  ('c7ae0000-0000-4000-8000-000000000081', 'c7a50000-0000-4000-8000-000000000008', 1, 'pitch_thrown', 1, true, '{}',
+   now(), 'c7a10000-0000-4000-8000-000000000001', 'phone'),
+  ('c7ae0000-0000-4000-8000-000000000082', 'c7a50000-0000-4000-8000-000000000008', 2, 'game_reset', 1, true, '{}',
+   now(), 'c7a10000-0000-4000-8000-000000000001', 'phone'),
+  ('c7ae0000-0000-4000-8000-000000000083', 'c7a50000-0000-4000-8000-000000000008', 3, 'pitch_thrown', 1, true, '{}',
+   now(), 'c7a10000-0000-4000-8000-000000000001', 'phone');
 
 INSERT INTO public.league_game_manual_results (league_game_id, kind, home_runs, away_runs, entered_by)
 VALUES ('c7a70000-0000-4000-8000-000000000001', 'final', 3, 2, 'c7a10000-0000-4000-8000-000000000001');
@@ -85,16 +106,38 @@ AS $$
            jsonb_build_object('event_type', 'game_end', 'inning', 7, 'is_top_of_inning', false, 'payload', '{}'::jsonb));
 $$;
 
--- Import an 8-9 game: player 1 threw p_pitches, player 2 caught 18 outs.
-CREATE FUNCTION pg_temp.import(p_game uuid, p_expected timestamptz, p_pitches int DEFAULT 72, p_events jsonb DEFAULT NULL)
+-- Import an 8-9 game: player 1 threw p_pitches (plus p_rest's fields),
+-- player 2 caught 18 outs.
+CREATE FUNCTION pg_temp.import(p_game uuid, p_expected timestamptz, p_pitches int DEFAULT 72,
+                               p_events jsonb DEFAULT NULL, p_rest jsonb DEFAULT NULL)
 RETURNS timestamptz
 LANGUAGE sql
 AS $$
   SELECT public.import_game_box_score(
     p_game, 'c7a10000-0000-4000-8000-000000000001', 'test-device', p_expected,
     coalesce(p_events, pg_temp.events()), 8, 9,
-    jsonb_build_array(jsonb_build_object('player_id', 'c7a40000-0000-4000-8000-000000000001', 'pitch_count', p_pitches)),
+    jsonb_build_array(jsonb_build_object('player_id', 'c7a40000-0000-4000-8000-000000000001', 'pitch_count', p_pitches)
+                      || coalesce(p_rest, '{}'::jsonb)),
     jsonb_build_array(jsonb_build_object('player_id', 'c7a40000-0000-4000-8000-000000000002', 'outs', 18)));
+$$;
+
+-- Import into a game at its current updated_at with the given workload lists.
+CREATE FUNCTION pg_temp.import_workload(p_game uuid, p_pitch_counts jsonb, p_catcher_innings jsonb)
+RETURNS timestamptz
+LANGUAGE sql
+AS $$
+  SELECT public.import_game_box_score(
+    p_game, 'c7a10000-0000-4000-8000-000000000001', 'test-device', pg_temp.stamp(p_game),
+    pg_temp.events(), 8, 9, p_pitch_counts, p_catcher_innings);
+$$;
+
+-- error_of for an import_workload call.
+CREATE FUNCTION pg_temp.workload_error(p_game int, p_pitch_counts text, p_catcher_innings text)
+RETURNS text
+LANGUAGE sql
+AS $$
+  SELECT pg_temp.error_of(format('SELECT pg_temp.import_workload(%L, %L::jsonb, %L::jsonb)',
+    'c7a50000-0000-4000-8000-' || lpad(p_game::text, 12, '0'), p_pitch_counts, p_catcher_innings));
 $$;
 
 CREATE FUNCTION pg_temp.remove(p_game uuid, p_expected timestamptz)
@@ -149,7 +192,8 @@ CREATE TEMP TABLE stamps (n int, at timestamptz);
 
 -- ── A. Importing into a scheduled game ───────────────────────────────────────
 
-INSERT INTO stamps SELECT 1, pg_temp.import('c7a50000-0000-4000-8000-000000000001', pg_temp.stamp('c7a50000-0000-4000-8000-000000000001'));
+INSERT INTO stamps SELECT 1, pg_temp.import('c7a50000-0000-4000-8000-000000000001', pg_temp.stamp('c7a50000-0000-4000-8000-000000000001'),
+  72, NULL, '{"required_rest_days":3,"can_pitch_next_day":false}'::jsonb);
 
 SELECT is(pg_temp.log('c7a50000-0000-4000-8000-000000000001'),
   'game_start,imported_game_summary,imported_player_line,game_end',
@@ -182,6 +226,10 @@ SELECT ok(
 SELECT is(
   (SELECT game_date FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
   '2026-06-01'::date, 'the pitch count is dated on the game''s local day, not the UTC day');
+SELECT ok(
+  (SELECT required_rest_days = 3 AND can_pitch_next_day = false
+   FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
+  'the rest fields given with a pitch count are stored');
 SELECT ok(
   (SELECT count(*) = 1 AND bool_and(player_id = 'c7a40000-0000-4000-8000-000000000002'
           AND innings_caught = 6 AND game_date = '2026-06-01')
@@ -246,6 +294,10 @@ SELECT ok(
   (SELECT count(*) = 1 AND bool_and(pitch_count = 80)
    FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
   'the pitch count is replaced, not added to');
+SELECT ok(
+  (SELECT required_rest_days IS NULL AND can_pitch_next_day IS NULL
+   FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
+  'rest fields left out of a pitch count are stored as null');
 SELECT is((SELECT count(*)::int FROM public.catcher_innings WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'), 1,
   'the catcher innings are replaced, not added to');
 
@@ -318,6 +370,25 @@ SELECT is(pg_temp.error_of(format('SELECT pg_temp.import(%L, pg_temp.stamp(%L), 
   'invalid_import_input: An import can only write game start, summary, player line and game end events.',
   'an import carrying a play is refused');
 
+SELECT is(pg_temp.workload_error(6, '[{"player_id":"c7a40000-0000-4000-8000-000000000001","pitch_count":50,"required_rest_days":-1}]', '[]'),
+  'invalid_import_input: Rest days must be whole numbers from 0 to 365.',
+  'negative rest days are refused');
+SELECT is(pg_temp.workload_error(6,
+    '[{"player_id":"c7a40000-0000-4000-8000-000000000001","pitch_count":50},{"player_id":"C7A40000-0000-4000-8000-000000000001","pitch_count":20}]',
+    '[]'),
+  'invalid_import_input: A player appears twice in the pitch counts.',
+  'a pitcher listed twice is refused');
+SELECT is(pg_temp.workload_error(6, '[]',
+    '[{"player_id":"c7a40000-0000-4000-8000-000000000002","outs":9},{"player_id":"c7a40000-0000-4000-8000-000000000002","outs":12}]'),
+  'invalid_import_input: A player appears twice in the catcher innings.',
+  'a catcher listed twice is refused');
+SELECT is(pg_temp.workload_error(6, '[{"player_id":"not-a-player","pitch_count":50}]', '[]'),
+  'invalid_import_input: Each pitch count and catcher line needs a player id.',
+  'a player id that isn''t a uuid is refused');
+SELECT is(pg_temp.workload_error(6, '[]', '[{"player_id":"c7a40000-0000-4000-8000-000000000004","outs":9}]'),
+  'invalid_import_input: Every pitcher and catcher must be a player of this game''s team.',
+  'a player of another team is refused');
+
 SET LOCAL ROLE service_role;
 SELECT lives_ok(
   $$SELECT public.import_game_box_score(
@@ -346,7 +417,26 @@ SELECT lives_ok(
 SELECT ok(NOT private.game_log_is_import('c7a50000-0000-4000-8000-000000000006'),
   'a game_reset ends the import');
 
--- ── G. Access ────────────────────────────────────────────────────────────────
+-- ── G. The effective log ─────────────────────────────────────────────────────
+
+SELECT lives_ok(
+  $$SELECT pg_temp.import_workload('c7a50000-0000-4000-8000-000000000007',
+      '[{"player_id":"c7a40000-0000-4000-8000-000000000001","pitch_count":60}]'::jsonb,
+      '[{"player_id":"c7a40000-0000-4000-8000-000000000003","outs":12}]'::jsonb)$$,
+  'a game whose plays were all reset can be imported');
+SELECT ok(
+  pg_temp.log('c7a50000-0000-4000-8000-000000000007')
+    = 'pitch_thrown,game_reset,game_start,imported_game_summary,imported_player_line,game_end'
+  AND private.game_log_is_import('c7a50000-0000-4000-8000-000000000007')
+  AND EXISTS (SELECT 1 FROM public.catcher_innings
+              WHERE game_id = 'c7a50000-0000-4000-8000-000000000007'
+                AND player_id = 'c7a40000-0000-4000-8000-000000000003' AND innings_caught = 4),
+  'the import follows the reset, and a former player of the team is credited');
+SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000008'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000008''))'),
+  'game_not_importable: This game has plays scored in DiamondOS, so it can''t be imported.',
+  'a play recorded after the last reset makes the game refuse an import');
+
+-- ── H. Access ────────────────────────────────────────────────────────────────
 
 SELECT ok(
   NOT has_function_privilege('authenticated', 'public.import_game_box_score(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb)', 'EXECUTE')
