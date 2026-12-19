@@ -96,13 +96,34 @@ describe('suggestRosterMatches', () => {
     expect(out[0]).toEqual({ line: 3, playerId: null, reason: null });
   });
 
-  it('suggests no one for a last name plus first initial alone (scores 0.55, under the 0.6 threshold)', () => {
-    const out = suggestRosterMatches([row(3, '9', 'Jon', 'Smith')], [player('a', 'Jonny', 'Smith', 7)]);
+  it('suggests the only roster player with the last name and first initial', () => {
+    const out = suggestRosterMatches([row(3, '12', 'J', 'Smith')], [player('a', 'Jon', 'Smith', 7)]);
+    expect(out[0]).toEqual({ line: 3, playerId: 'a', reason: 'similar_name' });
+  });
+
+  it('counts an initial with a period', () => {
+    const out = suggestRosterMatches([row(3, null, 'J.', 'Smith')], [player('a', 'Jon', 'Smith', 7)]);
+    expect(out[0]).toEqual({ line: 3, playerId: 'a', reason: 'similar_name' });
+  });
+
+  it('suggests no one when two active players share last name and initial', () => {
+    const out = suggestRosterMatches(
+      [row(3, '12', 'J', 'Smith')],
+      [player('a', 'Jon', 'Smith', 7), player('b', 'Jake', 'Smith', 8)],
+    );
     expect(out[0]).toEqual({ line: 3, playerId: null, reason: null });
   });
 
-  it('suggests no one when the similar-name score is below the threshold', () => {
-    const out = suggestRosterMatches([row(3, '9', 'Pat', 'Smith')], [player('a', 'Jon', 'Smith', 7)]);
+  it('prefers the active player when the other candidate is former', () => {
+    const out = suggestRosterMatches(
+      [row(3, '12', 'J', 'Smith')],
+      [player('a', 'Jon', 'Smith', 7), player('b', 'Jake', 'Smith', 8, false)],
+    );
+    expect(out[0]).toEqual({ line: 3, playerId: 'a', reason: 'similar_name' });
+  });
+
+  it('suggests no one when the first initial differs', () => {
+    const out = suggestRosterMatches([row(3, '12', 'B', 'Smith')], [player('a', 'Jon', 'Smith', 7)]);
     expect(out[0]).toEqual({ line: 3, playerId: null, reason: null });
   });
 });

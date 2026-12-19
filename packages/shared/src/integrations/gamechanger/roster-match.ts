@@ -1,9 +1,4 @@
-import {
-  MATCH_SUGGEST_THRESHOLD,
-  normalizePersonName,
-  scoreMatch,
-  type MatchSource,
-} from '../historical/player-matching';
+import { normalizePersonName } from '../historical/player-matching';
 import type { GameChangerPlayerLine } from './game-export';
 
 export interface RosterMatchCandidate {
@@ -67,13 +62,15 @@ function suggestForRow(
     return chosen ? { playerId: chosen.playerId, reason } : NO_SUGGESTION;
   }
 
-  const source: MatchSource = { firstName: row.firstName, lastName: row.lastName, jerseyNumber: jersey };
-  const scored = roster
-    .map((candidate) => ({ candidate, score: scoreMatch(source, candidate).score }))
-    .filter((s) => s.score >= MATCH_SUGGEST_THRESHOLD);
-  if (scored.length === 0) return NO_SUGGESTION;
-  const top = Math.max(...scored.map((s) => s.score));
-  const chosen = settle(scored.filter((s) => s.score === top).map((s) => s.candidate));
+  const initial = first.charAt(0);
+  const similar =
+    last === '' || initial === ''
+      ? []
+      : roster.filter(
+          (c) => normalizePersonName(c.lastName) === last && normalizePersonName(c.firstName).charAt(0) === initial,
+        );
+  if (similar.length === 0) return NO_SUGGESTION;
+  const chosen = settle(similar);
   return chosen ? { playerId: chosen.playerId, reason: 'similar_name' } : NO_SUGGESTION;
 }
 
