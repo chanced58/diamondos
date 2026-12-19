@@ -4,12 +4,13 @@ import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { HashRedirect } from '@/components/auth/HashRedirect';
+import { safeNextPath } from '@/lib/auth/safe-next-path';
 
 export const metadata: Metadata = { title: 'Sign In' };
 
 const ERROR_MESSAGES: Record<string, string> = {
   auth_failed:
-    'Your sign-in link has expired or was already used. Please request a new one.',
+    'Your sign-in or reset link has expired or was already used. Please request a new one.',
   link_wrong_browser:
     'It looks like you opened the sign-in link in a different browser or app. Please request a new link below.',
   session_expired: 'Your session has expired. Please sign in again.',
@@ -49,7 +50,7 @@ export default async function LoginPage({
               <p className="text-sm text-red-700">{errorMessage}</p>
             </div>
           )}
-          <LoginForm />
+          <LoginForm redirectTo={safeNextPath(params.redirectTo)} />
         </div>
       </div>
     </div>

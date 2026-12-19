@@ -160,6 +160,11 @@ export default function MoreScreen() {
       <SectionHeader title="Account" />
       <ListGroup>
         <ListRow title="Signed in as" subtitle={user?.email ?? undefined} />
+        <ListRow
+          title="Password"
+          subtitle="Set or change your sign-in password"
+          onPress={() => router.push('/(tabs)/more/password')}
+        />
         <ListRow title="Sign out" onPress={() => void signOut()} showChevron={false} />
       </ListGroup>
     </ScrollView>
