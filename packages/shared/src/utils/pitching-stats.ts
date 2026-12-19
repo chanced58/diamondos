@@ -130,6 +130,17 @@ export function finalizePitchingRates(s: PitchingStats, inningsPerGame: number =
   }
 }
 
+/**
+ * Whether a pitcher's line has anything to show: pitches thrown, outs
+ * recorded or an appearance. An imported GameChanger line carries outs and an
+ * appearance but no pitch-level counts, so `totalPitches` alone would hide it.
+ */
+export function hasPitchingAppearance(
+  s: Pick<PitchingStats, 'totalPitches' | 'inningsPitchedOuts' | 'gamesAppeared'>,
+): boolean {
+  return s.totalPitches > 0 || s.inningsPitchedOuts > 0 || s.gamesAppeared > 0;
+}
+
 /** Format innings pitched as the conventional "6.1" display string. */
 export function formatInningsPitched(outs: number): string {
   return `${Math.floor(outs / 3)}.${outs % 3}`;

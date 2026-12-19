@@ -11,6 +11,7 @@ import {
   computeOpponentBatting,
   applyPitchReverted,
   computeLineScore,
+  hasPitchingAppearance,
 } from '@baseball/shared';
 import type { BattingStats, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { loadEventsForTeamGames } from '@/lib/league-games/paired-book';
@@ -216,10 +217,11 @@ export async function loadGameStats(
 
   const oppPlayerIds = new Set(opponentRoster.map((p) => p.id));
 
+  // Not totalPitches alone: an imported GameChanger line has outs but no pitches.
   const ourPitching: PitchingStats[] = Array.from(allPitchingMap.values())
-    .filter((s) => ourPlayerIds.has(s.playerId) && s.totalPitches > 0);
+    .filter((s) => ourPlayerIds.has(s.playerId) && hasPitchingAppearance(s));
   const oppPitching: PitchingStats[] = Array.from(allPitchingMap.values())
-    .filter((s) => oppPlayerIds.has(s.playerId) && s.totalPitches > 0);
+    .filter((s) => oppPlayerIds.has(s.playerId) && hasPitchingAppearance(s));
 
   // ── Opponent batting (simplified) ───────────────────────────────────────────
   const oppPlayerNameMap = new Map(opponentRoster.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));

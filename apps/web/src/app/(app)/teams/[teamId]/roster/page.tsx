@@ -18,6 +18,7 @@ import {
   filterResetAndReverted,
   formatBattingRate,
   formatInningsPitched,
+  hasPitchingAppearance,
 } from '@baseball/shared';
 import type { BattingStats, GameEvent, PitchingStats } from '@baseball/shared';
 import { RosterRowActions } from './RosterRowActions';
@@ -486,7 +487,8 @@ export default async function RosterPage({ params }: { params: { teamId: string 
 
         const pMap = derivePitchingStats(filteredEvents, playerList);
         for (const [id, s] of pMap) {
-          if (s.totalPitches > 0) pitchingMap.set(id, s);
+          // Not totalPitches alone: an imported GameChanger line has outs but no pitches.
+          if (hasPitchingAppearance(s)) pitchingMap.set(id, s);
         }
       }
     }
