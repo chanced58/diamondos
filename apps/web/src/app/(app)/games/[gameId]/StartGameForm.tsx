@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { startGameAction } from './actions';
 import { OpponentPitcherFields } from '@/components/game/OpponentPitcherFields';
-import type { OpponentPitcherOption } from '@/lib/games/opponent-starting-pitcher';
+import type { OpponentPitcherOption } from '@/lib/games/opponent-pitcher-choice';
 
 function Toggle({
   id,

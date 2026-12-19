@@ -2,7 +2,7 @@
 import type { JSX } from 'react';
 
 import { useState } from 'react';
-import { NEW_OPPONENT_PITCHER, type OpponentPitcherOption } from '@/lib/games/opponent-starting-pitcher';
+import { NEW_OPPONENT_PITCHER, type OpponentPitcherOption } from '@/lib/games/opponent-pitcher-choice';
 
 /**
  * The start forms' required "their starting pitcher" pick: one of their

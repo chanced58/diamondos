@@ -1,5 +1,5 @@
 import {
-  describeCreateOpponentTeamError,
+  describeAddPitcherError,
   isOpponentPitcherChoiceComplete,
   resolveOpponentStartingPitcher,
   type ResolveOpponentPitcherDeps,
@@ -9,10 +9,10 @@ function deps(overrides: Partial<ResolveOpponentPitcherDeps> = {}): ResolveOppon
   return {
     opponentTeamId: 'opp-team',
     leagueGameId: null,
-    opponentName: 'Tigers',
+    canWriteOpponentRoster: true,
     addLocalPitcher: jest.fn(async () => ({ ok: true as const, opponentPlayerId: 'new-pitcher' })),
-    createOpponentTeam: jest.fn(async () => 'created-team'),
-    describeCreateTeamError: describeCreateOpponentTeamError,
+    addServerPitcher: jest.fn(async () => 'server-pitcher'),
+    describeServerError: describeAddPitcherError,
     ...overrides,
   };
 }
@@ -55,9 +55,10 @@ describe('resolveOpponentStartingPitcher', () => {
       opponentPlayerId: 'p9',
     });
     expect(d.addLocalPitcher).not.toHaveBeenCalled();
+    expect(d.addServerPitcher).not.toHaveBeenCalled();
   });
 
-  it('should save a new pitcher on the device under their team', async () => {
+  it("should save a coach's new pitcher on the device under their team", async () => {
     const d = deps();
     await expect(resolveOpponentStartingPitcher(newPitcher, d)).resolves.toEqual({
       ok: true,
@@ -69,45 +70,62 @@ describe('resolveOpponentStartingPitcher', () => {
       lastName: 'Lee',
       jerseyNumber: '12',
     });
-    expect(d.createOpponentTeam).not.toHaveBeenCalled();
+    expect(d.addServerPitcher).not.toHaveBeenCalled();
   });
 
-  it("should add a new pitcher on a league game as an unknown player of it", async () => {
-    const d = deps({ leagueGameId: 'lg-1' });
+  it('should add a new pitcher on a league game on the device as an unknown player of it, for any scorer', async () => {
+    const d = deps({ leagueGameId: 'lg-1', canWriteOpponentRoster: false });
     await resolveOpponentStartingPitcher(newPitcher, d);
     expect(d.addLocalPitcher).toHaveBeenCalledWith(expect.objectContaining({ placeholderGameId: 'lg-1' }));
+    expect(d.addServerPitcher).not.toHaveBeenCalled();
   });
 
-  it('should create their team first when the game has none', async () => {
+  it("should add a scorekeeper's new pitcher on a regular game through the server", async () => {
+    const d = deps({ canWriteOpponentRoster: false });
+    await expect(resolveOpponentStartingPitcher(newPitcher, d)).resolves.toEqual({
+      ok: true,
+      opponentPlayerId: 'server-pitcher',
+    });
+    expect(d.addServerPitcher).toHaveBeenCalledWith({ firstName: 'Sam', lastName: 'Lee', jerseyNumber: '12' });
+    expect(d.addLocalPitcher).not.toHaveBeenCalled();
+  });
+
+  it('should add a new pitcher through the server when the game has no opponent team yet', async () => {
     const d = deps({ opponentTeamId: null });
     await resolveOpponentStartingPitcher(newPitcher, d);
-    expect(d.createOpponentTeam).toHaveBeenCalledWith('Tigers');
-    expect(d.addLocalPitcher).toHaveBeenCalledWith(expect.objectContaining({ opponentTeamId: 'created-team' }));
+    expect(d.addServerPitcher).toHaveBeenCalled();
+    expect(d.addLocalPitcher).not.toHaveBeenCalled();
   });
 
-  it('should explain that creating their team needs a connection when offline', async () => {
+  it('should explain that the server add needs a connection when offline', async () => {
     const d = deps({
       opponentTeamId: null,
-      createOpponentTeam: jest.fn(async () => {
+      addServerPitcher: jest.fn(async () => {
         throw Object.assign(new Error('Network request failed'), { kind: 'offline' });
       }),
     });
     const result = await resolveOpponentStartingPitcher(newPitcher, d);
     expect(result).toEqual({ ok: false, message: expect.stringContaining('Connect and try again') });
-    expect(d.addLocalPitcher).not.toHaveBeenCalled();
   });
 
-  it('should not create a team for a league game whose roster is missing', async () => {
+  it("should pass on the server's refusal", async () => {
+    const d = deps({
+      canWriteOpponentRoster: false,
+      addServerPitcher: jest.fn(async () => {
+        throw Object.assign(new Error('Set the opponent on this game before starting it.'), { kind: 'conflict' });
+      }),
+    });
+    await expect(resolveOpponentStartingPitcher(newPitcher, d)).resolves.toEqual({
+      ok: false,
+      message: 'Set the opponent on this game before starting it.',
+    });
+  });
+
+  it('should not go to the server for a league game whose roster is missing', async () => {
     const d = deps({ opponentTeamId: null, leagueGameId: 'lg-1' });
     const result = await resolveOpponentStartingPitcher(newPitcher, d);
     expect(result.ok).toBe(false);
-    expect(d.createOpponentTeam).not.toHaveBeenCalled();
-  });
-
-  it('should refuse to create a team for a game with no opponent name', async () => {
-    const d = deps({ opponentTeamId: null, opponentName: '  ' });
-    const result = await resolveOpponentStartingPitcher(newPitcher, d);
-    expect(result).toEqual({ ok: false, message: 'Set the opponent on this game before starting it.' });
+    expect(d.addServerPitcher).not.toHaveBeenCalled();
   });
 
   it('should pass on a refused local save', async () => {

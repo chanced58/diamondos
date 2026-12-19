@@ -35,7 +35,7 @@ import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
 import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, FIELDING_POSITION_NUMBERS, formatFieldingSequence, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes, evaluatePlayRunnerOutcomes } from '@baseball/shared';
 import type { PitchThrownPayload, HitPayload, HitTrajectory, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
-import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
+import { Feature, SubstitutionType, isCoachRole, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
 import { useLeagueContext } from '../../../../../src/lib/league-settings';
 import { useGameScoringSettings } from '../../../../../src/lib/game-scoring-settings';
@@ -55,12 +55,12 @@ import { withLineupChangeLock } from '../../../../../src/features/lineup/lineup-
 import { useGameLineups } from '../../../../../src/features/lineup/use-game-lineups';
 import { currentOpponentPitcherId } from '../../../../../src/features/scoring/opponent-pitcher';
 import {
-  describeCreateOpponentTeamError,
+  describeAddPitcherError,
   isOpponentPitcherChoiceComplete,
   resolveOpponentStartingPitcher,
   type OpponentPitcherChoice,
 } from '../../../../../src/features/scoring/opponent-starting-pitcher';
-import { saveOpponentTeam } from '../../../../../src/features/opponents/opponent-lineup-api';
+import { addOpponentStartingPitcher } from '../../../../../src/features/opponents/opponent-lineup-api';
 import { addPlayerSheetCopy, theirPitcherStripLabel } from '../../../../../src/features/scoring/scorer-copy';
 import { PhoneBookPane } from '../../../../../src/features/scoring/PhoneBookPane';
 import { PitchCountStrip } from '../../../../../src/features/scoring/PitchCountStrip';
@@ -1563,10 +1563,10 @@ function ScoringScreenContent() {
       : await resolveOpponentStartingPitcher(opponentPitcher, {
           opponentTeamId: game.opponentTeamId ?? null,
           leagueGameId: game.leagueGameId ?? null,
-          opponentName: game.opponentName ?? '',
+          canWriteOpponentRoster: gameTeamMembership ? isCoachRole(gameTeamMembership.role) : false,
           addLocalPitcher: addNewOpponentPitcher,
-          createOpponentTeam: async (name) => (await saveOpponentTeam(gameId, name)).opponentTeamId,
-          describeCreateTeamError: describeCreateOpponentTeamError,
+          addServerPitcher: async (fields) => (await addOpponentStartingPitcher(gameId, fields)).opponentPlayerId,
+          describeServerError: describeAddPitcherError,
         });
     if (!opponentStarter.ok) {
       Alert.alert("Their starting pitcher wasn't saved", opponentStarter.message);
@@ -1575,8 +1575,8 @@ function ScoringScreenContent() {
     if (newStarterKey !== null) {
       savedOpponentStarterRef.current = { key: newStarterKey, opponentPlayerId: opponentStarter.opponentPlayerId };
     }
-    // A team just created online reaches the device on the next pull.
-    if (!game.opponentTeamId) triggerSync().catch(() => {});
+    // A pitcher (or team) added on the server reaches the device on the next
+    // pull, which the start's own lineup and event writes trigger.
 
     const payload = buildGameStartPayload({
       isHome,

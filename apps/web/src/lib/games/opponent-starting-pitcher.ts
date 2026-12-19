@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { visibleOpponentRoster } from '@baseball/shared';
 import { isLeagueRosterRecord } from '@/lib/services/opponent-lineup/context';
+import { NEW_OPPONENT_PITCHER, type OpponentPitcherOption } from './opponent-pitcher-choice';
 
 /**
  * The other team's starting pitcher, which a game needs before it starts
@@ -15,7 +16,7 @@ import { isLeagueRosterRecord } from '@/lib/services/opponent-lineup/context';
  * them on their side of GAME_START.
  */
 
-export const NEW_OPPONENT_PITCHER = '__new__';
+export { NEW_OPPONENT_PITCHER, type OpponentPitcherOption };
 
 const NAME_MAX = 60;
 const JERSEY_MAX = 4;
@@ -23,11 +24,6 @@ const JERSEY_MAX = 4;
 export type OpponentPitcherChoice =
   | { kind: 'roster'; opponentPlayerId: string }
   | { kind: 'new'; firstName: string; lastName: string; jerseyNumber: string };
-
-export interface OpponentPitcherOption {
-  id: string;
-  name: string;
-}
 
 /** The start form's choice; null when the form named none (an older client). */
 export function opponentPitcherChoiceFromFormData(formData: FormData): OpponentPitcherChoice | null {
@@ -164,8 +160,8 @@ export async function applyOpponentStartingPitcher(
     if (!checked.ok) return checked;
     pitcherId = choice.opponentPlayerId;
   } else {
-    const created = await createNewPitcher(db, { gameId, opponentTeamId, leagueGameId }, choice);
-    if (!created.ok) return created;
+    const created = await createNewOpponentPitcher(db, { gameId, opponentTeamId, leagueGameId }, choice);
+    if (!created.ok) return { ok: false, error: created.error };
     pitcherId = created.opponentPlayerId;
   }
 
@@ -198,22 +194,39 @@ async function checkRosterPitcher(
   return pickable ? { ok: true } : { ok: false, error: "Choose their starting pitcher from the other team's roster." };
 }
 
-async function createNewPitcher(
+export type NewOpponentPitcherResult =
+  | { ok: true; opponentPlayerId: string }
+  | { ok: false; code: 'invalid' | 'conflict' | 'failed'; error: string };
+
+/**
+ * Adds someone not on their roster as their starting pitcher, or reuses the
+ * player a refused start already added with the same name and jersey. Shared
+ * by the web start and the mobile route (`addOpponentStartingPitcher`).
+ */
+export async function createNewOpponentPitcher(
   db: SupabaseClient,
   game: PitcherGame & { opponentTeamId: string },
   choice: Extract<OpponentPitcherChoice, { kind: 'new' }>,
-): Promise<{ ok: true; opponentPlayerId: string } | { ok: false; error: string }> {
-  const { firstName, lastName, jerseyNumber } = choice;
-  if (firstName.length > NAME_MAX || lastName.length > NAME_MAX) return { ok: false, error: 'Name is too long.' };
-  if (jerseyNumber.length > JERSEY_MAX) return { ok: false, error: 'Jersey number is too long.' };
+): Promise<NewOpponentPitcherResult> {
+  const firstName = choice.firstName.trim();
+  const lastName = choice.lastName.trim();
+  const jerseyNumber = choice.jerseyNumber.trim();
+  if (firstName.length > NAME_MAX || lastName.length > NAME_MAX) {
+    return { ok: false, code: 'invalid', error: 'Name is too long.' };
+  }
+  if (jerseyNumber.length > JERSEY_MAX) return { ok: false, code: 'invalid', error: 'Jersey number is too long.' };
   if (!game.leagueGameId && !firstName && !lastName && !jerseyNumber) {
-    return { ok: false, error: "Enter their pitcher's name or jersey number." };
+    return { ok: false, code: 'invalid', error: "Enter their pitcher's name or jersey number." };
   }
   if (!game.leagueGameId) {
     const rosterRecord = await isLeagueRosterRecord(db, game.opponentTeamId);
-    if (!rosterRecord.ok) return { ok: false, error: rosterRecord.error };
+    if (!rosterRecord.ok) return { ok: false, code: 'failed', error: rosterRecord.error };
     if (rosterRecord.data) {
-      return { ok: false, error: "This team's roster comes from the league. Choose their pitcher from it." };
+      return {
+        ok: false,
+        code: 'conflict',
+        error: "This team's roster comes from the league. Choose their pitcher from it.",
+      };
     }
   }
 
@@ -221,8 +234,8 @@ async function createNewPitcher(
   // entry: reuse that player rather than adding them twice. Only an entry
   // that names someone; a blank unknown player matches no one.
   if (firstName || lastName || jerseyNumber) {
-    const existing = await findSamePitcher(db, game, choice);
-    if (!existing.ok) return existing;
+    const existing = await findSamePitcher(db, game, { firstName, lastName, jerseyNumber });
+    if (!existing.ok) return { ok: false, code: 'failed', error: existing.error };
     if (existing.opponentPlayerId) return { ok: true, opponentPlayerId: existing.opponentPlayerId };
   }
 
@@ -241,7 +254,7 @@ async function createNewPitcher(
     .single();
   if (error || !data) {
     console.error(`[opponent-starting-pitcher] game=${game.gameId} new pitcher insert failed:`, error);
-    return { ok: false, error: "Failed to add the other team's pitcher." };
+    return { ok: false, code: 'failed', error: "Failed to add the other team's pitcher." };
   }
   return { ok: true, opponentPlayerId: (data as { id: string }).id };
 }
@@ -250,7 +263,7 @@ async function createNewPitcher(
 async function findSamePitcher(
   db: SupabaseClient,
   game: PitcherGame & { opponentTeamId: string },
-  choice: Extract<OpponentPitcherChoice, { kind: 'new' }>,
+  choice: { firstName: string; lastName: string; jerseyNumber: string },
 ): Promise<{ ok: true; opponentPlayerId: string | null } | { ok: false; error: string }> {
   const { data, error } = await db
     .from('opponent_players')

@@ -1112,19 +1112,20 @@ function ScoringBoardContent({
     roster: RosterEntry[] | undefined,
     forOpponent: boolean,
   ): { playerId: string; player: LineupEntry['player'] } | null {
+    // The starter GAME_START recorded wins, as on mobile (ourPitcherId,
+    // currentOpponentPitcherId): the mobile start wizard picks their starter
+    // without touching their lineup, which may still mark someone else P.
+    // The lineup's P stands in for a game whose GAME_START names none.
+    const startPayload = (effectiveEventRows.find((row) => row.event_type === 'game_start')?.payload ?? {}) as Record<string, unknown>;
+    const sideIsHome = forOpponent ? !isHome : isHome;
+    const starterId = startPayload[sideIsHome ? 'homeLineupPitcherId' : 'awayLineupPitcherId'];
     const startingEntry = baseLineup.find((l) => l.startingPosition === 'P');
-    let pitcher: { playerId: string; player: LineupEntry['player'] } | null = startingEntry
-      ? { playerId: startingEntry.playerId, player: { ...startingEntry.player } }
-      : null;
-    // No lineup row marked P (e.g. a game started on mobile, whose start
-    // wizard picks the starter without setting a position): fall back to the
-    // starter recorded in the GAME_START payload.
-    if (!pitcher) {
-      const startPayload = (effectiveEventRows.find((row) => row.event_type === 'game_start')?.payload ?? {}) as Record<string, unknown>;
-      const sideIsHome = forOpponent ? !isHome : isHome;
-      const starterId = startPayload[sideIsHome ? 'homeLineupPitcherId' : 'awayLineupPitcherId'] as string | null | undefined;
-      if (starterId) pitcher = { playerId: starterId, player: resolvePitcherName(starterId, baseLineup, roster) };
-    }
+    let pitcher: { playerId: string; player: LineupEntry['player'] } | null =
+      typeof starterId === 'string' && starterId.length > 0
+        ? { playerId: starterId, player: resolvePitcherName(starterId, baseLineup, roster) }
+        : startingEntry
+          ? { playerId: startingEntry.playerId, player: { ...startingEntry.player } }
+          : null;
     for (const row of effectiveEventRows) {
       if ((row.event_type as string) !== 'pitching_change') continue;
       const p = (row.payload ?? {}) as Record<string, unknown>;

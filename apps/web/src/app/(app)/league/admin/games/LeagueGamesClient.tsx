@@ -8,7 +8,7 @@ import { formatDate, formatTime, utcToZonedDateTime } from '@baseball/shared';
 import type { LeagueGameListItem } from '@/lib/services/league-games/league-games';
 import { loadOpponentPitcherOptionsAction, startGameAction } from '@/app/(app)/games/[gameId]/actions';
 import { OpponentPitcherFields } from '@/components/game/OpponentPitcherFields';
-import type { OpponentPitcherOption } from '@/lib/games/opponent-starting-pitcher';
+import type { OpponentPitcherOption } from '@/lib/games/opponent-pitcher-choice';
 import { cancelLeagueGameAction, createLeagueGameAction, updateLeagueGameAction } from './actions';
 
 interface FieldOption {
