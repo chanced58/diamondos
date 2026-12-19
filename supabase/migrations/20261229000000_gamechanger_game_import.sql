@@ -20,6 +20,10 @@
 --   invalid_import_input malformed arguments (22023)
 --   game_imported        the guard: a play written into an imported game
 --                        (P0001; isGameImportedRejection in @baseball/shared)
+--   imported_event_not_allowed
+--                        the guard: an imported_game_summary or
+--                        imported_player_line written by anything but
+--                        import_game_box_score (P0001)
 
 -- 1) Is the effective log an import? ------------------------------------------
 -- Partial index: the guard asks this on every game_events insert, so finding a
@@ -79,13 +83,19 @@ grant execute on function private.game_import_lock_key(uuid) to service_role;
 -- this refusal, not a duplicate key. Mobile holds the refused plays and
 -- retries them; once the import is removed (a game_reset) they upload.
 --
+-- Also refuses imported_game_summary and imported_player_line from anyone
+-- but the import function (HINT imported_event_not_allowed): RLS lets a
+-- team's scorers insert events, and either type written by hand would make
+-- a log read as an import or credit stats no import wrote.
+--
 -- Let through:
 --   * app.game_import = 'on': the import function's own writes. It is
 --     transaction-local and put back before the function returns, so it never
 --     covers a later statement; an error reverts it with the (sub)transaction.
 --   * game_reset: removing or replacing an import, or a coach's reset.
 --   * an id already in the log: a phone re-sending an event it synced before
---     adds no play; its ON CONFLICT (id) DO NOTHING drops it.
+--     adds no play; its ON CONFLICT (id) DO NOTHING drops it (and without
+--     one, the primary key refuses it).
 --
 -- A play racing an import: the import takes the game's import lock
 -- (game_import_lock_key) exclusively, as its first step, and holds it for its
@@ -99,6 +109,16 @@ grant execute on function private.game_import_lock_key(uuid) to service_role;
 -- A play that already holds the shared lock makes the import wait, then find
 -- the play and refuse. Never waiting here means the guard can't deadlock with
 -- the row locks other game_events triggers and the game-start functions take.
+--
+-- The try-lock and the import check are separate statements on purpose. In
+-- READ COMMITTED each statement of this (volatile) function takes a new
+-- snapshot, and game_log_is_import, being stable, reads its caller's. Were
+-- both in one expression, the check would read the snapshot taken before the
+-- try-lock, which can predate an import that committed (releasing the lock)
+-- just before the try-lock was granted: the play would then slip into a
+-- freshly imported log. As a second statement, the check reads a snapshot
+-- taken after the lock was granted, so it sees any import that held the lock
+-- before.
 create or replace function private.guard_imported_game_events()
 returns trigger
 language plpgsql
@@ -118,8 +138,18 @@ begin
     return new;
   end if;
 
-  if not pg_try_advisory_xact_lock_shared(private.game_import_lock_key(new.game_id))
-     or private.game_log_is_import(new.game_id) then
+  if new.event_type in ('imported_game_summary', 'imported_player_line') then
+    raise exception 'Only a GameChanger import can write these events.'
+      using errcode = 'P0001', hint = 'imported_event_not_allowed';
+  end if;
+
+  -- Two statements, not one expression: see the note above.
+  if not pg_try_advisory_xact_lock_shared(private.game_import_lock_key(new.game_id)) then
+    raise exception 'This game was imported from GameChanger.'
+      using errcode = 'P0001', hint = 'game_imported';
+  end if;
+
+  if private.game_log_is_import(new.game_id) then
     raise exception 'This game was imported from GameChanger.'
       using errcode = 'P0001', hint = 'game_imported';
   end if;
@@ -129,7 +159,7 @@ end;
 $$;
 
 comment on function private.guard_imported_game_events() is
-  'BEFORE INSERT guard on game_events: refuses events other than game_reset into a game whose effective log is an import (P0001 HINT game_imported), except the import''s own writes (app.game_import = on) and ids already in the log.';
+  'BEFORE INSERT guard on game_events: refuses events other than game_reset into a game whose effective log is an import (P0001 HINT game_imported), and imported_game_summary / imported_player_line from anything but the import (P0001 HINT imported_event_not_allowed), except the import''s own writes (app.game_import = on) and ids already in the log.';
 
 revoke all on function private.guard_imported_game_events() from public, anon, authenticated;
 grant execute on function private.guard_imported_game_events() to service_role;

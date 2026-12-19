@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(56);
+SELECT plan(58);
 
 -- One coach (the actor) of team 1. Team 2 is a league opponent.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -269,8 +269,25 @@ SELECT throws_ok(
             '{}', now(), 'c7a10000-0000-4000-8000-000000000001', 'phone')$$,
   'P0001', 'This game was imported from GameChanger.',
   'a coach''s phone is refused too');
+-- Game 4 is not imported: an imported event is refused there too, so no one
+-- can make a log read as an import, or credit a line, by writing one.
+SELECT throws_ok(
+  $$INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
+    VALUES ('c7ae0000-0000-4000-8000-000000000015', 'c7a50000-0000-4000-8000-000000000004', 2, 'imported_game_summary', 1, true,
+            '{"ourSide":"home"}', now(), 'c7a10000-0000-4000-8000-000000000001', 'phone')$$,
+  'P0001', 'Only a GameChanger import can write these events.',
+  'a coach cannot write an imported game summary');
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '', true);
+
+SET LOCAL ROLE service_role;
+SELECT throws_ok(
+  $$INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
+    VALUES ('c7ae0000-0000-4000-8000-000000000016', 'c7a50000-0000-4000-8000-000000000004', 2, 'imported_player_line', 1, true,
+            '{"playerId":"c7a40000-0000-4000-8000-000000000001"}', now(), 'c7a10000-0000-4000-8000-000000000001', 'phone')$$,
+  'P0001', 'Only a GameChanger import can write these events.',
+  'the service role cannot write an imported player line outside the import either');
+RESET ROLE;
 
 SELECT is((SELECT count(*)::int FROM public.game_events WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'), 4,
   'no refused play reached the log');
