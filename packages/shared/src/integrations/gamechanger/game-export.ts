@@ -92,7 +92,10 @@ const NOT_AN_EXPORT = "This isn't a GameChanger stats export.";
 const MORE_THAN_ONE_GAME =
   "This export covers more than one game. On GameChanger's Stats page, pick one game, then export.";
 
-const REQUIRED_COLUMNS = ['Batting:GP', 'Batting:PA', 'Batting:AB', 'Batting:H', 'Pitching:GP', 'Pitching:IP'];
+/** Columns the result and the one-game check come from; without one the file is refused. */
+const REQUIRED_COLUMNS = [
+  'Batting:GP', 'Batting:R', 'Batting:H', 'Pitching:GP', 'Pitching:IP', 'Pitching:R', 'Pitching:H', 'Fielding:E',
+];
 
 /** Columns whose player sum must equal the Totals row. */
 const TOTALS_CHECKS: readonly { key: string; innings?: boolean }[] = [
@@ -150,18 +153,26 @@ function outsToInnings(outs: number): string {
   return `${Math.floor(outs / 3)}.${outs % 3}`;
 }
 
-/** Reads one row's cells by `<section>:<name>`, collecting warnings about unreadable values. */
+/**
+ * Reads one row's cells by `<section>:<name>`, collecting warnings about
+ * unreadable values and the columns the file lacks (read as 0).
+ */
 class RowReader {
   constructor(
     private readonly cells: string[],
     private readonly columns: Map<string, number>,
     private readonly who: string,
     private readonly warnings: string[],
+    private readonly missing: Set<string>,
   ) {}
 
   text(key: string): string {
     const i = this.columns.get(key);
-    return i == null ? '' : (this.cells[i] ?? '');
+    if (i == null) {
+      this.missing.add(key);
+      return '';
+    }
+    return this.cells[i] ?? '';
   }
 
   count(key: string): number {
@@ -218,7 +229,8 @@ function readFielding(row: RowReader): GameChangerFieldingLine | null {
     pb: c('PB'), catcherSb: c('SB'), catcherCs: c('CS'), catcherPickoffs: c('PIK'), catcherCi: c('CI'),
     outsByPosition,
   };
-  const played = Object.keys(outsByPosition).length > 0 || line.po + line.a + line.e > 0;
+  const counts = Object.values(line).filter((value): value is number => typeof value === 'number');
+  const played = Object.keys(outsByPosition).length > 0 || counts.some((n) => n > 0);
   return played ? line : null;
 }
 
@@ -265,9 +277,14 @@ export function parseGameChangerGameExport(input: string | Uint8Array): GameChan
   const [sectionRow, nameRow] = rows;
   if (!isExportHeader(sectionRow?.cells, nameRow?.cells)) return { ok: false, error: NOT_AN_EXPORT };
   const columns = columnIndex(sectionRow.cells, nameRow.cells);
-  if (REQUIRED_COLUMNS.some((key) => !columns.has(key))) return { ok: false, error: NOT_AN_EXPORT };
+  const missingRequired = REQUIRED_COLUMNS.filter((key) => !columns.has(key));
+  if (missingRequired.length > 0) {
+    const names = missingRequired.map((key) => key.replace(':', ' ')).join(', ');
+    return { ok: false, error: `This export is missing columns DiamondOS needs: ${names}.` };
+  }
 
   const warnings: string[] = [];
+  const missing = new Set<string>();
   const players: GameChangerPlayerLine[] = [];
   const playerRows: RowReader[] = [];
   let totals: RowReader | null = null;
@@ -276,13 +293,13 @@ export function parseGameChangerGameExport(input: string | Uint8Array): GameChan
     if (label === 'Glossary') break;
     if (cells.every((cell) => cell === '')) continue;
     if (label === 'Totals') {
-      totals = new RowReader(cells, columns, 'Totals row', warnings);
+      totals = new RowReader(cells, columns, 'Totals row', warnings, missing);
       continue;
     }
     const firstName = cells[columns.get('First') ?? 2] ?? '';
     const lastName = cells[columns.get('Last') ?? 1] ?? '';
     const who = `${`${firstName} ${lastName}`.trim() || 'A player'} (row ${line})`;
-    const row = new RowReader(cells, columns, who, warnings);
+    const row = new RowReader(cells, columns, who, warnings, missing);
     if (row.count('Batting:GP') > 1 || row.count('Pitching:GP') > 1) return { ok: false, error: MORE_THAN_ONE_GAME };
     const batting = readBatting(row);
     const pitching = readPitching(row);
@@ -293,10 +310,12 @@ export function parseGameChangerGameExport(input: string | Uint8Array): GameChan
     playerRows.push(row);
   }
   if (players.length === 0) return { ok: false, error: 'This export has no players.' };
-  if (totals && (totals.count('Batting:GP') > 1 || totals.count('Pitching:GP') > 1)) {
-    return { ok: false, error: MORE_THAN_ONE_GAME };
-  }
+  // Only the batting total counts team games: GameChanger's pitching total may count each pitcher's appearance.
+  if (totals && totals.count('Batting:GP') > 1) return { ok: false, error: MORE_THAN_ONE_GAME };
   warnings.push(...totalsWarnings(playerRows, totals));
+  for (const key of missing) {
+    warnings.push(`The export has no ${key.replace(':', ' ')} column; it's read as 0 for every player.`);
+  }
   // The totals check reads every player's cells again, repeating any unreadable-value warning.
   return { ok: true, export: { players, team: teamResult(players), warnings: [...new Set(warnings)] } };
 }

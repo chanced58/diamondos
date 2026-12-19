@@ -2,9 +2,9 @@ import Papa from 'papaparse';
 import { GAMECHANGER_GAME_EXPORT } from '../__fixtures__/game-export';
 import { parseGameChangerGameExport, type GameChangerGameExport } from '../game-export';
 
-/** The fixture with one cell changed, found by player row and section column. */
-function withCell(rowLabel: string, section: string, column: string, value: string): string {
-  const rows = Papa.parse<string[]>(GAMECHANGER_GAME_EXPORT, { header: false }).data;
+/** The CSV with one cell changed, found by player row and section column. */
+function withCellIn(csv: string, rowLabel: string, section: string, column: string, value: string): string {
+  const rows = Papa.parse<string[]>(csv, { header: false }).data;
   let current = '';
   const index = rows[1].findIndex((name, i) => {
     if (rows[0][i]) current = rows[0][i];
@@ -15,6 +15,10 @@ function withCell(rowLabel: string, section: string, column: string, value: stri
   if (!row) throw new Error(`No row ${rowLabel}`);
   row[index] = value;
   return Papa.unparse(rows);
+}
+
+function withCell(rowLabel: string, section: string, column: string, value: string): string {
+  return withCellIn(GAMECHANGER_GAME_EXPORT, rowLabel, section, column, value);
 }
 
 function parsed(csv: string = GAMECHANGER_GAME_EXPORT): GameChangerGameExport {
@@ -113,6 +117,37 @@ describe('parseGameChangerGameExport', () => {
     expect(parsed(withCell('Adams', 'Batting', 'RBI', 'x')).warnings).toEqual([
       'Alex Adams (row 3): Batting RBI "x" isn\'t a number; read as 0.',
     ]);
+  });
+
+  it('refuses an export missing a column the result comes from', () => {
+    const rows = Papa.parse<string[]>(GAMECHANGER_GAME_EXPORT, { header: false }).data;
+    const pitchingStart = rows[0].indexOf('Pitching');
+    const pitchingRuns = rows[1].indexOf('R', pitchingStart);
+    const csv = Papa.unparse(rows.map((cells) => cells.filter((_, i) => i !== pitchingRuns)));
+    expect(parseGameChangerGameExport(csv)).toEqual({
+      ok: false,
+      error: 'This export is missing columns DiamondOS needs: Pitching R.',
+    });
+  });
+
+  it('names a missing column it can do without, once', () => {
+    const rows = Papa.parse<string[]>(GAMECHANGER_GAME_EXPORT, { header: false }).data;
+    const pickoffs = rows[1].indexOf('PIK');
+    const data = parsed(Papa.unparse(rows.map((cells) => cells.filter((_, i) => i !== pickoffs))));
+    expect(data.warnings).toEqual(["The export has no Batting PIK column; it's read as 0 for every player."]);
+    expect(player(data, 'Adams').batting?.pickedOff).toBe(0);
+  });
+
+  it('keeps a fielding line that has only catcher counts', () => {
+    let csv = withCell('Gray', 'Fielding', 'C', '0.0');
+    for (const column of ['PO', 'INN']) csv = withCellIn(csv, 'Gray', 'Fielding', column, '0');
+    const fielding = player(parsed(csv), 'Gray').fielding;
+    expect(fielding).toMatchObject({ po: 0, pb: 2, catcherSb: 7, outsByPosition: {} });
+  });
+
+  it('accepts a one-game export whose Totals row counts each pitcher as a pitching game', () => {
+    const data = parsed(withCell('Totals', 'Pitching', 'GP', '2'));
+    expect(data.players).toHaveLength(9);
   });
 
   it('reads a blank jersey number as none', () => {
