@@ -221,6 +221,18 @@ describe('SignInScreen — password sign-in', () => {
     expect(await screen.findByText(/Incorrect email or password/)).toBeTruthy();
   });
 
+  it('recovers from a sign-in that throws, so the user can retry', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<SignInScreen />);
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'coach@example.com');
+    fireEvent.changeText(screen.getByTestId('password-input'), 'secret123');
+    mockSignInWithPassword.mockRejectedValueOnce(new TypeError('Network request failed'));
+    fireEvent.press(touchableByTestId('sign-in-password-button'));
+
+    expect(await screen.findByText(/Check your connection/)).toBeTruthy();
+    expect(touchableByTestId('sign-in-password-button').props.disabled).toBe(false);
+  });
+
   it('keeps Sign in disabled until both fields are filled', () => {
     render(<SignInScreen />);
     expect(touchableByTestId('sign-in-password-button').props.disabled).toBe(true);

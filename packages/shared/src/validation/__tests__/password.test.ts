@@ -12,6 +12,11 @@ describe('newPasswordProblem', () => {
     expect(newPasswordProblem('correct horse', 'correct horse')).toBeNull();
   });
 
+  it('should accept a password of exactly the minimum length', () => {
+    const exact = 'a'.repeat(MIN_PASSWORD_LENGTH);
+    expect(newPasswordProblem(exact, exact)).toBeNull();
+  });
+
   it('should refuse a password shorter than the minimum', () => {
     const short = 'a'.repeat(MIN_PASSWORD_LENGTH - 1);
     expect(newPasswordProblem(short, short)).toMatch(/at least 8/);
@@ -50,6 +55,15 @@ describe('passwordSignInErrorMessage', () => {
 
   it('should point an unconfirmed email to the email link', () => {
     expect(passwordSignInErrorMessage({ code: 'email_not_confirmed', status: 400 })).toMatch(/email link/);
+  });
+
+  it('should not blame the password for another 400', () => {
+    expect(passwordSignInErrorMessage({ code: 'validation_failed', status: 400 })).toBe(
+      'Sign-in failed. Please try again.',
+    );
+    expect(passwordSignInErrorMessage({ status: 400, message: 'Invalid login credentials' })).toBe(
+      INCORRECT_PASSWORD_MESSAGE,
+    );
   });
 
   it('should fall back to a generic message for anything else', () => {

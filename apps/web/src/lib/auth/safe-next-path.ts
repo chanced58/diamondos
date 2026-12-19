@@ -6,6 +6,10 @@
 export function safeNextPath(raw: unknown, fallback = '/dashboard'): string {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2000) return fallback;
   if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return fallback;
+  // Browsers drop tabs and newlines while parsing a URL, so `/\t/evil` would
+  // become `//evil` in a client-side redirect: refuse every control character.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return fallback;
   return raw;
 }
 

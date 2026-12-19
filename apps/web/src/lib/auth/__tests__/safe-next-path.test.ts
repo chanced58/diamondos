@@ -5,7 +5,17 @@ describe('safeNextPath', () => {
     expect(safeNextPath('/teams/t1/schedule?x=1')).toBe('/teams/t1/schedule?x=1');
   });
 
-  it.each([['//evil.example'], ['/\\evil.example'], ['https://evil.example'], [''], [null], [42]])(
+  it.each([
+    ['//evil.example'],
+    ['/\\evil.example'],
+    ['/\t/evil.example'],
+    ['/\n/evil.example'],
+    ['/dashboard\u007f'],
+    ['https://evil.example'],
+    [''],
+    [null],
+    [42],
+  ])(
     'should fall back for %p',
     (raw) => {
       expect(safeNextPath(raw)).toBe('/dashboard');

@@ -5,11 +5,17 @@ import { LoginForm } from '../LoginForm';
 const fetchMock = jest.fn();
 const assignMock = jest.fn();
 
+const originalLocation = Object.getOwnPropertyDescriptor(window, 'location');
+
 beforeAll(() => {
   Object.defineProperty(window, 'location', {
     configurable: true,
     value: { ...window.location, assign: assignMock },
   });
+});
+
+afterAll(() => {
+  if (originalLocation) Object.defineProperty(window, 'location', originalLocation);
 });
 
 beforeEach(() => {

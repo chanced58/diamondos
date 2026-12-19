@@ -75,7 +75,8 @@ export default function SignInScreen() {
 
   async function handlePasswordSignIn() {
     const normalizedEmail = email.toLowerCase().trim();
-    if (!normalizedEmail || !password) return;
+    // The keyboard's Go key calls this too, so block a second press while one is pending.
+    if (loading || !normalizedEmail || !password) return;
     if (!EMAIL_PATTERN.test(normalizedEmail)) {
       setError('Enter a valid email address.');
       return;
@@ -83,19 +84,20 @@ export default function SignInScreen() {
     setLoading(true);
     setError(null);
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: normalizedEmail,
-      password,
-    });
-
-    if (signInError) {
-      setError(passwordSignInErrorMessage(signInError));
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+      // On success, AuthProvider's onAuthStateChange picks up the new session
+      // and (auth)/_layout.tsx redirects to (tabs) automatically.
+      if (signInError) setError(passwordSignInErrorMessage(signInError));
+    } catch (err) {
+      console.warn('sign-in: password sign-in threw', err);
+      setError('Couldn’t reach DiamondOS. Check your connection and try again.');
+    } finally {
       setLoading(false);
-      return;
     }
-    // On success, AuthProvider's onAuthStateChange picks up the new session
-    // and (auth)/_layout.tsx redirects to (tabs) automatically.
-    setLoading(false);
   }
 
   async function handleForgotPassword() {

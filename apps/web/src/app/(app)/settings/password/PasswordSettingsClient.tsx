@@ -24,6 +24,7 @@ export function PasswordSettingsClient({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const problem = newPasswordProblem(password, confirmation);
     if (problem) {
       setError(problem);
@@ -46,9 +47,15 @@ export function PasswordSettingsClient({
     } catch (err) {
       console.error('[settings/password] updateUser threw:', err);
       setError(setPasswordErrorMessage({}));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   }
+
+  const edit = (setter: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setError(null);
+    setter(e.target.value);
+  };
 
   if (saved) {
     return (
@@ -85,7 +92,7 @@ export function PasswordSettingsClient({
           type="password"
           autoComplete="new-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={edit(setPassword)}
           className={INPUT_CLASS}
           required
         />
@@ -100,7 +107,7 @@ export function PasswordSettingsClient({
           type="password"
           autoComplete="new-password"
           value={confirmation}
-          onChange={(e) => setConfirmation(e.target.value)}
+          onChange={edit(setConfirmation)}
           className={INPUT_CLASS}
           required
         />

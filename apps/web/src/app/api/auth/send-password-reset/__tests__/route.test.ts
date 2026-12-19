@@ -57,6 +57,17 @@ describe('POST /api/auth/send-password-reset', () => {
     expect(res.status).toBe(200);
   });
 
+  it('should answer success when the send fails, logging it instead', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { id: 'u1' }, error: null });
+    mockReset.mockResolvedValue({ error: { status: 500, message: 'smtp down' } });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await send({ email: 'coach@example.com' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: true });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('user=u1'), 'smtp down');
+    log.mockRestore();
+  });
+
   it('should refuse an invalid email', async () => {
     const res = await send({ email: 'not-an-email' });
     expect(res.status).toBe(400);

@@ -99,6 +99,20 @@ describe('POST /api/auth/sign-in-with-password', () => {
     expect(mockSignIn).not.toHaveBeenCalled();
   });
 
+  it('should refuse a request with neither header when no app origin is configured', async () => {
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.APP_URL;
+    const res = await signIn({ email: 'a@b.co', password: 'secret123' }, {});
+    expect(res.status).toBe(403);
+    expect(mockSignIn).not.toHaveBeenCalled();
+  });
+
+  it('should accept a matching Origin without sec-fetch-site', async () => {
+    mockSignIn.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    const res = await signIn({ email: 'a@b.co', password: 'secret123' }, { origin: ORIGIN });
+    expect(res.status).toBe(200);
+  });
+
   it('should ask for both fields', async () => {
     const res = await signIn({ email: 'a@b.co' });
     expect(res.status).toBe(400);

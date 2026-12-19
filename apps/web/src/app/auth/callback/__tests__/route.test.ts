@@ -69,6 +69,20 @@ describe('auth callback for password reset links', () => {
     expect(res.headers.get('location')).toBe(`${ORIGIN}/settings/password?reset=1`);
   });
 
+  it('should keep a recovery link’s own next', async () => {
+    const res = await GET(
+      new NextRequest(`${ORIGIN}/auth/callback?token_hash=h&type=recovery&next=${encodeURIComponent('/players/me')}`),
+    );
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/players/me`);
+  });
+
+  it('should send a failed verification back to login', async () => {
+    mockVerifyOtp.mockResolvedValue({ error: { message: 'expired' } });
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await GET(new NextRequest(`${ORIGIN}/auth/callback?token_hash=h&type=recovery`));
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/login?error=auth_failed`);
+  });
+
   it('should still send a magic link to the dashboard', async () => {
     const res = await GET(new NextRequest(`${ORIGIN}/auth/callback?token_hash=h&type=magiclink`));
     expect(res.headers.get('location')).toBe(`${ORIGIN}/dashboard`);

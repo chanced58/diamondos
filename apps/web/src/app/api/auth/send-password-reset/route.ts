@@ -66,11 +66,9 @@ export async function POST(request: NextRequest) {
       // is still good.
       return NextResponse.json({ sent: true });
     }
+    // Logged, not shown: a failure only happens for a real account, so a
+    // different answer would tell who has one.
     console.error(`[send-password-reset] reset email failed user=${profile.id}:`, resetError.message);
-    return NextResponse.json(
-      { error: 'Failed to send the reset email. Please try again.' },
-      { status: 500 },
-    );
   }
 
   return NextResponse.json({ sent: true });

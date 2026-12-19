@@ -20,9 +20,13 @@ import { safeNextPath } from '@/lib/auth/safe-next-path';
 export async function POST(request: NextRequest) {
   // Same-origin only, as /api/auth/set-session: a form on another site must
   // not sign a visitor into an account of the attacker's choosing.
+  // Fails closed: with no Origin header or no configured app origin, only a
+  // browser's own same-origin marker lets the request through.
   const origin = request.headers.get('origin');
   const expectedOrigin = getAppOrigin() || null;
-  if (request.headers.get('sec-fetch-site') !== 'same-origin' && origin !== expectedOrigin) {
+  const isSameSite = request.headers.get('sec-fetch-site') === 'same-origin';
+  const originMatches = origin !== null && expectedOrigin !== null && origin === expectedOrigin;
+  if (!isSameSite && !originMatches) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

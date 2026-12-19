@@ -70,7 +70,12 @@ export function passwordSignInErrorMessage(error: AuthErrorLike): string {
     return 'This email address isn’t confirmed yet. Sign in with an email link instead.';
   }
   if (error.code === 'user_banned') return 'This account is disabled. Contact your coach or league.';
-  if (error.code === 'invalid_credentials' || error.status === 400) return INCORRECT_PASSWORD_MESSAGE;
+  if (
+    error.code === 'invalid_credentials' ||
+    (error.message ?? '').toLowerCase().includes('invalid login credentials')
+  ) {
+    return INCORRECT_PASSWORD_MESSAGE;
+  }
   return 'Sign-in failed. Please try again.';
 }
 
