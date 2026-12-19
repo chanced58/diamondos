@@ -58,6 +58,13 @@ builds the full URL.
 </p>
 ```
 
+The app's "Forgot password?" (web and mobile, through
+`/api/auth/send-password-reset`) sends this email. `/auth/callback`
+sends a `type=recovery` link with no `next` to
+`/settings/password?reset=1`, where the user chooses the new password.
+Keep **Minimum password length** (Authentication → Providers → Email)
+at 8 or less so it matches `MIN_PASSWORD_LENGTH` in `@baseball/shared`.
+
 ## Why `{{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`
 
 `{{ .ConfirmationURL }}` routes through `<project>.supabase.co/auth/v1/verify`
