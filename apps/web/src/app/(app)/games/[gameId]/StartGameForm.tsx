@@ -4,6 +4,8 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { startGameAction } from './actions';
+import { OpponentPitcherFields } from '@/components/game/OpponentPitcherFields';
+import type { OpponentPitcherOption } from '@/lib/games/opponent-starting-pitcher';
 
 function Toggle({
   id,
@@ -60,18 +62,27 @@ function ConfirmButton() {
 }
 
 /**
- * Start Game with its scoring options. A toggle the team's plan lacks
- * (`pitch_type_location`, `spray_charts`) is hidden and recorded off; the
- * start action forces it off on the server too.
+ * Start Game with its scoring options and the other team's starting pitcher,
+ * which is required. A toggle the team's plan lacks (`pitch_type_location`,
+ * `spray_charts`) is hidden and recorded off; the start action forces it off
+ * on the server too.
  */
 export function StartGameForm({
   gameId,
   allowPitchTypeLocation,
   allowSprayCharts,
+  opponentName,
+  opponentPitcherOptions,
+  opponentPitcherSelectedId,
+  isLeagueGame,
 }: {
   gameId: string;
   allowPitchTypeLocation: boolean;
   allowSprayCharts: boolean;
+  opponentName: string;
+  opponentPitcherOptions: OpponentPitcherOption[];
+  opponentPitcherSelectedId: string | null;
+  isLeagueGame: boolean;
 }): JSX.Element | null {
   const [configOpen, setConfigOpen] = useState(false);
   const [pitchTypeChoice, setPitchTypeEnabled] = useState(true);
@@ -152,6 +163,12 @@ export function StartGameForm({
         <input type="hidden" name="pitchTypeEnabled" value={String(pitchTypeEnabled)} />
         <input type="hidden" name="pitchLocationEnabled" value={String(pitchLocationEnabled)} />
         <input type="hidden" name="sprayChartEnabled" value={String(sprayChartEnabled)} />
+        <OpponentPitcherFields
+          opponentName={opponentName}
+          options={opponentPitcherOptions}
+          selectedId={opponentPitcherSelectedId}
+          allowUnknownPlayer={isLeagueGame}
+        />
         {error && (
           <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
             {error}

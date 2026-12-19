@@ -45,6 +45,13 @@ export interface BuildGameStartPayloadInput {
   /** From the resolved Game row's locationType/neutralHomeTeam. */
   isHome: boolean;
   pitcherId: string;
+  /**
+   * The other team's starting pitcher (an opponent_players id), written on
+   * their side: home pitches the top, so it is `awayLineupPitcherId` when we
+   * are home. The start wizard requires it; the scorer reads it back as their
+   * starter (`currentOpponentPitcherId`). Same keys the web start writes.
+   */
+  opponentPitcherId: string;
   battingOrder: readonly string[];
   tracking: { pitchType: boolean; pitchLocation: boolean; hitLocation: boolean };
   /**
@@ -74,8 +81,16 @@ export function buildGameStartPayload(input: BuildGameStartPayloadInput): Record
   const leadoffBatterId = deriveLeadoffFromOrder(input.battingOrder);
   return {
     ...(input.isHome
-      ? { homeLineupPitcherId: input.pitcherId, homeLeadoffBatterId: leadoffBatterId }
-      : { awayLineupPitcherId: input.pitcherId, awayLeadoffBatterId: leadoffBatterId }),
+      ? {
+          homeLineupPitcherId: input.pitcherId,
+          homeLeadoffBatterId: leadoffBatterId,
+          awayLineupPitcherId: input.opponentPitcherId,
+        }
+      : {
+          awayLineupPitcherId: input.pitcherId,
+          awayLeadoffBatterId: leadoffBatterId,
+          homeLineupPitcherId: input.opponentPitcherId,
+        }),
     pitchTypeEnabled: input.tracking.pitchType && (input.plan?.pitchTypeLocation ?? true),
     pitchLocationEnabled: input.tracking.pitchLocation && (input.plan?.pitchTypeLocation ?? true),
     hitLocationEnabled: input.tracking.hitLocation && (input.plan?.sprayCharts ?? true),
