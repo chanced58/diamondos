@@ -121,25 +121,6 @@ AS $$
     jsonb_build_array(jsonb_build_object('player_id', 'c7a40000-0000-4000-8000-000000000002', 'outs', 18)));
 $$;
 
--- Import into a game at its current updated_at with the given workload lists.
-CREATE FUNCTION pg_temp.import_workload(p_game uuid, p_pitch_counts jsonb, p_catcher_innings jsonb)
-RETURNS timestamptz
-LANGUAGE sql
-AS $$
-  SELECT public.import_game_box_score(
-    p_game, 'c7a10000-0000-4000-8000-000000000001', 'test-device', pg_temp.stamp(p_game),
-    pg_temp.events(), 8, 9, p_pitch_counts, p_catcher_innings);
-$$;
-
--- error_of for an import_workload call.
-CREATE FUNCTION pg_temp.workload_error(p_game int, p_pitch_counts text, p_catcher_innings text)
-RETURNS text
-LANGUAGE sql
-AS $$
-  SELECT pg_temp.error_of(format('SELECT pg_temp.import_workload(%L, %L::jsonb, %L::jsonb)',
-    'c7a50000-0000-4000-8000-' || lpad(p_game::text, 12, '0'), p_pitch_counts, p_catcher_innings));
-$$;
-
 CREATE FUNCTION pg_temp.remove(p_game uuid, p_expected timestamptz)
 RETURNS timestamptz
 LANGUAGE sql
@@ -186,6 +167,25 @@ AS $$
     'c7ae0000-0000-4000-8000-' || lpad(p_event::text, 12, '0'),
     'c7a50000-0000-4000-8000-' || lpad(p_game::text, 12, '0'),
     p_seq);
+$$;
+
+-- Import into a game at its current updated_at with the given workload lists.
+CREATE FUNCTION pg_temp.import_workload(p_game uuid, p_pitch_counts jsonb, p_catcher_innings jsonb)
+RETURNS timestamptz
+LANGUAGE sql
+AS $$
+  SELECT public.import_game_box_score(
+    p_game, 'c7a10000-0000-4000-8000-000000000001', 'test-device', pg_temp.stamp(p_game),
+    pg_temp.events(), 8, 9, p_pitch_counts, p_catcher_innings);
+$$;
+
+-- error_of for an import_workload call.
+CREATE FUNCTION pg_temp.workload_error(p_game int, p_pitch_counts text, p_catcher_innings text)
+RETURNS text
+LANGUAGE sql
+AS $$
+  SELECT pg_temp.error_of(format('SELECT pg_temp.import_workload(%L, %L::jsonb, %L::jsonb)',
+    'c7a50000-0000-4000-8000-' || lpad(p_game::text, 12, '0'), p_pitch_counts, p_catcher_innings));
 $$;
 
 CREATE TEMP TABLE stamps (n int, at timestamptz);
