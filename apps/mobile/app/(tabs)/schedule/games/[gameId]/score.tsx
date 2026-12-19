@@ -50,6 +50,7 @@ import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
 import { describeClockHold } from '../../../../../src/sync/clock-hold';
+import { describeImportHold } from '../../../../../src/sync/import-hold';
 import { addLineupRow, createLocalGuest, prepareLineupRow } from '../../../../../src/features/lineup/local-guest';
 import { withLineupChangeLock } from '../../../../../src/features/lineup/lineup-change-lock';
 import { useGameLineups } from '../../../../../src/features/lineup/use-game-lineups';
@@ -128,9 +129,12 @@ function ScoringScreenContent() {
 
   const { gameState, lineScore, events, rawEvents, loading } = useGameState(gameId, teamId);
   const { recordEvent } = useRecordEvent(gameId);
-  const { isSyncing, lastSyncError, isOffline, pendingEventsCount, tournamentRejections = [], tournamentRejectionsLoaded, clockHeldEvents = [], triggerSync } = useSyncContext();
+  const { isSyncing, lastSyncError, isOffline, pendingEventsCount, tournamentRejections = [], tournamentRejectionsLoaded, clockHeldEvents = [], importHeldGames = [], triggerSync } = useSyncContext();
   const rejectedChange = tournamentRejections.find((rejection) => rejection.gameId === gameId);
   const clockHold = describeClockHold(clockHeldEvents.filter((held) => held.gameId === gameId).length);
+  const importHold = describeImportHold(
+    importHeldGames.filter((held) => held.gameId === gameId).reduce((sum, held) => sum + held.eventCount, 0),
+  );
   // Recomputed on every render, which — via `isSyncing` above, which flips
   // true→false on every ~30s sync cycle — includes right after each cycle
   // that may have changed the finalize failure count read below. Cheap pure
@@ -2459,6 +2463,13 @@ function ScoringScreenContent() {
             onPress={() => Alert.alert('Plays waiting to upload', clockHold.explanation)}
           >
             <Text className="text-score-xs text-red-600">{clockHold.label}</Text>
+          </TouchableOpacity>
+        ) : importHold ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => Alert.alert('Plays waiting to upload', importHold.explanation)}
+          >
+            <Text className="text-score-xs text-red-600">{importHold.label}</Text>
           </TouchableOpacity>
         ) : lastSyncError ? (
           <Text className="text-score-xs text-red-600">⚠ Sync failed</Text>

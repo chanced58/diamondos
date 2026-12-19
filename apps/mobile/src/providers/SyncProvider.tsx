@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Q } from '@nozbe/watermelondb';
-import { syncWithSupabase, getTournamentSyncRejections, getClockHeldEvents } from '../sync/sync-engine';
+import { syncWithSupabase, getTournamentSyncRejections, getClockHeldEvents, getImportHeldGames, type ImportHeldGame } from '../sync/sync-engine';
 import type { ClockHeldEvent } from '../sync/clock-hold';
 import type { TournamentSyncRejection } from '../sync/tournament-event-sync';
 import { describeSyncError, toSyncError } from '../sync/sync-error';
@@ -23,6 +23,7 @@ interface SyncContextValue {
   tournamentRejectionsLoaded: boolean;
   /** Events the server refused for a fast phone clock, waiting on the device. */
   clockHeldEvents: ClockHeldEvent[];
+  importHeldGames: ImportHeldGame[];
   triggerSync: () => Promise<void>;
 }
 
@@ -35,6 +36,7 @@ const SyncContext = createContext<SyncContextValue>({
   tournamentRejections: [],
   tournamentRejectionsLoaded: false,
   clockHeldEvents: [],
+  importHeldGames: [],
   triggerSync: async () => {},
 });
 
@@ -79,6 +81,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [tournamentRejections, setTournamentRejections] = useState<TournamentSyncRejection[]>([]);
   const [tournamentRejectionsLoaded, setTournamentRejectionsLoaded] = useState(false);
   const [clockHeldEvents, setClockHeldEvents] = useState<ClockHeldEvent[]>([]);
+  const [importHeldGames, setImportHeldGames] = useState<ImportHeldGame[]>([]);
   const wasOfflineRef = useRef(false);
   const syncLockRef = useRef(false);
 
@@ -132,6 +135,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         console.warn('Could not load tournament sync rejections:', error);
       }
       setClockHeldEvents(await getClockHeldEvents());
+      setImportHeldGames(await getImportHeldGames());
       setIsSyncing(false);
       syncLockRef.current = false;
     }
@@ -150,6 +154,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     });
     getClockHeldEvents().then((held) => {
       if (mounted) setClockHeldEvents(held);
+    });
+    getImportHeldGames().then((held) => {
+      if (mounted) setImportHeldGames(held);
     });
     return () => { mounted = false; };
   }, []);
@@ -258,7 +265,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <SyncContext.Provider
-      value={{ isSyncing, lastSyncedAt, lastSyncError, isOffline, pendingEventsCount, tournamentRejections, tournamentRejectionsLoaded, clockHeldEvents, triggerSync }}
+      value={{ isSyncing, lastSyncedAt, lastSyncError, isOffline, pendingEventsCount, tournamentRejections, tournamentRejectionsLoaded, clockHeldEvents, importHeldGames, triggerSync }}
     >
       {children}
     </SyncContext.Provider>

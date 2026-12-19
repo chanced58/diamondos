@@ -46,6 +46,45 @@ import {
 type GameEventInsert = RemoteDatabase['public']['Tables']['game_events']['Insert'];
 const TOURNAMENT_REJECTIONS_KEY = 'sync.tournamentRejections';
 const CLOCK_HELD_EVENTS_KEY = 'sync.clockHeldEvents';
+const IMPORT_HELD_GAMES_KEY = 'sync.importHeldGames';
+
+export interface ImportHeldGame {
+  gameId: string;
+  eventCount: number;
+}
+
+/**
+ * Games whose plays the last push held because the server refuses plays for
+ * a game imported from GameChanger (import-hold.ts). Rewritten by every push,
+ * so it lists exactly what is still waiting; the plays stay unsynced and
+ * upload once a coach removes the import.
+ */
+export async function getImportHeldGames(): Promise<ImportHeldGame[]> {
+  try {
+    const raw = await database.localStorage.get<string>(IMPORT_HELD_GAMES_KEY);
+    if (!raw) return [];
+    const records: unknown = JSON.parse(raw);
+    if (!Array.isArray(records) || !records.every((record) => record &&
+      typeof record.gameId === 'string' && typeof record.eventCount === 'number')) {
+      throw new Error('Invalid import-held game register');
+    }
+    return records as ImportHeldGame[];
+  } catch (error) {
+    console.warn('sync: import-held game register is unreadable; the next push rebuilds it', error);
+    return [];
+  }
+}
+
+async function recordImportHeldGames(held: readonly ImportHeldGame[]): Promise<void> {
+  if (held.length > 0) {
+    console.warn(`sync: holding plays of ${held.length} game(s) imported from GameChanger`);
+  }
+  try {
+    await database.localStorage.set(IMPORT_HELD_GAMES_KEY, JSON.stringify(held));
+  } catch (err) {
+    console.warn('sync: could not record import-held games', err);
+  }
+}
 
 /**
  * Events the last push held back because the server refused them for a fast
@@ -1365,6 +1404,9 @@ export async function syncWithSupabase(): Promise<void> {
       // The same games' lineup edits are held back with them: the server
       // refuses those too, and one refused write must not fail the cycle.
       const refusedGames = new Set<string>();
+      // Games the server refuses plays for because a coach imported their
+      // book: held like refused ones, and listed in the import register.
+      const importHeld: ImportHeldGame[] = [];
       refusedLifecycleGames = refusedGames;
       // Games the server no longer shows this account (deleted, a team the
       // user left) are held before anything is sent: a tournament game's
@@ -1395,7 +1437,7 @@ export async function syncWithSupabase(): Promise<void> {
       const regularEvents = eventWrites.filter((event) =>
         !tournamentGameIds.has(event.game_id) && !refusedGames.has(event.game_id));
       if (regularEvents.length > 0) {
-        const { held, error, refusedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
+        const { held, error, refusedGameIds, importedGameIds } = await pushEventsIsolatingRefusedGames(regularEvents, (rows) =>
           pushEventsHoldingClockAhead(rows, async (batch) =>
             (await supabase.from('game_events').upsert(batch, { onConflict: 'id', ignoreDuplicates: true })).error));
         clockHeld.push(...held);
@@ -1404,6 +1446,12 @@ export async function syncWithSupabase(): Promise<void> {
           const refused = regularEvents.filter((event) => event.game_id === gameId);
           for (const event of refused) refusedEventIds.add(event.id);
           reportRefusedGameOnce(gameId, refused.length);
+        }
+        for (const gameId of importedGameIds) {
+          refusedGames.add(gameId);
+          const imported = regularEvents.filter((event) => event.game_id === gameId);
+          for (const event of imported) refusedEventIds.add(event.id);
+          importHeld.push({ gameId, eventCount: imported.length });
         }
         if (error) {
           if (error.code === '23505' || error.code === '40001') {
@@ -1564,6 +1612,7 @@ export async function syncWithSupabase(): Promise<void> {
       }
       clockHeld.push(...tournamentResult.held);
       await recordClockHeldEvents(clockHeld);
+      await recordImportHeldGames(importHeld);
       for (const rejection of tournamentResult.rejections) {
         deferredErrors.push(`Tournament event ${rejection.sequenceNumber}: ${rejection.reason}`);
       }
