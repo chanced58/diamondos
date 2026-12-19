@@ -134,6 +134,28 @@ export function deriveFieldingStats(
     gameMap.get(gameId)!.push(event);
   }
 
+  // Imported GameChanger lines are a game's totals, not plays, so they need no
+  // lineup alignment: credit them for every game that has any.
+  for (const gameEvents of gameMap.values()) {
+    const appeared = new Set<string>();
+    for (const event of gameEvents) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const raw = event as any;
+      if ((raw.event_type ?? raw.eventType) !== EventType.IMPORTED_PLAYER_LINE) continue;
+      const line = raw.payload?.fielding;
+      const playerId = raw.payload?.playerId;
+      if (!line || typeof playerId !== 'string') continue;
+      const s = getStats(playerId);
+      s.putouts += line.po;
+      s.assists += line.a;
+      s.errors += line.e;
+      if (!appeared.has(playerId)) {
+        appeared.add(playerId);
+        s.gamesAppeared += 1;
+      }
+    }
+  }
+
   // Drive the outer loop from the alignment map, not the event map — callers
   // who supply an alignment for a game but no events still want the starters
   // credited with gamesAppeared (they played defense; absence of fielding

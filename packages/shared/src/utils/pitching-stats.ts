@@ -347,6 +347,28 @@ export function derivePitchingStats(
       const etype: string = (event as any).event_type ?? event.eventType;
       const payload = event.payload as any;
 
+      // An imported GameChanger line is a game's totals, not plays; it moves no
+      // pitch-level count.
+      if (etype === EventType.IMPORTED_PLAYER_LINE) {
+        const line = payload?.pitching;
+        const playerId = payload?.playerId;
+        if (!line || typeof playerId !== 'string') continue;
+        const s = getStats(playerId);
+        s.inningsPitchedOuts += line.outs;
+        s.hitsAllowed += line.h;
+        s.runsAllowed += line.r;
+        s.earnedRunsAllowed += line.er;
+        s.walksAllowed += line.bb;
+        s.strikeouts += line.so;
+        s.hitBatters += line.hbp;
+        s.wildPitches += line.wp;
+        if (!appearedThisGame.has(playerId)) {
+          appearedThisGame.add(playerId);
+          s.gamesAppeared += 1;
+        }
+        continue;
+      }
+
       // ── Pitching change / game start → update current pitcher ──────────
       if (etype === EventType.PITCHING_CHANGE) {
         const p = payload as PitchingChangePayload;
