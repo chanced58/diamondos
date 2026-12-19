@@ -1,7 +1,7 @@
 'use client';
 import type { JSX } from 'react';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   GAMECHANGER_MAX_FILE_BYTES,
@@ -129,6 +129,9 @@ export function GameChangerImportClient({ teamId, teamName, games, initialGameId
   const router = useRouter();
   const initialGame = games.find((g) => g.id === initialGameId && g.refusal === null);
   const [gameId, setGameId] = useState<string | null>(initialGame?.id ?? null);
+  // The game shown right now, for a preview that resolves after a render: it
+  // is installed only if it is of this game.
+  const shownGameId = useRef<string | null>(initialGame?.id ?? null);
   const [loaded, setLoaded] = useState<LoadedPreview | null>(null);
   const [choices, setChoices] = useState<Record<number, string>>({});
   const [newFields, setNewFields] = useState<Record<number, NewPlayerFields>>({});
@@ -145,6 +148,7 @@ export function GameChangerImportClient({ teamId, teamName, games, initialGameId
   const selectedGame = games.find((g) => g.id === gameId) ?? null;
 
   function chooseGame(id: string | null) {
+    shownGameId.current = id;
     setGameId(id);
     setLoaded(null);
     setFileError(null);
@@ -164,11 +168,19 @@ export function GameChangerImportClient({ teamId, teamName, games, initialGameId
     try {
       const fileText = await readFileText(file);
       const result = await onPreview({ teamId, gameId, fileName: file.name, fileText });
+      // Another game is shown now (or the preview is of another game): drop
+      // it, so Import can never write into a game the page doesn't show.
+      if (shownGameId.current !== gameId) return;
       if (!result.ok) {
         setFileError(result.error);
         return;
       }
       const preview = result.data;
+      if (preview.game.id !== gameId) {
+        console.error(`[gamechanger-import] preview for game=${preview.game.id} answered a request for game=${gameId}`);
+        setFileError('Something went wrong. Please try again.');
+        return;
+      }
       const newPlayerIds: Record<number, string> = {};
       const startChoices: Record<number, string> = {};
       const startFields: Record<number, NewPlayerFields> = {};
@@ -268,7 +280,8 @@ export function GameChangerImportClient({ teamId, teamName, games, initialGameId
             <button
               type="button"
               onClick={() => chooseGame(null)}
-              className="shrink-0 text-sm text-brand-700 hover:underline"
+              disabled={reading || importing}
+              className="shrink-0 text-sm text-brand-700 hover:underline disabled:opacity-60 disabled:cursor-not-allowed disabled:no-underline"
             >
               Change game
             </button>

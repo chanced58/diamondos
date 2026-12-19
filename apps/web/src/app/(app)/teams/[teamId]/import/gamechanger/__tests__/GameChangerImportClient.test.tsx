@@ -240,6 +240,36 @@ describe('GameChangerImportClient', () => {
     expect(second.decisions[1].newPlayerId).toBe(first.decisions[1].newPlayerId);
   });
 
+  it('keeps the game while its file is being read, so a preview never lands on another game', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    onPreview.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    setup();
+    const input = screen.getByLabelText('GameChanger stats file') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['csv,text'], 'game.csv', { type: 'text/csv' })] } });
+
+    await screen.findByText('Reading the file…');
+    const change = screen.getByRole('button', { name: 'Change game' }) as HTMLButtonElement;
+    expect(change.disabled).toBe(true);
+
+    finish({ ok: true, data: makePreview() });
+    await screen.findByText('Players');
+    expect((screen.getByRole('button', { name: 'Change game' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('drops a preview of a game other than the one shown', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    onPreview.mockResolvedValue({ ok: true, data: makePreview({ id: OTHER_GAME_ID }) });
+    setup();
+    const input = screen.getByLabelText('GameChanger stats file') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['csv,text'], 'game.csv', { type: 'text/csv' })] } });
+
+    await waitFor(() => expect(screen.queryByText('Reading the file…')).toBeNull());
+    expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ gameId: GAME_ID }));
+    expect(screen.queryByText('Players')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+  });
+
   it('shows a preview refusal', async () => {
     onPreview.mockResolvedValue({ ok: false, code: 'invalid', error: "This isn't a GameChanger stats export." });
     setup();
