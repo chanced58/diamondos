@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(58);
+SELECT plan(59);
 
 -- One coach (the actor) of team 1. Team 2 is a league opponent.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -353,7 +353,12 @@ SELECT ok(
   'removing deletes the game''s pitch counts and catcher innings');
 SELECT ok(NOT private.game_log_is_import('c7a50000-0000-4000-8000-000000000001'),
   'after the removal the log is no longer an import');
-SELECT lives_ok(pg_temp.pitch_sql(1, 11, 14), 'held plays upload once the import is removed');
+-- Play 11 was refused at sequence 5 while the game was imported (B). Its
+-- retry now passes the guard but finds 5 taken by the import's events; the
+-- phone then renumbers it past the removal's reset (10) and it uploads.
+SELECT throws_ok(pg_temp.pitch_sql(1, 5, 11), '23505', NULL::text,
+  'after the removal a held play''s old sequence number hits the unique key, not the guard');
+SELECT lives_ok(pg_temp.pitch_sql(1, 11, 11), 'a held play uploads once renumbered past the removal''s reset');
 SELECT is(pg_temp.error_of('SELECT pg_temp.remove(''c7a50000-0000-4000-8000-000000000001'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000001''))'),
   'game_not_imported: This game has no GameChanger import.',
   'removing from a game with no import is refused');

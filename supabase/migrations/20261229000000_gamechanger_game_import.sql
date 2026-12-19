@@ -81,7 +81,11 @@ grant execute on function private.game_import_lock_key(uuid) to service_role;
 -- import. A BEFORE trigger, so it answers before the unique
 -- (game_id, sequence_number) check: a phone's colliding sequence number gets
 -- this refusal, not a duplicate key. Mobile holds the refused plays and
--- retries them; once the import is removed (a game_reset) they upload.
+-- retries them every sync. Once the import is removed (a game_reset) the
+-- guard lets them through, but their sequence numbers are usually taken by
+-- the import's events or the removal's reset: the first retry fails on the
+-- unique key (23505), the phone renumbers them past the server's last
+-- sequence number (the removal reset), and the next sync uploads them.
 --
 -- Also refuses imported_game_summary and imported_player_line from anyone
 -- but the import function (HINT imported_event_not_allowed): RLS lets a
@@ -511,7 +515,10 @@ grant execute on function public.import_game_box_score(uuid, uuid, text, timesta
 -- 4) Removing ----------------------------------------------------------------------
 -- Appends a game_reset marked removedImport, puts the row back to scheduled as
 -- resetGame does, and deletes the game's pitch_counts and catcher_innings.
--- Plays a phone held while the game was imported upload on its next sync.
+-- Plays a phone held while the game was imported upload once the phone has
+-- renumbered them past this reset: their old sequence numbers are taken, so
+-- the first retry fails with 23505 and the next sync uploads them (see the
+-- guard).
 create or replace function public.remove_game_import(
   p_game_id uuid,
   p_actor uuid,
