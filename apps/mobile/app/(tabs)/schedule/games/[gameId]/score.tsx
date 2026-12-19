@@ -1419,6 +1419,13 @@ function ScoringScreenContent() {
   // lands while the first start is still writing cannot slip past the
   // persisted-GAME_START check below (both would read "not started").
   const startingGameRef = useRef(false);
+  // A new opponent pitcher saved by a start attempt that was then refused:
+  // a retry with the same entry reuses them instead of saving a second
+  // player. Cleared whenever the wizard closes.
+  const savedOpponentStarterRef = useRef<{ key: string; opponentPlayerId: string } | null>(null);
+  useEffect(() => {
+    if (!showLineupModal) savedOpponentStarterRef.current = null;
+  }, [showLineupModal]);
 
   async function handleStartGame(
     pitcherId: string,
@@ -1546,17 +1553,27 @@ function ScoringScreenContent() {
     // pitches are attributed to nobody. Resolved last, after every check that
     // can refuse the start, because a new pitcher is saved to their roster
     // here (and a game with no opponent team gets one, online).
-    const opponentStarter = await resolveOpponentStartingPitcher(opponentPitcher, {
-      opponentTeamId: game.opponentTeamId ?? null,
-      leagueGameId: game.leagueGameId ?? null,
-      opponentName: game.opponentName ?? '',
-      addLocalPitcher: addNewOpponentPitcher,
-      createOpponentTeam: async (name) => (await saveOpponentTeam(gameId, name)).opponentTeamId,
-      describeCreateTeamError: describeCreateOpponentTeamError,
-    });
+    const newStarterKey = opponentPitcher.kind === 'new' ? JSON.stringify(opponentPitcher) : null;
+    const reusedStarter =
+      newStarterKey !== null && savedOpponentStarterRef.current?.key === newStarterKey
+        ? savedOpponentStarterRef.current.opponentPlayerId
+        : null;
+    const opponentStarter = reusedStarter
+      ? ({ ok: true, opponentPlayerId: reusedStarter } as const)
+      : await resolveOpponentStartingPitcher(opponentPitcher, {
+          opponentTeamId: game.opponentTeamId ?? null,
+          leagueGameId: game.leagueGameId ?? null,
+          opponentName: game.opponentName ?? '',
+          addLocalPitcher: addNewOpponentPitcher,
+          createOpponentTeam: async (name) => (await saveOpponentTeam(gameId, name)).opponentTeamId,
+          describeCreateTeamError: describeCreateOpponentTeamError,
+        });
     if (!opponentStarter.ok) {
       Alert.alert("Their starting pitcher wasn't saved", opponentStarter.message);
       return;
+    }
+    if (newStarterKey !== null) {
+      savedOpponentStarterRef.current = { key: newStarterKey, opponentPlayerId: opponentStarter.opponentPlayerId };
     }
     // A team just created online reaches the device on the next pull.
     if (!game.opponentTeamId) triggerSync().catch(() => {});
@@ -4196,7 +4213,7 @@ function LineupSetupModal({
   const [battingOrder, setBattingOrder] = useState<string[]>([]);
   const [step, setStep] = useState<'pitcher' | 'batter' | 'theirPitcher' | 'tracking'>('pitcher');
   // Their starting pitcher: a roster pick, or someone typed in ('new').
-  const [theirPick, setTheirPick] = useState<{ kind: 'roster'; id: string } | { kind: 'new' } | null>(null);
+  const [chosenTheirPick, setTheirPick] = useState<{ kind: 'roster'; id: string } | { kind: 'new' } | null>(null);
   const [theirFirstName, setTheirFirstName] = useState('');
   const [theirLastName, setTheirLastName] = useState('');
   const [theirJersey, setTheirJersey] = useState('');
@@ -4216,13 +4233,10 @@ function LineupSetupModal({
     if (visible && !wasVisibleRef.current) {
       setPitcherId(initialPitcherId);
       setBattingOrder(initialBattingOrder);
-      setTheirPick(
-        initialOpponentPitcherId
-          ? { kind: 'roster', id: initialOpponentPitcherId }
-          : opponentRoster.length === 0
-            ? { kind: 'new' }
-            : null,
-      );
+      // Left unset: the default is derived from the latest roster below, so
+      // a roster that loads after the wizard opens still shows (and its P is
+      // still preselected).
+      setTheirPick(null);
       setTheirFirstName('');
       setTheirLastName('');
       setTheirJersey('');
@@ -4232,12 +4246,22 @@ function LineupSetupModal({
       setTrackHitLocation(true);
     }
     wasVisibleRef.current = visible;
-  }, [visible, initialPitcherId, initialBattingOrder, initialOpponentPitcherId, opponentRoster, startAtTracking]);
+  }, [visible, initialPitcherId, initialBattingOrder, initialOpponentPitcherId, startAtTracking]);
 
   const onPitcherStep = step === 'pitcher';
   const onBatterStep = step === 'batter';
   const onTheirPitcherStep = step === 'theirPitcher';
   const onTrackingStep = step === 'tracking';
+  // Until the scorer picks: their lineup's P, else (no roster to pick from)
+  // the typed-in entry. Never a blank unknown player on a league game, which
+  // the scorer must choose on purpose.
+  const theirPick =
+    chosenTheirPick ??
+    (initialOpponentPitcherId && opponentRoster.some((p) => p.id === initialOpponentPitcherId)
+      ? ({ kind: 'roster', id: initialOpponentPitcherId } as const)
+      : opponentRoster.length === 0 && !allowUnknownOpponentPitcher
+        ? ({ kind: 'new' } as const)
+        : null);
   const opponentPitcherChoice: OpponentPitcherChoice | null =
     theirPick?.kind === 'roster'
       ? { kind: 'roster', opponentPlayerId: theirPick.id }

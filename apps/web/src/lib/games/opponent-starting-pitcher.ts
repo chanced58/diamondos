@@ -154,6 +154,9 @@ export async function applyOpponentStartingPitcher(
   if (!choice) {
     const lineupPitcher = rows.find((row) => row.starting_position === 'pitcher');
     if (!lineupPitcher) return { ok: false, error: OPPONENT_PITCHER_REQUIRED };
+    // Held to the rules of a pick: a P since deactivated doesn't start.
+    const checked = await checkRosterPitcher(db, game, lineupPitcher.opponent_player_id);
+    if (!checked.ok) return { ok: false, error: OPPONENT_PITCHER_REQUIRED };
     return { ok: true, opponentPlayerId: lineupPitcher.opponent_player_id };
   }
   if (choice.kind === 'roster') {
@@ -214,6 +217,15 @@ async function createNewPitcher(
     }
   }
 
+  // A start refused after the pitcher was added is retried with the same
+  // entry: reuse that player rather than adding them twice. Only an entry
+  // that names someone; a blank unknown player matches no one.
+  if (firstName || lastName || jerseyNumber) {
+    const existing = await findSamePitcher(db, game, choice);
+    if (!existing.ok) return existing;
+    if (existing.opponentPlayerId) return { ok: true, opponentPlayerId: existing.opponentPlayerId };
+  }
+
   const { data, error } = await db
     .from('opponent_players')
     .insert({
@@ -234,6 +246,34 @@ async function createNewPitcher(
   return { ok: true, opponentPlayerId: (data as { id: string }).id };
 }
 
+/** An active player of their team this game may pick with exactly this name and jersey. */
+async function findSamePitcher(
+  db: SupabaseClient,
+  game: PitcherGame & { opponentTeamId: string },
+  choice: Extract<OpponentPitcherChoice, { kind: 'new' }>,
+): Promise<{ ok: true; opponentPlayerId: string | null } | { ok: false; error: string }> {
+  const { data, error } = await db
+    .from('opponent_players')
+    .select('id, first_name, last_name, jersey_number, placeholder_game_id, is_fill_in')
+    .eq('opponent_team_id', game.opponentTeamId)
+    .eq('is_active', true)
+    .eq('first_name', choice.firstName)
+    .eq('last_name', choice.lastName);
+  if (error) {
+    console.error(`[opponent-starting-pitcher] game=${game.gameId} same-pitcher read failed:`, error);
+    return { ok: false, error: "Failed to load the other team's roster." };
+  }
+  const match = visibleOpponentRoster(
+    ((data ?? []) as OpponentPlayerRow[]).map((row) => ({
+      ...row,
+      placeholderGameId: row.placeholder_game_id,
+      isFillIn: row.is_fill_in,
+    })),
+    game.leagueGameId,
+  ).find((row) => (row.jersey_number?.trim() ?? '') === choice.jerseyNumber);
+  return { ok: true, opponentPlayerId: match?.id ?? null };
+}
+
 /** Their lineup's P becomes `pitcherId`: anyone else loses it, and a pitcher not batting gets a row with no slot. */
 async function markLineupPitcher(
   db: SupabaseClient,
@@ -246,6 +286,22 @@ async function markLineupPitcher(
     return { ok: false as const, error: "Failed to save the other team's starting pitcher." };
   };
 
+  // The new P is written first, so a failure leaves the old one in place.
+  const own = rows.find((row) => row.opponent_player_id === pitcherId);
+  if (!own) {
+    const { error } = await db.from('opponent_game_lineups').insert({
+      game_id: gameId,
+      opponent_player_id: pitcherId,
+      batting_order: null,
+      is_starter: true,
+      starting_position: 'pitcher',
+    });
+    if (error) return fail('adding the P', error);
+  } else if (own.starting_position !== 'pitcher') {
+    const { error } = await db.from('opponent_game_lineups').update({ starting_position: 'pitcher' }).eq('id', own.id);
+    if (error) return fail('marking the P', error);
+  }
+
   const staleIds = rows
     .filter((row) => row.starting_position === 'pitcher' && row.opponent_player_id !== pitcherId)
     .map((row) => row.id);
@@ -253,19 +309,5 @@ async function markLineupPitcher(
     const { error } = await db.from('opponent_game_lineups').update({ starting_position: null }).in('id', staleIds);
     if (error) return fail('clearing the old P', error);
   }
-
-  const own = rows.find((row) => row.opponent_player_id === pitcherId);
-  if (own) {
-    if (own.starting_position === 'pitcher') return { ok: true };
-    const { error } = await db.from('opponent_game_lineups').update({ starting_position: 'pitcher' }).eq('id', own.id);
-    return error ? fail('marking the P', error) : { ok: true };
-  }
-  const { error } = await db.from('opponent_game_lineups').insert({
-    game_id: gameId,
-    opponent_player_id: pitcherId,
-    batting_order: null,
-    is_starter: true,
-    starting_position: 'pitcher',
-  });
-  return error ? fail('adding the P', error) : { ok: true };
+  return { ok: true };
 }

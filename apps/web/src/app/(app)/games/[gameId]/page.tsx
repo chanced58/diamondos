@@ -159,9 +159,10 @@ export default async function GameDetailPage({
   const hasLineup = (lineupCount ?? 0) > 0;
   const hasOpponentLineup = (opponentLineupCount ?? 0) > 0;
 
-  // Start Game requires their starting pitcher: their players to pick from.
+  // Start Game requires their starting pitcher: their players to pick from,
+  // read only where the start form shows.
   const opponentPitcherChoices =
-    game.status === 'scheduled' && hasLineup
+    game.status === 'scheduled' && hasLineup && canScore && game.opponent_name?.trim()
       ? await loadOpponentPitcherOptions(db, {
           gameId: params.gameId,
           opponentTeamId: (game.opponent_team_id as string | null) ?? null,

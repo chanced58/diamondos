@@ -134,7 +134,6 @@ type PitcherChoices = { options: OpponentPitcherOption[]; selectedId: string | n
  * their roster and asks for them.
  */
 function StartScoringForm({ gameId, awayName }: { gameId: string; awayName: string }): JSX.Element {
-  const [error, formAction] = useFormState(startGameAction, null);
   const [choices, setChoices] = useState<PitcherChoices | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -164,7 +163,22 @@ function StartScoringForm({ gameId, awayName }: { gameId: string; awayName: stri
       </span>
     );
   }
+  return <StartScoringPitcherForm gameId={gameId} awayName={awayName} choices={choices} onCancel={() => setChoices(null)} />;
+}
 
+/** The open form; it owns the start result, so Cancel drops a stale error with it. */
+function StartScoringPitcherForm({
+  gameId,
+  awayName,
+  choices,
+  onCancel,
+}: {
+  gameId: string;
+  awayName: string;
+  choices: PitcherChoices;
+  onCancel: () => void;
+}): JSX.Element {
+  const [error, formAction] = useFormState(startGameAction, null);
   return (
     <form action={formAction} className="w-full space-y-2 rounded-md border border-gray-200 p-2">
       <input type="hidden" name="gameId" value={gameId} />
@@ -176,7 +190,7 @@ function StartScoringForm({ gameId, awayName }: { gameId: string; awayName: stri
       />
       <div className="flex items-center gap-3">
         <StartButton />
-        <button type="button" className={LINK} onClick={() => setChoices(null)}>Cancel</button>
+        <button type="button" className={LINK} onClick={onCancel}>Cancel</button>
       </div>
       {error ? <p role="alert" className="text-xs text-red-600">{error}</p> : null}
     </form>
