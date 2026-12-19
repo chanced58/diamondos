@@ -1,5 +1,5 @@
 /**
- * Home Team (GameChanger) export builders — the inverse of `homeTeamAdapter`.
+ * Home Team Online export builders — the inverse of `homeTeamAdapter`.
  *
  * Coaches export a single completed game's stats as CSV files whose headers
  * match the columns the import adapter already recognizes, so the export
