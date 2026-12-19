@@ -84,7 +84,7 @@ describe('deriveLeadoffFromOrder', () => {
 describe('buildGameStartPayload', () => {
   it("records every toggle the team's plan lacks as off, whatever the scorer chose", () => {
     const tracking = { pitchType: true, pitchLocation: true, hitLocation: true };
-    const base = { isHome: true, pitcherId: 'p', battingOrder: ['b'], tracking };
+    const base = { isHome: true, pitcherId: 'p', opponentPitcherId: 'opp-p', battingOrder: ['b'], tracking };
     expect(buildGameStartPayload({ ...base, plan: { pitchTypeLocation: false, sprayCharts: false } })).toMatchObject({
       pitchTypeEnabled: false,
       pitchLocationEnabled: false,
@@ -102,6 +102,7 @@ describe('buildGameStartPayload', () => {
     const payload = buildGameStartPayload({
       isHome: true,
       pitcherId: 'pitcher-1',
+      opponentPitcherId: 'opp-pitcher',
       battingOrder: ['leadoff-player', 'p2', 'p3'],
       tracking: { pitchType: true, pitchLocation: false, hitLocation: false },
     });
@@ -112,7 +113,8 @@ describe('buildGameStartPayload', () => {
       pitchLocationEnabled: false,
       hitLocationEnabled: false,
     });
-    expect(payload).not.toHaveProperty('awayLineupPitcherId');
+    // Their starter sits on their side; their leadoff isn't ours to say.
+    expect(payload).toMatchObject({ awayLineupPitcherId: 'opp-pitcher' });
     expect(payload).not.toHaveProperty('awayLeadoffBatterId');
   });
 
@@ -120,6 +122,7 @@ describe('buildGameStartPayload', () => {
     const payload = buildGameStartPayload({
       isHome: false,
       pitcherId: 'pitcher-1',
+      opponentPitcherId: 'opp-pitcher',
       battingOrder: ['leadoff-player'],
       tracking: { pitchType: false, pitchLocation: false, hitLocation: true },
     });
@@ -130,6 +133,7 @@ describe('buildGameStartPayload', () => {
     const payload = buildGameStartPayload({
       isHome: false,
       pitcherId: 'pitcher-1',
+      opponentPitcherId: 'opp-pitcher',
       battingOrder: ['leadoff-player', 'p2', 'p3'],
       tracking: { pitchType: false, pitchLocation: false, hitLocation: false },
     });
@@ -137,7 +141,7 @@ describe('buildGameStartPayload', () => {
       awayLineupPitcherId: 'pitcher-1',
       awayLeadoffBatterId: 'leadoff-player',
     });
-    expect(payload).not.toHaveProperty('homeLineupPitcherId');
+    expect(payload).toMatchObject({ homeLineupPitcherId: 'opp-pitcher' });
     expect(payload).not.toHaveProperty('homeLeadoffBatterId');
   });
 
@@ -152,6 +156,7 @@ describe('buildGameStartPayload', () => {
       const payload = buildGameStartPayload({
         isHome: true,
         pitcherId: 'pitcher-1',
+        opponentPitcherId: 'opp-pitcher',
         battingOrder: ['home-leadoff', 'p2', 'p3'],
         tracking: { pitchType: true, pitchLocation: true, hitLocation: false },
       });
@@ -170,6 +175,7 @@ describe('buildGameStartPayload', () => {
       const payload = buildGameStartPayload({
         isHome: true,
         pitcherId: 'pitcher-1',
+        opponentPitcherId: 'opp-pitcher',
         battingOrder: ['home-leadoff', 'p2', 'p3'],
         tracking: { pitchType: true, pitchLocation: false, hitLocation: false },
       });

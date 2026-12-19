@@ -40,7 +40,9 @@ describe('ensureDefaultOpponentLineup', () => {
     expect(padded[0]).toEqual({ opponent_team_id: 'opp-1', first_name: 'Player', last_name: '2' });
     const order = calls.find((c) => c.table === 'opponent_game_lineups' && c.op === 'insert')?.payload as Record<string, unknown>[];
     expect(order).toHaveLength(9);
-    expect(order[0]).toMatchObject({ game_id: 'g', opponent_player_id: 'p1', batting_order: 1, starting_position: 'pitcher' });
+    expect(order[0]).toMatchObject({ game_id: 'g', opponent_player_id: 'p1', batting_order: 1 });
+    // Their pitcher is chosen at the start, never assumed to be the leadoff.
+    expect(order.every((row) => row.starting_position === null)).toBe(true);
   });
 
   it('should keep an order the coach already entered', async () => {

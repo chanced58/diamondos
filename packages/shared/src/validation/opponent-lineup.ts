@@ -93,3 +93,17 @@ export const opponentLineupResponseSchema = z.object({
   ),
 });
 export type OpponentLineupResponse = z.infer<typeof opponentLineupResponseSchema>;
+
+/**
+ * The other team's starting pitcher, typed in when a game starts
+ * (`POST /api/m/v1/games/:gameId/opponent-starting-pitcher`). A jersey number
+ * alone is enough; on a league game every part may be blank (an unknown
+ * player of it), which the service checks since it knows the game.
+ */
+export const addOpponentStartingPitcherInputSchema = z.object({
+  gameId,
+  firstName: z.string().trim().max(60, 'Name is too long.').default(''),
+  lastName: z.string().trim().max(60, 'Name is too long.').default(''),
+  jerseyNumber: z.string().trim().max(4, 'Jersey number is too long.').default(''),
+});
+export type AddOpponentStartingPitcherInput = z.input<typeof addOpponentStartingPitcherInputSchema>;
