@@ -38,6 +38,21 @@ describe('gameChangerPreviewInputSchema', () => {
   });
 });
 
+describe('byte limit and blank expectedUpdatedAt', () => {
+  it('refuses multi-byte text under the character limit but over the byte limit', () => {
+    const fileText = 'é'.repeat(600_000);
+    expect(fileText.length).toBeLessThan(GAMECHANGER_MAX_FILE_BYTES);
+    const result = gameChangerPreviewInputSchema.safeParse({ ...preview, fileText });
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).toContain('The file is larger than 1 MB.');
+    expect(gameChangerCommitInputSchema.safeParse({ ...commit([]), fileText }).success).toBe(false);
+  });
+  it('refuses a blank expectedUpdatedAt on commit and remove', () => {
+    expect(gameChangerCommitInputSchema.safeParse({ ...commit([]), expectedUpdatedAt: '' }).success).toBe(false);
+    expect(gameImportRemoveInputSchema.safeParse({ gameId: id(1), expectedUpdatedAt: '' }).success).toBe(false);
+  });
+});
+
 describe('gameChangerMatchDecisionSchema', () => {
   it('accepts both kinds', () => {
     expect(gameChangerMatchDecisionSchema.safeParse(existing(3, 4)).success).toBe(true);

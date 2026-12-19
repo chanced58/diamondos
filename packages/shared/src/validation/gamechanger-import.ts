@@ -8,7 +8,13 @@ export const gameChangerPreviewInputSchema = z.object({
   teamId: uuid,
   gameId: uuid,
   fileName: z.string().min(1).max(200),
-  fileText: z.string().min(1).max(GAMECHANGER_MAX_FILE_BYTES),
+  fileText: z
+    .string()
+    .min(1)
+    .max(GAMECHANGER_MAX_FILE_BYTES)
+    .refine((text) => new TextEncoder().encode(text).length <= GAMECHANGER_MAX_FILE_BYTES, {
+      message: 'The file is larger than 1 MB.',
+    }),
 });
 
 export const gameChangerMatchDecisionSchema = z.discriminatedUnion('kind', [
@@ -25,7 +31,7 @@ export const gameChangerMatchDecisionSchema = z.discriminatedUnion('kind', [
 
 export const gameChangerCommitInputSchema = gameChangerPreviewInputSchema
   .extend({
-    expectedUpdatedAt: z.string(),
+    expectedUpdatedAt: z.string().min(1),
     importId: uuid,
     decisions: z.array(gameChangerMatchDecisionSchema),
   })
@@ -62,7 +68,7 @@ export const gameChangerCommitInputSchema = gameChangerPreviewInputSchema
 
 export const gameImportRemoveInputSchema = z.object({
   gameId: uuid,
-  expectedUpdatedAt: z.string(),
+  expectedUpdatedAt: z.string().min(1),
 });
 
 export type GameChangerPreviewInput = z.infer<typeof gameChangerPreviewInputSchema>;
