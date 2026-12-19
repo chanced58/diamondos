@@ -349,6 +349,10 @@ begin
     v_refusal := 'This game is in progress. Finish or reset it before importing.';
   elsif v_game.tournament_id is not null then
     v_refusal := 'Tournament games can''t be imported from GameChanger yet.';
+  elsif v_game.status = 'cancelled' then
+    v_refusal := 'This game was cancelled, so it can''t be imported.';
+  elsif v_game.status = 'postponed' then
+    v_refusal := 'This game was postponed. Move it to its new date before importing.';
   elsif v_has_events and not v_is_import then
     v_refusal := 'This game has plays scored in DiamondOS, so it can''t be imported.';
   elsif v_game.league_game_id is not null and exists (

@@ -20,6 +20,24 @@ describe('gameImportRefusal', () => {
       'This game is in progress. Finish or reset it before importing.',
     );
   });
+  it('refuses a cancelled game', () => {
+    expect(gameImportRefusal({ ...ok, status: 'cancelled' }, log, false)).toBe(
+      "This game was cancelled, so it can't be imported.",
+    );
+  });
+  it('refuses a postponed game', () => {
+    expect(gameImportRefusal({ ...ok, status: 'postponed' }, log, false)).toBe(
+      'This game was postponed. Move it to its new date before importing.',
+    );
+  });
+  it('checks tournament before cancelled and postponed, and both before plays', () => {
+    expect(gameImportRefusal({ status: 'cancelled', tournamentId: 't' }, log, false)).toBe(
+      "Tournament games can't be imported from GameChanger yet.",
+    );
+    expect(gameImportRefusal({ ...ok, status: 'postponed' }, { hasPlays: true, isImport: false }, true)).toBe(
+      'This game was postponed. Move it to its new date before importing.',
+    );
+  });
   it('refuses a tournament game', () => {
     expect(gameImportRefusal({ ...ok, tournamentId: 't' }, log, false)).toBe(
       "Tournament games can't be imported from GameChanger yet.",

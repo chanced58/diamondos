@@ -24,6 +24,8 @@ export function gameImportRefusal(
 ): string | null {
   if (game.status === 'in_progress') return 'This game is in progress. Finish or reset it before importing.';
   if (game.tournamentId) return "Tournament games can't be imported from GameChanger yet.";
+  if (game.status === 'cancelled') return "This game was cancelled, so it can't be imported.";
+  if (game.status === 'postponed') return 'This game was postponed. Move it to its new date before importing.';
   if (log.hasPlays && !log.isImport) return "This game has plays scored in DiamondOS, so it can't be imported.";
   if (hasManualResult) return 'This league game has a hand-entered result. Remove it first.';
   return null;

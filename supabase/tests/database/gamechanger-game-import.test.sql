@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(54);
+SELECT plan(56);
 
 -- One coach (the actor) of team 1. Team 2 is a league opponent.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -54,6 +54,8 @@ VALUES ('c7a70000-0000-4000-8000-000000000001', 'c7a60000-0000-4000-8000-0000000
 --   6 scheduled with no season
 --   7 scheduled: a play, then a game_reset
 --   8 scheduled: a play, a game_reset, then another play
+--   9 cancelled
+--   10 postponed
 INSERT INTO public.games (id, team_id, season_id, tournament_id, league_game_id, opponent_name, scheduled_at, time_zone, status, created_by) VALUES
   ('c7a50000-0000-4000-8000-000000000001', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
    NULL, NULL, 'Trash Pandas', '2026-06-02 02:00:00+00', 'America/Chicago', 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
@@ -70,7 +72,11 @@ INSERT INTO public.games (id, team_id, season_id, tournament_id, league_game_id,
   ('c7a50000-0000-4000-8000-000000000007', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
    NULL, NULL, 'Reset Opponent', '2026-06-14 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
   ('c7a50000-0000-4000-8000-000000000008', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
-   NULL, NULL, 'Rescored Opponent', '2026-06-16 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001');
+   NULL, NULL, 'Rescored Opponent', '2026-06-16 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001'),
+  ('c7a50000-0000-4000-8000-000000000009', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
+   NULL, NULL, 'Cancelled Opponent', '2026-06-18 23:00:00+00', 'UTC', 'cancelled', 'c7a10000-0000-4000-8000-000000000001'),
+  ('c7a50000-0000-4000-8000-000000000010', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
+   NULL, NULL, 'Postponed Opponent', '2026-06-20 23:00:00+00', 'UTC', 'postponed', 'c7a10000-0000-4000-8000-000000000001');
 
 INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id) VALUES
   ('c7ae0000-0000-4000-8000-000000000001', 'c7a50000-0000-4000-8000-000000000004', 1, 'pitch_thrown', 1, true, '{}',
@@ -340,6 +346,12 @@ SELECT is(pg_temp.error_of('SELECT pg_temp.remove(''c7a50000-0000-4000-8000-0000
 SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000002'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000002''))'),
   'game_not_importable: This game is in progress. Finish or reset it before importing.',
   'a game in progress is refused');
+SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000009'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000009''))'),
+  'game_not_importable: This game was cancelled, so it can''t be imported.',
+  'a cancelled game is refused');
+SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000010'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000010''))'),
+  'game_not_importable: This game was postponed. Move it to its new date before importing.',
+  'a postponed game is refused');
 SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000003'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000003''))'),
   'game_not_importable: Tournament games can''t be imported from GameChanger yet.',
   'a tournament game is refused');

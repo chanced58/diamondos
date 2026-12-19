@@ -240,6 +240,14 @@ describe('commitGameChangerImport', () => {
     expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
   });
 
+  it('should refuse a cancelled game', async () => {
+    const { db, calls } = setup({ game: gameRow({ status: 'cancelled' }) });
+    expect(await commitGameChangerImport(db, COACH, commitInput(), 'web')).toEqual({
+      ok: false, code: 'conflict', error: "This game was cancelled, so it can't be imported.",
+    });
+    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+  });
+
   it('should refuse a row with no match', async () => {
     const { db, calls } = setup();
     const result = await commitGameChangerImport(db, COACH, commitInput(allExisting.slice(1)), 'web');
@@ -430,6 +438,7 @@ describe('listImportableGames', () => {
     gameRow({ id: 'g-imported', scheduled_at: '2026-11-15T23:00:00+00:00', status: 'completed' }),
     gameRow({ id: 'g-tournament', scheduled_at: '2026-11-10T23:00:00+00:00', tournament_id: 't-1' }),
     gameRow({ id: 'g-manual', scheduled_at: '2026-11-05T23:00:00+00:00', league_game_id: 'lg-1' }),
+    gameRow({ id: 'g-cancelled', scheduled_at: '2026-11-01T23:00:00+00:00', status: 'cancelled' }),
   ];
   const lastEvent: Record<string, unknown> = {
     'g-scored': { sequence_number: 40, event_type: 'game_end' },
@@ -471,6 +480,7 @@ describe('listImportableGames', () => {
       ['g-imported', null, true],
       ['g-tournament', "Tournament games can't be imported from GameChanger yet.", false],
       ['g-manual', 'This league game has a hand-entered result. Remove it first.', false],
+      ['g-cancelled', "This game was cancelled, so it can't be imported.", false],
     ]);
     expect(result.data[0]).toEqual({
       id: 'g-new', scheduledAt: '2026-11-25T23:00:00+00:00', timeZone: 'America/Chicago', opponentName: 'Eagles',
