@@ -1401,8 +1401,10 @@ export async function syncWithSupabase(): Promise<void> {
       // user left): held unsynced like clock-held ones, without failing the
       // cycle for every other game (refused-game-push.ts).
       const refusedEventIds = new Set<string>();
-      // The same games' lineup edits are held back with them: the server
-      // refuses those too, and one refused write must not fail the cycle.
+      // The same games' lineup edits are held back with them. For an RLS
+      // refusal the server refuses those too, and one refused write must not
+      // fail the cycle; for an imported game it accepts them, and they are
+      // held so they upload together with the plays once the import is removed.
       const refusedGames = new Set<string>();
       // Games the server refuses plays for because a coach imported their
       // book: held like refused ones, and listed in the import register.

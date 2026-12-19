@@ -50,6 +50,7 @@ import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
 import { describeClockHold } from '../../../../../src/sync/clock-hold';
+import { HeldPlaysNotice } from '../../../../../src/features/scoring/HeldPlaysNotice';
 import { describeImportHold } from '../../../../../src/sync/import-hold';
 import { addLineupRow, createLocalGuest, prepareLineupRow } from '../../../../../src/features/lineup/local-guest';
 import { withLineupChangeLock } from '../../../../../src/features/lineup/lineup-change-lock';
@@ -2302,6 +2303,12 @@ function ScoringScreenContent() {
           self-healing, and that never produces a false *positive* — only a
           brief false silence in the failure case.
         */}
+        {(clockHold || importHold) && (
+          <View className="items-center mt-2">
+            <HeldPlaysNotice hold={clockHold} />
+            <HeldPlaysNotice hold={importHold} />
+          </View>
+        )}
         {gameState.isFinal && game?.status !== 'completed' && (
           <View className="mx-4 mt-2 p-3 bg-amber-50 border border-amber-300 rounded-lg">
             <Text className="text-score-sm font-semibold text-amber-900">{finalizeStatus.bannerTitle}</Text>
@@ -2457,20 +2464,8 @@ function ScoringScreenContent() {
           <Text className="text-score-xs text-slate-500">
             Offline{pendingEventsCount > 0 ? ` · ${pendingEventsCount} saved` : ' · saved on device'}
           </Text>
-        ) : clockHold ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => Alert.alert('Plays waiting to upload', clockHold.explanation)}
-          >
-            <Text className="text-score-xs text-red-600">{clockHold.label}</Text>
-          </TouchableOpacity>
-        ) : importHold ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => Alert.alert('Plays waiting to upload', importHold.explanation)}
-          >
-            <Text className="text-score-xs text-red-600">{importHold.label}</Text>
-          </TouchableOpacity>
+        ) : clockHold || importHold ? (
+          <HeldPlaysNotice hold={clockHold ?? importHold} />
         ) : lastSyncError ? (
           <Text className="text-score-xs text-red-600">⚠ Sync failed</Text>
         ) : pendingEventsCount > 0 ? (
