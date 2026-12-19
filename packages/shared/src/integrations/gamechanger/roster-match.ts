@@ -1,5 +1,5 @@
 import {
-  MATCH_AUTO_THRESHOLD,
+  MATCH_SUGGEST_THRESHOLD,
   normalizePersonName,
   scoreMatch,
   type MatchSource,
@@ -70,7 +70,7 @@ function suggestForRow(
   const source: MatchSource = { firstName: row.firstName, lastName: row.lastName, jerseyNumber: jersey };
   const scored = roster
     .map((candidate) => ({ candidate, score: scoreMatch(source, candidate).score }))
-    .filter((s) => s.score >= MATCH_AUTO_THRESHOLD);
+    .filter((s) => s.score >= MATCH_SUGGEST_THRESHOLD);
   if (scored.length === 0) return NO_SUGGESTION;
   const top = Math.max(...scored.map((s) => s.score));
   const chosen = settle(scored.filter((s) => s.score === top).map((s) => s.candidate));
