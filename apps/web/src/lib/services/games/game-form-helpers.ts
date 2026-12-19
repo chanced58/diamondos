@@ -84,10 +84,13 @@ type Schedule = Pick<CreateGameFormData, 'date' | 'time' | 'venue' | 'deviceTime
  * The game's zone and start instant from the typed date and time. The zone is
  * the venue's (from its coordinates), else the game's saved zone, else the
  * submitting device's; the server runs in UTC, so it never guesses its own.
+ * The typed time is read in that zone unless `enteredInTimeZone` names the
+ * zone the form showed it in.
  */
 export function resolveGameSchedule(
   input: Schedule,
   existingTimeZone?: string | null,
+  enteredInTimeZone?: string | null,
 ): ServiceResult<{ timeZone: string | null; scheduledAt: string }> {
   const timeZone = resolveGameTimeZone({
     latitude: input.venue?.latitude ?? null,
@@ -95,8 +98,9 @@ export function resolveGameSchedule(
     existingTimeZone,
     browserTimeZone: input.deviceTimeZone,
   });
+  const readIn = enteredInTimeZone === undefined ? timeZone : enteredInTimeZone;
   try {
-    return { ok: true, data: { timeZone, scheduledAt: zonedDateTimeToUtc(input.date, input.time, timeZone ?? 'UTC') } };
+    return { ok: true, data: { timeZone, scheduledAt: zonedDateTimeToUtc(input.date, input.time, readIn ?? 'UTC') } };
   } catch {
     return serviceError('invalid', 'Invalid game date or time.');
   }

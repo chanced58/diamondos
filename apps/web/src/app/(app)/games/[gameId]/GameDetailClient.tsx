@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { EditGameForm } from './EditGameForm';
+import type { SavedPlace } from '@/components/maps/AddressAutocomplete';
 import { resetGameAction, recalculateScoresAction } from './actions';
 
 type OpponentTeamOption = {
@@ -26,11 +27,23 @@ type GameEditProps = {
   locationType: string;
   neutralHomeTeam: string;
   venueName: string;
+  venuePlace: SavedPlace;
   notes: string;
+  /** The game's `updated_at`, which every save moves. */
+  updatedAt: string;
 };
 
 export function EditGameButton(props: GameEditProps): JSX.Element {
   const [editing, setEditing] = useState(false);
+  // A save redirects to this same page, which keeps this component and the
+  // form mounted. Close the form once the game has been saved, so it is never
+  // saved again with the date and time it first showed (read, on that second
+  // save, in the zone the first one recorded).
+  const [shownUpdatedAt, setShownUpdatedAt] = useState(props.updatedAt);
+  if (props.updatedAt !== shownUpdatedAt) {
+    setShownUpdatedAt(props.updatedAt);
+    setEditing(false);
+  }
   // Show the TBD-opponent banner only when not actively editing — once the
   // form is open the prompt has already been satisfied.
   const showTbdBanner = !props.opponentName && !editing;
@@ -81,6 +94,7 @@ export function EditGameButton(props: GameEditProps): JSX.Element {
               defaultLocationType={props.locationType}
               defaultNeutralHomeTeam={props.neutralHomeTeam}
               defaultVenue={props.venueName}
+              savedPlace={props.venuePlace}
               defaultNotes={props.notes}
               opponentTeams={props.opponentTeams}
               onCancel={() => setEditing(false)}
