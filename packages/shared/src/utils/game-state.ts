@@ -10,6 +10,7 @@ import {
   collectLinkedRunnerOutcomes,
   type LinkedRunnerOutcomes,
 } from '../rules/play-runners';
+import { importScores, type ImportedGameSummaryPayload } from '../integrations/gamechanger/import-events';
 
 /**
  * Replay-order filter for correction events, in the camelCase GameEvent
@@ -489,6 +490,15 @@ export function deriveGameState(
         runners.second = runners.first;
         runners.first  = null;
         state.runnersOnBase = runners;
+        break;
+      }
+
+      case EventType.IMPORTED_GAME_SUMMARY: {
+        // An imported game has no plays to replay: its summary is the score,
+        // as computeLineScore reads it.
+        const scores = importScores(event.payload as unknown as ImportedGameSummaryPayload);
+        state.homeScore = scores.homeScore;
+        state.awayScore = scores.awayScore;
         break;
       }
 
