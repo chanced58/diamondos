@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  EventType,
   deriveBattingStats,
   derivePitchingStats,
   weAreHome,
@@ -62,6 +63,40 @@ export interface GameStatsBundle {
   lineScore: ReturnType<typeof computeLineScore>;
   baserunning: Record<string, { sb: number; cs: number }>;
   roster: RosterPlayer[];
+}
+
+interface PlayerRow {
+  id: string;
+  first_name: string;
+  last_name: string;
+  jersey_number: number | null;
+}
+
+/** The players a GameChanger import credits who aren't among the team's players now (traded or released). */
+async function loadImportedFormerPlayers(
+  db: SupabaseClient,
+  gameId: string,
+  events: Record<string, unknown>[],
+  currentRoster: readonly PlayerRow[],
+): Promise<PlayerRow[]> {
+  const known = new Set(currentRoster.map((p) => p.id));
+  const missing = new Set<string>();
+  for (const event of events) {
+    if (event.event_type !== EventType.IMPORTED_PLAYER_LINE) continue;
+    const { playerId } = (event.payload ?? {}) as { playerId?: unknown };
+    if (typeof playerId === 'string' && !known.has(playerId)) missing.add(playerId);
+  }
+  if (missing.size === 0) return [];
+
+  const { data, error } = await db
+    .from('players')
+    .select('id, first_name, last_name, jersey_number')
+    .in('id', [...missing]);
+  if (error) {
+    console.error('loadGameStats: read failed', { gameId, table: 'players (imported)', error: error.message });
+    throw new Error(`Failed to load stats for game ${gameId}`);
+  }
+  return (data ?? []) as PlayerRow[];
 }
 
 /**
@@ -171,13 +206,6 @@ export async function loadGameStats(
     };
   });
 
-  const teamRoster: RosterPlayer[] = (rosterResult.data ?? []).map((p) => ({
-    id: p.id,
-    firstName: p.first_name,
-    lastName: p.last_name,
-    jerseyNumber: p.jersey_number ?? null,
-  }));
-
   const opponentRoster: RosterPlayer[] = (opponentPlayersResult.data ?? []).map((p) => ({
     id: p.id,
     firstName: p.first_name,
@@ -191,6 +219,18 @@ export async function loadGameStats(
   const lastResetIndex = allEvents.map((e) => e.event_type).lastIndexOf('game_reset');
   const activeEvents = lastResetIndex === -1 ? allEvents : allEvents.slice(lastResetIndex + 1);
   const effectiveEvents = applyPitchReverted(activeEvents);
+
+  // ── Our roster ──────────────────────────────────────────────────────────────
+  const currentRoster = (rosterResult.data ?? []) as PlayerRow[];
+  // An import may credit a player who has since left the team. A row that reads
+  // the other team's book gets no imported lines (loadEventsForTeamGames).
+  const formerPlayers = await loadImportedFormerPlayers(db, gameId, effectiveEvents, currentRoster);
+  const teamRoster: RosterPlayer[] = [...currentRoster, ...formerPlayers].map((p) => ({
+    id: p.id,
+    firstName: p.first_name,
+    lastName: p.last_name,
+    jerseyNumber: p.jersey_number ?? null,
+  }));
 
   // ── Batting stats (our team) ────────────────────────────────────────────────
   const ourPlayers = teamRoster.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName }));

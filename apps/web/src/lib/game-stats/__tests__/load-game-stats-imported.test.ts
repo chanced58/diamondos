@@ -1,4 +1,4 @@
-import { fakeDb } from '@/lib/services/__tests__/fake-db';
+import { fakeDb, type FakeCall } from '@/lib/services/__tests__/fake-db';
 import { computeFieldingStats } from '../derive';
 import { loadGameStats } from '../load-game-stats';
 
@@ -34,7 +34,7 @@ const importedLog = [
   { id: 'e5', game_id: GAME, sequence_number: 5, event_type: 'game_end', inning: 7, is_top_of_inning: true, payload: { homeScore: 5, awayScore: 2 } },
 ];
 
-function setup() {
+function setup(overrides: Parameters<typeof fakeDb>[0] = {}) {
   return fakeDb({
     'games.select': {
       data: {
@@ -52,8 +52,17 @@ function setup() {
       ],
     },
     'teams.select': { data: { name: 'Huskies' } },
+    ...overrides,
   });
 }
+
+jest.mock('@/lib/league-games/side-maps', () => ({
+  loadSideIdMaps: async () => {
+    const view = { toOurPlayer: new Map(), toOpponent: new Map() };
+    const book = { scoringSide: view, otherSide: view };
+    return { homeBook: book, awayBook: book };
+  },
+}));
 
 describe('loadGameStats on an imported GameChanger game', () => {
   it('should show an imported pitcher, who has innings but no pitch-level counts', async () => {
@@ -72,6 +81,70 @@ describe('loadGameStats on an imported GameChanger game', () => {
     expect(byPlayer.get(PITCHER)).toMatchObject({ playerName: 'Pat Pitcher', putouts: 1, assists: 2, errors: 0 });
     expect(byPlayer.get(SHORTSTOP)).toMatchObject({ playerName: 'Sam Short', putouts: 3, assists: 4, errors: 1 });
     expect(bundle?.oppFielding).toEqual([]);
+  });
+});
+
+describe('loadGameStats with an imported player who has left the team', () => {
+  const pat = { id: PITCHER, first_name: 'Pat', last_name: 'Pitcher', jersey_number: 17 };
+  const sam = { id: SHORTSTOP, first_name: 'Sam', last_name: 'Short', jersey_number: 6 };
+  /** Pat plays elsewhere now: the team read has only Sam, a read by id finds Pat. */
+  const playersRead = (call: FakeCall) => ({ data: call.filters.team_id ? [sam] : [pat] });
+
+  it('should still show their pitching and fielding lines, by name', async () => {
+    const { db, calls } = setup({ 'players.select': playersRead });
+    const bundle = await loadGameStats(db, GAME);
+
+    expect(bundle?.ourPitching).toEqual([
+      expect.objectContaining({ playerId: PITCHER, playerName: 'Pat Pitcher', inningsPitchedOuts: 18 }),
+    ]);
+    expect(bundle?.ourFielding).toContainEqual(expect.objectContaining({ playerId: PITCHER, playerName: 'Pat Pitcher' }));
+    expect(bundle?.roster).toContainEqual({ id: PITCHER, firstName: 'Pat', lastName: 'Pitcher', jerseyNumber: 17 });
+    // Only the players the team read missed are looked up.
+    expect(calls.filter((c) => c.table === 'players').map((c) => c.filters)).toEqual([{ team_id: TEAM }, { id: [PITCHER] }]);
+  });
+
+  it('should not look up players of an import that was replaced', async () => {
+    const reset = { id: 'r1', game_id: GAME, sequence_number: 6, event_type: 'game_reset', inning: 1, is_top_of_inning: true, payload: {} };
+    const again = importedLog
+      .filter((e) => e.id !== 'e3')
+      .map((e) => ({ ...e, id: `${e.id}-2`, sequence_number: e.sequence_number + 6 }));
+    const { db, calls } = setup({
+      'players.select': playersRead,
+      'game_events.select': { data: [...importedLog, reset, ...again] },
+    });
+    const bundle = await loadGameStats(db, GAME);
+
+    expect(bundle?.ourPitching).toEqual([]);
+    expect(calls.filter((c) => c.table === 'players')).toHaveLength(1);
+  });
+
+  it('should fail loudly when the lookup fails', async () => {
+    const { db } = setup({
+      'players.select': (call: FakeCall) => (call.filters.team_id ? { data: [sam] } : { error: { message: 'boom' } }),
+    });
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(loadGameStats(db, GAME)).rejects.toThrow(`Failed to load stats for game ${GAME}`);
+    errorSpy.mockRestore();
+  });
+
+  it("should not credit the other team's imported players to a team that has no book of its own", async () => {
+    const { db } = setup({
+      'games.select': {
+        data: {
+          id: GAME, team_id: TEAM, opponent_name: 'Eagles', location_type: 'away', neutral_home_team: null,
+          status: 'completed', home_score: 5, away_score: 2, season_id: null, opponent_team_id: null,
+          scheduled_at: '2026-11-20T23:00:00Z', time_zone: 'UTC', league_game_id: 'lg-1', result_source: 'paired',
+        },
+      },
+      'league_games.select': { data: [{ id: 'lg-1', home_game_id: 'other-row', away_game_id: GAME }] },
+      'players.select': (call: FakeCall) => ({ data: call.filters.id ? [pat, sam] : [] }),
+    });
+    const bundle = await loadGameStats(db, GAME);
+
+    expect(bundle?.lineScore).toMatchObject({ homeRuns: 5, awayRuns: 2 });
+    expect(bundle?.ourPitching).toEqual([]);
+    expect(bundle?.ourFielding).toEqual([]);
+    expect(bundle?.roster).toEqual([]);
   });
 });
 
