@@ -19,6 +19,7 @@ import {
 } from '@baseball/shared';
 import { CancelGameForm } from './CancelGameForm';
 import { StartGameForm } from './StartGameForm';
+import { loadOpponentPitcherOptions } from '@/lib/games/opponent-starting-pitcher';
 import { LocationMap } from '@/components/maps/LocationMap';
 import { EditGameButton, ResetGameForm, RecalculateScoresForm, RemoveImportButton } from './GameDetailClient';
 import { loadGameImportState } from '@/lib/games/game-import-state';
@@ -158,6 +159,17 @@ export default async function GameDetailPage({
 
   const hasLineup = (lineupCount ?? 0) > 0;
   const hasOpponentLineup = (opponentLineupCount ?? 0) > 0;
+
+  // Start Game requires their starting pitcher: their players to pick from,
+  // read only where the start form shows.
+  const opponentPitcherChoices =
+    game.status === 'scheduled' && hasLineup && canScore && game.opponent_name?.trim()
+      ? await loadOpponentPitcherOptions(db, {
+          gameId: params.gameId,
+          opponentTeamId: (game.opponent_team_id as string | null) ?? null,
+          leagueGameId: (game.league_game_id as string | null) ?? null,
+        })
+      : null;
 
   // Fetch opponent teams for the edit form (team-owned + league)
   const { data: teamOpponents } = await db
@@ -543,6 +555,10 @@ export default async function GameDetailPage({
                   gameId={game.id}
                   allowPitchTypeLocation={teamFeatures.has(Feature.PITCH_TYPE_LOCATION)}
                   allowSprayCharts={teamFeatures.has(Feature.SPRAY_CHARTS)}
+                  opponentName={opponentTrimmed}
+                  opponentPitcherOptions={opponentPitcherChoices?.options ?? []}
+                  opponentPitcherSelectedId={opponentPitcherChoices?.selectedId ?? null}
+                  isLeagueGame={Boolean(game.league_game_id)}
                 />
               )}
             </>

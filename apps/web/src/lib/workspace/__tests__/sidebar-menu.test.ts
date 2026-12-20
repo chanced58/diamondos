@@ -313,7 +313,7 @@ describe('buildSidebarMenu', () => {
     expect(hrefs(context)).not.toContain('/admin');
   });
 
-  it('should put Training, My Profile, Recruiting and Appearance in the always group', () => {
+  it('should put Training, My Profile, Recruiting, Appearance and Password in the always group', () => {
     const { always } = buildSidebarMenu(
       input({
         showTraining: true,
@@ -322,7 +322,7 @@ describe('buildSidebarMenu', () => {
       }),
     );
     expect(hrefs(always)).toEqual([
-      '/training', '/players/me', '/players/profile/u9', '/settings/appearance',
+      '/training', '/players/me', '/players/profile/u9', '/settings/appearance', '/settings/password',
     ]);
     expect(always[0]).toMatchObject({ badge: '!' });
     expect(labels(always)).toContain('Recruiting: Sam');
@@ -365,7 +365,7 @@ describe('buildSidebarMenu', () => {
         '/players/me',
         '/players/profile/u9',
         '/teams/t1/admin',
-        '/settings/appearance',
+        '/settings/appearance', '/settings/password',
       ]);
       expect(menu.always).toEqual([]);
     });
@@ -374,7 +374,7 @@ describe('buildSidebarMenu', () => {
       const menu = buildSidebarMenu(input({ singleWorkspace: true, isPlatformAdmin: true }));
       expect(kinds(menu.context)).toEqual([
         '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/roster', '/teams/t1/admin',
-        'divider', '/admin', '/settings/appearance',
+        'divider', '/admin', '/settings/appearance', '/settings/password',
       ]);
       expect(menu.always).toEqual([]);
     });
@@ -385,14 +385,14 @@ describe('buildSidebarMenu', () => {
       );
       expect(kinds(menu.context)).toEqual([
         '/dashboard', '/games', '/compliance', '/training', '/messages', '/tournaments', '/teams', '/admin',
-        '/settings/appearance',
+        '/settings/appearance', '/settings/password',
       ]);
       expect(menu.always).toEqual([]);
     });
 
     it('should keep the always group for a single league or organization workspace', () => {
       const menu = buildSidebarMenu(input({ singleWorkspace: true, workspace: leagueWs(), showTraining: true }));
-      expect(hrefs(menu.always)).toEqual(['/training', '/settings/appearance']);
+      expect(hrefs(menu.always)).toEqual(['/training', '/settings/appearance', '/settings/password']);
       expect(kinds(menu.context)).not.toContain('divider');
     });
   });

@@ -11,8 +11,9 @@ interface StartingGame {
  * Gives a normal game with no opponent batting order a default one when it
  * starts, so a coach can score without entering the opponent first: the
  * opponent team is created if missing, padded to 15 "Player N" rows, and its
- * first nine bat in order. Default players can be edited during or after the
- * game.
+ * first nine bat in order, nobody marked P (their starting pitcher is the
+ * one the start form requires). Default players can be edited during or after
+ * the game.
  *
  * Never on a league game, nor against a league roster record: that roster is
  * the league's mirror of a real team, so it gets no "Player N" rows and no
@@ -100,7 +101,9 @@ export async function ensureDefaultOpponentLineup(
     opponent_player_id: id,
     batting_order: i + 1,
     is_starter: true,
-    starting_position: i === 0 ? 'pitcher' : null,
+    // No P: their starting pitcher is chosen at the start (Start Game's
+    // required pick), which marks them (applyOpponentStartingPitcher).
+    starting_position: null,
   }));
   const { error: lineupErr } = await supabase.from('opponent_game_lineups').insert(lineupEntries);
   if (lineupErr) return `Failed to create default opponent lineup: ${lineupErr.message}`;

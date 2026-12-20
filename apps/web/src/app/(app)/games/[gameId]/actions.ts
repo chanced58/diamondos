@@ -14,6 +14,12 @@ import { upsertGameRsvp } from '@baseball/database';
 // mobile finalize API route shares the exact same logic as endGameAction.
 import { finalizeGame } from '@/lib/games/finalize';
 import { ensureDefaultOpponentLineup } from '@/lib/games/default-opponent-lineup';
+import {
+  applyOpponentStartingPitcher,
+  loadOpponentPitcherOptions,
+  opponentPitcherChoiceFromFormData,
+  type OpponentPitcherOption,
+} from '@/lib/games/opponent-starting-pitcher';
 import { startGameTracking } from '@/lib/games/start-game-tracking';
 import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { authorizeGameScorer, authorizeGameStart } from '@/lib/services/games/authorize';
@@ -134,17 +140,13 @@ export async function startGameAction(_prevState: string | null | undefined, for
   // unordered rows to the end so [0] is the lowest non-null batting_order.
   const ourLeadoff = lineupRows?.find((r) => r.batting_order !== null) ?? null;
 
-  // Get opponent's starting pitcher from opponent_game_lineups if available.
+  // The opponent's order, for their leadoff. (Their starting pitcher is
+  // settled below.)
   const { data: opponentLineupRows } = await supabase
     .from('opponent_game_lineups')
     .select('opponent_player_id, batting_order, starting_position')
     .eq('game_id', gameId)
     .order('batting_order', { ascending: true, nullsFirst: false });
-
-  const opponentStartingPitcher =
-    opponentLineupRows?.find((r) => r.starting_position === 'pitcher') ??
-    opponentLineupRows?.find((r) => r.batting_order !== null) ??
-    null;
 
   const opponentLeadoff = opponentLineupRows?.find((r) => r.batting_order !== null) ?? null;
 
@@ -156,9 +158,36 @@ export async function startGameAction(_prevState: string | null | undefined, for
   if (lineupRows && lineupRows.length > 0 && !ourLeadoff) {
     return 'No batter is assigned to a batting order. Set batting orders on the lineup screen before starting the game.';
   }
-  if (opponentLineupRows && opponentLineupRows.length > 0 && !opponentLeadoff) {
+  // A pitcher who doesn't bat (the row the start's pitcher pick adds, kept by
+  // a start that failed later) is no order of theirs: an untracked opponent
+  // with only that row still starts.
+  const opponentOrderRows = (opponentLineupRows ?? []).filter(
+    (r) => r.batting_order !== null || r.starting_position !== 'pitcher',
+  );
+  if (opponentOrderRows.length > 0 && !opponentLeadoff) {
     return 'No opponent batter is assigned to a batting order. Set the opponent batting order before starting the game.';
   }
+
+  // Their starting pitcher is required (the start form's pick, else their
+  // lineup's P), settled after every check above so a refused start adds no
+  // pitcher. Read the game's opponent team again: the default lineup may
+  // have just created and linked it.
+  const { data: linkedGame, error: linkedGameError } = await supabase
+    .from('games')
+    .select('opponent_team_id')
+    .eq('id', gameId)
+    .maybeSingle();
+  if (linkedGameError) return `Failed to load the game: ${linkedGameError.message}`;
+  const opponentStarter = await applyOpponentStartingPitcher(
+    supabase,
+    {
+      gameId,
+      opponentTeamId: (linkedGame?.opponent_team_id as string | null | undefined) ?? null,
+      leagueGameId: (game.league_game_id as string | null | undefined) ?? null,
+    },
+    opponentPitcherChoiceFromFormData(formData),
+  );
+  if (!opponentStarter.ok) return opponentStarter.error;
 
   const now = new Date().toISOString();
 
@@ -183,13 +212,13 @@ export async function startGameAction(_prevState: string | null | undefined, for
       ...(weAreHome(game.location_type, game.neutral_home_team)
         ? {
             homeLineupPitcherId: startingPitcher?.player_id ?? null,
-            awayLineupPitcherId: opponentStartingPitcher?.opponent_player_id ?? null,
+            awayLineupPitcherId: opponentStarter.opponentPlayerId,
             homeLeadoffBatterId: ourLeadoff?.player_id ?? null,
             awayLeadoffBatterId: opponentLeadoff?.opponent_player_id ?? null,
           }
         : {
             awayLineupPitcherId: startingPitcher?.player_id ?? null,
-            homeLineupPitcherId: opponentStartingPitcher?.opponent_player_id ?? null,
+            homeLineupPitcherId: opponentStarter.opponentPlayerId,
             awayLeadoffBatterId: ourLeadoff?.player_id ?? null,
             homeLeadoffBatterId: opponentLeadoff?.opponent_player_id ?? null,
           }),
@@ -235,6 +264,33 @@ export async function startGameAction(_prevState: string | null | undefined, for
   if (updateError) return `Failed to start game: ${updateError.message}`;
 
   redirect(`/games/${gameId}/score`);
+}
+
+/**
+ * The Start scoring form's "their starting pitcher" choices (League Games,
+ * whose list doesn't load rosters): their players this game may pick and the
+ * one their lineup marks P. Same authorization as starting the game.
+ */
+export async function loadOpponentPitcherOptionsAction(
+  gameId: string,
+): Promise<{ options: OpponentPitcherOption[]; selectedId: string | null; isLeagueGame: boolean } | { error: string }> {
+  const authClient = createServerClient();
+  const { data: { user } } = await authClient.auth.getUser();
+  if (!user) return { error: 'Not authenticated.' };
+
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );
+  const result = await authorizeGameStart(supabase, user.id, gameId);
+  if (!result.ok) return { error: result.error };
+  const leagueGameId = (result.data.league_game_id as string | null | undefined) ?? null;
+  const choices = await loadOpponentPitcherOptions(supabase, {
+    gameId,
+    opponentTeamId: (result.data.opponent_team_id as string | null | undefined) ?? null,
+    leagueGameId,
+  });
+  return { ...choices, isLeagueGame: leagueGameId !== null };
 }
 
 export async function updateGameAction(

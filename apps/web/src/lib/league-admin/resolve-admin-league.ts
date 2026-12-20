@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLeagueSeatsForUser } from '@baseball/database';
 import { getActiveLeague } from '@/lib/active-league';
 import { getActiveTeam } from '@/lib/active-team';
+import { PASSWORD_SETTINGS_PATH } from '@/lib/auth/safe-next-path';
 import { getLeagueAccess } from '@/lib/league-access';
 import { readActiveLeagueId } from './active-league-cookie';
 import { pickAdminSeat, pickLeagueSeat } from './league-seat-picker';
@@ -22,9 +23,19 @@ function isSetupPath(path: string | null | undefined): boolean {
 }
 
 /**
+ * The set-password page is never sent to the wizard: a reset link has already
+ * used its one-time token by the time it lands there, so redirecting would
+ * leave the user without a way to set the password. Saving it links on to
+ * the dashboard, which then sends them through setup.
+ */
+function isPasswordPath(path: string | null | undefined): boolean {
+  return path === PASSWORD_SETTINGS_PATH;
+}
+
+/**
  * Pure: whether the app layout sends the user to the setup wizard. Only a
  * user with no team whose one and only league is not set up yet, and never
- * while they are on the wizard already (`currentPath`); someone with several
+ * while they are on the wizard already or setting a password (`currentPath`); someone with several
  * leagues picks one from League Admin instead.
  */
 export function shouldRedirectToSetup(input: {
@@ -32,7 +43,7 @@ export function shouldRedirectToSetup(input: {
   seats: LeagueSeat[];
   currentPath?: string | null;
 }): string | null {
-  if (isSetupPath(input.currentPath)) return null;
+  if (isSetupPath(input.currentPath) || isPasswordPath(input.currentPath)) return null;
   if (input.hasActiveTeam || input.seats.length !== 1) return null;
   const [onlySeat] = input.seats;
   if (onlySeat.setup_completed_at) return null;

@@ -38,6 +38,22 @@ export function saveOpponentTeam(gameId: string, name: string, client: ApiClient
   return client.put(`${gamePath(gameId)}/opponent-team`, { name }, z.object({ opponentTeamId: z.string() }));
 }
 
+/**
+ * Adds the other team's starting pitcher at the start, for any scorer, creating
+ * the game's opponent team when it has none.
+ */
+export function addOpponentStartingPitcher(
+  gameId: string,
+  fields: { firstName: string; lastName: string; jerseyNumber: string },
+  client: ApiClient = apiClient,
+) {
+  return client.post(
+    `${gamePath(gameId)}/opponent-starting-pitcher`,
+    fields,
+    z.object({ opponentTeamId: z.string(), opponentPlayerId: z.string() }),
+  );
+}
+
 export function addOpponentPlayer(gameId: string, fields: OpponentPlayerFields, client: ApiClient = apiClient) {
   return client.post(`${gamePath(gameId)}/opponent-players`, fields, playerIdResult);
 }
