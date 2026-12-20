@@ -163,6 +163,10 @@ function leagueGameDb(scenario: Scenario) {
       const list = gameIds
         .flatMap((gameId) => events[gameId] ?? [])
         .filter((row) => !types || types.includes(row.event_type as string));
+      // The read of a log's last event: newest sequence number first.
+      if (call.orders?.[0] === 'sequence_number' && !call.range) {
+        return { data: [...list].sort((a, b) => Number(b.sequence_number) - Number(a.sequence_number)) };
+      }
       return { data: list, count: list.length };
     },
     'game_reconciliations.select': () => ({ data: reconciliation }),
@@ -375,6 +379,73 @@ describe('refreshLeagueGame', () => {
     expect(writes(calls, 'game_reconciliations', 'upsert')).toHaveLength(0);
     expect(invoke).not.toHaveBeenCalled();
     expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
+  });
+
+  describe('when the only book is taken out', () => {
+    /** The home import, then the reset that removing it appends. */
+    const REMOVED_IMPORT = [...HOME_IMPORT, event(HOME_GAME, 4, 'game_reset', true, { removedImport: true })];
+    const counted = { leagueGameStatus: 'completed', leagueGameRuns: { home_runs: 5, away_runs: 2 } };
+
+    it('should put the league game and the copied result back to not played', async () => {
+      const { db, calls, rows } = leagueGameDb({
+        ...counted,
+        home: gameRow('home'),
+        away: gameRow('away', { status: 'completed', result_source: 'paired', home_score: 5, away_score: 2 }),
+        events: { [HOME_GAME]: REMOVED_IMPORT },
+      });
+
+      await refreshLeagueGame(db, LEAGUE_GAME, 'home-coach');
+
+      expect(writes(calls, 'league_games', 'update').map((c) => c.payload)).toEqual([
+        { status: 'scheduled', home_runs: null, away_runs: null },
+      ]);
+      const updates = writes(calls, 'games', 'update');
+      expect(updates).toHaveLength(1);
+      // Held to the copied result, so a book the away team finalizes meanwhile is never cleared.
+      expect(updates[0].filters).toEqual({ id: AWAY_GAME, result_source: 'paired' });
+      expect(updates[0].payload).toMatchObject({ completed_at: null });
+      expect(rows.get(AWAY_GAME)).toMatchObject({ status: 'scheduled', result_source: null, home_score: 0, away_score: 0 });
+      expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
+    });
+
+    it("should leave the other team's own finished book and its result alone", async () => {
+      const { db, calls, rows } = leagueGameDb({
+        ...counted,
+        home: gameRow('home'),
+        away: gameRow('away', { status: 'completed', home_score: 0, away_score: 2 }),
+        events: { [HOME_GAME]: REMOVED_IMPORT, [AWAY_GAME]: AWAY_BOOK },
+      });
+
+      await refreshLeagueGame(db, LEAGUE_GAME, 'home-coach');
+
+      expect(writes(calls, 'league_games', 'update').map((c) => c.payload)).toEqual([
+        { status: 'completed', home_runs: 0, away_runs: 2 },
+      ]);
+      expect(rows.get(AWAY_GAME)).toMatchObject({ status: 'completed', result_source: null, away_score: 2 });
+      // The team whose import went now has no book, so it carries the other team's result.
+      expect(rows.get(HOME_GAME)).toMatchObject({ status: 'completed', result_source: 'paired', away_score: 2 });
+    });
+
+    it('should show a game the other team is still scoring as in progress, not final', async () => {
+      const { db, rows } = leagueGameDb({
+        ...counted,
+        home: gameRow('home'),
+        away: gameRow('away', { status: 'completed', result_source: 'paired', home_score: 5, away_score: 2 }),
+        events: { [HOME_GAME]: REMOVED_IMPORT, [AWAY_GAME]: AWAY_BOOK.slice(0, 2) },
+      });
+
+      await refreshLeagueGame(db, LEAGUE_GAME, 'home-coach');
+
+      expect(rows.get(AWAY_GAME)).toMatchObject({ status: 'in_progress', result_source: null, home_score: 0, away_score: 0 });
+    });
+
+    it('should write nothing on a league game nobody has played', async () => {
+      const { db, calls } = leagueGameDb({ home: gameRow('home'), away: gameRow('away') });
+
+      await refreshLeagueGame(db, LEAGUE_GAME, 'admin-1');
+
+      expect(calls.filter((c) => c.op !== 'select')).toHaveLength(0);
+    });
   });
 
   it('should not read a book for import markers until its team has finished it', async () => {

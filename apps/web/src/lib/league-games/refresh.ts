@@ -46,6 +46,7 @@ interface TeamRow {
   result_source: string | null;
   home_score: number | null;
   away_score: number | null;
+  /** Events in the log; 0 when nothing follows its last game_reset (a removed import, a reset game). */
   eventCount: number;
   latestEventAt: string | null;
   /** A finished book that is a GameChanger import (`isImportedBook`); false for any other row. */
@@ -100,6 +101,21 @@ async function loadImported(
   }
 }
 
+/**
+ * Whether nothing follows the log's last game_reset: its team has no book any
+ * more. A finished book always has events after it, so only others are read.
+ */
+async function endsInReset(db: SupabaseClient, gameId: string, leagueGameId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('game_events')
+    .select('event_type')
+    .eq('game_id', gameId)
+    .order('sequence_number', { ascending: false })
+    .limit(1);
+  if (error) fail(`game_events last event load ${gameId}`, leagueGameId, error);
+  return (data as { event_type: string }[] | null)?.[0]?.event_type === 'game_reset';
+}
+
 /** A team's row with its event count, the time its latest event reached the server and whether it is an import. */
 async function loadTeamRow(db: SupabaseClient, gameId: string | null, leagueGameId: string): Promise<TeamRow | null> {
   if (!gameId) return null;
@@ -117,7 +133,8 @@ async function loadTeamRow(db: SupabaseClient, gameId: string | null, leagueGame
   if (!game.data) return null;
   const latest = (events.data as { synced_at: string }[] | null)?.[0]?.synced_at ?? null;
   const row = game.data as Omit<TeamRow, 'eventCount' | 'latestEventAt' | 'imported'>;
-  const eventCount = events.count ?? 0;
+  const logged = events.count ?? 0;
+  const eventCount = logged > 0 && !isFinishedBook(row) && (await endsInReset(db, gameId, leagueGameId)) ? 0 : logged;
   const imported = await loadImported(db, row, eventCount, leagueGameId);
   return { ...row, eventCount, latestEventAt: latest, imported };
 }
@@ -254,14 +271,43 @@ async function writeResult(
 }
 
 /**
+ * Takes a result written by an earlier refresh back off the rows that carry
+ * one, when no result counts any more (the only book was a removed import). A
+ * row its team is scoring goes back to in progress, any other to scheduled.
+ * Each write is held to the copied `result_source`, so a book its team
+ * finalizes meanwhile, which clears it, is never touched.
+ */
+async function clearWrittenResult(db: SupabaseClient, leagueGameId: string, rows: (TeamRow | null)[]): Promise<void> {
+  const now = new Date().toISOString();
+  for (const row of rows) {
+    if (!row || row.result_source === null || row.status !== 'completed') continue;
+    const { error } = await db
+      .from('games')
+      .update({
+        status: row.eventCount > 0 ? 'in_progress' : 'scheduled',
+        home_score: 0,
+        away_score: 0,
+        result_source: null,
+        completed_at: null,
+        updated_at: now,
+      })
+      .eq('id', row.id)
+      .eq('result_source', row.result_source);
+    if (error) fail(`games result clear ${row.id}`, leagueGameId, error);
+  }
+}
+
+/**
  * Puts the runs of the result that counts on the league game (null when
  * nothing counts), so every list shows the resolved score rather than one
- * row's; a result marks it completed. Skips the write when nothing changed.
+ * row's; a result marks it completed, and losing its only result puts a
+ * completed one back to scheduled. Skips the write when nothing changed.
  */
 async function writeLeagueGameResult(db: SupabaseClient, leagueGame: LeagueGameRow, runs: Runs | null): Promise<void> {
   const homeRuns = runs?.home ?? null;
   const awayRuns = runs?.away ?? null;
-  const status = runs ? 'completed' : leagueGame.status;
+  const statusWithoutResult = leagueGame.status === 'completed' ? 'scheduled' : leagueGame.status;
+  const status = runs ? 'completed' : statusWithoutResult;
   const unchanged =
     leagueGame.status === status && leagueGame.home_runs === homeRuns && leagueGame.away_runs === awayRuns;
   if (unchanged) return;
@@ -289,7 +335,7 @@ async function applyResult(
   });
   const runs = source.kind === 'manual' ? manualRuns : bookRuns(source, home, away);
   await writeLeagueGameResult(db, leagueGame, runs);
-  if (!runs) return;
+  if (!runs) return clearWrittenResult(db, leagueGame.id, [home, away]);
   await writeResult(db, leagueGame.id, [home, away], runs, source.kind === 'manual' ? 'manual' : 'paired');
 }
 
@@ -362,7 +408,7 @@ async function refreshResult(
  * `forceReconcile` asks (notifying both teams when a new reconciliation finds
  * differences); resolve the result source, put its runs
  * on the league game (marking it completed) and write the result onto rows
- * without a book; then rebuild the league snapshot. A cancelled league game
+ * without a book, or take both back when no result is left; then rebuild the league snapshot. A cancelled league game
  * only has its runs cleared before the rebuild.
  * Errors are logged with the league game id and never thrown.
  */
