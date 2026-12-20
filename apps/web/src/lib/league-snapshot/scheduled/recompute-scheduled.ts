@@ -7,6 +7,7 @@ import {
   mergePitchingStats,
   PLACEHOLDER_PREFIX,
   selectResultSource,
+  type BookState,
   type LeagueGameResult,
 } from '@baseball/shared';
 import {
@@ -56,8 +57,8 @@ function isPlaceholder(id: string): boolean {
   return id.startsWith(PLACEHOLDER_PREFIX);
 }
 
-function bookState(book: LeagueGameBook | null) {
-  return { completed: book?.finished ?? false, eventCount: book?.eventCount ?? 0 };
+function bookState(book: LeagueGameBook | null): BookState {
+  return { completed: book?.finished ?? false, eventCount: book?.eventCount ?? 0, imported: book?.imported ?? false };
 }
 
 /** Both teams' lines from one team's book: its own side read with its lineup, the other side through the roster record. */
@@ -173,6 +174,15 @@ export function resolveGameContribution(
           away: pickLines(fromHome.away, fromAway.away, source.playerLineFrom),
         },
       };
+    }
+    case 'per_side': {
+      // An imported book speaks only for its own team: each team's lines come from the book named for it.
+      const linesFor = (team: Side): SideStats => {
+        const from = source.playerLinesFrom[team];
+        return from ? bookLines(game, from, players, statInnings)[team] : emptyLines();
+      };
+      const lines = { home: linesFor('home'), away: linesFor('away') };
+      return { result: bookRuns(game, source.scoreFrom), teamLines: lines, playerLines: lines };
     }
   }
 }

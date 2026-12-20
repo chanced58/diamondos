@@ -1,4 +1,4 @@
-import { derivePitchingStats, perGameRate } from '../pitching-stats';
+import { derivePitchingStats, hasPitchingAppearance, perGameRate } from '../pitching-stats';
 import { EventType, PitchOutcome, HitType } from '../../types/game-event';
 
 type Evt = {
@@ -378,5 +378,19 @@ describe('perGameRate', () => {
 
   it('should be Infinity with no outs recorded', () => {
     expect(perGameRate(1, 0, 9)).toBe(Infinity);
+  });
+});
+
+describe('hasPitchingAppearance', () => {
+  const line = { totalPitches: 0, inningsPitchedOuts: 0, gamesAppeared: 0 };
+
+  it('should show a pitcher who threw pitches, recorded outs or appeared', () => {
+    expect(hasPitchingAppearance({ ...line, totalPitches: 1 })).toBe(true);
+    expect(hasPitchingAppearance({ ...line, inningsPitchedOuts: 3 })).toBe(true);
+    expect(hasPitchingAppearance({ ...line, gamesAppeared: 1 })).toBe(true);
+  });
+
+  it('should hide a line with nothing on it', () => {
+    expect(hasPitchingAppearance(line)).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import type { BattingStats } from '../types/batting';
 import type { PitchingStats } from '../types/pitching';
 import { computeLineScore, type LineScoreData } from './line-score';
 import { filterResetAndReverted } from './event-filters';
+import { isImportedBook } from '../integrations/gamechanger/import-events';
 
 /**
  * Dual-scorekeeper reconciliation.
@@ -248,14 +249,29 @@ export interface ReconcileInput {
   pitching?: Map<string, PitchingStats>;
 }
 
-/** Push line-score conflicts (final score, per-half-inning runs, team hits/errors). */
-function diffLineScores(home: LineScoreData, away: LineScoreData, conflicts: ScoreConflict[]): void {
+/** Push final-score conflicts. */
+function diffFinalScore(home: LineScoreData, away: LineScoreData, conflicts: ScoreConflict[]): void {
   if (home.homeRuns !== away.homeRuns) {
     conflicts.push({ kind: 'final_score', side: 'home', homeLog: home.homeRuns, awayLog: away.homeRuns });
   }
   if (home.awayRuns !== away.awayRuns) {
     conflicts.push({ kind: 'final_score', side: 'away', homeLog: home.awayRuns, awayLog: away.awayRuns });
   }
+}
+
+/** Push team-hits conflicts. */
+function diffTeamHits(home: LineScoreData, away: LineScoreData, conflicts: ScoreConflict[]): void {
+  if (home.homeHits !== away.homeHits) {
+    conflicts.push({ kind: 'team_hits', side: 'home', homeLog: home.homeHits, awayLog: away.homeHits });
+  }
+  if (home.awayHits !== away.awayHits) {
+    conflicts.push({ kind: 'team_hits', side: 'away', homeLog: home.awayHits, awayLog: away.awayHits });
+  }
+}
+
+/** Push line-score conflicts (final score, per-half-inning runs, team hits/errors). */
+function diffLineScores(home: LineScoreData, away: LineScoreData, conflicts: ScoreConflict[]): void {
+  diffFinalScore(home, away, conflicts);
 
   // Bound the loop by the longest inning array across both logs and both
   // halves. Within one line score the top/bottom arrays grow together, but a
@@ -280,12 +296,7 @@ function diffLineScores(home: LineScoreData, away: LineScoreData, conflicts: Sco
     }
   }
 
-  if (home.homeHits !== away.homeHits) {
-    conflicts.push({ kind: 'team_hits', side: 'home', homeLog: home.homeHits, awayLog: away.homeHits });
-  }
-  if (home.awayHits !== away.awayHits) {
-    conflicts.push({ kind: 'team_hits', side: 'away', homeLog: home.awayHits, awayLog: away.awayHits });
-  }
+  diffTeamHits(home, away, conflicts);
   if (home.homeErrors !== away.homeErrors) {
     conflicts.push({ kind: 'team_errors', side: 'home', homeLog: home.homeErrors, awayLog: away.homeErrors });
   }
@@ -339,6 +350,10 @@ function diffPitching(
 /**
  * Reconcile the home team's score log against the away team's score log.
  *
+ * When either log is an imported book (`isImportedBook`), it holds totals and
+ * only its own team's players, so only the final score and team hits are
+ * compared: no innings, errors or player lines.
+ *
  * @param home  The home (canonical) team's events + optional derived stats.
  * @param away  The away team's events + optional derived stats.
  */
@@ -347,9 +362,14 @@ export function reconcileScoreLogs(home: ReconcileInput, away: ReconcileInput): 
   const awayLineScore = computeLineScore(filterResetAndReverted(away.events));
 
   const conflicts: ScoreConflict[] = [];
-  diffLineScores(homeLineScore, awayLineScore, conflicts);
-  diffBatting(home.batting, away.batting, conflicts);
-  diffPitching(home.pitching, away.pitching, conflicts);
+  if (isImportedBook(home.events) || isImportedBook(away.events)) {
+    diffFinalScore(homeLineScore, awayLineScore, conflicts);
+    diffTeamHits(homeLineScore, awayLineScore, conflicts);
+  } else {
+    diffLineScores(homeLineScore, awayLineScore, conflicts);
+    diffBatting(home.batting, away.batting, conflicts);
+    diffPitching(home.pitching, away.pitching, conflicts);
+  }
 
   return {
     inAgreement: conflicts.length === 0,

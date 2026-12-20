@@ -108,7 +108,24 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
     const etype = event.event_type as string;
     const payload = (event.payload ?? {}) as Record<string, unknown>;
 
-    if (etype === 'inning_change') {
+    if (etype === 'imported_game_summary') {
+      // An imported game has no innings: totals only, the newest summary wins.
+      const ours = payload.ourSide === 'home' ? 'home' : 'away';
+      const ourRuns = Number(payload.ourRuns) || 0;
+      const ourHits = Number(payload.ourHits) || 0;
+      const ourErrors = Number(payload.ourErrors) || 0;
+      const theirRuns = Number(payload.opponentRuns) || 0;
+      const theirHits = Number(payload.opponentHits) || 0;
+      if (ours === 'home') {
+        homeRuns = ourRuns; homeHits = ourHits; homeErrors = ourErrors;
+        awayRuns = theirRuns; awayHits = theirHits; awayErrors = 0;
+      } else {
+        awayRuns = ourRuns; awayHits = ourHits; awayErrors = ourErrors;
+        homeRuns = theirRuns; homeHits = theirHits; homeErrors = 0;
+      }
+      awayRunsByInning.length = 0;
+      homeRunsByInning.length = 0;
+    } else if (etype === 'inning_change') {
       if (isTopOfInning) {
         isTopOfInning = false;
       } else {

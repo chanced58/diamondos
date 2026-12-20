@@ -102,10 +102,25 @@ export function computeFieldingStats(
   }
 
   let isTopOfInning = true;
+  // Imported GameChanger lines are our team's totals, not plays: each player's
+  // line is credited once, whatever the half-inning.
+  const importedLineCredited = new Set<string>();
 
   for (const event of events) {
     const etype = event.event_type as string;
     const payload = (event.payload ?? {}) as Record<string, unknown>;
+
+    if (etype === 'imported_player_line') {
+      const playerId = payload.playerId;
+      const line = payload.fielding as { po: number; a: number; e: number } | null | undefined;
+      if (forOpponent || typeof playerId !== 'string' || !line || importedLineCredited.has(playerId)) continue;
+      importedLineCredited.add(playerId);
+      const row = getRow(playerId);
+      row.putouts += line.po;
+      row.assists += line.a;
+      row.errors += line.e;
+      continue;
+    }
 
     if (etype === 'inning_change') {
       isTopOfInning = !isTopOfInning;

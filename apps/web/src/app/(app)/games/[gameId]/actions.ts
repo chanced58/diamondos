@@ -27,6 +27,8 @@ import { cancelGame } from '@/lib/services/games/cancel-game';
 import { updateGame } from '@/lib/services/games/update-game';
 import { gameFormFieldsFromFormData } from '@/lib/services/games/game-form-data';
 import { resetGame } from '@/lib/services/games/reset-game';
+import { removeGameImport } from '@/lib/services/games/gamechanger-import';
+import { revalidateImportedGame } from '@/lib/games/revalidate-imported-game';
 import { recalculateScores } from '@/lib/services/games/recalculate-scores';
 import { resolveReconciliationConflict } from '@/lib/services/games/resolve-reconciliation-conflict';
 import { saveGameNotes, savePlayerGameNotes } from '@/lib/services/games/save-game-notes';
@@ -331,6 +333,23 @@ export async function resetGameAction(
   const result = await resetGame(supabase, user.id, { gameId }, 'web');
   if (!result.ok) return result.error;
   redirect(`/games/${gameId}`);
+}
+
+/** Takes a game's GameChanger import out (the game is scheduled again). Same rights as importing. */
+export async function removeGameImportAction(input: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  const authClient = createServerClient();
+  const { data: { user } } = await authClient.auth.getUser();
+  if (!user) return { ok: false, error: 'Not authenticated.' };
+
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );
+
+  const result = await removeGameImport(supabase, user.id, input, 'web');
+  if (!result.ok) return { ok: false, error: result.error };
+  revalidateImportedGame(result.data.gameId);
+  return { ok: true };
 }
 
 export async function saveGameNotesAction(

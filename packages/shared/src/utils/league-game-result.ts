@@ -11,11 +11,20 @@ export type ResultSource =
   | { kind: 'none' }
   | { kind: 'manual' }
   | { kind: 'single'; side: Side }
-  | { kind: 'dual'; scoreFrom: Side; playerLineFrom: ReadonlyMap<string, Side> };
+  | { kind: 'dual'; scoreFrom: Side; playerLineFrom: ReadonlyMap<string, Side> }
+  /**
+   * At least one counting book is an import (a GameChanger summary), which
+   * holds only its own team's players: each team's player lines come from the
+   * book named for it (null = no book speaks for that team), the score from
+   * `scoreFrom`.
+   */
+  | { kind: 'per_side'; scoreFrom: Side; playerLinesFrom: { home: Side | null; away: Side | null } };
 
-interface BookState {
+export interface BookState {
   completed: boolean;
   eventCount: number;
+  /** The book is an import (`isImportedBook`); absent reads as a live book. */
+  imported?: boolean;
 }
 
 /**
@@ -42,7 +51,7 @@ function awayOverrideKeys(overrides: readonly ReconciliationOverride[]): Set<str
 function dualSource(
   conflicts: readonly ScoreConflict[],
   overrides: readonly ReconciliationOverride[],
-): ResultSource {
+): Extract<ResultSource, { kind: 'dual' }> {
   const awayKeys = awayOverrideKeys(overrides);
   let scoreFrom: Side = 'home';
   const playerLineFrom = new Map<string, Side>();
@@ -56,10 +65,44 @@ function dualSource(
   return { kind: 'dual', scoreFrom, playerLineFrom };
 }
 
+function otherSide(side: Side): Side {
+  return side === 'home' ? 'away' : 'home';
+}
+
+/**
+ * The book a team's player lines come from when a counting book is an import:
+ * its own book when that counts, else the other book when it counts and is
+ * live (a live book records both teams' players), else none.
+ */
+function playerLinesSource(team: Side, books: Record<Side, BookState>): Side | null {
+  if (bookCounts(books[team])) return team;
+  const other = otherSide(team);
+  return bookCounts(books[other]) && !books[other].imported ? other : null;
+}
+
+function perSideSource(
+  books: Record<Side, BookState>,
+  reconciliation: { conflicts: ScoreConflict[]; overrides: ReconciliationOverride[] } | null,
+): ResultSource {
+  const homeCounts = bookCounts(books.home);
+  const awayCounts = bookCounts(books.away);
+  let scoreFrom: Side = homeCounts ? 'home' : 'away';
+  if (homeCounts && awayCounts) {
+    const { conflicts = [], overrides = [] } = reconciliation ?? {};
+    scoreFrom = dualSource(conflicts, overrides).scoreFrom;
+  }
+  return {
+    kind: 'per_side',
+    scoreFrom,
+    playerLinesFrom: { home: playerLinesSource('home', books), away: playerLinesSource('away', books) },
+  };
+}
+
 /**
  * Decide which result counts for a league game. Scorebooks always beat a
  * hand-entered result; with both books, the home book is canonical except where
- * the home coach accepted the away value.
+ * the home coach accepted the away value. When a counting book is an import,
+ * each team is credited from its own book (`per_side`).
  */
 export function selectResultSource(input: {
   home: BookState;
@@ -69,6 +112,8 @@ export function selectResultSource(input: {
 }): ResultSource {
   const homeCounts = bookCounts(input.home);
   const awayCounts = bookCounts(input.away);
+  const importCounts = (homeCounts && input.home.imported === true) || (awayCounts && input.away.imported === true);
+  if (importCounts) return perSideSource({ home: input.home, away: input.away }, input.reconciliation);
   if (homeCounts && awayCounts) {
     const { conflicts = [], overrides = [] } = input.reconciliation ?? {};
     return dualSource(conflicts, overrides);

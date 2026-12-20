@@ -1,3 +1,4 @@
+import { isGameImportedRejection } from '@baseball/shared';
 import type { ClockHeldEvent, ClockHoldPushResult } from './clock-hold';
 
 /** Postgres insufficient_privilege: what an RLS WITH CHECK refusal returns. */
@@ -6,6 +7,8 @@ const ROW_LEVEL_SECURITY_REFUSAL = '42501';
 export interface RefusedGamePushResult extends ClockHoldPushResult {
   /** Games whose events the server refused under RLS; keep them unsynced. */
   refusedGameIds: string[];
+  /** Games the server refused because their book was imported; keep them unsynced. */
+  importedGameIds: string[];
 }
 
 /**
@@ -15,7 +18,7 @@ export interface RefusedGamePushResult extends ClockHoldPushResult {
  * Postgres refuses the whole bulk upsert when one row fails RLS, so before
  * this a single such event failed every sync cycle: nothing else uploaded,
  * lineups and messages included, and the cycle never recovered. Now, when
- * the bulk push is refused under RLS, each game's events are pushed on their
+ * the bulk push is refused under RLS (or because a coach imported its book from GameChanger), each game's events are pushed on their
  * own and the refused games are returned for the caller to hold back. Their
  * rows are not dropped here: they stay unsynced and are offered again every
  * cycle while they are on the device, so a coach given access back uploads
@@ -28,7 +31,9 @@ export async function pushEventsIsolatingRefusedGames<T extends { game_id: strin
   push: (rows: T[]) => Promise<ClockHoldPushResult>,
 ): Promise<RefusedGamePushResult> {
   const first = await push([...events]);
-  if (first.error?.code !== ROW_LEVEL_SECURITY_REFUSAL) return { ...first, refusedGameIds: [] };
+  if (first.error?.code !== ROW_LEVEL_SECURITY_REFUSAL && !isGameImportedRejection(first.error)) {
+    return { ...first, refusedGameIds: [], importedGameIds: [] };
+  }
 
   const eventsByGame = new Map<string, T[]>();
   for (const event of events) {
@@ -39,6 +44,7 @@ export async function pushEventsIsolatingRefusedGames<T extends { game_id: strin
 
   const held: ClockHeldEvent[] = [];
   const refusedGameIds: string[] = [];
+  const importedGameIds: string[] = [];
   for (const [gameId, gameEvents] of eventsByGame) {
     const result = await push(gameEvents);
     held.push(...result.held);
@@ -47,7 +53,11 @@ export async function pushEventsIsolatingRefusedGames<T extends { game_id: strin
       refusedGameIds.push(gameId);
       continue;
     }
-    return { held, error: result.error, refusedGameIds };
+    if (isGameImportedRejection(result.error)) {
+      importedGameIds.push(gameId);
+      continue;
+    }
+    return { held, error: result.error, refusedGameIds, importedGameIds };
   }
-  return { held, error: null, refusedGameIds };
+  return { held, error: null, refusedGameIds, importedGameIds };
 }

@@ -1,5 +1,5 @@
 import { fakeDb } from '@/lib/services/__tests__/fake-db';
-import { finalizeGame } from '../finalize';
+import { finalizeGame, refreshAfterGameResult } from '../finalize';
 
 const mockRefreshLeagueGame = jest.fn();
 const mockRunReconciliation = jest.fn();
@@ -91,5 +91,49 @@ describe('finalizeGame', () => {
       expect.objectContaining({ message: 'snapshot down' }),
       expect.objectContaining({ gameId: 'game-1' }),
     );
+  });
+});
+
+describe('refreshAfterGameResult', () => {
+  it("should hand a league game's row to the league refresh", async () => {
+    const { db } = fakeDb({ 'games.select': { data: { team_id: 'team-1', season_id: 's-1', league_game_id: 'lg-1' } } });
+
+    await refreshAfterGameResult(db, 'game-1', 'coach-1');
+
+    expect(mockRefreshLeagueGame).toHaveBeenCalledWith(db, 'lg-1', 'coach-1');
+    expect(mockRunReconciliation).not.toHaveBeenCalled();
+  });
+
+  it('should reconcile and rebuild the leagues of any other game, from what the caller already read', async () => {
+    const { db, calls } = fakeDb({
+      'seasons.select': { data: { name: 'Spring 2027' } },
+      'league_members.select': { data: [{ league_id: 'league-1' }] },
+    });
+
+    await refreshAfterGameResult(db, 'game-1', 'coach-1', { team_id: 'team-1', season_id: 's-1', league_game_id: null });
+
+    expect(calls.some((c) => c.table === 'games')).toBe(false);
+    expect(mockRunReconciliation).toHaveBeenCalledWith(db, 'game-1', 'coach-1');
+    expect(mockRecomputeSnapshot).toHaveBeenCalledWith(db, 'league-1', 'Spring 2027');
+  });
+
+  it('should report a failed game read and not throw', async () => {
+    const { db } = fakeDb({ 'games.select': { error: { message: 'connection reset' } } });
+
+    await expect(refreshAfterGameResult(db, 'game-1', 'coach-1')).resolves.toBeUndefined();
+
+    expect(mockReportError).toHaveBeenCalledWith('games.refresh', expect.anything(), expect.objectContaining({ gameId: 'game-1' }));
+    expect(mockRefreshLeagueGame).not.toHaveBeenCalled();
+  });
+
+  it('should report a throwing league refresh and not throw', async () => {
+    mockRefreshLeagueGame.mockRejectedValueOnce(new Error('boom'));
+    const { db } = fakeDb();
+
+    await expect(
+      refreshAfterGameResult(db, 'game-1', 'coach-1', { team_id: 't', season_id: null, league_game_id: 'lg-1' }),
+    ).resolves.toBeUndefined();
+
+    expect(mockReportError).toHaveBeenCalledWith('games.refresh', expect.objectContaining({ message: 'boom' }), expect.anything());
   });
 });

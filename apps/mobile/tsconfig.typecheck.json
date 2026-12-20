@@ -1,0 +1,18 @@
+{
+  // Used by `pnpm type-check` only. Packages that don't declare @types/react
+  // get whichever version pnpm hoists, 18 (the web's) or 19, and that can
+  // differ between installs. This holds every one to the app's own 19. It must
+  // not move to tsconfig.json: Metro reads that file's paths and would bundle
+  // the type package as react. `paths` replaces tsconfig.json's, so repeat them.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@baseball/shared": ["../../packages/shared/src/index.ts"],
+      "@baseball/database": ["../../packages/database/src/index.ts"],
+      "@baseball/ui": ["../../packages/ui/src/index.ts"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
+  }
+}

@@ -209,6 +209,10 @@ export function deriveBattingStats(
   // contamination, but keep the constant around as documentation of intent.
   void sink;
 
+  // Plate appearances that came from imported lines, which carry no pitch data;
+  // taken out of the QAB denominator before the rates are finalized.
+  const importedPlateAppearances = new Map<string, number>();
+
   // Group events by game_id preserving sequence order
   const gameMap = new Map<string, GameEvent[]>();
   for (const event of events) {
@@ -377,6 +381,32 @@ export function deriveBattingStats(
       // inference uses the same half-inning as the event.
       const isTop: boolean = (event as any).is_top_of_inning ?? event.isTopOfInning ?? true;
       inferredBatterForCurrentEvent = inferredBatterByEventId.get(event.id) ?? null;
+
+      // ── IMPORTED_PLAYER_LINE ───────────────────────────────────────────
+      // A GameChanger line is a game's totals, not plays: add them straight in.
+      if (etype === EventType.IMPORTED_PLAYER_LINE) {
+        const line = payload?.batting;
+        const playerId = payload?.playerId;
+        if (!line || typeof playerId !== 'string' || currentExcluded.has(playerId)) continue;
+        const s = getStats(playerId);
+        s.plateAppearances += line.pa;
+        s.atBats += line.ab;
+        s.hits += line.h;
+        s.doubles += line.doubles;
+        s.triples += line.triples;
+        s.homeRuns += line.hr;
+        s.runs += line.r;
+        s.rbi += line.rbi;
+        s.walks += line.bb;
+        s.strikeouts += line.so;
+        s.hitByPitch += line.hbp;
+        s.sacrificeFlies += line.sf;
+        s.sacrificeHits += line.sac;
+        s.stolenBases = (s.stolenBases ?? 0) + line.sb;
+        importedPlateAppearances.set(playerId, (importedPlateAppearances.get(playerId) ?? 0) + line.pa);
+        markAppeared(playerId);
+        continue;
+      }
 
       // ── INNING_CHANGE ──────────────────────────────────────────────────────
       if (etype === 'inning_change') {
@@ -885,6 +915,12 @@ export function deriveBattingStats(
         continue;
       }
     }
+  }
+
+  // Imported plate appearances have no QAB data: keep them out of the QAB rate.
+  for (const [playerId, imported] of importedPlateAppearances) {
+    const s = statsMap.get(playerId);
+    if (s) s.qabPlateAppearances = (s.qabPlateAppearances ?? s.plateAppearances) - imported;
   }
 
   // ── Compute derived rates ─────────────────────────────────────────────────
