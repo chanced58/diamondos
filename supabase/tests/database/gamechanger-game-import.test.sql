@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(59);
+SELECT plan(69);
 
 -- One coach (the actor) of team 1. Team 2 is a league opponent.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -487,6 +487,63 @@ SELECT ok(
   AND NOT has_function_privilege('authenticated', 'private.guard_imported_game_events()', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'private.game_import_lock_key(uuid)', 'EXECUTE'),
   'signed-in users cannot call the guard''s functions');
+
+-- ── I. New players with the import, both or neither ─────────────────────────
+
+INSERT INTO public.games (id, team_id, season_id, opponent_name, scheduled_at, time_zone, status, created_by)
+VALUES ('c7a50000-0000-4000-8000-000000000011', 'c7a20000-0000-4000-8000-000000000001', 'c7a30000-0000-4000-8000-000000000001',
+        'New Player Opponent', '2026-06-22 23:00:00+00', 'UTC', 'scheduled', 'c7a10000-0000-4000-8000-000000000001');
+
+-- Import game 11 with new players; new player 21 threw 40 pitches.
+CREATE FUNCTION pg_temp.import_new(p_expected timestamptz, p_new_players jsonb)
+RETURNS timestamptz
+LANGUAGE sql
+AS $$
+  SELECT public.import_game_box_score_with_players(
+    'c7a50000-0000-4000-8000-000000000011', 'c7a10000-0000-4000-8000-000000000001', 'test-device', p_expected,
+    pg_temp.events(), 8, 9,
+    '[{"player_id":"c7a40000-0000-4000-8000-000000000021","pitch_count":40}]'::jsonb, '[]'::jsonb, p_new_players);
+$$;
+
+SELECT is(pg_temp.error_of(
+    'SELECT pg_temp.import_new(now() - interval ''1 minute'', ''[{"id":"c7a40000-0000-4000-8000-000000000021","first_name":"Nia","last_name":"New","jersey_number":21}]'')'),
+  'game_changed: This changed since you opened it. Reload and try again.',
+  'an import with a new player against a stale game is refused');
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.players WHERE id = 'c7a40000-0000-4000-8000-000000000021')
+  AND NOT EXISTS (SELECT 1 FROM public.player_team_memberships WHERE player_id = 'c7a40000-0000-4000-8000-000000000021'),
+  'the refused import leaves no new player on the roster');
+SELECT is(pg_temp.error_of(
+    'SELECT pg_temp.import_new(pg_temp.stamp(''c7a50000-0000-4000-8000-000000000011''), ''[{"id":"c7a40000-0000-4000-8000-000000000021","first_name":"Nia","last_name":"New","jersey_number":21},{"id":"c7a40000-0000-4000-8000-000000000022","first_name":"Ned","last_name":"New","jersey_number":21}]'')'),
+  'jersey_taken: jersey number already taken on this team',
+  'a new player whose number is taken refuses the import');
+SELECT ok(
+  (SELECT status = 'scheduled' FROM public.games WHERE id = 'c7a50000-0000-4000-8000-000000000011')
+  AND pg_temp.log('c7a50000-0000-4000-8000-000000000011') IS NULL,
+  'the import refused for its players writes nothing to the game');
+SELECT is(pg_temp.error_of('SELECT pg_temp.import_new(pg_temp.stamp(''c7a50000-0000-4000-8000-000000000011''), ''{}'')'),
+  'invalid_import_input: New players must be a list.',
+  'new players that are not a list are refused');
+
+SELECT lives_ok(
+  'SELECT pg_temp.import_new(pg_temp.stamp(''c7a50000-0000-4000-8000-000000000011''), ''[{"id":"c7a40000-0000-4000-8000-000000000021","first_name":"Nia","last_name":"New","jersey_number":21}]'')',
+  'an import with a new player goes through');
+SELECT ok(
+  (SELECT team_id = 'c7a20000-0000-4000-8000-000000000001' FROM public.players WHERE id = 'c7a40000-0000-4000-8000-000000000021')
+  AND (SELECT is_active AND jersey_number = 21 FROM public.player_team_memberships WHERE player_id = 'c7a40000-0000-4000-8000-000000000021'),
+  'the new player joins the game''s team');
+SELECT ok(
+  (SELECT status = 'completed' FROM public.games WHERE id = 'c7a50000-0000-4000-8000-000000000011')
+  AND (SELECT pitch_count = 40 FROM public.pitch_counts
+       WHERE game_id = 'c7a50000-0000-4000-8000-000000000011' AND player_id = 'c7a40000-0000-4000-8000-000000000021'),
+  'the game is imported, with the new player''s pitch count');
+SELECT lives_ok('SELECT pg_temp.import_new(pg_temp.stamp(''c7a50000-0000-4000-8000-000000000011''), NULL)',
+  'importing again with no new players goes through');
+SELECT ok(
+  NOT has_function_privilege('authenticated', 'public.import_game_box_score_with_players(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb, jsonb)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.import_game_box_score_with_players(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb, jsonb)', 'EXECUTE')
+  AND has_function_privilege('service_role', 'public.import_game_box_score_with_players(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb, jsonb)', 'EXECUTE'),
+  'only the service role can import with new players');
 
 SELECT * FROM finish();
 ROLLBACK;

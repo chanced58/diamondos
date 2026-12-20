@@ -23,7 +23,8 @@ import { fetchGameEventLog } from '@/lib/games/fetch-game-event-log';
 import { reportError } from '@/lib/errors/report-error';
 import { STALE_EDIT_MESSAGE } from '../player-development/messages';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
-import { addRosterPlayers } from '../roster/add-roster-players';
+import { prepareRosterPlayers, type RosterPlayerRow } from '../roster/add-roster-players';
+import { bulkRosterError } from '../roster/bulk-roster-errors';
 import { concurrentWriteRefusal } from '../write-conflict';
 import { authorizeGameCoach, resolveGameViewer } from './authorize';
 
@@ -31,9 +32,10 @@ import { authorizeGameCoach, resolveGameViewer } from './authorize';
  * GameChanger game import (web only): a coach picks a game on their schedule,
  * uploads GameChanger's single-game stats export, matches each row to a
  * roster player and imports the box score into the game's own log through
- * `import_game_box_score`, or takes it out again through `remove_game_import`.
- * Both functions re-check, under the game row's lock, everything these
- * services check first.
+ * `import_game_box_score_with_players` (which also adds the rows matched to a
+ * new player), or takes it out again through `remove_game_import`. Both
+ * functions re-check, under the game row's lock, everything these services check
+ * first.
  */
 
 const FAILED = 'Something went wrong. Please try again.';
@@ -373,9 +375,10 @@ export async function previewGameChangerImport(
 // Commit
 
 /**
- * Imports the file into the game: adds any new players to the roster, then
- * writes the import through `import_game_box_score` (which replaces an
- * earlier import) and refreshes the game's league and stats.
+ * Imports the file into the game: one call to
+ * `import_game_box_score_with_players` adds any new players to the roster and
+ * writes the import (replacing an earlier one), both or neither, then the
+ * game's league and stats are refreshed.
  */
 export async function commitGameChangerImport(
   db: SupabaseClient,
@@ -391,9 +394,9 @@ export async function commitGameChangerImport(
   const loaded = await loadImportableGame(db, actorUserId, teamId, gameId);
   if (!loaded.ok) return loaded.result;
   const { game } = loaded.value;
-  // Checked again under the row lock by import_game_box_score; checked here
-  // first so a stale commit adds no new player to the roster. Exact strings:
-  // the preview sent the row's updated_at as read, microseconds included.
+  // Checked again under the row lock by the database; checked here first so a
+  // stale commit stops early. Exact strings: the preview sent the row's
+  // updated_at as read, microseconds included.
   if (game.updated_at !== expectedUpdatedAt) return serviceError('conflict', STALE_EDIT_MESSAGE);
 
   const file = parseGameChangerGameExport(fileText);
@@ -430,8 +433,8 @@ export async function commitGameChangerImport(
     return serviceError('invalid', 'Each new player needs its own id.');
   }
 
-  const added = await addNewPlayers(db, actorUserId, teamId, decisions);
-  if (!added.ok) return added;
+  const newPlayers = await prepareNewPlayers(db, actorUserId, teamId, decisions);
+  if (!newPlayers.ok) return newPlayers;
   const ourSide = ourSideOf(game);
   const events = buildGameChangerImportEvents({
     importId, fileName, ourSide, importedBy: actorUserId, parsed: file.export, playerIdByLine,
@@ -441,7 +444,7 @@ export async function commitGameChangerImport(
     ? workloadOf(file.export, playerIdByLine, rule)
     : { pitchCounts: [], catcherInnings: [] };
 
-  const { error } = await db.rpc('import_game_box_score', {
+  const { error } = await db.rpc('import_game_box_score_with_players', {
     p_game_id: gameId,
     p_actor: actorUserId,
     p_device_id: deviceId,
@@ -457,8 +460,13 @@ export async function commitGameChangerImport(
     p_away_score: scores.awayScore,
     p_pitch_counts: workload.pitchCounts,
     p_catcher_innings: workload.catcherInnings,
+    p_new_players: newPlayers.data,
   });
-  if (error) return importError(error, 'commit', context);
+  if (error) {
+    return ROSTER_HINTS.has((error as { hint?: string }).hint ?? '')
+      ? bulkRosterError('commitGameChangerImport', teamId, actorUserId, error, (id) => newPlayers.data.find((row) => row.id === id)?.jersey_number)
+      : importError(error, 'commit', context);
+  }
 
   await refreshAfterGameResult(db, gameId, actorUserId, targetOf(game));
   return serviceOk({ gameId });
@@ -490,13 +498,16 @@ async function loadComplianceRule(db: SupabaseClient, teamId: string): Promise<P
   };
 }
 
-/** Adds the rows matched to a new player, with the ids the browser made, so a retry adds no one twice. */
-async function addNewPlayers(
+/** The refusals of `add_roster_players` a coach can act on, raised through the import. */
+const ROSTER_HINTS: ReadonlySet<string> = new Set(['team_not_found', 'jersey_taken', 'save_id_conflict']);
+
+/** The rows matched to a new player, as the database adds them, with the ids the browser made. Writes nothing. */
+async function prepareNewPlayers(
   db: SupabaseClient,
   actorUserId: string,
   teamId: string,
   decisions: GameChangerMatchDecision[],
-): Promise<ServiceResult<null>> {
+): Promise<ServiceResult<RosterPlayerRow[]>> {
   const players = decisions.flatMap((d) =>
     d.kind === 'new'
       ? [{
@@ -511,9 +522,9 @@ async function addNewPlayers(
         }]
       : [],
   );
-  if (players.length === 0) return serviceOk(null);
-  const result = await addRosterPlayers(db, actorUserId, { teamId, players });
-  return result.ok ? serviceOk(null) : result;
+  if (players.length === 0) return serviceOk([]);
+  const prepared = await prepareRosterPlayers(db, actorUserId, { teamId, players });
+  return prepared.ok ? serviceOk(prepared.data.rows) : prepared;
 }
 
 interface PitchCountRow {
@@ -594,7 +605,7 @@ export async function removeGameImport(
   return serviceOk({ gameId });
 }
 
-/** Turns an error from `import_game_box_score` / `remove_game_import` into a result. */
+/** Turns an error from `import_game_box_score_with_players` / `remove_game_import` into a result. */
 function importError(
   error: unknown,
   step: string,

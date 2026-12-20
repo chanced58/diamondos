@@ -7240,6 +7240,21 @@ export type Database = {
         }
         Returns: string
       }
+      import_game_box_score_with_players: {
+        Args: {
+          p_actor: string
+          p_away_score: number
+          p_catcher_innings: Json
+          p_device_id: string
+          p_events: Json
+          p_expected_updated_at: string
+          p_game_id: string
+          p_home_score: number
+          p_new_players: Json
+          p_pitch_counts: Json
+        }
+        Returns: string
+      }
       remove_game_import: {
         Args: {
           p_actor: string

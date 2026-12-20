@@ -20,8 +20,9 @@ const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
 }));
+const mockRosterAccess = jest.fn();
 jest.mock('@/lib/roster-access', () => ({
-  getRosterAccess: async () => ({ canView: true, canManage: true, role: 'head_coach' }),
+  getRosterAccess: (...args: unknown[]) => mockRosterAccess(...args),
 }));
 
 const TEAM = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -84,8 +85,7 @@ function setup(options: Setup = {}) {
     'players.select': (call) =>
       call.filters.team_id ? { data: roster } : { data: [] },
     'pitch_compliance_rules.select': options.rule ?? { data: [] },
-    'rpc.add_roster_players': { data: 1 },
-    'rpc.import_game_box_score': { data: '2026-12-02T10:00:00.654321+00:00' },
+    'rpc.import_game_box_score_with_players': { data: '2026-12-02T10:00:00.654321+00:00' },
     'rpc.remove_game_import': { data: '2026-12-02T10:00:00.654321+00:00' },
     ...options.rpc,
     ...options.extra,
@@ -98,10 +98,11 @@ const commitInput = (decisions: unknown[] = allExisting) => ({
   ...previewInput, expectedUpdatedAt: UPDATED_AT, importId: IMPORT_ID, decisions,
 });
 const rpcCall = (calls: FakeCall[], name: string) => calls.find((c) => c.table === `rpc.${name}`);
-const importArgs = (calls: FakeCall[]) => rpcCall(calls, 'import_game_box_score')?.payload as Record<string, unknown>;
+const importArgs = (calls: FakeCall[]) => rpcCall(calls, 'import_game_box_score_with_players')?.payload as Record<string, unknown>;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRosterAccess.mockResolvedValue({ canView: true, canManage: true, role: 'head_coach' });
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -226,7 +227,7 @@ describe('commitGameChangerImport', () => {
     const { db, calls } = setup({ role: 'parent' });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result).toMatchObject({ ok: false, code: 'forbidden' });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
   });
 
   it("should answer not_found for another team's game", async () => {
@@ -237,7 +238,7 @@ describe('commitGameChangerImport', () => {
   it('should refuse a game in progress', async () => {
     const { db, calls } = setup({ game: gameRow({ status: 'in_progress' }) });
     expect(await commitGameChangerImport(db, COACH, commitInput(), 'web')).toMatchObject({ ok: false, code: 'conflict' });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
   });
 
   it('should refuse a cancelled game', async () => {
@@ -245,14 +246,14 @@ describe('commitGameChangerImport', () => {
     expect(await commitGameChangerImport(db, COACH, commitInput(), 'web')).toEqual({
       ok: false, code: 'conflict', error: "This game was cancelled, so it can't be imported.",
     });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
   });
 
   it('should refuse a row with no match', async () => {
     const { db, calls } = setup();
     const result = await commitGameChangerImport(db, COACH, commitInput(allExisting.slice(1)), 'web');
     expect(result).toEqual({ ok: false, code: 'invalid', error: 'Match every player in the file.' });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
   });
 
   it('should refuse a match for a row the file does not have', async () => {
@@ -266,7 +267,7 @@ describe('commitGameChangerImport', () => {
     const { db, calls } = setup({ roster: rosterRows.slice(1), memberships: membershipRows.slice(1) });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result).toMatchObject({ ok: false, code: 'invalid' });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
   });
 
   it('should import the box score on our side with the exact updated_at read', async () => {
@@ -315,7 +316,7 @@ describe('commitGameChangerImport', () => {
     const { db, calls } = setup({ rule: { error: { message: 'connection reset' } } });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result).toMatchObject({ ok: false, code: 'failed' });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
     expect(mockReportError).toHaveBeenCalledWith('games.import', expect.anything(), expect.objectContaining({ gameId: GAME }));
   });
 
@@ -327,37 +328,51 @@ describe('commitGameChangerImport', () => {
     expect(calls.some((c) => c.table === 'pitch_compliance_rules')).toBe(false);
   });
 
-  it('should add a new player to the roster before importing', async () => {
+  const withNewBaker = allExisting.map((d) =>
+    d.line === 4
+      ? { line: 4, kind: 'new' as const, newPlayerId: NEW_PLAYER, firstName: 'Ben', lastName: 'Baker', jerseyNumber: 3 }
+      : d,
+  );
+
+  it('should send new players and the box score in one database call', async () => {
     const { db, calls } = setup();
-    const decisions = allExisting.map((d) =>
-      d.line === 4
-        ? { line: 4, kind: 'new' as const, newPlayerId: NEW_PLAYER, firstName: 'Ben', lastName: 'Baker', jerseyNumber: 3 }
-        : d,
-    );
-    const result = await commitGameChangerImport(db, COACH, commitInput(decisions), 'web');
+    const result = await commitGameChangerImport(db, COACH, commitInput(withNewBaker), 'web');
     expect(result.ok).toBe(true);
 
-    const rpcOrder = calls.filter((c) => c.table.startsWith('rpc.')).map((c) => c.table);
-    expect(rpcOrder).toEqual(['rpc.add_roster_players', 'rpc.import_game_box_score']);
-    expect(rpcCall(calls, 'add_roster_players')?.payload).toMatchObject({
-      p_team_id: TEAM,
-      p_players: [expect.objectContaining({ id: NEW_PLAYER, first_name: 'Ben', last_name: 'Baker', jersey_number: 3 })],
-    });
+    // Two calls would be two transactions: a refused import would leave its players on the roster.
+    expect(calls.filter((c) => c.table.startsWith('rpc.')).map((c) => c.table)).toEqual([
+      'rpc.import_game_box_score_with_players',
+    ]);
+    expect(importArgs(calls).p_new_players).toEqual([{
+      id: NEW_PLAYER, first_name: 'Ben', last_name: 'Baker', jersey_number: 3,
+      primary_position: null, bats: null, throws: null, graduation_year: null,
+    }]);
     const events = importArgs(calls).p_events as Array<{ payload: Record<string, unknown> }>;
     expect(events[3].payload).toMatchObject({ playerId: NEW_PLAYER });
     expect(events.some((e) => e.payload.playerId === BAKER)).toBe(false);
   });
 
-  it('should stop when the new players cannot be added', async () => {
-    const { db, calls } = setup({ rpc: { 'rpc.add_roster_players': { error: { hint: 'jersey_taken', details: NEW_PLAYER } } } });
-    const decisions = allExisting.map((d) =>
-      d.line === 4
-        ? { line: 4, kind: 'new' as const, newPlayerId: NEW_PLAYER, firstName: 'Ben', lastName: 'Baker', jerseyNumber: 3 }
-        : d,
-    );
-    const result = await commitGameChangerImport(db, COACH, commitInput(decisions), 'web');
-    expect(result).toMatchObject({ ok: false, code: 'conflict' });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+  it('should send no new players when every row matched the roster', async () => {
+    const { db, calls } = setup();
+    await commitGameChangerImport(db, COACH, commitInput(), 'web');
+    expect(importArgs(calls).p_new_players).toEqual([]);
+  });
+
+  it('should name the jersey when a new player cannot be added', async () => {
+    const { db } = setup({
+      rpc: { 'rpc.import_game_box_score_with_players': { error: { code: '23505', hint: 'jersey_taken', details: NEW_PLAYER } } },
+    });
+    const result = await commitGameChangerImport(db, COACH, commitInput(withNewBaker), 'web');
+    expect(result).toMatchObject({ ok: false, code: 'conflict', error: 'Jersey #3 is already taken on this team.' });
+    expect(mockRefreshAfterGameResult).not.toHaveBeenCalled();
+  });
+
+  it('should refuse new players from someone who cannot manage the roster', async () => {
+    mockRosterAccess.mockResolvedValueOnce({ canView: true, canManage: false, role: 'assistant_coach' });
+    const { db, calls } = setup();
+    const result = await commitGameChangerImport(db, COACH, commitInput(withNewBaker), 'web');
+    expect(result).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(calls.filter((c) => c.table.startsWith('rpc.'))).toEqual([]);
   });
 
   it('should refuse a stale commit before adding any new player to the roster', async () => {
@@ -376,7 +391,7 @@ describe('commitGameChangerImport', () => {
     const { db, calls } = setup({ game: gameRow({ updated_at: '2026-12-01T10:00:00.123457+00:00' }) });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
-    expect(rpcCall(calls, 'import_game_box_score')).toBeUndefined();
+    expect(rpcCall(calls, 'import_game_box_score_with_players')).toBeUndefined();
   });
 
   it("should refuse a new player whose id is another row's matched player, adding no one", async () => {
@@ -394,7 +409,7 @@ describe('commitGameChangerImport', () => {
 
   it('should answer a stale game as a conflict', async () => {
     const { db } = setup({
-      rpc: { 'rpc.import_game_box_score': { error: { code: 'P0001', hint: 'game_changed', message: 'changed' } } },
+      rpc: { 'rpc.import_game_box_score_with_players': { error: { code: 'P0001', hint: 'game_changed', message: 'changed' } } },
     });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
@@ -403,18 +418,18 @@ describe('commitGameChangerImport', () => {
 
   it("should answer a game the database won't import with its message", async () => {
     const message = "This game has plays scored in DiamondOS, so it can't be imported.";
-    const { db } = setup({ rpc: { 'rpc.import_game_box_score': { error: { code: 'P0001', hint: 'game_not_importable', message } } } });
+    const { db } = setup({ rpc: { 'rpc.import_game_box_score_with_players': { error: { code: 'P0001', hint: 'game_not_importable', message } } } });
     expect(await commitGameChangerImport(db, COACH, commitInput(), 'web')).toEqual({ ok: false, code: 'conflict', error: message });
   });
 
   it('should answer refused input with the database message', async () => {
     const message = "Every pitcher and catcher must be a player of this game's team.";
-    const { db } = setup({ rpc: { 'rpc.import_game_box_score': { error: { code: '22023', hint: 'invalid_import_input', message } } } });
+    const { db } = setup({ rpc: { 'rpc.import_game_box_score_with_players': { error: { code: '22023', hint: 'invalid_import_input', message } } } });
     expect(await commitGameChangerImport(db, COACH, commitInput(), 'web')).toEqual({ ok: false, code: 'invalid', error: message });
   });
 
   it('should report any other database failure', async () => {
-    const { db } = setup({ rpc: { 'rpc.import_game_box_score': { error: { code: 'XX000', message: 'boom' } } } });
+    const { db } = setup({ rpc: { 'rpc.import_game_box_score_with_players': { error: { code: 'XX000', message: 'boom' } } } });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result).toMatchObject({ ok: false, code: 'failed' });
     expect(mockReportError).toHaveBeenCalledWith('games.import', expect.anything(), expect.objectContaining({ gameId: GAME }));
