@@ -59,7 +59,7 @@ still counts it; the backfill catches up the rest.
 Games imported from GameChanger with no season (any time after `20261231100001`):
 
 - [ ] Apply `20261231120000_seasonless_import_workload.sql` (and set its version) before the web code
-      that needs it is deployed.
+      that needs it is deployed. On a lock timeout, retry later.
 - [ ] Once that web code is live: `select * from public.backfill_imported_workload();` answers every
       row it added. Run it again: it must answer no rows.
 

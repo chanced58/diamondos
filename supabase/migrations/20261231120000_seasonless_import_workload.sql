@@ -17,14 +17,16 @@
 -- 1) Innings caught in a game with no season ---------------------------------------
 -- Its one reader, the Stats page's Catcher tab (web and mobile), filters by
 -- season only when one is chosen, so these rows show wherever their game does.
-alter table public.catcher_innings alter column season_id drop not null;
-
-comment on column public.catcher_innings.season_id is
-  'The game''s season; null when the game has none.';
+-- (The column changes below, after the trigger on games.)
 
 -- A game given a season (a new season takes in the games in its dates that
 -- have none) or a new date takes its rows along, as games_move_pitch_counts
 -- does for pitch counts; else the season's Catcher tab would miss them.
+--
+-- An imported game's edit takes the pitch_counts lock, stored rows or not:
+-- backfill_imported_workload may be adding them under the old season and day.
+-- The edit waits for it here, and this trigger and games_move_pitch_counts
+-- (which fires after it, by name) then find the rows and move them.
 create or replace function private.move_catcher_innings_with_game()
 returns trigger
 language plpgsql
@@ -32,6 +34,9 @@ security definer
 set search_path = public
 as $$
 begin
+  if private.game_log_is_import(new.id) then
+    perform private.lock_pitch_counts();
+  end if;
   update public.catcher_innings ci
   set season_id = new.season_id,
       game_date = private.game_local_day(new.scheduled_at, new.time_zone)
@@ -42,13 +47,28 @@ $$;
 
 revoke all on function private.move_catcher_innings_with_game() from public, anon, authenticated;
 
-drop trigger if exists games_move_catcher_innings on public.games;
-create trigger games_move_catcher_innings
-  after update of season_id, scheduled_at, time_zone on public.games
-  for each row
-  when ((old.season_id, old.scheduled_at, old.time_zone)
-        is distinct from (new.season_id, new.scheduled_at, new.time_zone))
-  execute function private.move_catcher_innings_with_game();
+-- games before catcher_innings, in one transaction: an import or a removal
+-- updates its games row, then deletes its catcher_innings rows, so the other
+-- order could deadlock with one. create or replace, not drop and create, so
+-- games stays readable meanwhile. Gives up after 5 seconds rather than hold
+-- up everyone queued behind it; on a lock timeout, apply again later.
+do $$
+begin
+  perform set_config('lock_timeout', '5s', true);
+
+  create or replace trigger games_move_catcher_innings
+    after update of season_id, scheduled_at, time_zone on public.games
+    for each row
+    when ((old.season_id, old.scheduled_at, old.time_zone)
+          is distinct from (new.season_id, new.scheduled_at, new.time_zone))
+    execute function private.move_catcher_innings_with_game();
+
+  alter table public.catcher_innings alter column season_id drop not null;
+end;
+$$;
+
+comment on column public.catcher_innings.season_id is
+  'The game''s season; null when the game has none.';
 
 -- 2) Importing ---------------------------------------------------------------------
 -- As in 20261229000000, except that the workload is saved whether or not the
@@ -347,9 +367,14 @@ $$;
 -- The import's imported_player_line events hold each player's pitches and the
 -- outs they caught, so the missing rows come from there. Adds a row only where
 -- a player has none for the game, in the bounds import_game_box_score takes;
--- never changes a stored one. The game rows are held against a removal, a new
--- import or a schedule edit first, then the pitch_counts lock (that order:
--- private.lock_pitch_counts), and read again after.
+-- never changes a stored one.
+--
+-- Locks as backfill_pitch_counts does: the game rows for key share, then the
+-- pitch_counts lock (that order: private.lock_pitch_counts), then reads. Key
+-- share keeps an import or a removal out but never waits for, or blocks, an
+-- ordinary update of games: a season taking in its games updates many in no
+-- set order, and for share could deadlock with it. An edit meanwhile is
+-- settled by the lock instead (private.move_catcher_innings_with_game).
 create or replace function public.backfill_imported_workload()
 returns table (
   game_id        uuid,
@@ -366,7 +391,7 @@ begin
   perform 1 from public.games g
   where private.game_log_is_import(g.id)
   order by g.id
-  for share;
+  for key share;
   perform private.lock_pitch_counts();
 
   return query
