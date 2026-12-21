@@ -2,7 +2,7 @@
 -- team's pitchers are counted from the book that has them, on their own team's
 -- row. Counting one team's own book is pitch-counts.test.sql.
 BEGIN;
-SELECT plan(38);
+SELECT plan(39);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('d2c10000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
@@ -165,22 +165,27 @@ SELECT is(pg_temp.stored(2, 2), 40, 'starting a book of their own takes no pitch
 SELECT pg_temp.play(2, 2, 13, 'pitch_thrown', pg_temp.ours(2));
 SELECT pg_temp.play(2, 14, 20, 'pitch_thrown', pg_temp.theirs(pg_temp.entry(1)));
 SELECT pg_temp.recount(2);
-SELECT is(pg_temp.stored(2, 2), 12, 'once their own book has pitches it alone counts, never both');
-SELECT is(pg_temp.stored(1, 1), 3, 'and the home pitcher still counts from the home book');
+SELECT is(pg_temp.stored(2, 2), 40, 'nor does one far behind: given up on, or not synced yet');
+SELECT is(pg_temp.stored(1, 1), 3, 'the home pitcher still counts from the home book');
 SELECT is((SELECT count(*) FROM public.pitch_counts WHERE game_id IN (pg_temp.game(1), pg_temp.game(2))), 2::bigint,
   'one row for each pitcher');
 
-UPDATE public.games SET status = 'completed' WHERE id = pg_temp.game(1);
-SELECT pg_temp.recount(1);
-SELECT is(pg_temp.stored(2, 2), 40, 'a finished book beats one still being scored, or given up on');
 UPDATE public.games SET status = 'completed', result_source = 'paired' WHERE id = pg_temp.game(2);
 SELECT pg_temp.recount(2);
 SELECT is(pg_temp.stored(2, 2), 40, 'a result copied from the home book doesn''t finish the away one');
 UPDATE public.games SET result_source = NULL WHERE id = pg_temp.game(2);
 SELECT pg_temp.recount(2);
-SELECT is(pg_temp.stored(2, 2), 12, 'finishing their own book makes it the one that counts');
+SELECT is(pg_temp.stored(2, 2), 12, 'finishing their own book makes it the one that counts, however short');
 
-SELECT pg_temp.play(2, 21, 21, 'game_reset', '{}');
+UPDATE public.games SET status = 'in_progress' WHERE id = pg_temp.game(2);
+SELECT pg_temp.play(2, 21, 38, 'pitch_thrown', pg_temp.ours(2));
+SELECT pg_temp.recount(2);
+SELECT is(pg_temp.stored(2, 2), 30, 'while both score, their own book alone counts, never both');
+UPDATE public.games SET status = 'completed' WHERE id = pg_temp.game(1);
+SELECT pg_temp.recount(1);
+SELECT is(pg_temp.stored(2, 2), 30, 'whether or not the home team finishes first');
+
+SELECT pg_temp.play(2, 39, 39, 'game_reset', '{}');
 UPDATE public.games SET status = 'scheduled' WHERE id = pg_temp.game(2);
 SELECT pg_temp.recount(2);
 SELECT is(pg_temp.stored(2, 2), 40, 'resetting it goes back to the home book');
@@ -242,7 +247,7 @@ RESET ROLE;
 
 -- 7. A GameChanger import on the away row -------------------------------------------------------------
 SELECT set_config('app.game_import', 'on', true);
-SELECT pg_temp.play(2, 22, 22, 'imported_game_summary', '{}');
+SELECT pg_temp.play(2, 40, 40, 'imported_game_summary', '{}');
 SELECT set_config('app.game_import', '', true);
 UPDATE public.pitch_counts SET pitch_count = 60 WHERE game_id = pg_temp.game(2);
 SELECT pg_temp.recount(1);
@@ -250,7 +255,7 @@ SELECT is(pg_temp.stored(2, 2), 60, 'recounting the home book leaves the import'
 SELECT is((SELECT count(*) FROM public.recount_pitch_counts(pg_temp.game(2))), 0::bigint, 'and so does recounting the import');
 SELECT is(pg_temp.stored(1, 1), 3, 'the home pitcher is still counted');
 SELECT is((SELECT count(*) FROM private.stale_pitch_counts()), 0::bigint, 'an import is never stale');
-SELECT pg_temp.play(2, 23, 23, 'game_reset', '{"removedImport":true}');
+SELECT pg_temp.play(2, 41, 41, 'game_reset', '{"removedImport":true}');
 DELETE FROM public.pitch_counts WHERE game_id = pg_temp.game(2);
 SELECT pg_temp.recount(2);
 SELECT is(pg_temp.stored(2, 2), 45, 'removing the import counts from the home book again');
@@ -260,7 +265,7 @@ SELECT pg_temp.play(1, 56, 56, 'game_reset', '{}');
 SELECT pg_temp.recount(1);
 SELECT is((SELECT count(*) FROM public.pitch_counts WHERE game_id IN (pg_temp.game(1), pg_temp.game(2))), 0::bigint,
   'resetting the only book clears both teams'' counts');
-SELECT pg_temp.play(2, 24, 30, 'pitch_thrown', pg_temp.theirs(pg_temp.entry(1)));
+SELECT pg_temp.play(2, 42, 48, 'pitch_thrown', pg_temp.theirs(pg_temp.entry(1)));
 SELECT pg_temp.recount(2);
 SELECT is(pg_temp.stored(1, 1), 7, 'the home pitcher counts from the away book the same way');
 

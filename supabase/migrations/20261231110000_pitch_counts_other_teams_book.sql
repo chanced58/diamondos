@@ -9,12 +9,13 @@
 --
 -- Now a row's pitchers are counted from the book that has them, and stored on
 -- their own team's row:
---   * their team's own book, once it has pitches of theirs;
+--   * their team's own book, when it has pitches of theirs;
 --   * the other team's book when theirs has none (never started, only started,
 --     or reset);
---   * the other team's finished book over one of theirs that isn't finished, as
---     selectResultSource (@baseball/shared) picks a result: a book given up on
---     in the second inning must not hide the rest of the outing.
+--   * the other team's book while theirs is unfinished and more than 10
+--     pitches behind. Two scorers drift apart by a few pitches; a gap that wide
+--     is a book given up on, or a phone yet to sync, and must not hide the rest
+--     of an outing or hold back its alerts. Finishing their own settles it.
 -- One book or the other, never both, so no pitch counts twice. An imported row
 -- (GameChanger) keeps its import's counts, as before.
 --
@@ -191,11 +192,15 @@ as $$
     where o.id is not null and pitcher.id is not null
     group by pitcher.id
   ),
+  total as (
+    select coalesce((select sum(own.pitches) from own), 0) as own,
+           coalesce((select sum(theirs.pitches) from theirs), 0) as theirs
+  ),
   book as (
-    select exists (select 1 from theirs)
-           and (not exists (select 1 from own)
-                or (private.is_finished_book((select o.id from other_row o))
-                    and not private.is_finished_book(p_game_id))) as is_theirs
+    select total.theirs > 0
+           and (total.own = 0
+                or (total.theirs > total.own + 10 and not private.is_finished_book(p_game_id))) as is_theirs
+    from total
   )
   select own.id, own.pitches from own, book where not book.is_theirs
   union all
@@ -203,7 +208,7 @@ as $$
 $$;
 
 comment on function private.live_pitch_totals(uuid) is
-  'Pitches per pitcher of the game''s own team, from the one book that counts: its own, or for a league game the other team''s when its own has no pitches of theirs, or is unfinished and the other is finished.';
+  'Pitches per pitcher of the game''s own team, from the one book that counts: its own, or for a league game the other team''s when its own has no pitches of theirs, or is unfinished and more than 10 behind.';
 
 -- Rewrites one row's pitch_counts; an imported row's stay as imported. The
 -- caller holds the row and the pitch count lock.
@@ -373,11 +378,13 @@ set search_path = public
 as $$
 #variable_conflict use_column
 declare
-  v_before jsonb;
+  -- Read once: a game first pitched in meanwhile isn't held, and its own play recounts it.
+  v_games   uuid[] := array(select private.pitched_game_rows());
+  v_before  jsonb;
   v_game_id uuid;
 begin
   perform 1 from public.games g
-  where g.id in (select private.pitched_game_rows())
+  where g.id = any (v_games)
   order by g.id
   for key share;
   perform private.lock_pitch_counts();
@@ -385,9 +392,7 @@ begin
   select coalesce(jsonb_agg(to_jsonb(pc)), '[]'::jsonb) into v_before from public.pitch_counts pc;
 
   for v_game_id in
-    select g.id from public.games g
-    where g.id in (select private.pitched_game_rows())
-    order by g.scheduled_at, g.id
+    select g.id from public.games g where g.id = any (v_games) order by g.scheduled_at, g.id
   loop
     perform public.recount_pitch_counts(v_game_id);
   end loop;
