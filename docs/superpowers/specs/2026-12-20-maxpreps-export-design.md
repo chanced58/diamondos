@@ -1,6 +1,6 @@
 # MaxPreps export
 
-Status: proposed, waiting for approval.
+Status: approved 2026-12-20, with the pitching fixes added below the same day.
 
 ## Intent
 
@@ -88,11 +88,18 @@ page says which.
 **Box score fixes**, in the shared loader so the web page, the phone and both exports agree: the
 three errors above.
 
+**Pitching fixes** (added after approval, decided with the product owner): the shared
+`derivePitchingStats` had errors the export would have sent to MaxPreps. A walked, hit or
+interfered-with opponent who scored was not charged to the pitcher; outs on the bases (caught
+stealing, pickoff, rundown, runner thrown out) and triple plays did not count toward innings; and
+no pitches counted while the opponent's batters weren't tracked. Fixed in the shared reducer, so
+ERA and innings change everywhere they are shown.
+
 **Removed:** the edge function, its tests and the copied-code checks. Nothing to redeploy.
 
 ## Not included
 
-Mobile, opponents' stats, wins/losses/saves, doubles and triples allowed, balks and pickoffs,
+Mobile screens, opponents' stats, wins/losses/saves, doubles and triples allowed, balks and pickoffs,
 sending to MaxPreps automatically, pricing or billing code.
 
 ## Risks
@@ -101,7 +108,11 @@ sending to MaxPreps automatically, pricing or billing code.
   a high school team. MaxPreps doesn't document blank values or `PartialInningPitched`; both are
   read from the field names and its rule about zeros.
 - MaxPreps covers high school teams, so Starter's youth and adult customers can't use this.
-- The box score fixes change fielding totals shown for past games.
+- The box score fixes change fielding totals shown for past games, and the pitching fixes change
+  innings, runs, ERA and pitch totals app-wide, league leaderboards included (at the next snapshot
+  rebuild).
+- Still not recorded or derived: an RBI on a groundout that scores a run, and inherited runners
+  charged to the pitcher who put them on. Coaches can correct those on MaxPreps.
 
 ## Tests
 

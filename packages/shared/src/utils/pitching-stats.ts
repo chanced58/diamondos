@@ -20,6 +20,9 @@ import {
   type RunnerPlay,
 } from '../rules/play-runners';
 
+/** Stands in for an opponent batter with no id (their batting order isn't tracked). Never a stats row. */
+const UNTRACKED_BATTER = 'untracked-batter';
+
 // All 12 valid ball-strike counts
 const ALL_COUNTS = [
   '0-0', '0-1', '0-2',
@@ -283,6 +286,36 @@ export function derivePitchingStats(
       setBases(played.runners);
     };
 
+    /**
+     * Whose turn at bat an event belongs to. An opponent whose batters aren't
+     * tracked has no batter id, so his pitches count under one stand-in: only
+     * one batter is up at a time, and every plate appearance's end resets it.
+     */
+    const batterKey = (p: { batterId?: string; opponentBatterId?: string } | undefined): string =>
+      p?.batterId ?? p?.opponentBatterId ?? UNTRACKED_BATTER;
+
+    /**
+     * The batter as a runner. A batter with no id goes on base under his event
+     * id, the same stand-in deriveGameState gives him, so later moves that
+     * name him find him.
+     */
+    const batterAsRunner = (event: GameEvent, reachedOnError: boolean): Runner => {
+      const p = event.payload as { batterId?: string; opponentBatterId?: string } | undefined;
+      return { id: p?.batterId ?? p?.opponentBatterId ?? event.id ?? 'unknown', reachedOnError };
+    };
+
+    /** Outs on the bases, an automatic out or a triple play: the inning's out count and the pitcher's innings. */
+    const creditOuts = (pitcherId: string | null, outs: number): void => {
+      outsThisInning += outs;
+      if (!pitcherId) return;
+      const s = getStats(pitcherId);
+      if (!appearedThisGame.has(pitcherId)) {
+        appearedThisGame.add(pitcherId);
+        s.gamesAppeared += 1;
+      }
+      s.inningsPitchedOuts += outs;
+    };
+
     // Per-half-inning out count (reset on INNING_CHANGE). Distinct from
     // the cumulative `inningsPitchedOuts` stat; used locally to guard the
     // HIT handler's scoreRun() calls when a fielder's choice whose
@@ -428,7 +461,7 @@ export function derivePitchingStats(
       if (etype === EventType.PITCH_THROWN) {
         const p = payload as PitchThrownPayload;
         const rawPitcherId = p.pitcherId ?? p.opponentPitcherId;
-        const batterId = p.batterId ?? p.opponentBatterId;
+        const batterId = batterKey(p);
         const { outcome } = p;
 
         // Update currentPitcherId only when the payload carries a real id —
@@ -444,7 +477,7 @@ export function derivePitchingStats(
         const pitcherId = resolvePitcher(rawPitcherId);
 
         // Skip if we lack enough context to track stats
-        if (!pitcherId || !batterId || !outcome) continue;
+        if (!pitcherId || !outcome) continue;
 
         if (!appearedThisGame.has(pitcherId)) {
           appearedThisGame.add(pitcherId);
@@ -537,7 +570,7 @@ export function derivePitchingStats(
       if (etype === EventType.HIT) {
         const p = payload as HitPayload;
         const pitcherId = resolvePitcher(p.pitcherId ?? p.opponentPitcherId);
-        const batterId = p.batterId ?? p.opponentBatterId;
+        const batterId = batterKey(p);
         const fieldersChoice = p.fieldersChoice === true;
         if (pitcherId) {
           if (!appearedThisGame.has(pitcherId)) {
@@ -546,7 +579,7 @@ export function derivePitchingStats(
           }
           const s = getStats(pitcherId);
           if (!fieldersChoice) s.hitsAllowed += 1;
-          const contact = batterId ? pendingContact.get(batterId) : undefined;
+          const contact = pendingContact.get(batterId);
           if (contact && contact.pitcherId === pitcherId) {
             const cs = s.baByCount[contact.count];
             if (cs) {
@@ -556,24 +589,22 @@ export function derivePitchingStats(
               }
               cs.average = cs.hits / cs.atBats;
             }
-            if (batterId) pendingContact.delete(batterId);
+            pendingContact.delete(batterId);
           }
-          if (batterId) resetAtBat(batterId);
+          resetAtBat(batterId);
         }
         // ── Attribute runs from hit to current pitcher ──
         // No runs are charged when the inning is already over (e.g. a
         // fielder's choice whose preceding BASERUNNER_OUT was the 3rd
         // out). Matches deriveGameState's HIT guard.
         if (outsThisInning < OUTS_PER_INNING) {
-          const batterId2 = p.batterId ?? p.opponentBatterId ?? 'unknown';
-          const batterRunner: RunnerState = { id: batterId2, reachedOnError: false };
           const bases = p.hitType === 'home_run' ? 4
             : p.hitType === 'triple' ? 3
             : p.hitType === 'double' ? 2
             : 1;
           movePlayRunners(
             { kind: 'hit', bases: bases as 1 | 2 | 3 | 4 },
-            batterRunner as Runner,
+            batterAsRunner(event, false),
             (event as { id?: string }).id,
           );
         }
@@ -583,7 +614,7 @@ export function derivePitchingStats(
       if (etype === EventType.OUT) {
         const p = payload as OutPayload;
         const pitcherId = resolvePitcher(p.pitcherId ?? p.opponentPitcherId);
-        const batterId = p.batterId ?? p.opponentBatterId;
+        const batterId = batterKey(p);
         if (pitcherId) {
           if (!appearedThisGame.has(pitcherId)) {
             appearedThisGame.add(pitcherId);
@@ -591,16 +622,16 @@ export function derivePitchingStats(
           }
           const s = getStats(pitcherId);
           s.inningsPitchedOuts += 1;
-          const contact = batterId ? pendingContact.get(batterId) : undefined;
+          const contact = pendingContact.get(batterId);
           if (contact && contact.pitcherId === pitcherId) {
             const cs = s.baByCount[contact.count];
             if (cs) {
               cs.atBats += 1;
               cs.average = cs.atBats > 0 ? cs.hits / cs.atBats : NaN;
             }
-            if (batterId) pendingContact.delete(batterId);
+            pendingContact.delete(batterId);
           }
-          if (batterId) resetAtBat(batterId);
+          resetAtBat(batterId);
         }
         outsThisInning += 1;
       }
@@ -610,8 +641,8 @@ export function derivePitchingStats(
       // and threeBallCount stats. This handler only adds the out recording.
       // If pitch progression already ran, skip redundant stat updates.
       if (etype === EventType.STRIKEOUT) {
-        const pitcherId = resolvePitcher(payload?.pitcherId);
-        const batterId: string | undefined = payload?.batterId;
+        const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
+        const batterId = batterKey(payload);
         if (pitcherId) {
           if (!appearedThisGame.has(pitcherId)) {
             appearedThisGame.add(pitcherId);
@@ -626,7 +657,7 @@ export function derivePitchingStats(
             s.strikeouts += 1;
             s.inningsPitchedOuts += 1;
           }
-          if (batterId) resetAtBat(batterId);
+          resetAtBat(batterId);
         }
         outsThisInning += 1;
         strikeoutHandledByPitch = false;
@@ -634,8 +665,8 @@ export function derivePitchingStats(
 
       // ── DROPPED_THIRD_STRIKE ──────────────────────────────────────────────
       if (etype === EventType.DROPPED_THIRD_STRIKE) {
-        const pitcherId = resolvePitcher(payload?.pitcherId);
-        const batterId: string | undefined = payload?.batterId;
+        const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
+        const batterId = batterKey(payload);
         if (pitcherId) {
           if (!appearedThisGame.has(pitcherId)) {
             appearedThisGame.add(pitcherId);
@@ -656,20 +687,20 @@ export function derivePitchingStats(
           if (payload?.isWildPitch) {
             s.wildPitches += 1;
           }
-          if (batterId) resetAtBat(batterId);
+          resetAtBat(batterId);
         }
         if (payload?.outcome === 'thrown_out') {
           outsThisInning += 1;
         }
         strikeoutHandledByPitch = false;
-        if (payload?.outcome !== 'thrown_out' && batterId) {
+        if (payload?.outcome !== 'thrown_out') {
           // Per OBR 9.16(a): runs scored by a runner who reached on an error
           // are unearned. A D3K reached_on_error puts the batter on first via
           // a charged error; track that so any subsequent run is unearned.
           // reached_wild_pitch (WP or PB) is not a charged error here — the
           // batter reached on a pitching/catching lapse, not a fielding error.
           const reachedOnError = payload?.outcome === 'reached_on_error';
-          forceAdvanceRunners({ id: batterId, reachedOnError });
+          forceAdvanceRunners(batterAsRunner(event, reachedOnError));
         }
       }
 
@@ -678,9 +709,9 @@ export function derivePitchingStats(
       // walkCountedByPitch, so we must count walksAllowed here and ensure
       // gamesAppeared / totalPAs are tracked for rate denominators.
       if (etype === EventType.WALK) {
-        const rawPitcherId: string | undefined = payload?.pitcherId;
+        const rawPitcherId: string | undefined = payload?.pitcherId ?? payload?.opponentPitcherId;
         const pitcherId = resolvePitcher(rawPitcherId);
-        const batterId: string | undefined = payload?.batterId;
+        const batterId = batterKey(payload);
         if (pitcherId) {
           // Update currentPitcherId from any real payload pitcher (no
           // !currentPitcherId guard) so subsequent forceAdvanceRunners /
@@ -700,9 +731,9 @@ export function derivePitchingStats(
             getStats(pitcherId).walksAllowed += 1;
           }
         }
-        if (batterId) resetAtBat(batterId);
+        resetAtBat(batterId);
         walkCountedByPitch = false;
-        forceAdvanceRunners(batterId ? { id: batterId, reachedOnError: false } : null);
+        forceAdvanceRunners(batterAsRunner(event, false));
       }
 
       // ── CATCHER_INTERFERENCE ─────────────────────────────────────────────
@@ -712,31 +743,29 @@ export function derivePitchingStats(
       // is unearned. Mark reachedOnError=true to match FIELD_ERROR
       // treatment so subsequent scores are classified correctly.
       if (etype === EventType.CATCHER_INTERFERENCE) {
-        const batterId: string | undefined = payload?.batterId;
-        forceAdvanceRunners(batterId ? { id: batterId, reachedOnError: true } : null);
+        resetAtBat(batterKey(payload));
+        forceAdvanceRunners(batterAsRunner(event, true));
       }
 
       // ── HIT_BY_PITCH (explicit event) ────────────────────────────────────
       if (etype === EventType.HIT_BY_PITCH) {
-        const rawPitcherId: string | undefined = payload?.pitcherId;
+        const rawPitcherId: string | undefined = payload?.pitcherId ?? payload?.opponentPitcherId;
         const pitcherId = resolvePitcher(rawPitcherId);
-        const batterId: string | undefined = payload?.batterId;
+        const batterId = batterKey(payload);
         if (pitcherId) {
           // Update currentPitcherId from any real payload pitcher (mirrors
           // PITCH_THROWN/WALK so subsequent run attribution stays correct).
           const realPayloadPitcher = normalizePitcherId(rawPitcherId);
           if (realPayloadPitcher) currentPitcherId = realPayloadPitcher;
         }
-        if (pitcherId && batterId) {
-          resetAtBat(batterId);
-        }
-        forceAdvanceRunners(batterId ? { id: batterId, reachedOnError: false } : null);
+        resetAtBat(batterId);
+        forceAdvanceRunners(batterAsRunner(event, false));
       }
 
       // ── DOUBLE_PLAY / SACRIFICE → still counts as outs ──────────────────
       if (etype === EventType.DOUBLE_PLAY || etype === EventType.SACRIFICE_BUNT || etype === EventType.SACRIFICE_FLY) {
-        const pitcherId = resolvePitcher(payload?.pitcherId);
-        const batterId: string | undefined = payload?.batterId;
+        const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
+        const batterId = batterKey(payload);
         // DP retires 2 outs (batter + forced runner); SB/SF retire 1.
         const defaultOuts = etype === EventType.DOUBLE_PLAY ? 2 : 1;
         const outsRecorded: number = payload?.outsRecorded ?? defaultOuts;
@@ -748,18 +777,16 @@ export function derivePitchingStats(
           const s = getStats(pitcherId);
           s.inningsPitchedOuts += outsRecorded;
           outsThisInning += outsRecorded;
-          if (batterId) {
-            // Double plays ARE at-bats; sacrifices are NOT
-            if (etype === EventType.DOUBLE_PLAY) {
-              const contact = pendingContact.get(batterId);
-              if (contact && contact.pitcherId === pitcherId) {
-                const cs = s.baByCount[contact.count];
-                if (cs) { cs.atBats += 1; cs.average = cs.atBats > 0 ? cs.hits / cs.atBats : NaN; }
-              }
+          // Double plays ARE at-bats; sacrifices are NOT
+          if (etype === EventType.DOUBLE_PLAY) {
+            const contact = pendingContact.get(batterId);
+            if (contact && contact.pitcherId === pitcherId) {
+              const cs = s.baByCount[contact.count];
+              if (cs) { cs.atBats += 1; cs.average = cs.atBats > 0 ? cs.hits / cs.atBats : NaN; }
             }
-            pendingContact.delete(batterId);
-            resetAtBat(batterId);
           }
+          pendingContact.delete(batterId);
+          resetAtBat(batterId);
         }
         // Sacrifices (OBR 9.08): sac bunt moves everyone up one (a squeeze
         // scores); sac fly scores the runner from 3rd. Runners with a linked
@@ -791,9 +818,9 @@ export function derivePitchingStats(
       // ── FIELD_ERROR → batter reaches on error (unearned), force advance ─
       if (etype === EventType.FIELD_ERROR) {
         const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
-        const batterId: string | undefined = payload?.batterId ?? payload?.opponentBatterId;
+        const batterId = batterKey(payload);
         // Field errors ARE at-bats (no hit) — record to BA by count
-        if (pitcherId && batterId) {
+        if (pitcherId) {
           const contact = pendingContact.get(batterId);
           if (contact && contact.pitcherId === pitcherId) {
             const cs = getStats(pitcherId).baByCount[contact.count];
@@ -802,7 +829,7 @@ export function derivePitchingStats(
           pendingContact.delete(batterId);
           resetAtBat(batterId);
         }
-        forceAdvanceRunners({ id: batterId ?? 'unknown', reachedOnError: true });
+        forceAdvanceRunners(batterAsRunner(event, true));
       }
 
       // ── SCORE (explicit — stolen home, balk, runner advance) ───────────
@@ -854,15 +881,41 @@ export function derivePitchingStats(
       // ── AUTOMATIC_OUT → an empty lineup spot's out, on the pitcher's IP ─
       // No batter and no pitch: only the out is credited.
       if (etype === EventType.AUTOMATIC_OUT) {
+        creditOuts(resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId), 1);
+      }
+
+      // ── TRIPLE_PLAY → three outs and an at-bat; the half-inning is over ─
+      if (etype === EventType.TRIPLE_PLAY) {
         const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
-        if (pitcherId) {
-          if (!appearedThisGame.has(pitcherId)) {
-            appearedThisGame.add(pitcherId);
-            getStats(pitcherId).gamesAppeared += 1;
-          }
-          getStats(pitcherId).inningsPitchedOuts += 1;
+        const batterId = batterKey(payload);
+        const contact = pendingContact.get(batterId);
+        if (pitcherId && contact?.pitcherId === pitcherId) {
+          const cs = getStats(pitcherId).baByCount[contact.count];
+          if (cs) { cs.atBats += 1; cs.average = cs.hits / cs.atBats; }
         }
-        outsThisInning += 1;
+        pendingContact.delete(batterId);
+        resetAtBat(batterId);
+        creditOuts(pitcherId, 3);
+      }
+
+      // ── BALK → every runner up one; the SCORE after it charges the run ──
+      if (etype === EventType.BALK) {
+        if (r3) reachedHome.set(r3.id, r3);
+        r3 = r2;
+        r2 = r1;
+        r1 = null;
+      }
+
+      // ── SUBSTITUTION → a pinch runner takes over the base and its history ─
+      if (etype === EventType.SUBSTITUTION) {
+        const { inPlayerId, outPlayerId } = (payload ?? {}) as { inPlayerId?: string; outPlayerId?: string };
+        if (inPlayerId && outPlayerId) {
+          const replace = (runner: RunnerState): RunnerState =>
+            runner?.id === outPlayerId ? { ...runner, id: inPlayerId } : runner;
+          r1 = replace(r1);
+          r2 = replace(r2);
+          r3 = replace(r3);
+        }
       }
 
       // ── CAUGHT_STEALING → remove runner ────────────────────────────────
@@ -871,13 +924,13 @@ export function derivePitchingStats(
         if (fromBase === 1) r1 = null;
         else if (fromBase === 2) r2 = null;
         else if (fromBase === 3) r3 = null;
-        outsThisInning += 1;
+        creditOuts(resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId), 1);
       }
 
       // ── BASERUNNER_OUT → runner called out (fielder's choice) ──────────
       if (etype === 'baserunner_out') {
         if (typeof payload?.runnerId === 'string') setBases(applyRunnerOut(currentBases(), payload, runnerIdOf));
-        outsThisInning += 1;
+        creditOuts(resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId), 1);
       }
 
       // ── PICKOFF_ATTEMPT → remove runner if out ─────────────────────────
@@ -888,7 +941,7 @@ export function derivePitchingStats(
           if (base === 1) r1 = null;
           else if (base === 2) r2 = null;
           else if (base === 3) r3 = null;
-          outsThisInning += 1;
+          creditOuts(resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId), 1);
         }
       }
 
@@ -909,7 +962,7 @@ export function derivePitchingStats(
           else if (safeAtBase === 2) r2 = state;
           else if (safeAtBase === 3) r3 = state;
         } else if (outcome === 'out') {
-          outsThisInning += 1;
+          creditOuts(resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId), 1);
         }
       }
     }

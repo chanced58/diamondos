@@ -308,6 +308,11 @@ export function deriveBattingStats(
     let r3: string | null = null; // runner on 3rd
 
     const clearBases = () => { r1 = null; r2 = null; r3 = null; };
+    const clearBase = (base: number | undefined) => {
+      if (base === 1) r1 = null;
+      else if (base === 2) r2 = null;
+      else if (base === 3) r3 = null;
+    };
 
     // ── QAB tracking state ───────────────────────────────────────────────
     //
@@ -838,6 +843,15 @@ export function deriveBattingStats(
         continue;
       }
 
+      // ── BALK ───────────────────────────────────────────────────────────────
+      // Every runner moves up one; the SCORE recorded after it credits the run.
+      if (etype === EventType.BALK) {
+        r3 = r2;
+        r2 = r1;
+        r1 = null;
+        continue;
+      }
+
       // ── STOLEN_BASE ────────────────────────────────────────────────────────
       if (etype === 'stolen_base') {
         const runnerId: string | undefined = payload?.runnerId;
@@ -864,6 +878,31 @@ export function deriveBattingStats(
         else if (r2 === runnerId) r2 = null;
         else if (r3 === runnerId) r3 = null;
         outsThisInning += 1;
+        continue;
+      }
+
+      // ── PICKOFF_ATTEMPT ────────────────────────────────────────────────────
+      if (etype === EventType.PICKOFF_ATTEMPT) {
+        if (payload?.outcome === 'out') {
+          clearBase(payload.base);
+          outsThisInning += 1;
+        }
+        continue;
+      }
+
+      // ── RUNDOWN ────────────────────────────────────────────────────────────
+      if (etype === EventType.RUNDOWN) {
+        const startBase: number | undefined = payload?.startBase;
+        const runnerId: string | null =
+          payload?.runnerId ?? (startBase === 1 ? r1 : startBase === 2 ? r2 : startBase === 3 ? r3 : null);
+        clearBase(startBase);
+        if (payload?.outcome === 'out') {
+          outsThisInning += 1;
+        } else if (payload?.outcome === 'safe') {
+          if (payload.safeAtBase === 1) r1 = runnerId;
+          else if (payload.safeAtBase === 2) r2 = runnerId;
+          else if (payload.safeAtBase === 3) r3 = runnerId;
+        }
         continue;
       }
 
