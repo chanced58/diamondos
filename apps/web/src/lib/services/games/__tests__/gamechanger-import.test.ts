@@ -160,7 +160,7 @@ describe('previewGameChangerImport', () => {
     if (!result.ok) throw new Error(result.error);
     expect(result.data.game).toEqual({
       id: GAME, scheduledAt: '2026-11-20T23:00:00+00:00', timeZone: 'America/Chicago', opponentName: 'Eagles',
-      ourSide: 'home', leagueGame: false, hasSeason: true, updatedAt: UPDATED_AT, imported: false,
+      ourSide: 'home', leagueGame: false, updatedAt: UPDATED_AT, imported: false,
     });
     expect(result.data.parsed.players).toHaveLength(9);
     expect(result.data.roster).toHaveLength(9);
@@ -181,13 +181,6 @@ describe('previewGameChangerImport', () => {
     const result = await previewGameChangerImport(db, COACH, previewInput);
     if (!result.ok) throw new Error(result.error);
     expect(result.data.game.ourSide).toBe('home');
-  });
-
-  it('should say a game with no season has none', async () => {
-    const { db } = setup({ game: gameRow({ season_id: null }) });
-    const result = await previewGameChangerImport(db, COACH, previewInput);
-    if (!result.ok) throw new Error(result.error);
-    expect(result.data.game.hasSeason).toBe(false);
   });
 
   it('should say a game is already imported and still offer it', async () => {
@@ -294,11 +287,14 @@ describe('commitGameChangerImport', () => {
     expect(args.p_catcher_innings).toEqual([{ player_id: GRAY, outs: 24 }]);
   });
 
-  it('should send no pitch counts or catcher innings for a game with no season', async () => {
+  it('should write them for a game with no season too', async () => {
     const { db, calls } = setup({ game: gameRow({ season_id: null }) });
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result.ok).toBe(true);
-    expect(importArgs(calls)).toMatchObject({ p_pitch_counts: [], p_catcher_innings: [] });
+    expect(importArgs(calls)).toMatchObject({
+      p_pitch_counts: [{ player_id: ADAMS, pitch_count: 129 }],
+      p_catcher_innings: [{ player_id: GRAY, outs: 24 }],
+    });
   });
 
   const withNewBaker = allExisting.map((d) =>
