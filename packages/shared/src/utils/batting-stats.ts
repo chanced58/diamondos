@@ -1,5 +1,6 @@
 import { EventType, HitType, HitTrajectory, type GameEvent, type HitPayload, type OutPayload } from '../types/game-event';
 import { OUTS_PER_INNING } from '../constants/baseball';
+import { inPlayOrder } from './event-filters';
 import type { BattingStats } from '../types/batting';
 import {
   applyLinkedAdvance,
@@ -221,12 +222,8 @@ export function deriveBattingStats(
     gameMap.get(gameId)!.push(event);
   }
 
-  for (const [gameId, rawGameEvents] of gameMap.entries()) {
-    rawGameEvents.sort((a, b) => {
-      const aSeq = (a as any).sequence_number ?? a.sequenceNumber;
-      const bSeq = (b as any).sequence_number ?? b.sequenceNumber;
-      return aSeq - bSeq;
-    });
+  for (const [gameId, loggedEvents] of gameMap.entries()) {
+    const rawGameEvents = inPlayOrder(loggedEvents);
 
     const normalizedEvents = rawGameEvents.map((event, index) => {
       const raw = event as unknown as Record<string, unknown>;
@@ -244,7 +241,8 @@ export function deriveBattingStats(
         deviceId: String(raw.device_id ?? raw.deviceId ?? ''),
       } satisfies GameEvent;
     });
-    const gameEvents = effectiveBattingOrderEvents(normalizedEvents);
+    // effectiveBattingOrderEvents sorts by sequence number, so corrected plays go back in place after it.
+    const gameEvents = inPlayOrder(effectiveBattingOrderEvents(normalizedEvents));
 
     currentExcluded = lineupsByGameId?.get(gameId)?.excludedPlayerIds ?? new Set<string>();
     const appearedThisGame = new Set<string>();
@@ -307,7 +305,15 @@ export function deriveBattingStats(
     let r2: string | null = null; // runner on 2nd
     let r3: string | null = null; // runner on 3rd
 
-    const clearBases = () => { r1 = null; r2 = null; r3 = null; };
+    // The runner a balk sent home, until the SCORE that credits his run.
+    let balkedHome: string | null = null;
+
+    const clearBases = () => { r1 = null; r2 = null; r3 = null; balkedHome = null; };
+    const clearBase = (base: number | undefined) => {
+      if (base === 1) r1 = null;
+      else if (base === 2) r2 = null;
+      else if (base === 3) r3 = null;
+    };
 
     // ── QAB tracking state ───────────────────────────────────────────────
     //
@@ -831,10 +837,25 @@ export function deriveBattingStats(
         ) {
           creditQAB(productiveOutPending.batterId);
         }
-        // Remove from bases
+        // Remove from bases. A runner a balk sent home has already left; an id
+        // still on base is another runner sharing it.
+        if (balkedHome === scoringPlayerId) {
+          balkedHome = null;
+          continue;
+        }
         if (r3 === scoringPlayerId) r3 = null;
         else if (r2 === scoringPlayerId) r2 = null;
         else if (r1 === scoringPlayerId) r1 = null;
+        continue;
+      }
+
+      // ── BALK ───────────────────────────────────────────────────────────────
+      // Every runner moves up one; the SCORE recorded after it credits the run.
+      if (etype === EventType.BALK) {
+        balkedHome = r3;
+        r3 = r2;
+        r2 = r1;
+        r1 = null;
         continue;
       }
 
@@ -864,6 +885,31 @@ export function deriveBattingStats(
         else if (r2 === runnerId) r2 = null;
         else if (r3 === runnerId) r3 = null;
         outsThisInning += 1;
+        continue;
+      }
+
+      // ── PICKOFF_ATTEMPT ────────────────────────────────────────────────────
+      if (etype === EventType.PICKOFF_ATTEMPT) {
+        if (payload?.outcome === 'out') {
+          clearBase(payload.base);
+          outsThisInning += 1;
+        }
+        continue;
+      }
+
+      // ── RUNDOWN ────────────────────────────────────────────────────────────
+      if (etype === EventType.RUNDOWN) {
+        const startBase: number | undefined = payload?.startBase;
+        const runnerId: string | null =
+          payload?.runnerId ?? (startBase === 1 ? r1 : startBase === 2 ? r2 : startBase === 3 ? r3 : null);
+        clearBase(startBase);
+        if (payload?.outcome === 'out') {
+          outsThisInning += 1;
+        } else if (payload?.outcome === 'safe') {
+          if (payload.safeAtBase === 1) r1 = runnerId;
+          else if (payload.safeAtBase === 2) r2 = runnerId;
+          else if (payload.safeAtBase === 3) r3 = runnerId;
+        }
         continue;
       }
 

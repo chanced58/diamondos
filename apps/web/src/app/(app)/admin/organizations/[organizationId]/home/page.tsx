@@ -3,8 +3,7 @@ import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadOrganizationDetail } from '@/lib/services/platform-admin/platform-admin-tree';
-import { listOrganizationPromotions } from '@/lib/services/organizations/organization-promotions';
-import { listOrganizationHomeLeagues } from '@/lib/services/organizations/organization-home';
+import { loadOrganizationHomeSettings } from '@/lib/services/organizations/organization-home-layout';
 import { organizationHref, pageData, platformAdminSession } from '@/app/(app)/admin/platform-admin-page';
 import { OrganizationHomeAdmin } from '@/app/(app)/organization/[orgSlug]/home/OrganizationHomeAdmin';
 import { OrganizationTabs } from '../organization-tabs';
@@ -22,13 +21,11 @@ export default async function PlatformAdminOrganizationHomePage({
   // An automatic (one-league) organization has no home page.
   if (organization.autoCreated) redirect(organizationHref(organization.id));
 
-  const [promotions, leagues, slugRead] = await Promise.all([
-    listOrganizationPromotions(db, userId, { organizationId: organization.id }),
-    listOrganizationHomeLeagues(db, userId, { organizationId: organization.id }),
+  const [settingsResult, slugRead] = await Promise.all([
+    loadOrganizationHomeSettings(db, userId, { organizationId: organization.id }),
     db.from('organizations').select('slug').eq('id', organization.id).maybeSingle(),
   ]);
-  const promotionsView = pageData(promotions, 'the organization announcements');
-  const homeLeagues = pageData(leagues, 'the organization leagues');
+  const settings = pageData(settingsResult, 'the organization home page');
   if (slugRead.error || !slugRead.data) throw new Error('Could not load the organization.');
 
   return (
@@ -45,8 +42,8 @@ export default async function PlatformAdminOrganizationHomePage({
       <OrganizationHomeAdmin
         organizationId={organization.id}
         slug={(slugRead.data as { slug: string }).slug}
-        promotions={promotionsView}
-        leagues={homeLeagues.leagues}
+        settings={settings}
+        announcementsHref={`${organizationHref(organization.id)}/home/announcements`}
       />
     </div>
   );

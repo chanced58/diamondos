@@ -1,4 +1,5 @@
-import { EventType, type GameEvent } from '../types/game-event';
+import { EventType, SubstitutionType, type GameEvent } from '../types/game-event';
+import { inPlayOrder } from './event-filters';
 import type { FieldingStats } from '../types/fielding';
 
 /**
@@ -12,9 +13,14 @@ import type { FieldingStats } from '../types/fielding';
  *   start of the game. Position keys not present here have no owner until a
  *   SUBSTITUTION event introduces one; events referencing empty positions
  *   are silently skipped so they don't accumulate against a phantom player.
+ * - `forOpponent` derives the other team's fielding instead: `startingPositions`
+ *   holds their player ids, their substitutions and pitching changes move them,
+ *   and imported GameChanger lines (our team's only) are left out. `isHome` is
+ *   still about our team.
  */
 export type FieldingLineupContext = {
   isHome: boolean;
+  forOpponent?: boolean;
   startingPositions: Map<number, string>;
 };
 
@@ -86,17 +92,21 @@ function makeEmpty(playerId: string, playerName: string): FieldingStats {
  *
  *   - OUT / DROPPED_THIRD_STRIKE (thrown_out) / CAUGHT_STEALING /
  *     BASERUNNER_OUT (runner thrown out on a play): last position in
- *     fieldingSequence is a putout; every preceding position is an assist.
+ *     fieldingSequence is a putout; every preceding position is an assist,
+ *     one per fielder however many throws he made.
  *     With no sequence recorded, no one is credited.
  *   - DOUBLE_PLAY: 2 outs. The last two positions in fieldingSequence get a
  *     putout each (the middle fielder records the force out at 2nd in the
  *     classic 6-4-3 case). All non-last positions also get an assist because
  *     every throw before the final out involves delivery from that fielder.
+ *   - PICKOFF_ATTEMPT / RUNDOWN ending in an out: like any other out, from the
+ *     recorded throws (a rundown's are its `throwSequence`).
  *   - TRIPLE_PLAY: 3 outs. The last three positions each get a putout, and
  *     non-last positions get an assist. Unassisted triple plays (length 1)
  *     credit only 1 PO — callers should not construct such events, but we
  *     defend against it.
- *   - FIELD_ERROR: errorBy position is charged with an error.
+ *   - FIELD_ERROR, or a BASERUNNER_ADVANCE on an error: errorBy position is
+ *     charged with an error.
  *   - DROPPED_THIRD_STRIKE (reached_on_error): errorBy position is charged
  *     with an error; fieldingSequence is ignored.
  *
@@ -140,6 +150,7 @@ export function deriveFieldingStats(
   // credited here and seeded as a starter there still counts once per game.
   const appearedByGame = new Map<string, Set<string>>();
   for (const [importedGameId, gameEvents] of gameMap.entries()) {
+    if (alignmentByGameId.get(importedGameId)?.forOpponent) continue;
     const appeared = new Set<string>();
     appearedByGame.set(importedGameId, appeared);
     for (const event of gameEvents) {
@@ -148,15 +159,13 @@ export function deriveFieldingStats(
       if ((raw.event_type ?? raw.eventType) !== EventType.IMPORTED_PLAYER_LINE) continue;
       const line = raw.payload?.fielding;
       const playerId = raw.payload?.playerId;
-      if (!line || typeof playerId !== 'string') continue;
+      if (!line || typeof playerId !== 'string' || appeared.has(playerId)) continue;
       const s = getStats(playerId);
       s.putouts += line.po;
       s.assists += line.a;
       s.errors += line.e;
-      if (!appeared.has(playerId)) {
-        appeared.add(playerId);
-        s.gamesAppeared += 1;
-      }
+      appeared.add(playerId);
+      s.gamesAppeared += 1;
     }
   }
 
@@ -165,15 +174,7 @@ export function deriveFieldingStats(
   // credited with gamesAppeared (they played defense; absence of fielding
   // chances doesn't mean absence of participation).
   for (const [gameId, alignment] of alignmentByGameId.entries()) {
-    const gameEvents = gameMap.get(gameId) ?? [];
-
-    gameEvents.sort((a, b) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const aSeq = (a as any).sequence_number ?? a.sequenceNumber;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const bSeq = (b as any).sequence_number ?? b.sequenceNumber;
-      return aSeq - bSeq;
-    });
+    const gameEvents = inPlayOrder(gameMap.get(gameId) ?? []);
 
     // Track which players have been credited with an appearance this game.
     // Arrow function so it satisfies no-inner-declarations while still
@@ -212,8 +213,36 @@ export function deriveFieldingStats(
     const playerAtPosition = (posNum: number): string | null =>
       positions.get(posNum) ?? null;
 
-    const isOurDefensiveHalf = (isTop: boolean): boolean =>
-      alignment.isHome ? isTop : !isTop;
+    const forOpponent = alignment.forOpponent === true;
+    // The home team fields in the top half.
+    const fieldsInTop = alignment.isHome !== forOpponent;
+    const isFieldingHalf = (isTop: boolean): boolean => isTop === fieldsInTop;
+
+    const vacate = (playerId: string): void => {
+      for (const [position, occupant] of positions) if (occupant === playerId) positions.delete(position);
+    };
+
+    /**
+     * Who fields where after a substitution. A named position puts the player
+     * there (a position change also leaves his old one); without one the
+     * incoming player takes over the position of the player he replaced, a
+     * pinch hitter included. A courtesy runner only runs, and an added batter
+     * replaces nobody.
+     */
+    const applySubstitution = (sub: {
+      inPlayerId?: string; outPlayerId?: string; newPosition?: string; substitutionType?: string;
+    }): void => {
+      const { inPlayerId: inId, outPlayerId: outId } = sub;
+      if (!inId || sub.substitutionType === SubstitutionType.COURTESY_RUNNER) return;
+      const position = positionNumberFrom(sub.newPosition);
+      if (position) {
+        if (outId) vacate(outId);
+        positions.set(position, inId);
+      } else if (outId) {
+        for (const [held, occupant] of positions) if (occupant === outId) positions.set(held, inId);
+      }
+      markAppeared(inId);
+    };
 
     /**
      * Resolve the id to credit for `posNum`. Returns the real player_id when
@@ -256,7 +285,9 @@ export function deriveFieldingStats(
     /**
      * Credit a fielding play from a `fieldingSequence` of position numbers.
      * `outsRecorded` tells us how many putouts to award — the last N positions
-     * in the sequence each get +1 PO; every non-last position also gets +1 A.
+     * in the sequence each get +1 PO; every non-last position also gets +1 A,
+     * once per fielder when there is one out (OBR 9.10(a): a fielder gets one
+     * assist on a run-down however many throws he makes).
      */
     const creditFieldingSequence = (seq: number[] | undefined, outsRecorded: number): void => {
       if (!seq || seq.length === 0) return;
@@ -268,9 +299,8 @@ export function deriveFieldingStats(
       // Assists are every position before the final position that throws in
       // the chain. For multi-out plays (DP/TP), the middle fielders record
       // both a PO AND an A because they caught+threw.
-      for (let i = 0; i < seq.length - 1; i++) {
-        creditAssist(seq[i]);
-      }
+      const throwers = seq.slice(0, -1);
+      for (const position of outsRecorded === 1 ? [...new Set(throwers)] : throwers) creditAssist(position);
     };
 
     for (const event of gameEvents) {
@@ -291,19 +321,11 @@ export function deriveFieldingStats(
       // event itself is logged with the half-inning state at the time of
       // recording. Apply unconditionally so the map stays correct.
       if (etype === 'substitution') {
-        const isOpponentSub = payload?.isOpponentSubstitution === true;
-        if (!isOpponentSub && payload?.inPlayerId) {
-          const inId = payload.inPlayerId as string;
-          const posNum = positionNumberFrom(payload?.newPosition as string | undefined);
-          if (posNum) positions.set(posNum, inId);
-          // Mark defensive sub as appeared even if they never record a PO/A/E.
-          markAppeared(inId);
-        }
+        if ((payload?.isOpponentSubstitution === true) === forOpponent) applySubstitution(payload);
         continue;
       }
       if (etype === 'pitching_change') {
-        const isOpponentChange = payload?.isOpponentChange === true;
-        if (!isOpponentChange && typeof payload?.newPitcherId === 'string') {
+        if ((payload?.isOpponentChange === true) === forOpponent && typeof payload?.newPitcherId === 'string') {
           const newPitcherId = payload.newPitcherId as string;
           positions.set(1, newPitcherId);
           markAppeared(newPitcherId);
@@ -311,8 +333,8 @@ export function deriveFieldingStats(
         continue;
       }
 
-      // ── All scoring events below require that we are fielding ──────────
-      if (!isOurDefensiveHalf(isTop)) continue;
+      // ── All scoring events below require that this team is fielding ─────
+      if (!isFieldingHalf(isTop)) continue;
 
       if (etype === EventType.OUT) {
         creditFieldingSequence(fieldingSequence, 1);
@@ -320,6 +342,14 @@ export function deriveFieldingStats(
       }
 
       if (etype === EventType.FIELD_ERROR) {
+        const errPos = payload?.errorBy as number | undefined;
+        if (typeof errPos === 'number') creditError(errPos);
+        continue;
+      }
+
+      // A runner who moved up on a throwing or fielding error, charged to the
+      // fielder the scorer named.
+      if (etype === EventType.BASERUNNER_ADVANCE) {
         const errPos = payload?.errorBy as number | undefined;
         if (typeof errPos === 'number') creditError(errPos);
         continue;
@@ -339,6 +369,12 @@ export function deriveFieldingStats(
 
       if (etype === 'caught_stealing' || etype === EventType.BASERUNNER_OUT) {
         creditFieldingSequence(fieldingSequence, 1);
+        continue;
+      }
+
+      if (etype === EventType.PICKOFF_ATTEMPT || etype === EventType.RUNDOWN) {
+        const throws = (etype === EventType.RUNDOWN ? payload?.throwSequence : fieldingSequence) as number[] | undefined;
+        if (payload?.outcome === 'out') creditFieldingSequence(throws, 1);
         continue;
       }
 

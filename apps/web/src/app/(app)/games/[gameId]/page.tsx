@@ -71,6 +71,7 @@ export default async function GameDetailPage({
   ]);
   // Prep practices are an AI practice tool (and live under practice planning).
   const canUseAiPractice = teamFeatures.has(Feature.PRACTICE_PLANNING) && teamFeatures.has(Feature.AI_PRACTICE);
+  const canExportToMaxPreps = isCoach && game.status === 'completed' && teamFeatures.has(Feature.MAXPREPS_EXPORT);
   // Coaches and scorekeepers run the book: set the lineup and start the game.
   const canScore = isCoach || isScorerRole(role);
 
@@ -316,6 +317,14 @@ export default async function GameDetailPage({
                 History
               </Link>
             </>
+          )}
+          {canExportToMaxPreps && (
+            <Link
+              href={`/games/${game.id}/maxpreps`}
+              className="text-sm text-gray-700 border border-gray-200 bg-white hover:bg-gray-50 px-4 py-2 rounded-lg font-medium transition-colors"
+            >
+              Export to MaxPreps
+            </Link>
           )}
           {canImport && !isImported && (
             <Link

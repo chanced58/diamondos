@@ -17,10 +17,9 @@ Quick commands for sanity-checking the new Tier 5 edge functions and tables agai
 ```bash
 # From the repo root
 deno test --allow-none supabase/functions/_shared/ics.test.ts
-deno test --allow-none supabase/functions/maxpreps-export/xml.test.ts
 ```
 
-Both suites are pure — no DB, no network — so they run without starting Supabase.
+The suite is pure — no DB, no network — so it runs without starting Supabase.
 
 ## ICS feed
 
@@ -55,53 +54,6 @@ curl -i "http://localhost:54321/functions/v1/team-calendar-ics?team=5eed0000-000
 ```
 
 Subscribe the URL in Apple Calendar: **File → New Calendar Subscription…** → paste the URL. Three practices and two games should appear in the upcoming window.
-
-## MaxPreps export — TXT (back-compat path, unchanged)
-
-```bash
-curl -X POST \
-  -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"gameId":"<a-completed-game-uuid>"}' \
-  http://localhost:54321/functions/v1/maxpreps-export
-```
-
-Response is `text/plain` with the same tab-delimited format as before Tier 5. A snapshot-test against a known-good byte baseline is the safest way to verify back-compat.
-
-## MaxPreps export — single-game XML
-
-```bash
-curl -X POST \
-  -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"gameId":"<a-completed-game-uuid>","format":"xml"}' \
-  http://localhost:54321/functions/v1/maxpreps-export
-```
-
-Response is `application/xml` starting with `<?xml version="1.0" encoding="UTF-8"?>` and containing one `<Game>` element.
-
-## MaxPreps export — season batch XML
-
-```bash
-curl -X POST \
-  -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"seasonId":"<season-uuid>","format":"xml"}' \
-  http://localhost:54321/functions/v1/maxpreps-export
-```
-
-Response contains one `<Game>` per completed game in the season, in scheduled order.
-
-## MaxPreps export — batch without XML returns 400
-
-```bash
-curl -i -X POST \
-  -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"seasonId":"<season-uuid>","format":"txt"}' \
-  http://localhost:54321/functions/v1/maxpreps-export
-# → HTTP/1.1 400, {"error":"Batch export requires format:\"xml\""}
-```
 
 ## Token rotation
 

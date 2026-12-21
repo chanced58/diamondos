@@ -89,6 +89,8 @@ Each phase gets its own spec and plan before implementation.
 
 ## Phase 3 — Stat correctness
 
+- **Done (December 2026):** innings pitched, runs charged after a walk, hit batter or interference,
+  pitches to untracked opponent batters, and the MaxPreps export below.
 - **Innings pitched** skips outs on the bases: `baserunner_out`, `caught_stealing`, pickoff and
   rundown outs, and triple plays (`packages/shared/src/utils/pitching-stats.ts:789-833`).
 - **Runs and earned runs undercounted** when opponent batters walk, are hit, or reach on

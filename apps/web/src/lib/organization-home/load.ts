@@ -1,5 +1,6 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { organizationHomeLayout, type OrganizationHomeLayout } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { loadActiveLeagueTeamsByLeague } from '@/lib/league-home/league-teams';
 import { loadOrganizationPromotions, type LeaguePromotionBlocks } from '@/lib/league-home/promotions';
@@ -14,6 +15,8 @@ import { visibleHomeLeagues, type OrganizationHomeLeague, type OrganizationLeagu
 
 export interface OrganizationHomeData {
   organization: { id: string; name: string; slug: string; logoUrl: string | null; stateCode: string | null };
+  /** Where each section sits. */
+  layout: OrganizationHomeLayout;
   leagues: OrganizationHomeLeague[];
   announcements: LeaguePromotionBlocks['announcements'];
   sponsorAds: LeaguePromotionBlocks['sponsorAds'];
@@ -31,6 +34,7 @@ interface OrganizationRow {
   auto_created: boolean | null;
   announcements_display: string | null;
   sponsor_ads_display: string | null;
+  home_layout: unknown;
 }
 
 /**
@@ -47,7 +51,7 @@ export async function loadOrganizationHomeData(
 ): Promise<OrganizationHomeData | null> {
   const { data, error } = await db
     .from('organizations')
-    .select('id, name, slug, logo_url, state_code, auto_created, announcements_display, sponsor_ads_display')
+    .select('id, name, slug, logo_url, state_code, auto_created, announcements_display, sponsor_ads_display, home_layout')
     .eq('slug', slug)
     .maybeSingle();
   if (error) {
@@ -83,6 +87,7 @@ export async function loadOrganizationHomeData(
       logoUrl: organization.logo_url,
       stateCode: organization.state_code,
     },
+    layout: organizationHomeLayout(organization.home_layout),
     leagues,
     registerSeasonName: registerBanner?.seasonName ?? null,
     ...promotions,
