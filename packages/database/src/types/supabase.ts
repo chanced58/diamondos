@@ -3852,7 +3852,7 @@ export type Database = {
           pitch_count: number
           player_id: string
           required_rest_days: number | null
-          season_id: string
+          season_id: string | null
           updated_at: string
         }
         Insert: {
@@ -3864,7 +3864,7 @@ export type Database = {
           pitch_count?: number
           player_id: string
           required_rest_days?: number | null
-          season_id: string
+          season_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -3876,7 +3876,7 @@ export type Database = {
           pitch_count?: number
           player_id?: string
           required_rest_days?: number | null
-          season_id?: string
+          season_id?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -7921,6 +7921,18 @@ export type Database = {
         Args: { p_game_id: string }
         Returns: undefined
       }
+      recount_pitch_counts: {
+        Args: { p_game_id: string }
+        Returns: {
+          max_pitches_per_day: number
+          max_pitches_per_week: number
+          pitch_count: number
+          pitches_7d: number
+          pitches_on_day: number
+          player_id: string
+          required_rest_days: number
+        }[]
+      }
       remove_league_schedule_draft_game: {
         Args: { p_draft_game_id: string; p_draft_id?: string; p_league_id: string }
         Returns: Json
@@ -7938,6 +7950,29 @@ export type Database = {
       resolve_compliance_rule_for_player: {
         Args: { p_game_date?: string; p_player_id: string }
         Returns: string
+      }
+      resolve_team_compliance_rule: {
+        Args: { p_on?: string; p_team_id: string }
+        Returns: {
+          age_max: number | null
+          age_min: number | null
+          applies_from: string | null
+          applies_until: string | null
+          created_at: string
+          id: string
+          is_active: boolean
+          max_pitches_per_day: number
+          max_pitches_per_week: number | null
+          rest_day_thresholds: Json
+          rule_name: string
+          team_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "pitch_compliance_rules"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       save_league_schedule_draft_game: {
         Args: {

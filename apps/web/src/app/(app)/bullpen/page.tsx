@@ -104,7 +104,7 @@ export default async function BullpenPage({ searchParams }: PageProps): Promise<
 
       {!rule && (
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
-          No active pitch compliance rule for this team. Configure one under Admin → Compliance to enable rest-day computation.
+          No pitch count rule applies to this team, so rest days show only for pitchers with a rule of their own. A league admin can choose one in the league&apos;s scoring settings.
         </div>
       )}
 

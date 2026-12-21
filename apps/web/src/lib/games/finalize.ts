@@ -119,9 +119,10 @@ export interface FinalizeGameArgs {
 
 /**
  * Finalize a game: ensure a game_end event exists, set games.status =
- * 'completed' with event-derived final scores, then run dual-scorekeeper
- * reconciliation and league snapshot recomputes (both best-effort). A league
- * game's row hands both to `refreshLeagueGame` instead.
+ * 'completed' with event-derived final scores, recount its pitch counts, then
+ * run dual-scorekeeper reconciliation and league snapshot recomputes (all
+ * best-effort). A league game's row hands the last two to `refreshLeagueGame`
+ * instead.
  *
  * Idempotent by construction — the mobile sync engine may retry the finalize
  * call across cycles, and the coach may have already recorded a game_end
@@ -203,9 +204,24 @@ export async function finalizeGame(
     return { error: `Failed to complete game: ${updateErr.message}` };
   }
 
+  await recountPitchCounts(supabase, gameId, userId);
   await refreshAfterGameResult(supabase, gameId, userId, target);
 
   return { ok: true };
+}
+
+/**
+ * Recounts the finished game's `pitch_counts`. The database counts after every
+ * pitch, but doesn't retry a failed call, so an outing's last pitches could be
+ * missing; this makes the final count right. Never fails the finalize.
+ */
+async function recountPitchCounts(supabase: SupabaseClient, gameId: string, userId: string): Promise<void> {
+  try {
+    const { error } = await supabase.rpc('recount_pitch_counts', { p_game_id: gameId });
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    reportError('finalize.pitch-counts', err, { gameId, userId });
+  }
 }
 
 /**
