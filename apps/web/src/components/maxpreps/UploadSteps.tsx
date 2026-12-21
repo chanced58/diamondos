@@ -17,9 +17,13 @@ export function UploadSteps(): JSX.Element {
       </ol>
       <h3 className="font-medium text-gray-900 text-sm mt-4 mb-2">Before you upload</h3>
       <ul className="list-disc pl-5 space-y-1.5 text-sm text-gray-600">
+        <li>
+          Importing replaces everything MaxPreps has for that game on each player in the file, including stats the file
+          doesn&apos;t have, and clears the team total adjustments. MaxPreps may show the change to the public right away.
+        </li>
         <li>The file must be named import.txt. If your browser saved it as &ldquo;import (1).txt&rdquo;, rename it first.</li>
         <li>Jersey numbers must match your MaxPreps roster exactly. MaxPreps treats 02 and 2 as different numbers.</li>
-        <li>Wins, losses and saves aren&apos;t in the file. Add them on MaxPreps.</li>
+        <li>Wins, losses and saves aren&apos;t in the file. Add them on MaxPreps after you import, not before.</li>
         <li>MaxPreps covers high school teams only.</li>
       </ul>
     </section>

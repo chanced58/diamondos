@@ -104,9 +104,14 @@ sending to MaxPreps automatically, pricing or billing code.
 
 ## Risks
 
-- **Only a real upload proves MaxPreps accepts it.** That needs a MaxPreps Coach Admin login for
-  a high school team. MaxPreps doesn't document blank values or `PartialInningPitched`; both are
-  read from the field names and its rule about zeros.
+- **Checked with a real upload on 2026-12-21** (three players of one varsity game, comparing the
+  public game page before and after). MaxPreps took the file with no message either way; 1⅓ and 4⅔
+  innings read correctly from `InningsPitched` and `PartialInningPitched`, and blank pitching
+  values stayed empty. A stolen base column and the season ZIP were not part of that upload.
+- **An import replaces each listed player's whole line for that game.** Stats the file doesn't have
+  were cleared for those players (loss, double plays, fielder's choices, left on base, balks, steals
+  allowed), as were the team total adjustments; players not in the file kept theirs. The change was
+  on the public page without choosing Publish & Continue. The upload steps warn about it.
 - MaxPreps covers high school teams, so Starter's youth and adult customers can't use this.
 - The box score fixes change fielding totals shown for past games, and the pitching fixes change
   innings, runs, ERA and pitch totals app-wide, league leaderboards included (at the next snapshot
