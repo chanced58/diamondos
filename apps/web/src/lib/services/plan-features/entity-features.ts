@@ -201,7 +201,7 @@ export async function readPlanRecords(
 }
 
 /** One row of `entity_plans`: the plan that decides an entity's tier. */
-interface EntityPlanRow {
+export interface EntityPlanRow {
   entity_id: string;
   tier: string;
   status: PlanStatus | null;
@@ -211,7 +211,7 @@ interface EntityPlanRow {
 }
 
 /** `entity_plans` for many entities of one type, a chunk at a time, keyed by id. Throws on error. */
-async function readEntityPlans(
+export async function readEntityPlans(
   db: SupabaseClient,
   entityType: PlanOwnerType,
   entityIds: readonly string[],
