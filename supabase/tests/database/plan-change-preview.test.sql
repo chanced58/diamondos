@@ -1,7 +1,7 @@
 BEGIN;
 SELECT plan(52);
 
--- Previewing a plan change and counting the teams a bill covers (20261231100000).
+-- Previewing a plan change and counting the teams a bill covers (20261231200000).
 
 -- Every subscription record and Player Pro grace stamp, as one hash.
 CREATE FUNCTION pg_temp.subscriptions_hash() RETURNS text LANGUAGE sql AS $$

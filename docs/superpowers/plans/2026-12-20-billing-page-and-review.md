@@ -35,7 +35,7 @@
 
 | File | Responsibility |
 |---|---|
-| `supabase/migrations/20261231100000_plan_change_preview.sql` | `billable_teams`, `preview_plan_change` |
+| `supabase/migrations/20261231200000_plan_change_preview.sql` | `billable_teams`, `preview_plan_change` |
 | `supabase/tests/database/plan-change-preview.test.sql` | pgTAP for both |
 | `packages/shared/src/utils/plan-change.ts` | Direction, timing and bill math (pure) |
 | `packages/shared/src/constants/plan-change-copy.ts` | Loss and data text per feature |
@@ -52,7 +52,7 @@
 ### Task 1: Preview a plan change in the database
 
 **Files:**
-- Create: `supabase/migrations/20261231100000_plan_change_preview.sql`, `supabase/tests/database/plan-change-preview.test.sql`
+- Create: `supabase/migrations/20261231200000_plan_change_preview.sql`, `supabase/tests/database/plan-change-preview.test.sql`
 - Modify: `packages/database/src/types/supabase.ts` (Functions: both signatures)
 
 **Interfaces:**
