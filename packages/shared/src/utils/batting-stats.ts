@@ -305,7 +305,10 @@ export function deriveBattingStats(
     let r2: string | null = null; // runner on 2nd
     let r3: string | null = null; // runner on 3rd
 
-    const clearBases = () => { r1 = null; r2 = null; r3 = null; };
+    // The runner a balk sent home, until the SCORE that credits his run.
+    let balkedHome: string | null = null;
+
+    const clearBases = () => { r1 = null; r2 = null; r3 = null; balkedHome = null; };
     const clearBase = (base: number | undefined) => {
       if (base === 1) r1 = null;
       else if (base === 2) r2 = null;
@@ -834,7 +837,12 @@ export function deriveBattingStats(
         ) {
           creditQAB(productiveOutPending.batterId);
         }
-        // Remove from bases
+        // Remove from bases. A runner a balk sent home has already left; an id
+        // still on base is another runner sharing it.
+        if (balkedHome === scoringPlayerId) {
+          balkedHome = null;
+          continue;
+        }
         if (r3 === scoringPlayerId) r3 = null;
         else if (r2 === scoringPlayerId) r2 = null;
         else if (r1 === scoringPlayerId) r1 = null;
@@ -844,6 +852,7 @@ export function deriveBattingStats(
       // ── BALK ───────────────────────────────────────────────────────────────
       // Every runner moves up one; the SCORE recorded after it credits the run.
       if (etype === EventType.BALK) {
+        balkedHome = r3;
         r3 = r2;
         r2 = r1;
         r1 = null;

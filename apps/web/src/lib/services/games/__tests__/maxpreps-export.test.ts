@@ -228,6 +228,14 @@ describe("a season's files", () => {
     expect(files).toEqual(['2027-03-11-vs-st-mary-s/import.txt', '2027-03-11-vs-st-mary-s-game-2/import.txt']);
   });
 
+  it('should keep a game whose own folder name another game was numbered into', async () => {
+    const at = (hour: number, opponent_name: string, n: number) =>
+      gameRow(n, { scheduled_at: `2027-03-11T${hour}:00:00.000Z`, opponent_name });
+    const { files } = await filesIn(seasonDb([at(23, 'Eagles Game 2', 3), at(20, 'Eagles', 2), at(17, 'Eagles', 1)]));
+    expect(files).toHaveLength(3);
+    expect(new Set(files).size).toBe(3);
+  });
+
   it('should leave out a game that cannot be exported and say why on the page', async () => {
     mockLoadGameStats.mockImplementation(async (id: string) =>
       id === gameId(1) ? bundle({ ourBatting: [], ourPitching: [], ourFielding: [] }) : bundle());

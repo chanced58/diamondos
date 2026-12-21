@@ -120,7 +120,7 @@ function toPlayerLines(bundle: GameStatsBundle): MaxPrepsPlayerLine[] {
     line.pitching = pitching;
     // Zero pitches means nobody counted them, not that none were thrown.
     line.pitchCount = (imported?.pitches ?? pitching.totalPitches) || undefined;
-    line.battersFaced = (imported?.battersFaced ?? pitching.battersFaced) || undefined;
+    line.battersFaced = imported?.battersFaced ?? pitching.battersFaced;
   }
   return [...lines.values()];
 }
@@ -285,13 +285,14 @@ export async function buildMaxPrepsSeasonExport(
   if (exportable.length === 0) return serviceError('conflict', 'No finished game in this season can be exported yet.');
 
   const zip = new JSZip();
-  const used = new Map<string, number>();
+  const used = new Set<string>();
   // Oldest first, so the second game of a doubleheader is the one numbered 2.
   for (const { game, text } of [...exportable].reverse()) {
     const folder = folderName(game);
-    const count = (used.get(folder) ?? 0) + 1;
-    used.set(folder, count);
-    zip.file(`${count === 1 ? folder : `${folder}-game-${count}`}/${MAXPREPS_FILE_NAME}`, text);
+    let name = folder;
+    for (let number = 2; used.has(name); number += 1) name = `${folder}-game-${number}`;
+    used.add(name);
+    zip.file(`${name}/${MAXPREPS_FILE_NAME}`, text);
   }
 
   const seasonName = seasons.find((s) => s.id === seasonId)?.name;

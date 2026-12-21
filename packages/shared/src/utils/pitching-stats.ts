@@ -64,6 +64,7 @@ function makeEmptyStats(playerId: string, playerName: string): PitchingStats {
     totalPAs: 0,
     threeBallCountPercentage: 0,
     threeZeroCountPercentage: 0,
+    battersFaced: 0,
     hitsAllowed: 0,
     runsAllowed: 0,
     earnedRunsAllowed: 0,
@@ -191,6 +192,9 @@ export function derivePitchingStats(
     }
     return statsMap.get(pitcherId)!;
   }
+
+  // Pitchers with an imported line, whose batters faced aren't in any play.
+  const importedPitcherIds = new Set<string>();
 
   // Group events by game_id preserving their sequence order
   const gameMap = new Map<string, GameEvent[]>();
@@ -399,6 +403,7 @@ export function derivePitchingStats(
         const line = payload?.pitching;
         const playerId = payload?.playerId;
         if (!line || typeof playerId !== 'string') continue;
+        importedPitcherIds.add(playerId);
         const s = getStats(playerId);
         s.inningsPitchedOuts += line.outs;
         s.hitsAllowed += line.h;
@@ -978,6 +983,8 @@ export function derivePitchingStats(
       }
     }
   }
+
+  for (const pitcherId of importedPitcherIds) delete statsMap.get(pitcherId)?.battersFaced;
 
   // ── Compute derived rates for all pitchers ─────────────────────────────
   for (const s of statsMap.values()) finalizePitchingRates(s, inningsPerGame);

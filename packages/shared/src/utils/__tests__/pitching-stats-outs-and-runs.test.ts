@@ -143,7 +143,32 @@ describe('pitching changes and corrections', () => {
   });
 });
 
-describe('batting runs after a runner is picked off', () => {
+describe('batters faced', () => {
+  it('should be zero, not unknown, for a pitcher who only picked a runner off', () => {
+    const { rows, add } = log();
+    add('pickoff_attempt', { runnerId: 'o1', base: 1, outcome: 'out' });
+    expect(pitcherLine(rows)?.battersFaced).toBe(0);
+  });
+
+  it('should be unknown for an imported line, which has no plays', () => {
+    const { rows, add } = log();
+    add('imported_player_line', { playerId: 'p', pitching: { outs: 3, h: 0, r: 0, er: 0, bb: 0, so: 1, hbp: 0, wp: 0 } });
+    expect(pitcherLine(rows)?.battersFaced).toBeUndefined();
+  });
+});
+
+describe('batting runs after a balk or a pickoff', () => {
+  it('should keep a runner on base when a balk scores another with the same id', () => {
+    const { rows, add } = log();
+    for (const batterId of ['a', 'b', 'a']) add('hit', { batterId, hitType: 'single' });
+    add('balk');
+    add('score', { scoringPlayerId: 'a', rbis: 0 });
+    add('hit', { batterId: 'c', hitType: 'home_run' });
+    const players = ['a', 'b', 'c'].map((id) => ({ id, firstName: '', lastName: '' }));
+    const runs = [...deriveBattingStats(rows, players).values()].reduce((sum, s) => sum + s.runs, 0);
+    expect(runs).toBe(4);
+  });
+
   it('should not score a runner who was picked off or run down', () => {
     const { rows, add } = log();
     add('hit', { batterId: 'a', hitType: 'single' });
