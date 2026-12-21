@@ -42,7 +42,7 @@ describe('HomeLayoutEditor', () => {
     mockSave.mockResolvedValue(null);
     show();
     expect(disabled('Save layout')).toBe(true);
-    click('Move Our sponsors to the side column');
+    click('Move Our sponsors to side column');
     click('Move Leagues up');
     expect(mockSave).not.toHaveBeenCalled();
     click('Save layout');
@@ -60,7 +60,7 @@ describe('HomeLayoutEditor', () => {
   it('should keep the draft and show the reason when saving fails', async () => {
     mockSave.mockResolvedValue('Something went wrong. Please try again.');
     show();
-    click('Move Our sponsors to the side column');
+    click('Move Our sponsors to side column');
     click('Save layout');
     expect((await screen.findByRole('alert')).textContent).toContain('Something went wrong');
     expect(sections('Side column')).toEqual(['sponsors']);
@@ -81,11 +81,26 @@ describe('HomeLayoutEditor', () => {
 
   it('should keep an unsaved draft through a refresh, and follow a layout saved elsewhere', () => {
     const { rerender } = show();
-    click('Move Our sponsors to the side column');
+    click('Move Our sponsors to side column');
     rerender(<HomeLayoutEditor organizationId={ORG_ID} initial={{ main: [...initial.main], side: [] }} notes={notes} />);
     expect(sections('Side column')).toEqual(['sponsors']);
     rerender(<HomeLayoutEditor organizationId={ORG_ID} initial={{ main: ['register', 'announcements', 'sponsors'], side: ['leagues'] }} notes={notes} />);
     expect(sections('Side column')).toEqual(['leagues']);
+    expect(screen.getByText('Another admin changed this layout, so your unsaved changes were replaced.')).toBeTruthy();
+  });
+
+  it('should keep a move made after saving when the refreshed page brings the saved layout', async () => {
+    mockSave.mockResolvedValue(null);
+    const { rerender } = show();
+    click('Move Our sponsors to side column');
+    click('Save layout');
+    await screen.findByText('Layout saved.');
+    click('Move Leagues up');
+    rerender(
+      <HomeLayoutEditor organizationId={ORG_ID} initial={{ main: ['register', 'announcements', 'leagues'], side: ['sponsors'] }} notes={notes} />,
+    );
+    expect(sections('Main column')).toEqual(['register', 'leagues', 'announcements']);
+    expect(disabled('Save layout')).toBe(false);
   });
 
   it('should turn off moves at the edge of a column and keep the keyboard on the moved section', () => {
@@ -96,7 +111,7 @@ describe('HomeLayoutEditor', () => {
     click('Move Announcements up');
     const row = document.querySelector('[data-section="announcements"]');
     expect(row?.contains(document.activeElement)).toBe(true);
-    click('Move Announcements to the side column');
+    click('Move Announcements to side column');
     expect(document.querySelector('[data-section="announcements"]')?.contains(document.activeElement)).toBe(true);
   });
 });

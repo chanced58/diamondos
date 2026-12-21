@@ -52,12 +52,19 @@ export function HomeLayoutEditor({
   const lastMove = useRef<{ section: OrganizationHomeSection; move: HomeSectionMove } | null>(null);
   const dirty = !sameLayout(draft, saved);
 
-  // Follow a layout saved elsewhere; a refresh with the same one keeps the draft.
+  // Follow a layout saved elsewhere. A refresh bringing the layout already
+  // known here (the one just saved included) keeps the draft and its moves.
+  const knownLayout = useRef(initial);
+  const hasUnsavedMoves = useRef(false);
+  hasUnsavedMoves.current = dirty;
   const initialKey = JSON.stringify([initial.main, initial.side]);
   useEffect(() => {
     const [main, side] = JSON.parse(initialKey) as [OrganizationHomeSection[], OrganizationHomeSection[]];
+    if (sameLayout({ main, side }, knownLayout.current)) return;
+    knownLayout.current = { main, side };
     setSaved({ main, side });
     setDraft({ main, side });
+    setNotice(hasUnsavedMoves.current ? 'Another admin changed this layout, so your unsaved changes were replaced.' : null);
   }, [initialKey]);
 
   // A move can disable or remove the button that made it: keep focus on the section.
@@ -91,6 +98,7 @@ export function HomeLayoutEditor({
         setError(message);
         return;
       }
+      knownLayout.current = draft;
       setSaved(draft);
       setNotice('Layout saved.');
       router.refresh();
@@ -213,7 +221,7 @@ function LayoutColumn({
                 <button
                   type="button"
                   data-move={other}
-                  aria-label={`Move ${label} to the ${other} column`}
+                  aria-label={`Move ${label} to ${other} column`}
                   disabled={disabled}
                   onClick={() => onMove(section, other)}
                   className={SMALL_BUTTON}

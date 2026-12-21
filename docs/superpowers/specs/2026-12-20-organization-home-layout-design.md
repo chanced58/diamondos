@@ -67,7 +67,9 @@ Sidebar                        Home page
 - In the side column, sponsors and leagues are one across, and an
   announcement's photo sits above its text.
 - With nothing in the side column, the page is exactly today's page. That is
-  the default, so existing organizations see no change until they save.
+  the default, so existing organizations see no change until they save. One
+  exception: a league card's Teams line no longer slides under the card below
+  it, a bug found while checking the side column.
 
 ## How it is built
 
