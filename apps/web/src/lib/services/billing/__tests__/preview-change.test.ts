@@ -1,0 +1,585 @@
+import { FEATURE_CATALOG, Feature } from '@baseball/shared';
+import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
+import { reportError } from '@/lib/errors/report-error';
+import { fakeDb, type FakeCall, type FakeResult, type FakeResultFor } from '../../__tests__/fake-db';
+import { loadPlanChangeReview, type PlanChangeReviewData } from '../preview-change';
+
+jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+
+const TEAM_ID = '44444444-4444-4444-8444-444444444444';
+const ORG_ID = '11111111-1111-4111-8111-111111111111';
+const LEAGUE_A = '55555555-5555-4555-8555-555555555555';
+const LEAGUE_B = '66666666-6666-4666-8666-666666666666';
+const ACTOR = 'actor-1';
+
+const CORE_LABELS = CORE_INCLUDED.map((item) => item.label);
+const labelOf = (feature: Feature) => FEATURE_CATALOG.find((entry) => entry.key === feature)?.label;
+const descriptionOf = (feature: Feature) => FEATURE_CATALOG.find((entry) => entry.key === feature)?.description;
+
+/** What Pro has over Starter, catalog order, as the database sends it. */
+const PRO_ONLY = ['opponent_tracking', 'league_wide_stats', 'ai_practice', 'custom_branding', 'league_management'];
+
+interface Change {
+  entity_type: 'organization' | 'league' | 'team';
+  entity_id: string;
+  name: string;
+  tier_before: string;
+  tier_after: string;
+  gained: string[];
+  lost: string[];
+}
+
+function change(type: Change['entity_type'], id: string, over: Partial<Change> = {}): Change {
+  return { entity_type: type, entity_id: id, name: id, tier_before: 'pro', tier_after: 'starter', gained: [], lost: [], ...over };
+}
+
+function preview(over: Record<string, unknown> = {}): FakeResult {
+  return {
+    data: { refusal: null, changes: [], kept: [], players_before: 0, players_after: 0, players_losing: 0, ...over },
+  };
+}
+
+type Results = Record<string, FakeResult | FakeResult[] | FakeResultFor>;
+
+interface TeamScenario {
+  record?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
+  league?: { name: string; tier: string };
+  preview?: FakeResult;
+  results?: Results;
+  platformAdmin?: boolean;
+}
+
+function teamDb(scenario: TeamScenario) {
+  return fakeDb({
+    'user_profiles.select': (call: FakeCall) =>
+      call.filters.id === ACTOR ? { data: { is_platform_admin: scenario.platformAdmin === true } } : { data: [] },
+    'teams.select': { data: { id: TEAM_ID, name: 'Hawks' } },
+    'team_members.select': (call: FakeCall) =>
+      call.filters.user_id === ACTOR ? { data: scenario.platformAdmin ? null : { role: 'head_coach' } } : { data: [] },
+    'subscriptions.select': (call: FakeCall) =>
+      call.filters.entity_type === 'team' && scenario.record
+        ? { data: [{ entity_type: 'team', team_id: TEAM_ID, status: 'active', ...scenario.record }] }
+        : { data: [] },
+    'league_members.select': { data: scenario.league ? [{ league_id: LEAGUE_A, leagues: { name: scenario.league.name } }] : [] },
+    'rpc.entity_plans': { data: scenario.league ? [{ entity_id: LEAGUE_A, tier: scenario.league.tier, status: 'active' }] : [] },
+    'rpc.entity_feature_covering_plans': { data: [] },
+    'player_team_memberships.select': { data: [] },
+    'rpc.preview_plan_change': scenario.preview ?? preview(),
+    ...scenario.results,
+  });
+}
+
+interface OrgScenario {
+  record?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
+  leagueRecord?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
+  leagues?: string[];
+  teams?: Array<{ id: string; counted: boolean }>;
+  preview?: FakeResult;
+  results?: Results;
+}
+
+function orgDb(scenario: OrgScenario) {
+  const leagues = scenario.leagues ?? [LEAGUE_A, LEAGUE_B];
+  return fakeDb({
+    'user_profiles.select': { data: { is_platform_admin: false } },
+    'organization_staff.select': { data: { organizations: { id: ORG_ID, name: 'Valley', slug: 'valley' } } },
+    'leagues.select': { data: leagues.map((id) => ({ id })) },
+    'rpc.billable_teams': {
+      data: (scenario.teams ?? []).map((team) => ({
+        team_id: team.id,
+        team_name: team.id,
+        league_id: LEAGUE_A,
+        league_name: 'North',
+        counted: team.counted,
+        reason: team.counted ? null : 'own_plan',
+      })),
+    },
+    'subscriptions.select': (call: FakeCall) => {
+      if (call.filters.entity_type === 'organization' && scenario.record) {
+        return { data: [{ entity_type: 'organization', organization_id: ORG_ID, status: 'active', ...scenario.record }] };
+      }
+      if (call.filters.entity_type === 'league' && scenario.leagueRecord) {
+        return { data: [{ entity_type: 'league', league_id: LEAGUE_A, status: 'active', ...scenario.leagueRecord }] };
+      }
+      return { data: [] };
+    },
+    'player_team_memberships.select': { data: [] },
+    'rpc.preview_plan_change': scenario.preview ?? preview(),
+    ...scenario.results,
+  });
+}
+
+type Selection = { plan: string; period?: string; players?: boolean };
+
+const teamInput = (to: Selection) => ({ type: 'team', id: TEAM_ID, period: 'monthly', players: false, ...to });
+const orgInput = (to: Selection) => ({ type: 'organization', id: ORG_ID, period: 'monthly', players: false, ...to });
+
+async function review(fake: ReturnType<typeof fakeDb>, input: unknown): Promise<PlanChangeReviewData> {
+  const result = await loadPlanChangeReview(fake.db, ACTOR, input);
+  if (!result.ok) throw new Error(`${result.code}: ${result.error}`);
+  return result.data;
+}
+
+const featuresOf = (lines: Array<{ feature: Feature }>) => lines.map((line) => line.feature);
+const previewCalls = (fake: ReturnType<typeof fakeDb>) => fake.calls.filter((c) => c.table === 'rpc.preview_plan_change');
+const reads = (fake: ReturnType<typeof fakeDb>, table: string) => fake.calls.filter((c) => c.table === table);
+
+beforeEach(() => {
+  process.env.BILLING_PAGE_ENABLED = 'true';
+  jest.mocked(reportError).mockClear();
+});
+afterAll(() => {
+  delete process.env.BILLING_PAGE_ENABLED;
+});
+
+describe('loadPlanChangeReview for a team', () => {
+  it('should list the losses of its own row in catalog order and never league management', async () => {
+    const lost = ['custom_branding', 'league_management', 'opponent_tracking', 'ai_practice'];
+    const data = await review(
+      teamDb({ record: { tier: 'pro' }, preview: preview({ changes: [change('team', TEAM_ID, { lost })] }) }),
+      teamInput({ plan: 'starter' }),
+    );
+    expect(featuresOf(data.losses)).toEqual([Feature.OPPONENT_TRACKING, Feature.AI_PRACTICE, Feature.CUSTOM_BRANDING]);
+    expect(data.losses[0]).toEqual({
+      feature: Feature.OPPONENT_TRACKING,
+      label: 'Opponent tracking',
+      text: 'Opponent stats and AI scouting cards are hidden for your team.',
+      data: 'Kept.',
+    });
+    expect(data.gains).toEqual([]);
+    expect(data).toMatchObject({ kind: 'downgrade', takesEffect: 'period_end', readOnly: false, unavailable: null });
+    expect(data.from).toEqual({ tier: 'pro', period: 'monthly', playerProfiles: false });
+    expect(data.to).toEqual({ tier: 'starter', period: 'monthly', playerProfiles: false });
+    expect(data.owner).toEqual({ type: 'team', id: TEAM_ID, name: 'Hawks', slug: null });
+    expect(data.affected).toEqual({ names: [], total: 0, unaffected: 0 });
+  });
+
+  it('should put the counts of what is lost in the text, scoped to the team', async () => {
+    const lost = ['unlimited_staff', 'player_documents', 'announcement_channels', 'topic_channels'];
+    const fake = teamDb({
+      record: { tier: 'starter' },
+      preview: preview({ changes: [change('team', TEAM_ID, { tier_after: 'free', lost })] }),
+      results: {
+        'team_members.select': (call) =>
+          call.filters.user_id === ACTOR
+            ? { data: { role: 'head_coach' } }
+            : {
+                data: [
+                  { team_id: TEAM_ID, user_id: 'c1', role: 'head_coach' },
+                  { team_id: TEAM_ID, user_id: 'c2', role: 'assistant_coach' },
+                  { team_id: TEAM_ID, user_id: 'c3', role: 'scorekeeper' },
+                  { team_id: TEAM_ID, user_id: 'p1', role: 'player' },
+                  { team_id: TEAM_ID, user_id: 'p2', role: 'parent' },
+                ],
+              },
+        'team_invitations.select': {
+          data: [
+            { team_id: TEAM_ID, email: 'New@x.test', role: 'assistant_coach' },
+            // Already counted: this is c2's address.
+            { team_id: TEAM_ID, email: 'C2@x.test', role: 'assistant_coach' },
+            { team_id: TEAM_ID, email: 'mom@x.test', role: 'parent' },
+          ],
+        },
+        'user_profiles.select': (call) =>
+          call.filters.id === ACTOR ? { data: { is_platform_admin: false } } : { data: [{ id: 'c2', email: 'c2@X.test' }] },
+        'player_documents.select': { count: 7 },
+        'messages.select': { count: 12 },
+        'channels.select': { count: 2 },
+      },
+    });
+    const data = await review(fake, teamInput({ plan: 'free' }));
+    const line = (feature: Feature) => data.losses.find((l) => l.feature === feature);
+    expect(line(Feature.UNLIMITED_STAFF)?.text).toMatch(/^You have 4 coaching staff, pending invitations included\./);
+    expect(line(Feature.PLAYER_DOCUMENTS)?.data).toBe('Kept. 7 documents stay saved.');
+    expect(line(Feature.ANNOUNCEMENT_CHANNELS)?.data).toBe('The history is kept, including 12 messages.');
+    expect(line(Feature.TOPIC_CHANNELS)?.data).toBe('Kept. 2 channels stay saved.');
+
+    const staffRead = reads(fake, 'team_members').find((c) => c.filters.user_id === undefined);
+    expect(staffRead?.filters).toEqual({ team_id: [TEAM_ID], is_active: true });
+    expect(reads(fake, 'team_invitations')[0].filters).toEqual({ team_id: [TEAM_ID], status: 'pending' });
+    expect(reads(fake, 'player_documents')[0].filters).toEqual({ team_id: [TEAM_ID] });
+    expect(reads(fake, 'messages')[0].filters).toEqual({
+      'channels.team_id': [TEAM_ID],
+      'channels.channel_type': 'announcement',
+      'deleted_at is': null,
+    });
+    expect(reads(fake, 'channels')[0].filters).toEqual({ team_id: [TEAM_ID], channel_type: 'topic' });
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('should read only the facts of lost features', async () => {
+    const fake = teamDb({ record: { tier: 'pro' }, preview: preview({ changes: [change('team', TEAM_ID, { lost: PRO_ONLY })] }) });
+    await review(fake, teamInput({ plan: 'starter' }));
+    for (const table of ['team_invitations', 'player_documents', 'messages', 'channels']) expect(reads(fake, table)).toEqual([]);
+    expect(reads(fake, 'team_members')).toHaveLength(1);
+  });
+
+  it('should drop a number it could not count, report it and keep the review', async () => {
+    const fake = teamDb({
+      record: { tier: 'starter' },
+      preview: preview({ changes: [change('team', TEAM_ID, { lost: ['unlimited_staff', 'player_documents', 'topic_channels'] })] }),
+      results: {
+        'team_invitations.select': { error: { message: 'x' } },
+        'player_documents.select': { error: { message: 'x' } },
+        // Answered without an error, but with no count.
+        'channels.select': {},
+      },
+    });
+    const data = await review(fake, teamInput({ plan: 'free' }));
+    expect(data.losses.map((l) => [l.text, l.data])).toEqual([
+      ['You can have up to 3 coaching staff.', "Nobody is removed. Players and parents aren't limited."],
+      ["Player documents, injury flags and availability can't be opened or added for your team.", 'Kept.'],
+      ["Topic channels leave everyone's list and no new ones can be made.", 'Kept.'],
+    ]);
+    expect(jest.mocked(reportError).mock.calls.map((c) => c[0])).toEqual(['billing.review', 'billing.review', 'billing.review']);
+  });
+
+  it('should list what an override keeps after the core features, and never a feature it lists as lost', async () => {
+    const data = await review(
+      teamDb({
+        record: { tier: 'pro' },
+        preview: preview({
+          changes: [change('team', TEAM_ID, { lost: ['ai_practice'] })],
+          kept: ['custom_branding', 'ai_practice', 'league_management'],
+        }),
+      }),
+      teamInput({ plan: 'starter' }),
+    );
+    expect(data.keeps).toEqual([...CORE_LABELS, labelOf(Feature.CUSTOM_BRANDING)]);
+  });
+
+  it('should list gains with the catalog description when subscribing', async () => {
+    const data = await review(
+      teamDb({ preview: preview({ changes: [change('team', TEAM_ID, { gained: ['topic_channels', 'spray_charts', 'league_management'] })] }) }),
+      teamInput({ plan: 'starter' }),
+    );
+    expect(data.gains).toEqual([
+      { feature: Feature.SPRAY_CHARTS, label: 'Spray charts', text: descriptionOf(Feature.SPRAY_CHARTS), data: null },
+      { feature: Feature.TOPIC_CHANNELS, label: 'Topic channels', text: descriptionOf(Feature.TOPIC_CHANNELS), data: null },
+    ]);
+    expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', losses: [] });
+    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 599, totalCents: 599 }], totalCents: 599 });
+  });
+
+  it('should send the player add-on only with Pro', async () => {
+    const starter = teamDb({});
+    const onStarter = await review(starter, teamInput({ plan: 'starter', players: true }));
+    expect(previewCalls(starter)[0].payload).toEqual({
+      p_entity_type: 'team',
+      p_entity_id: TEAM_ID,
+      p_tier: 'starter',
+      p_player_pro: false,
+    });
+    expect(onStarter.to.playerProfiles).toBe(false);
+
+    const pro = teamDb({ results: { 'player_team_memberships.select': { data: [{ players: { user_id: 'u1', is_active: true, is_guest_only: false } }] } } });
+    const onPro = await review(pro, teamInput({ plan: 'pro', period: 'yearly', players: true }));
+    expect(previewCalls(pro)[0].payload).toMatchObject({ p_tier: 'pro', p_player_pro: true });
+    expect(onPro.bill).toEqual({
+      lines: [
+        { label: 'Teams', quantity: 1, unitCents: 9588, totalCents: 9588 },
+        { label: 'Player profiles', quantity: 1, unitCents: 2388, totalCents: 2388 },
+      ],
+      totalCents: 11976,
+    });
+  });
+
+  it('should say Player Pro is gained when the change gives it to players', async () => {
+    const data = await review(
+      teamDb({ record: { tier: 'pro' }, preview: preview({ changes: [change('team', TEAM_ID, { tier_after: 'pro', gained: ['player_pro'] })] }) }),
+      teamInput({ plan: 'pro', players: true }),
+    );
+    expect(data.gains).toEqual([
+      { feature: Feature.PLAYER_PRO, label: 'Player Pro', text: descriptionOf(Feature.PLAYER_PRO), data: null },
+    ]);
+    expect(data.kind).toBe('upgrade');
+  });
+
+  it('should count the players losing Player Pro with the grace of the record, not as a loss line', async () => {
+    const data = await review(
+      teamDb({
+        record: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 45 },
+        preview: preview({ changes: [change('team', TEAM_ID, { tier_after: 'pro', lost: ['player_pro'] })], players_before: 9, players_losing: 8 }),
+      }),
+      teamInput({ plan: 'pro' }),
+    );
+    expect(data.playersLosing).toEqual({ count: 8, graceDays: 45 });
+    expect(data.losses).toEqual([]);
+    expect(data.kind).toBe('downgrade');
+  });
+
+  it('should have no players losing when none do, and not list Player Pro as kept when some do', async () => {
+    const none = await review(
+      teamDb({ record: { tier: 'pro' }, preview: preview({ changes: [change('team', TEAM_ID, { lost: ['player_pro'] })], players_before: 2 }) }),
+      teamInput({ plan: 'starter' }),
+    );
+    expect(none.playersLosing).toBeNull();
+    const some = await review(
+      teamDb({ record: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 30 }, preview: preview({ kept: ['player_pro'], players_losing: 1 }) }),
+      teamInput({ plan: 'starter' }),
+    );
+    expect(some.keeps).toEqual(CORE_LABELS);
+  });
+
+  it.each([
+    ['cannot be read', { error: { message: 'x' } }],
+    ['is on no record', { data: [] }],
+  ])('should answer failed when the grace period %s', async (_name, graceRead) => {
+    const subscriptions: FakeResult[] = [
+      { data: [{ entity_type: 'team', team_id: TEAM_ID, status: 'active', tier: 'pro', includes_player_pro: true }] },
+      graceRead,
+    ];
+    const fake = teamDb({ preview: preview({ players_losing: 3 }), results: { 'subscriptions.select': subscriptions } });
+    expect(await loadPlanChangeReview(fake.db, ACTOR, teamInput({ plan: 'starter' }))).toMatchObject({ ok: false, code: 'failed' });
+  });
+
+  it('should show both lists when cancelling its own plan gives it a better league plan', async () => {
+    const data = await review(
+      teamDb({
+        record: { tier: 'starter' },
+        league: { name: 'Valley Pro', tier: 'pro' },
+        preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'starter', tier_after: 'pro', gained: ['ai_practice'], lost: ['spray_charts'] })] }),
+      }),
+      teamInput({ plan: 'free' }),
+    );
+    expect(featuresOf(data.gains)).toEqual([Feature.AI_PRACTICE]);
+    expect(featuresOf(data.losses)).toEqual([Feature.SPRAY_CHARTS]);
+    expect(data.kind).toBe('use_league_plan');
+  });
+
+  it('should review using the league plan when its own Free record holds it back', async () => {
+    const fake = teamDb({
+      record: { tier: 'free' },
+      league: { name: 'Valley Pro', tier: 'pro' },
+      preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: PRO_ONLY })] }),
+    });
+    const data = await review(fake, teamInput({ plan: 'free' }));
+    expect(data).toMatchObject({ kind: 'use_league_plan', takesEffect: 'now', unavailable: null, losses: [] });
+    expect(featuresOf(data.gains)).toEqual([
+      Feature.OPPONENT_TRACKING,
+      Feature.LEAGUE_WIDE_STATS,
+      Feature.AI_PRACTICE,
+      Feature.CUSTOM_BRANDING,
+    ]);
+    expect(data.bill).toEqual({ lines: [], totalCents: 0 });
+    expect(previewCalls(fake)[0].payload).toEqual({ p_entity_type: 'team', p_entity_id: TEAM_ID, p_tier: 'free', p_player_pro: false });
+  });
+
+  it.each([
+    ['a covered team asking for less', undefined, { plan: 'starter' }, 'Valley Pro already gives you Pro. Starter would give you less.'],
+    ['a covered team asking for Free', undefined, { plan: 'free' }, 'Valley Pro already gives you Pro. Free would give you less.'],
+    ['a covered team asking to pay yearly for the same plan', undefined, { plan: 'pro', period: 'yearly' }, 'Valley Pro already gives you Pro.'],
+    ['a held back team asking for less than the league', { tier: 'free' }, { plan: 'starter' }, 'Valley Pro already gives you Pro. Starter would give you less.'],
+    ['a held back team asking to buy what the league gives', { tier: 'starter' }, { plan: 'pro' }, 'Valley Pro already gives you Pro.'],
+  ])('should not offer %s', async (_name, record, to, sentence) => {
+    const fake = teamDb({ record, league: { name: 'Valley Pro', tier: 'pro' } });
+    const data = await review(fake, teamInput(to));
+    expect(data.unavailable).toBe(sentence);
+    expect(data).toMatchObject({ gains: [], losses: [], keeps: [], playersLosing: null, bill: null });
+    expect(data.affected).toEqual({ names: [], total: 0, unaffected: 0 });
+    expect(previewCalls(fake)).toEqual([]);
+  });
+
+  it('should call a covered team buying a higher plan a subscribe, since it has paid nothing', async () => {
+    const fake = teamDb({ league: { name: 'Valley Starter', tier: 'starter' } });
+    const data = await review(fake, teamInput({ plan: 'pro' }));
+    expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', unavailable: null, from: { tier: 'starter' } });
+    expect(previewCalls(fake)).toHaveLength(1);
+  });
+
+  it('should refuse the selection it already has', async () => {
+    const managed = teamDb({ record: { tier: 'pro' } });
+    expect(await loadPlanChangeReview(managed.db, ACTOR, teamInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'conflict' });
+    const free = teamDb({});
+    expect(await loadPlanChangeReview(free.db, ACTOR, teamInput({ plan: 'free' }))).toMatchObject({ ok: false, code: 'conflict' });
+    const covered = teamDb({ league: { name: 'Valley Pro', tier: 'pro' } });
+    expect(await loadPlanChangeReview(covered.db, ACTOR, teamInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'conflict' });
+    for (const fake of [managed, free, covered]) expect(previewCalls(fake)).toEqual([]);
+  });
+
+  it('should let a trial buy a plan, its own tier included, as a subscribe', async () => {
+    const trial = { record: { tier: 'pro', status: 'trial' } };
+    expect(await review(teamDb(trial), teamInput({ plan: 'pro' }))).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment' });
+    expect(await review(teamDb(trial), teamInput({ plan: 'starter' }))).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment' });
+  });
+
+  it.each(['active', 'trial'])('should preview a plan going to Free as Free when its status is %s', async (status) => {
+    const fake = teamDb({ record: { tier: 'pro', status } });
+    const data = await review(fake, teamInput({ plan: 'free' }));
+    expect(data).toMatchObject({ kind: 'cancel', takesEffect: 'period_end', bill: { lines: [], totalCents: 0 } });
+    expect(previewCalls(fake)[0].payload).toMatchObject({ p_tier: 'free', p_player_pro: false });
+  });
+
+  it('should load read-only for a platform admin and not_found for a stranger', async () => {
+    expect((await review(teamDb({ platformAdmin: true }), teamInput({ plan: 'pro' }))).readOnly).toBe(true);
+    const stranger = teamDb({ results: { 'team_members.select': { data: null } } });
+    expect(await loadPlanChangeReview(stranger.db, ACTOR, teamInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'not_found' });
+    expect(previewCalls(stranger)).toEqual([]);
+  });
+
+  it.each([
+    ['an error, even with an answer', { ...preview(), error: { message: 'x' } }],
+    ['no answer', { data: null }],
+    ['an answer in another shape', { data: { refusal: null, kept: [] } }],
+  ])('should answer failed, not an empty review, when the preview gives %s', async (_name, result) => {
+    const fake = teamDb({ record: { tier: 'pro' }, preview: result as FakeResult });
+    expect(await loadPlanChangeReview(fake.db, ACTOR, teamInput({ plan: 'free' }))).toMatchObject({ ok: false, code: 'failed' });
+    expect(reportError).toHaveBeenCalledWith('billing.review', expect.anything(), expect.objectContaining({ userId: ACTOR }));
+  });
+
+  it.each([{ plan: 'enterprise' }, { plan: 'pro', period: 'weekly' }])('should refuse a bad input (%j)', async (to) => {
+    const fake = teamDb({});
+    expect(await loadPlanChangeReview(fake.db, ACTOR, teamInput(to))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+describe('loadPlanChangeReview for an organization', () => {
+  it('should list each loss of its leagues and teams once, and only its own registration form and league management', async () => {
+    const data = await review(
+      orgDb({
+        record: { tier: 'pro' },
+        preview: preview({
+          changes: [
+            // ai_practice is a loss on the organization's own row only: an override keeps it everywhere.
+            change('organization', ORG_ID, { lost: ['custom_registration_form', 'ai_practice'] }),
+            change('league', LEAGUE_A, { lost: ['league_wide_stats', 'league_management'] }),
+            change('team', 't1', { lost: ['opponent_tracking', 'league_wide_stats'] }),
+            change('team', 't2', { lost: ['league_wide_stats', 'league_management'] }),
+          ],
+        }),
+      }),
+      orgInput({ plan: 'free' }),
+    );
+    expect(featuresOf(data.losses)).toEqual([
+      Feature.OPPONENT_TRACKING,
+      Feature.LEAGUE_WIDE_STATS,
+      Feature.LEAGUE_MANAGEMENT,
+      Feature.CUSTOM_REGISTRATION_FORM,
+    ]);
+    expect(data.losses[1].text).toBe('League Stats and Team Comparison are hidden for your teams.');
+  });
+
+  it('should gain from its leagues and teams, not from its own row', async () => {
+    const data = await review(
+      orgDb({
+        preview: preview({
+          changes: [
+            change('organization', ORG_ID, { gained: ['ai_practice', 'league_management', 'player_pro'] }),
+            change('league', LEAGUE_A, { gained: ['spray_charts'] }),
+          ],
+        }),
+      }),
+      orgInput({ plan: 'pro' }),
+    );
+    expect(featuresOf(data.gains)).toEqual([Feature.SPRAY_CHARTS, Feature.LEAGUE_MANAGEMENT]);
+  });
+
+  it('should list league management as lost when its own row loses it and its league keeps it', async () => {
+    const data = await review(
+      orgDb({
+        leagues: [LEAGUE_A],
+        leagueRecord: { tier: 'pro' },
+        preview: preview({ changes: [change('organization', ORG_ID, { lost: ['league_management'] })], kept: ['league_management', 'custom_branding'] }),
+      }),
+      orgInput({ plan: 'starter' }),
+    );
+    expect(featuresOf(data.losses)).toEqual([Feature.LEAGUE_MANAGEMENT]);
+    expect(data.keeps).toEqual([...CORE_LABELS, 'Custom branding']);
+  });
+
+  it('should name at most ten affected leagues and teams, count them all, and count the teams left alone', async () => {
+    const teams = Array.from({ length: 12 }, (_, i) => `Team ${String(i).padStart(2, '0')}`);
+    const data = await review(
+      orgDb({
+        record: { tier: 'pro' },
+        // Team 11 pays for its own plan but loses Player Pro here, so it is affected.
+        teams: [...teams.map((id) => ({ id, counted: id !== 'Team 11' })), { id: 'own1', counted: false }, { id: 'own2', counted: false }],
+        preview: preview({
+          changes: [
+            change('organization', ORG_ID, { name: 'Valley', lost: ['ai_practice'] }),
+            change('league', LEAGUE_A, { name: 'North', lost: ['ai_practice'] }),
+            ...teams.map((id) => change('team', id, { lost: ['ai_practice'] })),
+            change('team', 'same', { tier_before: 'pro', tier_after: 'pro' }),
+          ],
+        }),
+      }),
+      orgInput({ plan: 'starter' }),
+    );
+    expect(data.affected).toEqual({ names: ['North', ...teams.slice(0, 9)], total: 13, unaffected: 2 });
+    expect(data.bill?.lines[0]).toMatchObject({ quantity: 11, unitCents: 599 });
+  });
+
+  it('should add up facts over the teams losing the feature only, past one page of staff', async () => {
+    const staff = (team: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ team_id: team, user_id: `${team}-${i}`, role: 'assistant_coach' }));
+    const parents = Array.from({ length: 1000 }, (_, i) => ({ team_id: 't1', user_id: `m${i}`, role: 'parent' }));
+    const fake = orgDb({
+      record: { tier: 'starter' },
+      preview: preview({
+        changes: [
+          change('league', LEAGUE_A, { lost: ['unlimited_staff', 'player_documents'] }),
+          change('team', 't1', { lost: ['unlimited_staff', 'player_documents'] }),
+          change('team', 't2', { lost: ['unlimited_staff'] }),
+          change('team', 't3', { lost: ['unlimited_staff'] }),
+          change('team', 't4', { lost: ['spray_charts'] }),
+        ],
+      }),
+      results: {
+        'team_members.select': { data: [...parents, ...staff('t1', 3), ...staff('t2', 2), ...staff('t3', 2)] },
+        'team_invitations.select': { data: [{ team_id: 't2', email: 'a@x.test', role: 'scorekeeper' }] },
+        'user_profiles.select': (call) => (call.filters.id === ACTOR ? { data: { is_platform_admin: false } } : { data: [] }),
+        'player_documents.select': { count: 40 },
+      },
+    });
+    const data = await review(fake, orgInput({ plan: 'free' }));
+    expect(data.losses.find((l) => l.feature === Feature.UNLIMITED_STAFF)?.text).toMatch(/^2 teams have 3 or more coaching staff/);
+    expect(data.losses.find((l) => l.feature === Feature.PLAYER_DOCUMENTS)?.data).toBe('Kept. 40 documents stay saved.');
+    expect(reads(fake, 'team_members').map((c) => [c.filters.team_id, c.range])).toEqual([
+      [['t1', 't2', 't3'], [0, 999]],
+      [['t1', 't2', 't3'], [1000, 1999]],
+    ]);
+    expect(reads(fake, 'player_documents').map((c) => c.filters.team_id)).toEqual([['t1']]);
+  });
+
+  it('should add up counts over more teams than one request holds', async () => {
+    const teams = Array.from({ length: 250 }, (_, i) => `t${i}`);
+    const fake = orgDb({
+      record: { tier: 'starter' },
+      preview: preview({ changes: teams.map((id) => change('team', id, { lost: ['topic_channels'] })) }),
+      results: { 'channels.select': (call) => ({ count: (call.filters.team_id as string[]).length }) },
+    });
+    const data = await review(fake, orgInput({ plan: 'free' }));
+    expect(data.losses[0].data).toBe('Kept. 250 channels stay saved.');
+  });
+
+  it('should take the grace period from the only league, where a one-league plan is stored', async () => {
+    const fake = orgDb({
+      leagues: [LEAGUE_A],
+      leagueRecord: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 10 },
+      preview: preview({ players_losing: 2 }),
+    });
+    expect((await review(fake, orgInput({ plan: 'starter' }))).playersLosing).toEqual({ count: 2, graceDays: 10 });
+    const several = orgDb({ record: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 60 }, leagueRecord: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 90 }, preview: preview({ players_losing: 2 }) });
+    expect((await review(several, orgInput({ plan: 'starter' }))).playersLosing).toEqual({ count: 2, graceDays: 60 });
+  });
+
+  it.each([
+    [{ hint: 'leagues_have_paid_plans', detail: 'B' }, /^End these leagues' own plans first: B\.$/],
+    [{ hint: 'leagues_have_paid_plans', detail: null }, /^End your leagues' own plans first\.$/],
+    [{ hint: 'organization_plan_required', detail: null }, /organization needs a paid plan first/],
+    [{ hint: 'something_new', detail: 'internal' }, /^This change can't be made here\. Contact us/],
+  ])('should say why a refused change is unavailable (%j) with every list empty', async (refusal, sentence) => {
+    const data = await review(
+      orgDb({
+        record: { tier: 'pro' },
+        teams: [{ id: 't1', counted: false }],
+        preview: preview({ refusal, kept: ['custom_branding'], changes: [change('team', 't1', { lost: PRO_ONLY })], players_losing: 4 }),
+      }),
+      orgInput({ plan: 'free' }),
+    );
+    expect(data.unavailable).toMatch(sentence);
+    expect(data).toMatchObject({ gains: [], losses: [], keeps: [], playersLosing: null, bill: null });
+    expect(data.affected).toEqual({ names: [], total: 0, unaffected: 0 });
+  });
+});
