@@ -45,12 +45,21 @@ export interface MaxPrepsPlayerLine {
   battersFaced?: number;
 }
 
+/** A player and the number he wears on the team today. */
+export interface MaxPrepsNumberWorn {
+  playerId: string;
+  name: string;
+  jerseyNumber: number;
+}
+
 export interface MaxPrepsGameFile {
   /** The file's content; empty when no player could be written. */
   text: string;
   playerCount: number;
   /** Players left out because MaxPreps can't match them without a number. */
   missingJersey: string[];
+  /** Players left out because someone else wears their number now: MaxPreps would give him their stats. */
+  reassignedJerseys: Array<{ jerseyNumber: number; name: string; wornBy: string }>;
   /** Numbers worn by more than one player in the game: MaxPreps would credit one player with both lines. */
   sharedJerseys: Array<{ jerseyNumber: number; names: string[] }>;
 }
@@ -100,6 +109,22 @@ function findSharedJerseys(lines: readonly NumberedLine[]): MaxPrepsGameFile['sh
   return Array.from(namesByNumber, ([jerseyNumber, names]) => ({ jerseyNumber, names })).filter(({ names }) => names.length > 1);
 }
 
+/** The players whose number belongs to someone else today, by player id. A player who wears it himself isn't one. */
+function findReassigned(
+  lines: readonly NumberedLine[],
+  numbersWornNow: readonly MaxPrepsNumberWorn[],
+): Map<string, MaxPrepsGameFile['reassignedJerseys'][number]> {
+  const wearers = new Map(numbersWornNow.map((worn) => [worn.jerseyNumber, worn]));
+  const wearsHisOwn = new Set(numbersWornNow.map((worn) => `${worn.playerId}#${worn.jerseyNumber}`));
+  const reassigned = new Map<string, MaxPrepsGameFile['reassignedJerseys'][number]>();
+  for (const { playerId, name, jerseyNumber } of lines) {
+    const wearer = wearers.get(jerseyNumber);
+    if (!wearer || wearsHisOwn.has(`${playerId}#${jerseyNumber}`)) continue;
+    reassigned.set(playerId, { jerseyNumber, name, wornBy: wearer.name });
+  }
+  return reassigned;
+}
+
 /**
  * Builds the import file for one team's players in one game. A field nobody
  * has a value for is not declared, so importing never overwrites it on
@@ -108,13 +133,20 @@ function findSharedJerseys(lines: readonly NumberedLine[]): MaxPrepsGameFile['sh
  */
 export function buildMaxPrepsGameFile(
   players: readonly MaxPrepsPlayerLine[],
-  options: { supplierId?: string } = {},
+  options: { supplierId?: string; numbersWornNow?: readonly MaxPrepsNumberWorn[] } = {},
 ): MaxPrepsGameFile {
-  const numbered = players
+  const withNumber = players
     .filter((line): line is NumberedLine => line.jerseyNumber !== null)
     .sort((a, b) => a.jerseyNumber - b.jerseyNumber);
+  const reassigned = findReassigned(withNumber, options.numbersWornNow ?? []);
+  const numbered = withNumber.filter((line) => !reassigned.has(line.playerId));
   const missingJersey = players.filter((line) => line.jerseyNumber === null).map((line) => line.name);
-  const report = { playerCount: numbered.length, missingJersey, sharedJerseys: findSharedJerseys(numbered) };
+  const report = {
+    playerCount: numbered.length,
+    missingJersey,
+    reassignedJerseys: [...reassigned.values()],
+    sharedJerseys: findSharedJerseys(numbered),
+  };
   if (numbered.length === 0) return { text: '', ...report };
 
   const columns = COLUMNS.filter(([, valueOf]) => numbered.some((line) => valueOf(line) !== undefined));

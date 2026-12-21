@@ -84,6 +84,21 @@ describe('buildMaxPrepsGameFile', () => {
       .toEqual([{ jerseyNumber: 12, names: ['Ann Short', 'Bo Pitcher'] }]);
   });
 
+  it("should leave out a player whose number someone else wears now, or his stats would go to them", () => {
+    const wearer = { playerId: 'c', name: 'Cy New', jerseyNumber: 12 };
+    const result = buildMaxPrepsGameFile([shortstop, pitcher], { numbersWornNow: [wearer] });
+    expect(result.reassignedJerseys).toEqual([{ jerseyNumber: 12, name: 'Ann Short', wornBy: 'Cy New' }]);
+    expect(Object.keys(parse(result.text))).toEqual(['7']);
+    expect(result.playerCount).toBe(1);
+  });
+
+  it('should keep the player wearing the number now when a former one shares it', () => {
+    const now = { playerId: 'b', name: 'Bo Pitcher', jerseyNumber: 12 };
+    const result = buildMaxPrepsGameFile([shortstop, { ...pitcher, jerseyNumber: 12 }], { numbersWornNow: [now] });
+    expect(result).toMatchObject({ playerCount: 1, sharedJerseys: [], reassignedJerseys: [{ name: 'Ann Short' }] });
+    expect(parse(result.text)['12']).toMatchObject({ InningsPitched: '6' });
+  });
+
   it('should count the players written and sort them by number', () => {
     const result = buildMaxPrepsGameFile([shortstop, pitcher]);
     expect(result.playerCount).toBe(2);

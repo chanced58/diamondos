@@ -138,6 +138,16 @@ describe('parseGameChangerGameExport', () => {
     expect(player(data, 'Adams').batting?.pickedOff).toBe(0);
   });
 
+  it('leaves batters faced unknown when the export has no BF column', () => {
+    const rows = Papa.parse<string[]>(GAMECHANGER_GAME_EXPORT, { header: false }).data;
+    const battersFaced = rows[1].indexOf('BF');
+    const data = parsed(Papa.unparse(rows.map((cells) => cells.filter((_, i) => i !== battersFaced))));
+    const pitchers = data.players.filter((p) => p.pitching);
+    expect(pitchers.length).toBeGreaterThan(0);
+    expect(pitchers.map((p) => p.pitching?.battersFaced)).toEqual(pitchers.map(() => null));
+    expect(data.warnings).toEqual(["The export has no Pitching BF column; it's left blank for every player."]);
+  });
+
   it('keeps a fielding line that has only catcher counts', () => {
     let csv = withCell('Gray', 'Fielding', 'C', '0.0');
     for (const column of ['PO', 'INN']) csv = withCellIn(csv, 'Gray', 'Fielding', column, '0');

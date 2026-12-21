@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { formatDate } from '@baseball/shared';
 import { DownloadButton } from '@/components/maxpreps/DownloadButton';
-import { MissingJerseys } from '@/components/maxpreps/MissingJerseys';
+import { LeftOutPlayers } from '@/components/maxpreps/LeftOutPlayers';
 import { UploadSteps } from '@/components/maxpreps/UploadSteps';
 import { isUuid, rosterServiceClient, type SearchParams } from '@/lib/roster/roster-entry-pages';
 import { loadMaxPrepsSeason, type MaxPrepsGame, type MaxPrepsSeason } from '@/lib/services/games/maxpreps-export';
@@ -122,7 +122,7 @@ function GameRow({ game }: { game: MaxPrepsGame }): JSX.Element {
         )}
       </div>
       {game.refusal && <p className="text-sm text-gray-600">{game.refusal}</p>}
-      <MissingJerseys names={game.missingJersey} />
+      <LeftOutPlayers missingJersey={game.missingJersey} reassignedJerseys={game.reassignedJerseys} />
     </li>
   );
 }

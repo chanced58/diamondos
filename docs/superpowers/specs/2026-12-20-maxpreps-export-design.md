@@ -81,7 +81,8 @@ team only, one line per player.
   MaxPreps takes stats one game at a time, so there is no single season file.
 
 **Problems shown before downloading:** players with no jersey number are named and left out
-(MaxPreps matches on jersey). Two players with one number, a game that isn't finished and a game
+(MaxPreps matches on jersey). So is a player whose number someone else on the team wears now, since
+his stats would go to the new wearer; the page names both, and the coach enters his by hand. Two players with one number, a game that isn't finished and a game
 with no player stats are refused with the reason; Download all leaves those games out and the
 page says which.
 
@@ -93,7 +94,10 @@ three errors above.
 interfered-with opponent who scored was not charged to the pitcher; outs on the bases (caught
 stealing, pickoff, rundown, runner thrown out) and triple plays did not count toward innings; and
 no pitches counted while the opponent's batters weren't tracked. Fixed in the shared reducer, so
-ERA and innings change everywhere they are shown.
+ERA and innings change everywhere they are shown. Review of the PR added: a pitching change recorded
+in Game History (no outgoing pitcher) goes to the side it was recorded for; a batter hit without a
+recorded pitch counts as one; a fielder gets one assist on a rundown however many throws he makes;
+and batters faced stay blank when a GameChanger export has no BF column (older imports stored 0).
 
 **Removed:** the edge function, its tests and the copied-code checks. Nothing to redeploy.
 

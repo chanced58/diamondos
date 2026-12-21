@@ -96,6 +96,39 @@ function isBallOutcome(outcome: PitchOutcome): boolean {
   );
 }
 
+/** A payload's pitcher id: the legacy 'unknown-pitcher' stub and other falsy values are null. */
+function normalizePitcherId(id: string | null | undefined): string | null {
+  return id && id !== 'unknown-pitcher' ? id : null;
+}
+
+/**
+ * Whether the team the book belongs to is home, read from one game's plays in
+ * play order: its own players go under `pitcherId` and `batterId`, the
+ * other team's under `opponentPitcherId` and `opponentBatterId`, and the home
+ * team fields in the top half. Null when no play says, or when plays disagree
+ * (older logs put both teams' ids under the same keys).
+ */
+function inferWeAreHome(gameEvents: readonly GameEvent[]): boolean | null {
+  let isTop = true;
+  let weAreHome: boolean | null = null;
+  for (const event of gameEvents) {
+    if (((event as { event_type?: string }).event_type ?? event.eventType) === EventType.INNING_CHANGE) {
+      isTop = !isTop;
+      continue;
+    }
+    const p = (event.payload ?? {}) as {
+      batterId?: string; opponentBatterId?: string; pitcherId?: string; opponentPitcherId?: string;
+    };
+    const weField = Boolean(normalizePitcherId(p.pitcherId) ?? p.opponentBatterId);
+    const weBat = Boolean(normalizePitcherId(p.opponentPitcherId) ?? p.batterId);
+    if (weField === weBat) continue;
+    const home = weField === isTop;
+    if (weAreHome !== null && weAreHome !== home) return null;
+    weAreHome = home;
+  }
+  return weAreHome;
+}
+
 /** Returns innings pitched as a decimal (e.g. 6.333... for 19 outs). */
 function inningsPitched(outs: number): number {
   return outs / 3;
@@ -223,12 +256,11 @@ export function derivePitchingStats(
     let awayStartingPitcher: string | null = null;
     let isTopOfInning = true;
 
-    // Normalize a pitcher id field: treat the legacy 'unknown-pitcher' stub
-    // (and other falsy values) as null. Anything stored into currentPitcherId
-    // or the side caches must go through this so a stub never poisons state
-    // and then leaks back out via the resolvePitcher fallback.
-    const normalizePitcherId = (id: string | null | undefined): string | null =>
-      id && id !== 'unknown-pitcher' ? id : null;
+    const weAreHome = inferWeAreHome(gameEvents);
+
+    // Anything stored into currentPitcherId or the side caches must go through
+    // normalizePitcherId so a stub never poisons state and then leaks back out
+    // via the resolvePitcher fallback.
 
     // Resolve the pitcher for an event:
     //   • prefer the payload field, but treat the legacy stub
@@ -251,6 +283,10 @@ export function derivePitchingStats(
     // Set by pitch progression when a walk is detected via ab.balls >= 4,
     // so the subsequent explicit WALK event can skip redundant walksAllowed increment.
     let walkCountedByPitch = false;
+
+    // Set by a hit-by-pitch PITCH_THROWN until the next pitch or plate appearance, so its
+    // HIT_BY_PITCH event doesn't count the batter again.
+    let hitBatterCountedByPitch = false;
 
     // ── Base-runner tracking for run attribution to pitchers ────────────────
     // Track runner ID + whether they reached on error for earned run distinction
@@ -426,6 +462,7 @@ export function derivePitchingStats(
           const s = getStats(pitcherId);
           s.battersFaced = (s.battersFaced ?? 0) + 1;
         }
+        if (etype !== EventType.HIT_BY_PITCH) hitBatterCountedByPitch = false;
       }
 
       // ── Pitching change / game start → update current pitcher ──────────
@@ -434,11 +471,17 @@ export function derivePitchingStats(
         const newPitcherId = normalizePitcherId(p.newPitcherId);
         // The team in the field changes its pitcher, unless the one coming out
         // is the batting team's: a coach may record his next pitcher early,
-        // while his team bats. INNING_CHANGE restores each side's from here.
+        // while his team bats. Game History names no outgoing pitcher, so there
+        // the recorded side decides. INNING_CHANGE restores each side's from here.
         const outgoing = normalizePitcherId(p.outgoingPitcherId);
         const fieldingPitcher: string | null = isTopOfInning ? homeStartingPitcher : awayStartingPitcher;
         const battingPitcher: string | null = isTopOfInning ? awayStartingPitcher : homeStartingPitcher;
-        const isBattingTeams: boolean = outgoing !== null && outgoing === battingPitcher && outgoing !== fieldingPitcher;
+        const outgoingIsKnown: boolean =
+          outgoing !== null && (outgoing === battingPitcher) !== (outgoing === fieldingPitcher);
+        const changingTeamIsHome: boolean | null = weAreHome === null ? null : weAreHome !== (p.isOpponentChange === true);
+        const isBattingTeams: boolean = outgoingIsKnown
+          ? outgoing === battingPitcher
+          : changingTeamIsHome !== null && changingTeamIsHome !== isTopOfInning;
         if (isTopOfInning !== isBattingTeams) homeStartingPitcher = newPitcherId;
         else awayStartingPitcher = newPitcherId;
         if (!isBattingTeams) {
@@ -502,6 +545,7 @@ export function derivePitchingStats(
 
         const s = getStats(pitcherId);
         const ab = getAtBat(batterId);
+        hitBatterCountedByPitch = false;
 
         s.totalPitches += 1;
 
@@ -552,6 +596,7 @@ export function derivePitchingStats(
           }
         } else if (outcome === PitchOutcome.HIT_BY_PITCH) {
           s.hitBatters += 1;
+          hitBatterCountedByPitch = true;
           if (ab.reachedThreeBalls) s.threeBallCountPAs += 1;
           if (ab.reachedThreeZero) s.threeZeroCountPAs += 1;
           resetAtBat(batterId);
@@ -773,7 +818,18 @@ export function derivePitchingStats(
           // PITCH_THROWN/WALK so subsequent run attribution stays correct).
           const realPayloadPitcher = normalizePitcherId(rawPitcherId);
           if (realPayloadPitcher) currentPitcherId = realPayloadPitcher;
+          if (!hitBatterCountedByPitch) {
+            // Recorded without its pitch, as Game History does.
+            const s = getStats(pitcherId);
+            if (!appearedThisGame.has(pitcherId)) {
+              appearedThisGame.add(pitcherId);
+              s.gamesAppeared += 1;
+            }
+            if (getAtBat(batterId).isFirstPitch) s.totalPAs += 1;
+            s.hitBatters += 1;
+          }
         }
+        hitBatterCountedByPitch = false;
         resetAtBat(batterId);
         forceAdvanceRunners(batterAsRunner(event, false));
       }

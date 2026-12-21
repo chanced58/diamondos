@@ -1,5 +1,6 @@
 import { deriveBattingStats } from '../batting-stats';
 import { deriveGameState } from '../game-state';
+import { translateBookForSide } from '../league-game-book';
 import { derivePitchingStats } from '../pitching-stats';
 import type { GameEvent } from '../../types/game-event';
 
@@ -132,6 +133,34 @@ describe('pitching changes and corrections', () => {
     expect(outsBy(rows)).toEqual({ other: 1, reliever: 1 });
   });
 
+  it('should follow the recorded side when a change names no outgoing pitcher, as in Game History', () => {
+    const { rows, add } = log(); // top: we field, so we are home
+    add('strikeout', { opponentBatterId: 'o1' });
+    add('inning_change');
+    add('pitching_change', { newPitcherId: 'reliever' }); // ours, while we bat
+    add('caught_stealing', { runnerId: 'a', fromBase: 1, toBase: 2 });
+    add('inning_change');
+    add('strikeout', { opponentBatterId: 'o2' });
+    expect(outsBy(rows)).toEqual({ p: 1, other: 1, reliever: 1 });
+
+    // The other team reading the same book credits the same pitchers.
+    const ids = (names: string[]) => new Map(names.map((id) => [id, id]));
+    const theirs = translateBookForSide(rows as unknown as Payload[], {
+      toOurPlayer: ids(['other', 'o1', 'o2']), toOpponent: ids(['p', 'reliever', 'a']), isOtherTeam: true,
+    });
+    expect(outsBy(theirs as unknown as GameEvent[])).toEqual({ p: 1, other: 1, reliever: 1 });
+  });
+
+  it("should put the opponent's next pitcher on their side when it is recorded while they bat", () => {
+    const { rows, add } = log(); // top: we field, so we are home
+    add('strikeout', { opponentBatterId: 'o1' });
+    add('pitching_change', { newPitcherId: 'their-reliever', isOpponentChange: true });
+    add('caught_stealing', { runnerId: 'o2', fromBase: 1, toBase: 2 });
+    add('inning_change');
+    add('strikeout', { batterId: 'a' });
+    expect(outsBy(rows)).toEqual({ p: 2, 'their-reliever': 1 });
+  });
+
   it('should count a batter faced once, for the pitcher who finished with him', () => {
     const { rows, add } = log();
     for (let i = 0; i < 3; i += 1) add('pitch_thrown', { pitcherId: 'p', opponentBatterId: 'o1', outcome: 'ball' });
@@ -140,6 +169,38 @@ describe('pitching changes and corrections', () => {
     add('walk', { pitcherId: 'reliever', opponentBatterId: 'o1' });
     const stats = derivePitchingStats(rows, []);
     expect([stats.get('p')?.battersFaced ?? 0, stats.get('reliever')?.battersFaced]).toEqual([0, 1]);
+  });
+});
+
+describe('hit batters', () => {
+  it('should count one recorded without a pitch, as Game History does', () => {
+    const { rows, add } = log();
+    add('hit_by_pitch', { pitcherId: 'p', opponentBatterId: 'o1' });
+    add('out', { pitcherId: 'p', opponentBatterId: 'o2' });
+    expect(pitcherLine(rows)).toMatchObject({ hitBatters: 1, battersFaced: 2, totalPAs: 1, gamesAppeared: 1 });
+  });
+
+  it('should count a pitch and its result once, and the next batter hit without a pitch too', () => {
+    const { rows, add } = log();
+    add('pitch_thrown', { pitcherId: 'p', opponentBatterId: 'o1', outcome: 'hit_by_pitch' });
+    add('hit_by_pitch', { pitcherId: 'p', opponentBatterId: 'o1' });
+    add('hit_by_pitch', { pitcherId: 'p', opponentBatterId: 'o2' });
+    expect(pitcherLine(rows)).toMatchObject({ hitBatters: 2, battersFaced: 2, totalPitches: 1, totalPAs: 2 });
+  });
+
+  it('should not let a hit-by-pitch pitch with no result hide a later hit batter', () => {
+    const { rows, add } = log();
+    add('pitch_thrown', { pitcherId: 'p', opponentBatterId: 'o1', outcome: 'hit_by_pitch' });
+    add('strikeout', { pitcherId: 'p', opponentBatterId: 'o2' });
+    add('hit_by_pitch', { pitcherId: 'p', opponentBatterId: 'o3' });
+    expect(pitcherLine(rows)?.hitBatters).toBe(2);
+  });
+
+  it('should count one whose earlier pitches were recorded, and not his plate appearance twice', () => {
+    const { rows, add } = log();
+    add('pitch_thrown', { pitcherId: 'p', opponentBatterId: 'o1', outcome: 'ball' });
+    add('hit_by_pitch', { pitcherId: 'p', opponentBatterId: 'o1' });
+    expect(pitcherLine(rows)).toMatchObject({ hitBatters: 1, battersFaced: 1, totalPAs: 1 });
   });
 });
 

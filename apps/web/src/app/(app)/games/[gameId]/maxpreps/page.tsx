@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { MAXPREPS_FILE_NAME, formatDate } from '@baseball/shared';
 import { DownloadButton } from '@/components/maxpreps/DownloadButton';
-import { MissingJerseys } from '@/components/maxpreps/MissingJerseys';
+import { LeftOutPlayers } from '@/components/maxpreps/LeftOutPlayers';
 import { UploadSteps } from '@/components/maxpreps/UploadSteps';
 import { isUuid, rosterServiceClient } from '@/lib/roster/roster-entry-pages';
 import { loadMaxPrepsGame } from '@/lib/services/games/maxpreps-export';
@@ -47,7 +47,7 @@ export default async function MaxPrepsGamePage({ params }: { params: { gameId: s
                   }.`}
                 </p>
               )}
-              <MissingJerseys names={result.data.missingJersey} />
+              <LeftOutPlayers missingJersey={result.data.missingJersey} reassignedJerseys={result.data.reassignedJerseys} />
               {!result.data.refusal && (
                 <DownloadButton href={`/api/games/${params.gameId}/export/maxpreps`}>
                   Download {MAXPREPS_FILE_NAME}

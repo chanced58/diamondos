@@ -756,7 +756,7 @@ On mobile, a runner thrown out on a sac bunt records the base he was put out at:
 - A fielder takes a throw and retires a runner without throwing to another fielder (no assist, just a PO).
 - The play is entirely by one fielder (e.g., catching a line drive unassisted).
 
-**App mapping.** The `fieldingSequence` array on `HIT`, `OUT`, `BASERUNNER_OUT`, and `DROPPED_THIRD_STRIKE` events records the chain of fielders involved. The fielding-stats module (`fielding-stats.ts`) derives PO and A from this sequence: the last fielder gets the PO, all others get assists.
+**App mapping.** The `fieldingSequence` array on `HIT`, `OUT`, `BASERUNNER_OUT`, and `DROPPED_THIRD_STRIKE` events records the chain of fielders involved. The fielding-stats module (`fielding-stats.ts`) derives PO and A from this sequence: the last fielder gets the PO, all others get assists. On a single out (a rundown included) a fielder gets one assist however many throws he makes.
 
 ### 9.11 Double and Triple Plays
 

@@ -87,6 +87,18 @@ describe('loadGameStats on an imported GameChanger game', () => {
     expect(bundle?.baserunning).toEqual({ [SHORTSTOP]: { sb: 2, cs: 1 } });
   });
 
+  it.each([
+    ['the export had no batters faced', { battersFaced: null }, undefined],
+    ['an older import stored the missing value as 0', { battersFaced: 0 }, undefined],
+    ['he really faced nobody', { battersFaced: 0, outs: 0, h: 0, bb: 0, so: 0, hbp: 0 }, 0],
+  ])('should tell unknown batters faced from none when %s', async (_name, over, expected) => {
+    const log = importedLog.map((e) =>
+      e.id === 'e3' ? { ...e, payload: { ...e.payload, pitching: { ...pitchingLine, ...over } } } : e);
+    const { db } = setup({ 'game_events.select': { data: log } });
+    const bundle = await loadGameStats(db, GAME);
+    expect(bundle?.importedPitching[PITCHER]).toEqual({ pitches: 88, battersFaced: expected });
+  });
+
   it('should credit each imported fielding line once', async () => {
     const { db } = setup();
     const bundle = await loadGameStats(db, GAME);
@@ -113,7 +125,7 @@ describe('loadGameStats with an imported player who has left the team', () => {
       expect.objectContaining({ playerId: PITCHER, playerName: 'Pat Pitcher', inningsPitchedOuts: 18 }),
     ]);
     expect(bundle?.ourFielding).toContainEqual(expect.objectContaining({ playerId: PITCHER, playerName: 'Pat Pitcher' }));
-    expect(bundle?.roster).toContainEqual({ id: PITCHER, firstName: 'Pat', lastName: 'Pitcher', jerseyNumber: 17 });
+    expect(bundle?.roster).toContainEqual({ id: PITCHER, firstName: 'Pat', lastName: 'Pitcher', jerseyNumber: 17, wearsNumberNow: false });
     // Only the players the team read missed are looked up.
     expect(calls.filter((c) => c.table === 'players').map((c) => c.filters)).toEqual([{ team_id: TEAM }, { id: [PITCHER] }]);
   });

@@ -8,6 +8,7 @@ import {
   gameIdInputSchema,
   utcToZonedDateTime,
   type MaxPrepsGameFile,
+  type MaxPrepsNumberWorn,
   type MaxPrepsPlayerLine,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
@@ -40,6 +41,8 @@ export interface MaxPrepsGame {
   playerCount: number;
   /** Players the file leaves out because they have no jersey number. */
   missingJersey: string[];
+  /** Players the file leaves out because someone else wears their number now. */
+  reassignedJerseys: MaxPrepsGameFile['reassignedJerseys'];
   /** Why the game can't be exported; null when it can. */
   refusal: string | null;
 }
@@ -125,9 +128,19 @@ function toPlayerLines(bundle: GameStatsBundle): MaxPrepsPlayerLine[] {
   return [...lines.values()];
 }
 
+/** Who wears each number on the team today: MaxPreps would give a former player's stats to him. */
+function numbersWornNow(bundle: GameStatsBundle): MaxPrepsNumberWorn[] {
+  return bundle.roster.flatMap(({ id, firstName, lastName, jerseyNumber, wearsNumberNow }) =>
+    wearsNumberNow && jerseyNumber !== null ? [{ playerId: id, name: `${firstName} ${lastName}`.trim(), jerseyNumber }] : [],
+  );
+}
+
 /** Why a finished game's file can't be used; null when it can. */
 function fileRefusal(file: MaxPrepsGameFile): string | null {
   if (file.playerCount === 0) {
+    if (file.reassignedJerseys.length > 0) {
+      return 'No player in this game can be matched on MaxPreps: other players wear their numbers now.';
+    }
     return file.missingJersey.length > 0
       ? 'No player in this game has a jersey number. Add numbers on the roster first.'
       : 'This game has no player stats to export.';
@@ -153,13 +166,16 @@ async function prepareGame(db: SupabaseClient, row: GameRow): Promise<PreparedGa
   };
   if (row.status !== 'completed') {
     const refusal = 'Finish the game before exporting it to MaxPreps.';
-    return { game: { ...summary, playerCount: 0, missingJersey: [], refusal }, text: '' };
+    return { game: { ...summary, playerCount: 0, missingJersey: [], reassignedJerseys: [], refusal }, text: '' };
   }
   const bundle = await loadGameStats(db, row.id);
   if (!bundle) throw new Error(`Game ${row.id} disappeared while it was being exported`);
-  const file = buildMaxPrepsGameFile(toPlayerLines(bundle), { supplierId: process.env.MAXPREPS_STAT_SUPPLIER_ID });
-  const { playerCount, missingJersey, text } = file;
-  return { game: { ...summary, playerCount, missingJersey, refusal: fileRefusal(file) }, text };
+  const file = buildMaxPrepsGameFile(toPlayerLines(bundle), {
+    supplierId: process.env.MAXPREPS_STAT_SUPPLIER_ID,
+    numbersWornNow: numbersWornNow(bundle),
+  });
+  const { playerCount, missingJersey, reassignedJerseys, text } = file;
+  return { game: { ...summary, playerCount, missingJersey, reassignedJerseys, refusal: fileRefusal(file) }, text };
 }
 
 async function authorizeAndPrepareGame(

@@ -92,7 +92,8 @@ function makeEmpty(playerId: string, playerName: string): FieldingStats {
  *
  *   - OUT / DROPPED_THIRD_STRIKE (thrown_out) / CAUGHT_STEALING /
  *     BASERUNNER_OUT (runner thrown out on a play): last position in
- *     fieldingSequence is a putout; every preceding position is an assist.
+ *     fieldingSequence is a putout; every preceding position is an assist,
+ *     one per fielder however many throws he made.
  *     With no sequence recorded, no one is credited.
  *   - DOUBLE_PLAY: 2 outs. The last two positions in fieldingSequence get a
  *     putout each (the middle fielder records the force out at 2nd in the
@@ -284,7 +285,9 @@ export function deriveFieldingStats(
     /**
      * Credit a fielding play from a `fieldingSequence` of position numbers.
      * `outsRecorded` tells us how many putouts to award — the last N positions
-     * in the sequence each get +1 PO; every non-last position also gets +1 A.
+     * in the sequence each get +1 PO; every non-last position also gets +1 A,
+     * once per fielder when there is one out (OBR 9.10(a): a fielder gets one
+     * assist on a run-down however many throws he makes).
      */
     const creditFieldingSequence = (seq: number[] | undefined, outsRecorded: number): void => {
       if (!seq || seq.length === 0) return;
@@ -296,9 +299,8 @@ export function deriveFieldingStats(
       // Assists are every position before the final position that throws in
       // the chain. For multi-out plays (DP/TP), the middle fielders record
       // both a PO AND an A because they caught+threw.
-      for (let i = 0; i < seq.length - 1; i++) {
-        creditAssist(seq[i]);
-      }
+      const throwers = seq.slice(0, -1);
+      for (const position of outsRecorded === 1 ? [...new Set(throwers)] : throwers) creditAssist(position);
     };
 
     for (const event of gameEvents) {

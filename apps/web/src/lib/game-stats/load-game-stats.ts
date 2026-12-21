@@ -14,7 +14,7 @@ import {
   computeLineScore,
   hasPitchingAppearance,
 } from '@baseball/shared';
-import type { BattingStats, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
+import type { BattingStats, GameChangerPitchingLine, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { loadEventsForTeamGames } from '@/lib/league-games/paired-book';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import {
@@ -29,8 +29,14 @@ export interface RosterPlayer {
   id: string;
   firstName: string;
   lastName: string;
+  /** The number he wears on this team, else the last one he wore here. */
   jerseyNumber: number | null;
+  /** He is on the team today and `jerseyNumber` is his; false for a former or deactivated player. */
+  wearsNumberNow: boolean;
 }
+
+/** An opponent's player: whose number is whose today doesn't matter. */
+type OpponentRosterPlayer = Omit<RosterPlayer, 'wearsNumberNow'>;
 
 /** Parse a jersey number, preserving 0. Returns null only when unparseable. */
 function parseJersey(value: string | number | null | undefined): number | null {
@@ -64,7 +70,7 @@ export interface GameStatsBundle {
   lineScore: ReturnType<typeof computeLineScore>;
   baserunning: Record<string, { sb: number; cs: number }>;
   /** Pitches and batters faced from an imported GameChanger line; the reducers count pitches only from plays. */
-  importedPitching: Record<string, { pitches: number; battersFaced: number }>;
+  importedPitching: Record<string, { pitches: number; battersFaced: number | undefined }>;
   roster: RosterPlayer[];
 }
 
@@ -73,6 +79,10 @@ interface PlayerRow {
   first_name: string;
   last_name: string;
   jersey_number: number | null;
+}
+
+interface CurrentPlayerRow extends PlayerRow {
+  is_active: boolean;
 }
 
 interface FormerPlayerRow extends PlayerRow {
@@ -135,13 +145,23 @@ function lastNumbers(memberships: readonly MembershipNumber[]): Map<string, numb
   return numbers;
 }
 
+/**
+ * Batters faced as the export gave it, undefined when it didn't. Imports made
+ * before a missing value was kept as null stored it as 0, which a pitcher with
+ * outs, hits, walks, strikeouts or hit batters can't have.
+ */
+function knownBattersFaced({ battersFaced, outs, h, bb, so, hbp }: GameChangerPitchingLine): number | undefined {
+  if (battersFaced === null) return undefined;
+  return battersFaced === 0 && outs + h + bb + so + hbp > 0 ? undefined : battersFaced;
+}
+
 /** An imported GameChanger pitching line's pitches and batters faced, by player. */
 function importedPitchingOf(events: Record<string, unknown>[]): GameStatsBundle['importedPitching'] {
   const result: GameStatsBundle['importedPitching'] = {};
   for (const event of events) {
     if (event.event_type !== EventType.IMPORTED_PLAYER_LINE) continue;
     const { playerId, pitching } = (event.payload ?? {}) as Partial<ImportedPlayerLinePayload>;
-    if (playerId && pitching) result[playerId] = { pitches: pitching.pitches, battersFaced: pitching.battersFaced };
+    if (playerId && pitching) result[playerId] = { pitches: pitching.pitches, battersFaced: knownBattersFaced(pitching) };
   }
   return result;
 }
@@ -189,7 +209,7 @@ export async function loadGameStats(
       // participated in this game still resolve their names in stats.
       db
         .from('players')
-        .select('id, first_name, last_name, jersey_number')
+        .select('id, first_name, last_name, jersey_number, is_active')
         .eq('team_id', game.team_id)
         .order('last_name'),
       db.from('teams').select('*').eq('id', game.team_id).single(),
@@ -260,7 +280,7 @@ export async function loadGameStats(
     };
   });
 
-  const opponentRoster: RosterPlayer[] = (opponentPlayersResult.data ?? []).map((p) => ({
+  const opponentRoster: OpponentRosterPlayer[] = (opponentPlayersResult.data ?? []).map((p) => ({
     id: p.id,
     firstName: p.first_name,
     lastName: p.last_name,
@@ -275,7 +295,7 @@ export async function loadGameStats(
   const effectiveEvents = applyPitchReverted(activeEvents);
 
   // ── Our roster ──────────────────────────────────────────────────────────────
-  const currentRoster = (rosterResult.data ?? []) as PlayerRow[];
+  const currentRoster = (rosterResult.data ?? []) as CurrentPlayerRow[];
   const lineupRows = (lineupResult.data ?? []) as unknown as { player_id: string; is_guest: boolean | null }[];
   const guestIds = new Set(lineupRows.filter((row) => row.is_guest).map((row) => row.player_id));
   // Traded and released players keep the line they earned in this game. A row that reads
@@ -285,9 +305,15 @@ export async function loadGameStats(
   );
   const numbersWorn = lastNumbers((membershipResult.data ?? []) as MembershipNumber[]);
   const teamRoster: RosterPlayer[] = [
-    ...currentRoster.map((p) => ({ ...p, jersey_number: p.jersey_number ?? numbersWorn.get(p.id) ?? null })),
-    ...formerPlayers.map((p) => ({ ...p, jersey_number: numbersWorn.get(p.id) ?? null })),
-  ].map((p) => ({ id: p.id, firstName: p.first_name, lastName: p.last_name, jerseyNumber: p.jersey_number }));
+    ...currentRoster.map((p) => ({
+      ...p,
+      jersey_number: p.jersey_number ?? numbersWorn.get(p.id) ?? null,
+      wearsNumberNow: p.is_active && p.jersey_number !== null,
+    })),
+    ...formerPlayers.map((p) => ({ ...p, jersey_number: numbersWorn.get(p.id) ?? null, wearsNumberNow: false })),
+  ].map((p) => ({
+    id: p.id, firstName: p.first_name, lastName: p.last_name, jerseyNumber: p.jersey_number, wearsNumberNow: p.wearsNumberNow,
+  }));
 
   // ── Batting stats (our team) ────────────────────────────────────────────────
   const ourPlayers = teamRoster.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName }));

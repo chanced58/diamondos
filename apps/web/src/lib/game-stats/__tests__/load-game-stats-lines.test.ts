@@ -8,7 +8,7 @@ const TEAM = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 type Row = Record<string, unknown>;
 const player = (id: string, jersey_number: number, extra: Row = {}) =>
-  ({ id, first_name: id, last_name: 'Player', jersey_number, is_guest_only: false, ...extra });
+  ({ id, first_name: id, last_name: 'Player', jersey_number, is_active: true, is_guest_only: false, ...extra });
 const starter = (player_id: string, batting_order: number, starting_position: string, is_guest = false) => ({
   player_id, batting_order, starting_position, is_guest,
   players: { id: player_id, first_name: player_id, last_name: 'Player', jersey_number: batting_order },
@@ -75,7 +75,7 @@ describe('loadGameStats: who has a batting line', () => {
 
     expect(bundle?.ourBatting).toEqual([expect.objectContaining({ playerId: 'second', playerName: 'second Player', doubles: 1 })]);
     expect(bundle?.ourPitching.map((s) => [s.playerId, s.inningsPitchedOuts])).toEqual([['pitcher', 1], ['reliever', 1]]);
-    expect(bundle?.roster).toContainEqual({ id: 'reliever', firstName: 'reliever', lastName: 'Player', jerseyNumber: 8 });
+    expect(bundle?.roster).toContainEqual({ id: 'reliever', firstName: 'reliever', lastName: 'Player', jerseyNumber: 8, wearsNumberNow: false });
     // No number on record here: his new team's must not stand in for it.
     expect(bundle?.roster.find((p) => p.id === 'second')?.jerseyNumber).toBeNull();
   });
@@ -84,7 +84,8 @@ describe('loadGameStats: who has a batting line', () => {
     const bundle = await load(playedLog([['bottom', 'hit', { batterId: 'catcher', hitType: 'single' }]]), {
       onTeam: ['pitcher', player('catcher', 0, { jersey_number: null })], worn: [{ player_id: 'catcher', jersey_number: 9 }],
     });
-    expect(bundle?.roster.find((p) => p.id === 'catcher')?.jerseyNumber).toBe(9);
+    expect(bundle?.roster.find((p) => p.id === 'catcher')).toMatchObject({ jerseyNumber: 9, wearsNumberNow: false });
+    expect(bundle?.roster.find((p) => p.id === 'pitcher')).toMatchObject({ jerseyNumber: 1, wearsNumberNow: true });
   });
 
   it('should leave guests out', async () => {
@@ -128,6 +129,13 @@ describe('loadGameStats: fielding credit', () => {
       ['top', 'rundown', { runnerId: 'o3', startBase: 1, outcome: 'out', throwSequence: [3, 4] }],
       ['top', 'caught_stealing', { runnerId: 'o4', fromBase: 1 }],
     ])).toEqual({ catcher: [0, 1, 0], short: [1, 0, 0], pitcher: [0, 1, 0], first: [1, 1, 0], second: [1, 0, 0] });
+  });
+
+  it('should credit each fielder one assist on a rundown, however many throws he made', async () => {
+    expect(await line([['top', 'rundown', { runnerId: 'o1', startBase: 1, outcome: 'out', throwSequence: [3, 6, 3, 6] }]]))
+      .toEqual({ first: [0, 1, 0], short: [1, 1, 0] });
+    expect(await line([['top', 'caught_stealing', { runnerId: 'o1', fromBase: 1, fieldingSequence: [2, 3, 6, 3] }]]))
+      .toEqual({ catcher: [0, 1, 0], first: [1, 1, 0], short: [0, 1, 0] });
   });
 
   it('should credit a substitute who took over a position without the scorer naming it', async () => {

@@ -38,7 +38,7 @@ const pitcher = (playerId: string, over: Record<string, unknown> = {}) => ({
   earnedRunsAllowed: 1, walksAllowed: 3, strikeouts: 9, hitBatters: 0, wildPitches: 1, ...over,
 });
 const roster = (jerseys: Record<string, number | null>) =>
-  Object.entries(jerseys).map(([id, jerseyNumber]) => ({ id, firstName: id, lastName: 'Player', jerseyNumber }));
+  Object.entries(jerseys).map(([id, jerseyNumber]) => ({ id, firstName: id, lastName: 'Player', jerseyNumber, wearsNumberNow: false }));
 
 function bundle(over: Record<string, unknown> = {}) {
   return {
@@ -197,6 +197,26 @@ describe('games that cannot be exported', () => {
     mockLoadGameStats.mockResolvedValue(bundle({ roster: roster({ ann: 12, bo: null }) }));
     const result = await loadMaxPrepsGame(setup('head_coach'), 'coach', { gameId: gameId(1) });
     expect(result).toMatchObject({ ok: true, data: { playerCount: 1, missingJersey: ['bo Player'], refusal: null } });
+  });
+
+  it("should leave out a former player whose number belongs to someone else now, naming both", async () => {
+    const cy = { id: 'cy', firstName: 'Cy', lastName: 'New', jerseyNumber: 12, wearsNumberNow: true };
+    mockLoadGameStats.mockResolvedValue(bundle({ roster: [...roster({ ann: 12, bo: 7 }), cy] }));
+    const db = setup('head_coach');
+    const page = await loadMaxPrepsGame(db, 'coach', { gameId: gameId(1) });
+    expect(page).toMatchObject({
+      ok: true,
+      data: { playerCount: 1, refusal: null, reassignedJerseys: [{ jerseyNumber: 12, name: 'ann Player', wornBy: 'Cy New' }] },
+    });
+    const file = await buildMaxPrepsGameExport(db, 'coach', { gameId: gameId(1) });
+    if (!file.ok) throw new Error(file.error);
+    expect(Object.keys(parse(file.data.text))).toEqual(['7']);
+  });
+
+  it('should refuse a game when every number is worn by someone else now', async () => {
+    const wearer = (id: string, jerseyNumber: number) => ({ id, firstName: id, lastName: 'New', jerseyNumber, wearsNumberNow: true });
+    const { refusal } = await refusalFor({ roster: [...roster({ ann: 12, bo: 7 }), wearer('cy', 12), wearer('di', 7)] });
+    expect(refusal).toBe("No player in this game can be matched on MaxPreps: other players wear their numbers now.");
   });
 
   it('should report a failed stat read and answer without its details', async () => {
