@@ -58,7 +58,7 @@ export default async function MaxPrepsGamePage({ params }: { params: { gameId: s
           </div>
           <p className="mt-6 text-sm">
             <Link href={`/teams/${result.data.teamId}/export/maxpreps`} className="text-brand-700 hover:underline">
-              Export other games this season
+              Export other games
             </Link>
           </p>
         </>

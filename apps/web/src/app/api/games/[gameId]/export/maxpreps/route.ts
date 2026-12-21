@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(_req: NextRequest, { params }: { params: { gameId: string } }): Promise<NextResponse> {
   const { data: { user } } = await createServerClient().auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'You are signed out. Sign in and try again.' }, { status: 401 });
 
   const result = await buildMaxPrepsGameExport(rosterServiceClient(), user.id, { gameId: params.gameId });
   if (!result.ok) return serviceResponse(result);
