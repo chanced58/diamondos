@@ -191,13 +191,14 @@ also returns league features for a team.
 | Team announcements | The channel is hidden and can't be opened | History is kept; N messages |
 | Topic channels | Leave everyone's list; no new ones | Kept; N channels |
 | Direct messages | Leave everyone's list; no new ones | Kept |
-| Push notifications | Practice reminders, pitch count alerts and score-difference alerts stop | n/a |
+| Push notifications | Practice reminders, pitch count alerts and alerts about scorebooks that don't match stop (the banners still show) | n/a |
 | Practice planning | The practice list, templates, drill library and planning from drills are locked. Coaches can still log a practice | Kept |
 | AI practice tools | No AI drafts, game prep or summaries | Saved practices are kept |
 | Pitch count compliance | Alerts and the bullpen planner stop. "You must track pitch limits yourself." | Pitches are still recorded |
-| MaxPreps export | Exports stop | Games are kept |
-| Custom branding | Logo and colors stay but can't be changed. Team sponsors stop showing, unless your league's plan includes them | Kept |
-| League management (league, organization) | League and organization announcements and sponsors, and league-owned teams' sponsors, stop showing. Games, fields, schedule builder, import and the League links leave the menu | Kept |
+| MaxPreps export | Exports stop. MaxPreps covers high school teams only | Games are kept |
+| Custom branding | Team logo and colors stay but can't be changed (only teams are gated; an organization's own logo is not). Team sponsors stop showing, unless a league's plan includes league management | Kept |
+| League management (organization) | League and organization announcements and sponsors (the organization's home page included), and league-owned teams' sponsors, stop showing. Games, fields, schedule builder, import and the League links leave the menus | Kept |
+| Player Pro (player) | Players covered only by the plan lose Pro when their grace period ends, and their public profile pages stop showing | Profiles, highlights and photos are kept |
 | Custom registration form (organization) | Extra questions are no longer asked | Questions and answers are kept |
 
 Counts show only when above zero. The builder checks each line against the code that enforces it; where they

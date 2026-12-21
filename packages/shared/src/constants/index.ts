@@ -8,3 +8,4 @@ export * from './stat-catalog';
 export * from './app-version';
 export * from './player-goals';
 export * from './feature-catalog';
+export * from './plan-change-copy';
