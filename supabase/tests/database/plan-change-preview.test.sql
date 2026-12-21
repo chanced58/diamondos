@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(49);
+SELECT plan(52);
 
 -- Previewing a plan change and counting the teams a bill covers (20261231100000).
 
@@ -128,6 +128,38 @@ SELECT is(pg_temp.answer('team inherits override')->'kept', '["custom_branding"]
   'a team keeps a feature its organization''s override gives it');
 DELETE FROM public.feature_overrides WHERE entity_id = 'bd200000-0000-4000-8000-000000000001';
 
+-- A one-league organization's plan is its league's, so the league's overrides
+-- count too, except on the registration form, which follows the organization.
+INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled) VALUES
+  ('league', 'bd300000-0000-4000-8000-000000000003', 'custom_branding', true),
+  ('league', 'bd300000-0000-4000-8000-000000000003', 'custom_registration_form', true);
+INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled)
+SELECT 'organization', id, 'ai_practice', true FROM solo_org;
+SELECT pg_temp.preview('solo override', 'organization', (SELECT id FROM solo_org), 'starter', false);
+SELECT is(pg_temp.answer('solo override')->'kept', '["ai_practice", "custom_branding"]'::jsonb,
+  'the organization''s and its only league''s overrides are both kept, each once');
+SELECT results_eq(
+  $$SELECT c->>'entity_type', c->'lost'
+    FROM jsonb_array_elements(pg_temp.answer('solo override')->'changes') WITH ORDINALITY AS x (c, n) ORDER BY n$$,
+  $$VALUES ('organization', '["opponent_tracking", "league_wide_stats", "custom_branding", "league_management"]'::jsonb),
+           ('league', '["opponent_tracking", "league_wide_stats", "league_management"]'::jsonb),
+           ('team', '["opponent_tracking", "league_wide_stats", "league_management"]'::jsonb)$$,
+  'the league and its team don''t lose the overridden feature; the organization''s own row reads as it resolves');
+DELETE FROM public.feature_overrides
+WHERE entity_id = 'bd300000-0000-4000-8000-000000000003' OR entity_id = (SELECT id FROM solo_org);
+
+-- A league's own plan reaches the league and its active teams only.
+UPDATE public.subscriptions SET tier = 'starter' WHERE organization_id = 'bd200000-0000-4000-8000-000000000001';
+SELECT pg_temp.preview('league raised', 'league', 'bd300000-0000-4000-8000-000000000001', 'pro', false);
+SELECT results_eq(
+  $$SELECT c->>'entity_type', c->>'name', c->>'tier_before', c->>'tier_after', c->'gained', c->'lost'
+    FROM jsonb_array_elements(pg_temp.answer('league raised')->'changes') WITH ORDINALITY AS x (c, n) ORDER BY n$$,
+  $$SELECT v.entity_type, v.name, 'starter', 'pro',
+           '["opponent_tracking", "league_wide_stats", "ai_practice", "custom_branding", "league_management"]'::jsonb, '[]'::jsonb
+    FROM (VALUES ('league', 'Preview A'), ('team', 'Preview Team A')) AS v (entity_type, name)$$,
+  'raising a league changes it and its covered team, nothing else');
+UPDATE public.subscriptions SET tier = 'pro' WHERE organization_id = 'bd200000-0000-4000-8000-000000000001';
+
 -- 4. Dropping the Player Pro add-on. Player 3 has no account.
 INSERT INTO public.players (id, team_id, user_id, first_name, last_name) VALUES
   ('bd500000-0000-4000-8000-000000000001', 'bd400000-0000-4000-8000-000000000001', 'bd100000-0000-4000-8000-000000000002', 'Preview', 'One'),
@@ -213,12 +245,7 @@ SELECT is(
    FROM pg_temp.answer('multi free') r),
   '2/2/0', 'no player loses anything');
 
--- 7. Nothing a preview does is kept.
-SELECT is((SELECT count(*)::int FROM previews), 14, 'fourteen previews ran');
-SELECT is_empty($$SELECT label FROM previews WHERE hash_before IS DISTINCT FROM hash_after$$,
-  'no preview changes a subscription record or a grace stamp');
-
--- 8. Bad calls and access.
+-- 7. Bad calls and access.
 SELECT throws_ok(
   $$SELECT public.preview_plan_change('organization', 'bd200000-0000-4000-8000-0000000000ff', 'pro', false)$$,
   'P0001', 'Not found.', 'an unknown entity is an error');
@@ -238,7 +265,7 @@ SELECT ok(
   AND has_function_privilege('service_role', 'public.billable_teams(uuid)', 'execute'),
   'the service role can execute both');
 
--- 9. Billable teams. League B is still on its own Pro plan.
+-- 8. Billable teams. League B is still on its own Pro plan.
 INSERT INTO public.league_members (league_id, team_id, is_active) VALUES
   ('bd300000-0000-4000-8000-000000000001', 'bd400000-0000-4000-8000-000000000007', true),
   ('bd300000-0000-4000-8000-000000000002', 'bd400000-0000-4000-8000-000000000007', true);
@@ -267,7 +294,7 @@ SELECT results_eq(
 SELECT is_empty($$SELECT * FROM public.billable_teams('bd200000-0000-4000-8000-000000000002')$$,
   'an organization with no leagues has no billable teams');
 
--- 10. A preview says what the real change then does.
+-- 9. A preview says what the real change then does.
 SELECT pg_temp.preview('before the real change', 'organization', 'bd200000-0000-4000-8000-000000000001', 'free', false);
 SELECT ok(jsonb_array_length(pg_temp.answer('before the real change')->'changes') > 0, 'the change is allowed now');
 CREATE TEMP TABLE features_before AS
@@ -293,10 +320,15 @@ SELECT set_eq(
       WHERE f.feature = b.feature AND f.enabled)$$,
   'and lost exactly the features the preview listed');
 
--- 11. A league can't be made paid in an organization that no longer is.
+-- 10. A league can't be made paid in an organization that no longer is.
 SELECT pg_temp.preview('league pro', 'league', 'bd300000-0000-4000-8000-000000000001', 'pro', false);
-SELECT is(pg_temp.answer('league pro')->'refusal'->>'hint', 'organization_plan_required',
-  'the organization has to be paid first');
+SELECT is(pg_temp.answer('league pro')->'refusal', '{"hint": "organization_plan_required", "detail": null}'::jsonb,
+  'the organization has to be paid first, a refusal with no detail');
+
+-- 11. Nothing a preview does is kept.
+SELECT is((SELECT count(*)::int FROM previews), 18, 'eighteen previews ran');
+SELECT is_empty($$SELECT label FROM previews WHERE hash_before IS DISTINCT FROM hash_after$$,
+  'no preview changes a subscription record or a grace stamp');
 
 SELECT * FROM finish();
 ROLLBACK;

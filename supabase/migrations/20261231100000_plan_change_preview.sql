@@ -140,6 +140,7 @@ declare
   v_organization_ids uuid[] := '{}';
   v_league_ids       uuid[] := '{}';
   v_team_ids         uuid[] := '{}';
+  v_user_ids         uuid[];
   v_before           jsonb;
   v_after            jsonb;
   v_players_before   uuid[];
@@ -170,12 +171,24 @@ begin
         and lm.team_id is not null
     );
   end if;
+  -- The accounts on the reached teams' rosters, so coverage is worked out for
+  -- them and not for every player on the platform.
+  v_user_ids := array(
+    select distinct pl.user_id
+    from public.player_team_memberships m
+    join public.players pl on pl.id = m.player_id
+    where m.team_id = any (v_team_ids)
+      and m.is_active
+      and pl.user_id is not null
+      and pl.is_active
+      and not pl.is_guest_only
+  );
 
   select coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) into v_before
   from private.plan_change_state(v_organization_ids, v_league_ids, v_team_ids) s;
   v_players_before := array(
     select distinct c.user_id
-    from private.player_pro_covered_users() c
+    from private.player_pro_covered_users(v_user_ids) c
     where c.team_id = any (v_team_ids)
   );
 
@@ -193,7 +206,7 @@ begin
     from private.plan_change_state(v_organization_ids, v_league_ids, v_team_ids) s;
     v_players_after := array(
       select distinct c.user_id
-      from private.player_pro_covered_users() c
+      from private.player_pro_covered_users(v_user_ids) c
       where c.team_id = any (v_team_ids)
     );
     -- Everyone in v_players_before had a live source (roster, own or override)
@@ -210,7 +223,7 @@ begin
     get stacked diagnostics v_hint = pg_exception_hint, v_detail = pg_exception_detail;
     if v_hint in ('leagues_have_paid_plans', 'organization_plan_required') then
       return jsonb_build_object(
-        'refusal', jsonb_build_object('hint', v_hint, 'detail', v_detail),
+        'refusal', jsonb_build_object('hint', v_hint, 'detail', nullif(v_detail, '')),
         'changes', '[]'::jsonb,
         'kept', '[]'::jsonb,
         'players_before', cardinality(v_players_before),
@@ -261,14 +274,32 @@ begin
      or cardinality(d.gained) > 0
      or cardinality(d.lost) > 0;
 
-  select a.overridden into v_kept
-  from jsonb_to_recordset(v_after) as a (entity_type text, entity_id uuid, overridden jsonb)
-  where a.entity_type = p_entity_type and a.entity_id = p_entity_id;
+  -- What overrides give the entity after the change. A one-league
+  -- organization's plan is its league's, and the league's overrides don't
+  -- reach the organization's own row, so they are added. Not
+  -- custom_registration_form: only the organization's is ever checked
+  -- (requireOrganizationFeature), so a league override of it does nothing.
+  select coalesce(jsonb_agg(f.key order by f.sort_order, f.key), '[]'::jsonb) into v_kept
+  from public.plan_features f
+  where exists (
+    select 1
+    from jsonb_to_recordset(v_after) as a (entity_type text, entity_id uuid, overridden text[])
+    where f.key = any (a.overridden)
+      and (
+        (a.entity_type = p_entity_type and a.entity_id = p_entity_id)
+        or (
+          p_entity_type = 'organization'
+          and cardinality(v_league_ids) = 1
+          and a.entity_type = 'league'
+          and f.key <> 'custom_registration_form'
+        )
+      )
+  );
 
   return jsonb_build_object(
     'refusal', null,
     'changes', v_changes,
-    'kept', coalesce(v_kept, '[]'::jsonb),
+    'kept', v_kept,
     'players_before', cardinality(v_players_before),
     'players_after', cardinality(v_players_after),
     'players_losing', v_players_losing
@@ -277,7 +308,7 @@ end;
 $$;
 
 comment on function public.preview_plan_change(text, uuid, public.subscription_tier, boolean) is
-  'What setting this plan (Free = cancelled) and Player Pro add-on would do, with nothing written: refusal {hint, detail} when the plan rules refuse it (leagues_have_paid_plans, organization_plan_required), changes for each reached entity whose tier or features differ (feature keys gained and lost, catalog order), kept (the entity''s own features an override gives it after the change), the players Player Pro covers on the reached teams before and after, and how many of them lose it (players_losing: left with grace or nothing, so not those still covered elsewhere, by their own subscription or by a player override). Other errors of set_subscription_plan are raised (HINT plan_entity_not_found). Service role only.';
+  'What setting this plan (Free = cancelled) and Player Pro add-on would do, with nothing written: refusal {hint, detail, null when there is none} when the plan rules refuse it (leagues_have_paid_plans, organization_plan_required), changes for each reached entity whose tier or features differ (feature keys gained and lost, catalog order), kept (the features an override gives the entity after the change, a one-league organization''s league included), the players Player Pro covers on the reached teams before and after, and how many of them lose it (players_losing: left with grace or nothing, so not those still covered elsewhere, by their own subscription or by a player override). Other errors of set_subscription_plan are raised (HINT plan_entity_not_found). Service role only.';
 
 revoke execute on function public.preview_plan_change(text, uuid, public.subscription_tier, boolean)
   from public, anon, authenticated;
