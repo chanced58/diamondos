@@ -43,6 +43,8 @@ SELECT throws_ok($$ SELECT * FROM public.admin_job_health() $$, '42501', NULL, '
 RESET ROLE;
 
 -- 4. With no Vault secrets the pitch is saved and the missing config is logged.
+-- The scheduled jobs run for real beside this test and write to the same tables.
+-- now() is this transaction's start, so it picks out the rows written here.
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000001', true);
@@ -53,7 +55,7 @@ SELECT lives_ok(
 );
 RESET ROLE;
 SELECT is(
-  (SELECT count(*) FROM public.app_error_log WHERE area = 'job.config'),
+  (SELECT count(*) FROM public.app_error_log WHERE area = 'job.config' AND occurred_at = now()),
   1::bigint,
   'the missing configuration is logged once'
 );
@@ -66,8 +68,8 @@ SELECT lives_ok(
   'a non-pitch insert succeeds'
 );
 RESET ROLE;
-SELECT is((SELECT count(*) FROM public.app_error_log), 1::bigint, 'a non-pitch event logs nothing');
-SELECT is((SELECT count(*) FROM public.job_runs), 0::bigint, 'a non-pitch event queues no job run');
+SELECT is((SELECT count(*) FROM public.app_error_log WHERE occurred_at = now()), 1::bigint, 'a non-pitch event logs nothing');
+SELECT is((SELECT count(*) FROM public.job_runs WHERE requested_at = now()), 0::bigint, 'a non-pitch event queues no job run');
 
 -- 6. With configuration, a failure inside job_http is logged and never raised.
 SELECT vault.create_secret('http://127.0.0.1:54321/functions/v1', 'job_functions_base_url');
