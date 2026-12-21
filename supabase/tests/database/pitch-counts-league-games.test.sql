@@ -233,9 +233,10 @@ DELETE FROM public.pitch_counts WHERE game_id = pg_temp.game(2);
 SELECT is((SELECT count(*) FROM private.stale_pitch_counts()), 1::bigint, 'a pitcher missing from the row with no book is stale');
 SET LOCAL ROLE service_role;
 SELECT results_eq(
-  $$ SELECT game_id, player_id, old_pitch_count, new_pitch_count FROM public.backfill_pitch_counts() $$,
-  $$ VALUES ('d2c50000-0000-4000-8000-000000000002'::uuid, 'd2c40000-0000-4000-8000-000000000002'::uuid, NULL::int, 45) $$,
-  'the backfill counts them and says so');
+  $$ SELECT game_id, old_pitch_count, new_pitch_count, required_rest_days FROM public.backfill_pitch_counts() ORDER BY game_id $$,
+  $$ VALUES ('d2c50000-0000-4000-8000-000000000002'::uuid, NULL::int, 45, 3),
+            ('d2c50000-0000-4000-8000-000000000003'::uuid, 43, 43, 3) $$,
+  'the backfill counts them, and their other game that day owes the rest again');
 SELECT is((SELECT count(*) FROM public.backfill_pitch_counts()), 0::bigint, 'a second run changes nothing');
 RESET ROLE;
 
@@ -243,12 +244,9 @@ RESET ROLE;
 SELECT set_config('app.game_import', 'on', true);
 SELECT pg_temp.play(2, 22, 22, 'imported_game_summary', '{}');
 SELECT set_config('app.game_import', '', true);
-UPDATE public.pitch_counts SET pitch_count = 60, required_rest_days = 2, can_pitch_next_day = false
-WHERE game_id = pg_temp.game(2);
+UPDATE public.pitch_counts SET pitch_count = 60 WHERE game_id = pg_temp.game(2);
 SELECT pg_temp.recount(1);
-SELECT is(
-  (SELECT jsonb_build_object('n', pitch_count, 'rest', required_rest_days) FROM public.pitch_counts WHERE game_id = pg_temp.game(2)),
-  '{"n":60,"rest":2}'::jsonb, 'recounting the home book leaves the import''s counts alone');
+SELECT is(pg_temp.stored(2, 2), 60, 'recounting the home book leaves the import''s count alone');
 SELECT is((SELECT count(*) FROM public.recount_pitch_counts(pg_temp.game(2))), 0::bigint, 'and so does recounting the import');
 SELECT is(pg_temp.stored(1, 1), 3, 'the home pitcher is still counted');
 SELECT is((SELECT count(*) FROM private.stale_pitch_counts()), 0::bigint, 'an import is never stale');

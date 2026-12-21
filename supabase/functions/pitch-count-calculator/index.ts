@@ -8,8 +8,10 @@
  * pushes an alert to the team's coaches when a pitcher reaches 75% or 90% of a
  * daily or weekly limit. The logic is in handler.ts.
  *
- * Only the team's own pitchers (`payload.pitcherId`) are counted; the other
- * team's pitches carry `payload.opponentPitcherId`.
+ * A call is about one game and its own team's pitchers. When a league game's
+ * other team keeps the book, those pitchers appear in it under
+ * `payload.opponentPitcherId`: the trigger then sends the pitcher's own team's
+ * game and real player id, so that team's coaches are alerted.
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';

@@ -403,13 +403,36 @@ async function refreshResult(
 }
 
 /**
+ * Recounts both teams' `pitch_counts` (the database takes either row and
+ * writes both). A new play recounts on its own; this covers what changes whose
+ * pitches count without one: a placeholder matched to a real pitcher, a book
+ * finished, an import added or removed. Never throws.
+ */
+async function recountPitchCounts(
+  db: SupabaseClient,
+  leagueGame: LeagueGameRow,
+  actorUserId: string | undefined,
+): Promise<void> {
+  const gameId = leagueGame.home_game_id ?? leagueGame.away_game_id;
+  if (!gameId) return;
+  try {
+    const { error } = await db.rpc('recount_pitch_counts', { p_game_id: gameId });
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    console.error(`[refreshLeagueGame] pitch recount failed league_game=${leagueGame.id}:`, error);
+    reportError('league.refresh', error, { gameId, userId: actorUserId, details: { step: 'pitch-counts' } });
+  }
+}
+
+/**
  * Refresh a league game after it changed. In order: read both team rows and
  * their events; reconcile two complete books when they changed or
  * `forceReconcile` asks (notifying both teams when a new reconciliation finds
  * differences); resolve the result source, put its runs
  * on the league game (marking it completed) and write the result onto rows
- * without a book, or take both back when no result is left; then rebuild the league snapshot. A cancelled league game
- * only has its runs cleared before the rebuild.
+ * without a book, or take both back when no result is left; recount both
+ * teams' pitches; then rebuild the league snapshot. A cancelled league game
+ * only has its runs cleared before the recount and the rebuild.
  * Errors are logged with the league game id and never thrown.
  */
 export async function refreshLeagueGame(
@@ -441,6 +464,8 @@ export async function refreshLeagueGame(
       details: { leagueGameId, leagueId: leagueGame.league_id },
     });
   }
+
+  await recountPitchCounts(db, leagueGame, actorUserId);
 
   try {
     await recomputeLeagueSnapshot(db, leagueGame.league_id, leagueGame.season);
