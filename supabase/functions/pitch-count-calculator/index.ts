@@ -15,7 +15,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { internalHeaders, requireInternal } from '../_shared/require-internal.ts';
 import { reportEdgeError } from '../_shared/report-error.ts';
-import { handlePitchCountCall, type HandlerResult, type PitchCountClient } from './handler.ts';
+import { handlePitchCountCall, pushOutcome, type HandlerResult, type PitchCountClient } from './handler.ts';
 
 function respond({ status, body }: HandlerResult): Response {
   return new Response(JSON.stringify(body), {
@@ -40,8 +40,8 @@ Deno.serve(async (req: Request) => {
     return respond(
       await handlePitchCountCall(body, {
         db: supabase as unknown as PitchCountClient,
-        sendPush: (request) =>
-          supabase.functions.invoke('push-notifications', { headers: internalHeaders(), body: request }),
+        sendPush: async (request) =>
+          pushOutcome(await supabase.functions.invoke('push-notifications', { headers: internalHeaders(), body: request })),
         reportError: (error, details) => {
           console.error('pitch-count-calculator', details, error);
           return reportEdgeError(supabase, 'edge.pitch-count', error, details);

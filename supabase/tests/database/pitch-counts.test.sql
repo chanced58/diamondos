@@ -2,7 +2,7 @@
 -- what the alert is decided from. The edge function's half (count to push) is
 -- supabase/functions/pitch-count-calculator/handler.test.ts.
 BEGIN;
-SELECT plan(44);
+SELECT plan(52);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('d1c10000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
@@ -19,7 +19,8 @@ INSERT INTO public.teams (id, name, level, created_by) VALUES
 INSERT INTO public.team_members (team_id, user_id, role)
 VALUES ('d1c20000-0000-4000-8000-000000000001', 'd1c10000-0000-4000-8000-000000000001', 'head_coach');
 INSERT INTO public.seasons (id, team_id, name, start_date, end_date, is_active)
-VALUES ('d1c30000-0000-4000-8000-000000000001', 'd1c20000-0000-4000-8000-000000000001', 'Spring 2026', '2026-03-01', '2026-05-31', true);
+VALUES ('d1c30000-0000-4000-8000-000000000001', 'd1c20000-0000-4000-8000-000000000001', 'Spring 2026', '2026-03-01', '2026-05-31', true),
+       ('d1c30000-0000-4000-8000-000000000002', 'd1c20000-0000-4000-8000-000000000001', 'Winter 2026', '2025-12-01', '2026-02-28', false);
 
 -- 1 and 2 pitch for the high school. 3 is a 14-year-old on the youth team.
 INSERT INTO public.players (id, team_id, first_name, last_name, date_of_birth) VALUES
@@ -29,12 +30,15 @@ INSERT INTO public.players (id, team_id, first_name, last_name, date_of_birth) V
 
 -- 1 has no season: 01:00 UTC on April 11 is April 10 in Phoenix.
 -- 2 is the second game that day, in the season. 3 is a GameChanger import the
--- same day. 4 is five days later.
+-- same day. 4 is five days later. 5 (live, no season) and 6 (imported, in the
+-- finished season) share a day of their own.
 INSERT INTO public.games (id, team_id, season_id, opponent_name, scheduled_at, time_zone, created_by) VALUES
   ('d1c50000-0000-4000-8000-000000000001', 'd1c20000-0000-4000-8000-000000000001', NULL, 'Hawks', '2026-04-11 01:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001'),
   ('d1c50000-0000-4000-8000-000000000002', 'd1c20000-0000-4000-8000-000000000001', 'd1c30000-0000-4000-8000-000000000001', 'Hawks', '2026-04-11 04:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001'),
   ('d1c50000-0000-4000-8000-000000000003', 'd1c20000-0000-4000-8000-000000000001', 'd1c30000-0000-4000-8000-000000000001', 'Owls', '2026-04-10 16:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001'),
-  ('d1c50000-0000-4000-8000-000000000004', 'd1c20000-0000-4000-8000-000000000001', 'd1c30000-0000-4000-8000-000000000001', 'Bears', '2026-04-15 23:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001');
+  ('d1c50000-0000-4000-8000-000000000004', 'd1c20000-0000-4000-8000-000000000001', 'd1c30000-0000-4000-8000-000000000001', 'Bears', '2026-04-15 23:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001'),
+  ('d1c50000-0000-4000-8000-000000000005', 'd1c20000-0000-4000-8000-000000000001', NULL, 'Foxes', '2026-02-20 17:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001'),
+  ('d1c50000-0000-4000-8000-000000000006', 'd1c20000-0000-4000-8000-000000000001', 'd1c30000-0000-4000-8000-000000000002', 'Foxes', '2026-02-20 21:00:00+00', 'America/Phoenix', 'd1c10000-0000-4000-8000-000000000001');
 
 CREATE FUNCTION pg_temp.game(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS
   $$ SELECT ('d1c50000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid $$;
@@ -65,6 +69,23 @@ CREATE FUNCTION pg_temp.last_call() RETURNS jsonb LANGUAGE sql AS $$
   SELECT convert_from(q.body, 'UTF8')::jsonb || jsonb_build_object('url', q.url)
   FROM net.http_request_queue q
   WHERE q.id = (SELECT max(request_id) FROM public.job_runs WHERE job = 'pitch-count-calculator');
+$$;
+-- Whether this transaction holds the lock every pitch_counts write takes.
+CREATE FUNCTION pg_temp.holds_lock() RETURNS boolean LANGUAGE sql AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM pg_locks
+    WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+      AND ((classid::bigint << 32) | objid::bigint) = hashtextextended('pitch_counts', 0));
+$$;
+-- Player 2 pitches in imported game 6, through the function the web calls.
+CREATE FUNCTION pg_temp.import(p_pitches int) RETURNS void LANGUAGE sql AS $$
+  SELECT public.import_game_box_score(
+    pg_temp.game(6), 'd1c10000-0000-4000-8000-000000000001', 'pitch-counts-test',
+    (SELECT updated_at FROM public.games WHERE id = pg_temp.game(6)),
+    '[{"event_type":"game_start","inning":1,"is_top_of_inning":true,"payload":{}},
+      {"event_type":"imported_game_summary","inning":1,"is_top_of_inning":true,"payload":{"ourSide":"home"}},
+      {"event_type":"game_end","inning":7,"is_top_of_inning":false,"payload":{}}]'::jsonb,
+    4, 2, jsonb_build_array(jsonb_build_object('player_id', pg_temp.player(2), 'pitch_count', p_pitches)), '[]'::jsonb);
 $$;
 CREATE FUNCTION pg_temp.team_rule(n int) RETURNS text LANGUAGE sql AS
   $$ SELECT rule_name FROM public.resolve_team_compliance_rule(pg_temp.team(n)) $$;
@@ -109,6 +130,8 @@ SELECT pg_temp.play(1, 46, 50, 'pitch_thrown', '{"opponentPitcherId":"d1c40000-0
 SELECT pg_temp.play(1, 51, 51, 'hit', '{}');
 SELECT is(pg_temp.calls(), 2::bigint, 'the other team''s pitches and other plays queue nothing');
 
+SELECT is(pg_temp.holds_lock(), false, 'recording plays never takes the pitch count lock');
+
 -- 2. The count --------------------------------------------------------------------
 SET LOCAL ROLE service_role;
 SELECT results_eq(
@@ -118,6 +141,7 @@ SELECT results_eq(
             ('d1c40000-0000-4000-8000-000000000002'::uuid, 5, 5, 5, 0, 110) $$,
   'a recount answers each pitcher''s totals, rest and limit');
 RESET ROLE;
+SELECT is(pg_temp.holds_lock(), true, 'a recount holds the lock until it commits');
 SELECT is(
   (SELECT to_jsonb(pc) - ARRAY['id', 'created_at', 'updated_at'] FROM public.pitch_counts pc
     WHERE pc.game_id = pg_temp.game(1) AND pc.player_id = pg_temp.player(1)),
@@ -216,7 +240,27 @@ SELECT is(pg_temp.rest(2, 1), 1, 'and the game left behind no longer owes the da
 UPDATE public.games SET scheduled_at = '2026-04-11 01:00:00+00' WHERE id = pg_temp.game(1);
 SELECT is(pg_temp.rest(2, 1), 3, 'moving it back makes the day a doubleheader again');
 
--- 9. Which rule --------------------------------------------------------------------------------
+-- 9. An import changes the day of a pitcher who also threw live -----------------------------
+-- Game 6 plays under its own finished season's rule; game 5 under the team's.
+INSERT INTO public.season_compliance_rules (season_id, compliance_rule_id)
+SELECT 'd1c30000-0000-4000-8000-000000000002', id FROM public.pitch_compliance_rules WHERE rule_name = 'Little League (Ages 13-16)';
+SELECT pg_temp.pitches(5, 1, 40, 2);
+DO $$ BEGIN PERFORM public.recount_pitch_counts(pg_temp.game(5)); END $$;
+SELECT is(pg_temp.rest(5, 2), 1, 'forty live pitches owe one day');
+SELECT pg_temp.import(43);
+SELECT is(ARRAY[pg_temp.rest(5, 2), pg_temp.rest(6, 2)], ARRAY[3, 3], 'an import that day makes both games owe for 83');
+SELECT is(pg_temp.stored(6, 2), 43, 'with its pitch count as imported');
+SELECT pg_temp.import(20);
+SELECT is(ARRAY[pg_temp.rest(5, 2), pg_temp.rest(6, 2)], ARRAY[2, 1],
+  'replacing it settles the day again, each game under the rule of its own season');
+SELECT is((SELECT count(*) FROM public.backfill_pitch_counts()), 0::bigint, 'which the backfill agrees with');
+DO $$ BEGIN
+  PERFORM public.remove_game_import(pg_temp.game(6), 'd1c10000-0000-4000-8000-000000000001', 'pitch-counts-test',
+    (SELECT updated_at FROM public.games WHERE id = pg_temp.game(6)));
+END $$;
+SELECT is(pg_temp.rest(5, 2), 1, 'and removing it gives the rest back');
+
+-- 10. Which rule --------------------------------------------------------------------------------
 SELECT results_eq(
   $$ SELECT pg_temp.team_rule(n) FROM generate_series(1, 5) n ORDER BY n $$,
   $$ VALUES ('NFHS (High School)'), ('Little League (Ages 11-12)'), ('Little League (Ages 13-16)'), ('NCAA'), (NULL) $$,
@@ -250,7 +294,7 @@ SELECT is(
   private.pitch_rule_for(pg_temp.player(2), pg_temp.team(1), NULL, '2026-04-10'),
   'd1c70000-0000-4000-8000-000000000002'::uuid, 'a player''s override beats everything');
 
--- 10. Service role only -------------------------------------------------------------------------
+-- 11. Service role only -------------------------------------------------------------------------
 SELECT is(
   (SELECT array_agg(f) FROM unnest(ARRAY['public.recount_pitch_counts(uuid)', 'public.backfill_pitch_counts()',
                                          'public.resolve_team_compliance_rule(uuid,date)']) f

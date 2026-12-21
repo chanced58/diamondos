@@ -15,7 +15,7 @@ VALUES ('93000000-0000-4000-8000-000000000001', '92000000-0000-4000-8000-0000000
 INSERT INTO public.games (id, team_id, season_id, opponent_name, scheduled_at, created_by)
 VALUES ('96000000-0000-4000-8000-000000000001', '92000000-0000-4000-8000-000000000001', '93000000-0000-4000-8000-000000000001', 'Hawks', '2026-11-10 16:00:00+00', '91000000-0000-4000-8000-000000000001');
 
--- 1. The trigger is on (20261231100001).
+-- 1. The trigger is on (20261231100002).
 SELECT is(
   (SELECT tgenabled::text FROM pg_trigger
     WHERE tgrelid = 'public.game_events'::regclass AND tgname = 'game_events_notify_pitch_count'),

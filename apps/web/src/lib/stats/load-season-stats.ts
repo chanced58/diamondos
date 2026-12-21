@@ -206,8 +206,8 @@ function pickSeason(
 
 /**
  * Each pitcher's most recent `pitch_counts` row and rolling 7-day total. Of
- * two games on one day, the row asking for more rest wins: an imported game's
- * row knows only its own pitches, a live game's the whole day's.
+ * two games on one day, the row asking for more rest wins: both hold the
+ * day's rest, each under its own game's rule.
  */
 async function loadPitcherCompliance(
   db: SupabaseClient,

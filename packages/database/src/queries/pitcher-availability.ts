@@ -37,6 +37,9 @@ export interface BullpenPlan {
  * season's, the league's default, then the preset for its level), the one the
  * pitch count alerts use. Returns `rule: null` when none applies (an adult
  * recreation or pro team whose league set no default); the caller says so.
+ * A pitcher's rest is the one recorded with each outing, which follows the
+ * pitcher's own rule (age group, override, that game's season), so it can
+ * differ from the team's and exists even when the team has none.
  * That function is service-role only, so `supabase` must be too.
  */
 export async function listPitchersWithUsage(
@@ -175,31 +178,13 @@ export async function listPitchersWithUsage(
       }
     : null;
 
-  if (pitchers.length === 0 || !rule) {
-    return {
-      rule,
-      pitchers: pitchers.map((p) => ({
-        player: p,
-        availability: {
-          playerId: p.id,
-          status: PitcherAvailabilityStatus.AVAILABLE,
-          nextAvailableDate: null,
-          pitchesLast7d: 0,
-          reason: rule
-            ? 'No recent pitching history — fully rested.'
-            : 'No pitch count rule applies to this team.',
-        },
-        eligibilitySource:
-          sourceByPlayerId.get(p.id) ?? PitcherEligibilitySource.PRIMARY,
-      })),
-    };
-  }
+  if (pitchers.length === 0) return { rule, pitchers: [] };
 
   // Fetch pitch counts for these pitchers in the window.
   const pitcherIds = pitchers.map((p) => p.id);
   const { data: countRows, error: countErr } = await supabase
     .from('pitch_counts')
-    .select('player_id, game_date, pitch_count')
+    .select('player_id, game_date, pitch_count, required_rest_days')
     .in('player_id', pitcherIds)
     .gte('game_date', fromIso)
     .lte('game_date', toIso)
@@ -210,10 +195,12 @@ export async function listPitchersWithUsage(
     player_id: string;
     game_date: string;
     pitch_count: number;
+    required_rest_days: number | null;
   }>).map((r) => ({
     playerId: r.player_id,
     gameDate: r.game_date,
     pitchCount: r.pitch_count,
+    requiredRestDays: r.required_rest_days,
   }));
 
   const availability = computePitcherAvailability(pitchers, records, rule, asOfDate);

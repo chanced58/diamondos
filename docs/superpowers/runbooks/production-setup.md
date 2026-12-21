@@ -33,15 +33,16 @@ Rollback for the jobs: `select cron.unschedule('rebuild-league-snapshots');` and
 
 In this order; nothing alerts until the last step. Outside game hours.
 
-- [ ] Apply `20261231100000_pitch_counts_from_live_games.sql`, before the web code that needs it is
-      deployed (a merge to `main` deploys the web). Set its
+- [ ] Apply `20261231100000_pitch_counts_from_live_games.sql` (done 2026-12-20), then
+      `20261231100001_pitch_count_rest_and_locking.sql`, before the web code that needs it is
+      deployed (a merge to `main` deploys the web). Set each one's
       `supabase_migrations.schema_migrations.version` to the file's timestamp, as above.
 - [ ] Deploy the web, then `pitch-count-calculator` with `verify_jwt` false. The older deployed
       version counts undone pitches and must not be the one the trigger calls.
 - [ ] Backfill: `select * from public.backfill_pitch_counts();` answers every row it changed (old
       count null = newly counted). It sends no alerts and leaves imported games alone. Run it again:
       it must answer no rows.
-- [ ] Apply `20261231100001_enable_pitch_count_trigger.sql` (and set its version). It refuses with
+- [ ] Apply `20261231100002_enable_pitch_count_trigger.sql` (and set its version). It refuses with
       HINT `pitch_counts_not_backfilled` if a game was scored since the backfill: run the backfill
       again. On a lock timeout, retry later.
 - [ ] Verify: `admin_job_health()` shows `pitch-count-calculator` enabled. After the first scored

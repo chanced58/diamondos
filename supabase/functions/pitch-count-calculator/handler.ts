@@ -56,9 +56,15 @@ export interface PushRequest {
   data: Record<string, unknown>;
 }
 
+/** `sent` is how many notifications the push service got accepted, when it said. */
+export interface PushOutcome {
+  error: unknown;
+  sent: number | null;
+}
+
 export interface PitchCountDeps {
   db: PitchCountClient;
-  sendPush(request: PushRequest): Promise<{ error: unknown }>;
+  sendPush(request: PushRequest): Promise<PushOutcome>;
   reportError(error: unknown, details: Record<string, unknown>): Promise<void>;
   nowMs: number;
 }
@@ -210,7 +216,8 @@ async function pitcherNames(ids: string[], deps: PitchCountDeps, gameId: string)
 /**
  * Sends an alert unless this game already sent it for this pitcher. The
  * pitch_count_alerts_sent row is claimed first, so two calls at once can't both
- * send, and given back when the push fails, so the next pitch tries again.
+ * send, and given back when nothing was sent (the push failed, Expo refused it,
+ * or no coach has the app yet), so the next pitch tries again.
  */
 async function sendOnce(
   count: PitcherCount,
@@ -230,7 +237,7 @@ async function sendOnce(
     return false;
   }
 
-  const { error: pushError } = await settled(deps.sendPush({
+  const { error: pushError, sent } = await settled(deps.sendPush({
     userIds: coachIds,
     title: alert.title,
     body: `${name} ${alert.message}`,
@@ -245,9 +252,10 @@ async function sendOnce(
       ...(alert.type === 'pitch_count_weekly_alert' ? { pitches7d: count.pitches_7d } : {}),
     },
   }));
-  if (!pushError) return true;
+  if (!pushError && sent !== 0) return true;
 
-  await deps.reportError(pushError, { step: 'push_invoke', ...context });
+  // push-notifications logs Expo's refusals itself.
+  if (pushError) await deps.reportError(pushError, { step: 'push_invoke', ...context });
   const { error: releaseError } = await deps.db
     .from('pitch_count_alerts_sent')
     .delete()
@@ -259,6 +267,12 @@ async function sendOnce(
 }
 
 /** A send that throws counts as failed, so the claim is always given back. */
-function settled(sending: Promise<{ error: unknown }>): Promise<{ error: unknown }> {
-  return sending.catch((error: unknown) => ({ error: error ?? 'Push failed' }));
+function settled(sending: Promise<PushOutcome>): Promise<PushOutcome> {
+  return sending.catch((error: unknown) => ({ error: error ?? 'Push failed', sent: null }));
+}
+
+/** push-notifications answers 200 with `{ sent: 0 }` when Expo refuses every message. */
+export function pushOutcome(response: { data: unknown; error: unknown }): PushOutcome {
+  const sent = (response.data as { sent?: unknown } | null)?.sent;
+  return { error: response.error, sent: typeof sent === 'number' ? sent : null };
 }

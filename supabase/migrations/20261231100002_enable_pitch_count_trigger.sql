@@ -1,5 +1,5 @@
 -- Turn pitch counting on for live games. Apply LAST: after
--- 20261231100000, the pitch-count-calculator edge function that calls
+-- 20261231100001, the pitch-count-calculator edge function that calls
 -- recount_pitch_counts, the web, and select * from backfill_pitch_counts().
 -- Refuses (HINT pitch_counts_not_backfilled) while a past game's stored count
 -- doesn't match its log.
@@ -14,15 +14,6 @@
 --
 -- Turn it off again with:
 --   alter table public.game_events disable trigger game_events_notify_pitch_count;
-
-do $$
-begin
-  if exists (select 1 from private.stale_pitch_counts()) then
-    raise exception 'Past games have pitch counts that do not match their plays. Run select * from backfill_pitch_counts() first.'
-      using errcode = 'P0001', hint = 'pitch_counts_not_backfilled';
-  end if;
-end;
-$$;
 
 -- Never rejects or delays a play: pg_net only queues, and every error is
 -- swallowed after logging. `record` is the newest pitch of ours in the
@@ -78,11 +69,25 @@ $$;
 
 revoke all on function private.notify_pitch_count() from public, anon, authenticated;
 
-set lock_timeout = '5s';
-drop trigger if exists game_events_notify_pitch_count on public.game_events;
-create trigger game_events_notify_pitch_count
-  after insert on public.game_events
-  referencing new table as new_events
-  for each statement
-  execute function private.notify_pitch_count();
-reset lock_timeout;
+-- The check and the switch are one step: inserts into game_events wait from
+-- before the check until the new trigger commits, so no pitch can land
+-- between them uncounted. Replaced, not dropped: a drop would also shut out
+-- readers. Gives up after 5 seconds rather than hold up scoring; retry then.
+do $$
+begin
+  perform set_config('lock_timeout', '5s', true);
+  lock table public.game_events in share row exclusive mode;
+
+  if exists (select 1 from private.stale_pitch_counts()) then
+    raise exception 'Past games have pitch counts that do not match their plays. Run select * from backfill_pitch_counts() first.'
+      using errcode = 'P0001', hint = 'pitch_counts_not_backfilled';
+  end if;
+
+  create or replace trigger game_events_notify_pitch_count
+    after insert on public.game_events
+    referencing new table as new_events
+    for each statement
+    execute function private.notify_pitch_count();
+  alter table public.game_events enable trigger game_events_notify_pitch_count;
+end;
+$$;

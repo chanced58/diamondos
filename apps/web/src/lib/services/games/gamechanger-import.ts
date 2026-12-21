@@ -6,7 +6,6 @@ import {
   gameChangerPreviewInputSchema,
   gameImportRefusal,
   gameImportRemoveInputSchema,
-  getRequiredRestDays,
   importScores,
   isImportedBook,
   parseGameChangerGameExport,
@@ -14,7 +13,6 @@ import {
   weAreHome,
   type GameChangerGameExport,
   type GameChangerMatchDecision,
-  type PitchComplianceRule,
   type RosterMatchCandidate,
   type RosterMatchSuggestion,
 } from '@baseball/shared';
@@ -416,16 +414,6 @@ export async function commitGameChangerImport(
     return serviceError('invalid', "A matched player isn't on this team. Reload and match again.");
   }
 
-  // Pitch counts and catcher innings need a season, so only then is the rule read.
-  let rule: PitchComplianceRule | null = null;
-  if (game.season_id) {
-    try {
-      rule = await loadComplianceRule(db, teamId);
-    } catch (err) {
-      return failed('rule', err, context);
-    }
-  }
-
   // One player per row: the schema refuses a repeated player or new id, and a
   // new id that is another row's matched player; held here too, where it counts.
   const playerIdByLine = new Map(decisions.map((d) => [d.line, d.kind === 'existing' ? d.playerId : d.newPlayerId]));
@@ -440,8 +428,9 @@ export async function commitGameChangerImport(
     importId, fileName, ourSide, importedBy: actorUserId, parsed: file.export, playerIdByLine,
   });
   const scores = importScores({ ourSide, ourRuns: file.export.team.runsFor, opponentRuns: file.export.team.runsAgainst });
+  // Both need a season.
   const workload = game.season_id
-    ? workloadOf(file.export, playerIdByLine, rule)
+    ? workloadOf(file.export, playerIdByLine)
     : { pitchCounts: [], catcherInnings: [] };
 
   const { error } = await db.rpc('import_game_box_score_with_players', {
@@ -470,26 +459,6 @@ export async function commitGameChangerImport(
 
   await refreshAfterGameResult(db, gameId, actorUserId, targetOf(game));
   return serviceOk({ gameId });
-}
-
-/** The team's pitch count rule, as the bullpen planner and the pitch count alerts resolve it. */
-async function loadComplianceRule(db: SupabaseClient, teamId: string): Promise<PitchComplianceRule | null> {
-  const { data, error } = await db.rpc('resolve_team_compliance_rule', { p_team_id: teamId });
-  if (error) throw error;
-  const row = ((data ?? []) as Array<{
-    id: string; team_id: string | null; rule_name: string; max_pitches_per_day: number;
-    rest_day_thresholds: Record<string, number>; is_active: boolean; created_at: string;
-  }>)[0];
-  if (!row) return null;
-  return {
-    id: row.id,
-    teamId: row.team_id ?? undefined,
-    ruleName: row.rule_name,
-    maxPitchesPerDay: row.max_pitches_per_day,
-    restDayThresholds: row.rest_day_thresholds,
-    isActive: row.is_active,
-    createdAt: row.created_at,
-  };
 }
 
 /** The refusals of `add_roster_players` a coach can act on, raised through the import. */
@@ -521,33 +490,25 @@ async function prepareNewPlayers(
   return prepared.ok ? serviceOk(prepared.data.rows) : prepared;
 }
 
-interface PitchCountRow {
-  player_id: string;
-  pitch_count: number;
-  required_rest_days?: number;
-  can_pitch_next_day?: boolean;
-}
-
-/** Pitch counts (with the rest the rule asks for, when there is a rule) and outs caught, per player. */
+/**
+ * Pitch counts and outs caught, per player. The rest a count requires is the
+ * database's to work out (`pitch_counts` triggers): it follows the pitcher's
+ * whole day and the rule of the game's own season and date.
+ */
 function workloadOf(
   file: GameChangerGameExport,
   playerIdByLine: ReadonlyMap<number, string>,
-  rule: PitchComplianceRule | null,
-): { pitchCounts: PitchCountRow[]; catcherInnings: Array<{ player_id: string; outs: number }> } {
-  const pitchCounts: PitchCountRow[] = [];
+): {
+  pitchCounts: Array<{ player_id: string; pitch_count: number }>;
+  catcherInnings: Array<{ player_id: string; outs: number }>;
+} {
+  const pitchCounts: Array<{ player_id: string; pitch_count: number }> = [];
   const catcherInnings: Array<{ player_id: string; outs: number }> = [];
   for (const player of file.players) {
     const playerId = playerIdByLine.get(player.line);
     if (!playerId) continue;
     const pitches = player.pitching?.pitches ?? 0;
-    if (pitches > 0) {
-      if (rule) {
-        const restDays = getRequiredRestDays(pitches, rule);
-        pitchCounts.push({ player_id: playerId, pitch_count: pitches, required_rest_days: restDays, can_pitch_next_day: restDays === 0 });
-      } else {
-        pitchCounts.push({ player_id: playerId, pitch_count: pitches });
-      }
-    }
+    if (pitches > 0) pitchCounts.push({ player_id: playerId, pitch_count: pitches });
     const outsCaught = player.fielding?.outsByPosition.C ?? 0;
     if (outsCaught > 0) catcherInnings.push({ player_id: playerId, outs: outsCaught });
   }

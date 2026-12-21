@@ -116,7 +116,7 @@ export default function BullpenScreen() {
           ) : (
             <View className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <Text className="text-sm text-amber-900">
-                No pitch count rule applies to this team, so rest days can’t be computed. A league admin can choose one in the league’s scoring settings.
+                No pitch count rule applies to this team, so rest days show only for pitchers with a rule of their own. A league admin can choose one in the league’s scoring settings.
               </Text>
             </View>
           )}

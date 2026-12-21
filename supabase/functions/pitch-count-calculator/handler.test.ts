@@ -3,6 +3,7 @@ import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import {
   alertsFor,
   handlePitchCountCall,
+  pushOutcome,
   type GameEventRecord,
   type PitchCountClient,
   type PitchCountDeps,
@@ -42,6 +43,8 @@ interface Setup {
   features?: string[];
   coaches?: string[];
   pushError?: unknown;
+  /** What push-notifications answers, 200 unless `pushError`. */
+  pushAnswer?: unknown;
   /** The send throws instead of answering an error. */
   pushThrows?: boolean;
 }
@@ -52,7 +55,7 @@ function setup(options: Setup = {}) {
   const reported: string[] = [];
   const rpcs: string[] = [];
   const claims = new Set<string>();
-  const state = { counts: options.counts ?? [count()], pushError: options.pushError ?? null };
+  const state = { counts: options.counts ?? [count()], pushError: options.pushError ?? null, pushAnswer: options.pushAnswer ?? { sent: 2 } };
 
   const db = {
     rpc(fn: string) {
@@ -105,7 +108,9 @@ function setup(options: Setup = {}) {
     db,
     sendPush: (request) => {
       pushes.push(request);
-      return options.pushThrows ? Promise.reject(new Error('network')) : Promise.resolve({ error: state.pushError });
+      return options.pushThrows
+        ? Promise.reject(new Error('network'))
+        : Promise.resolve(pushOutcome({ data: state.pushAnswer, error: state.pushError }));
     },
     reportError: (_error, details) => {
       reported.push(String(details.step));
@@ -228,6 +233,21 @@ Deno.test('a push that throws gives the alert back too', async () => {
   assertEquals(result.body.alertsSent, 0);
   assertEquals(reported, ['push_invoke']);
   assertEquals(claims.size, 0);
+});
+
+Deno.test('an alert Expo refused, or with no phone to go to, is tried again on the next pitch', async () => {
+  for (const pushAnswer of [{ sent: 0 }, { sent: 0, reason: 'No tokens registered' }]) {
+    const { deps, pushes, reported, claims, state } = setup({ counts: [count({ pitches_on_day: 100 })], pushAnswer });
+    const refused = await handlePitchCountCall({ record: pitch() }, deps);
+    assertEquals(refused.body.alertsSent, 0);
+    assertEquals(claims.size, 0);
+    assertEquals(reported, []);
+    state.pushAnswer = { sent: 1 };
+    const retry = await handlePitchCountCall({ record: pitch() }, deps);
+    assertEquals(retry.body.alertsSent, 1);
+    await handlePitchCountCall({ record: pitch() }, deps);
+    assertEquals(pushes.length, 2);
+  }
 });
 
 Deno.test('in one synced batch, only the pitcher with a recent pitch is alerted about', async () => {
