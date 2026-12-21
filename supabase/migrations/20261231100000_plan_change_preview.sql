@@ -144,6 +144,7 @@ declare
   v_after            jsonb;
   v_players_before   uuid[];
   v_players_after    uuid[];
+  v_players_losing   integer;
   v_changes          jsonb;
   v_kept             jsonb;
   v_hint             text;
@@ -195,6 +196,13 @@ begin
       from private.player_pro_covered_users() c
       where c.team_id = any (v_team_ids)
     );
+    -- Everyone in v_players_before had a live source (roster, own or override)
+    -- before the write. Those now down to grace or nothing lose Player Pro;
+    -- one still covered through a team outside the change, by their own
+    -- subscription or by a player override (on, or already off) does not.
+    select count(*) into v_players_losing
+    from public.player_pro_status(v_players_before) ps
+    where ps.source in ('grace', 'none');
 
     raise exception 'preview' using errcode = 'P0001', hint = 'plan_preview_rollback';
   exception when others then
@@ -263,15 +271,13 @@ begin
     'kept', coalesce(v_kept, '[]'::jsonb),
     'players_before', cardinality(v_players_before),
     'players_after', cardinality(v_players_after),
-    'players_losing', (
-      select count(*) from unnest(v_players_before) as u (id) where u.id <> all (v_players_after)
-    )
+    'players_losing', v_players_losing
   );
 end;
 $$;
 
 comment on function public.preview_plan_change(text, uuid, public.subscription_tier, boolean) is
-  'What setting this plan (Free = cancelled) and Player Pro add-on would do, with nothing written: refusal {hint, detail} when the plan rules refuse it (leagues_have_paid_plans, organization_plan_required), changes for each reached entity whose tier or features differ (feature keys gained and lost, catalog order), kept (the entity''s own features an override gives it after the change), and the players with Player Pro on the reached teams before, after and losing it. Other errors of set_subscription_plan are raised (HINT plan_entity_not_found). Service role only.';
+  'What setting this plan (Free = cancelled) and Player Pro add-on would do, with nothing written: refusal {hint, detail} when the plan rules refuse it (leagues_have_paid_plans, organization_plan_required), changes for each reached entity whose tier or features differ (feature keys gained and lost, catalog order), kept (the entity''s own features an override gives it after the change), the players Player Pro covers on the reached teams before and after, and how many of them lose it (players_losing: left with grace or nothing, so not those still covered elsewhere, by their own subscription or by a player override). Other errors of set_subscription_plan are raised (HINT plan_entity_not_found). Service role only.';
 
 revoke execute on function public.preview_plan_change(text, uuid, public.subscription_tier, boolean)
   from public, anon, authenticated;

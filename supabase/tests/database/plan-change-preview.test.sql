@@ -1,11 +1,14 @@
 BEGIN;
-SELECT plan(42);
+SELECT plan(49);
 
 -- Previewing a plan change and counting the teams a bill covers (20261231100000).
 
--- Every subscription record, as one hash.
+-- Every subscription record and Player Pro grace stamp, as one hash.
 CREATE FUNCTION pg_temp.subscriptions_hash() RETURNS text LANGUAGE sql AS $$
-  SELECT md5(string_agg(s::text, '' ORDER BY s.id)) FROM public.subscriptions s
+  SELECT md5(string_agg(s::text, '' ORDER BY s.id))
+         || (SELECT coalesce(md5(string_agg(g::text, '' ORDER BY g.user_id)), '') FROM public.player_pro_coverage g)
+         || (SELECT coalesce(md5(string_agg(c::text, '' ORDER BY c.user_id, c.team_id)), '') FROM public.player_pro_coverage_sources c)
+  FROM public.subscriptions s
 $$;
 
 -- Runs one preview and keeps its answer, with the records' hash on both sides of it.
@@ -41,7 +44,7 @@ INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, cr
 SELECT ('bd100000-0000-4000-8000-0000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000',
        'plan-preview-' || n || '@example.test', 'authenticated', 'authenticated',
        '{"provider":"email","providers":["email"]}'::jsonb, now(), now()
-FROM unnest(ARRAY['01','02','03']) AS n
+FROM unnest(ARRAY['01','02','03','11','12','13','14','15','16']) AS n
 ON CONFLICT (id) DO NOTHING;
 
 -- Multi Org is on Pro with leagues A and B; Solo League is on Pro in its own
@@ -148,6 +151,44 @@ SELECT results_eq(
 SELECT pg_temp.preview('keep add-on', 'organization', 'bd200000-0000-4000-8000-000000000001', 'starter', true);
 SELECT is(pg_temp.answer('keep add-on')->'players_losing', '0'::jsonb, 'keeping the add-on loses nobody');
 
+-- Who really loses it. Teams 11 to 16 each pay for the add-on themselves and
+-- roster one player: 11 has nothing else, 12 also plays for team 21, which
+-- pays for it too, 13 has their own subscription, 14 and 15 have a player
+-- override on and off, and 16 has grace to run.
+INSERT INTO public.teams (id, name, created_by)
+SELECT ('bd400000-0000-4000-8000-0000000000' || n)::uuid, 'Preview Pro Team ' || n, 'bd100000-0000-4000-8000-000000000001'
+FROM unnest(ARRAY['11','12','13','14','15','16','21']) AS n;
+INSERT INTO public.subscriptions (entity_type, team_id, tier, status, includes_player_pro)
+SELECT 'team', ('bd400000-0000-4000-8000-0000000000' || n)::uuid, 'pro', 'active', true
+FROM unnest(ARRAY['11','12','13','14','15','16','21']) AS n;
+INSERT INTO public.players (id, team_id, user_id, first_name, last_name)
+SELECT ('bd500000-0000-4000-8000-0000000000' || team)::uuid, ('bd400000-0000-4000-8000-0000000000' || team)::uuid,
+       ('bd100000-0000-4000-8000-0000000000' || account)::uuid, 'Preview', team
+FROM (VALUES ('11','11'), ('12','12'), ('21','12'), ('13','13'), ('14','14'), ('15','15'), ('16','16')) AS v (team, account);
+INSERT INTO public.player_team_memberships (player_id, team_id, is_active)
+SELECT p.id, p.team_id, true
+FROM public.players p
+WHERE p.id >= 'bd500000-0000-4000-8000-000000000011' AND p.id <= 'bd500000-0000-4000-8000-000000000021';
+INSERT INTO public.subscriptions (entity_type, user_id, tier, status) VALUES
+  ('player', 'bd100000-0000-4000-8000-000000000013', 'pro', 'active');
+INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled) VALUES
+  ('player', 'bd100000-0000-4000-8000-000000000014', 'player_pro', true),
+  ('player', 'bd100000-0000-4000-8000-000000000015', 'player_pro', false);
+INSERT INTO public.player_pro_coverage (user_id, covered_until) VALUES
+  ('bd100000-0000-4000-8000-000000000016', now() + interval '30 days');
+SELECT pg_temp.preview('players ' || n, 'team', ('bd400000-0000-4000-8000-0000000000' || n)::uuid, 'pro', false)
+FROM unnest(ARRAY['11','12','13','14','15','16']) AS n;
+SELECT is(
+  (SELECT count(*)::int FROM previews
+   WHERE label LIKE 'players %' AND result->'players_before' = '1' AND result->'players_after' = '0'),
+  6, 'each team covers its player before and not after');
+SELECT is(pg_temp.answer('players 11')->'players_losing', '1'::jsonb, 'a player with nothing else loses Player Pro');
+SELECT is(pg_temp.answer('players 12')->'players_losing', '0'::jsonb, 'one another team covers does not');
+SELECT is(pg_temp.answer('players 13')->'players_losing', '0'::jsonb, 'nor one with their own subscription');
+SELECT is(pg_temp.answer('players 14')->'players_losing', '0'::jsonb, 'nor one with an override on');
+SELECT is(pg_temp.answer('players 15')->'players_losing', '0'::jsonb, 'nor one whose override already has it off');
+SELECT is(pg_temp.answer('players 16')->'players_losing', '1'::jsonb, 'one left with only grace does');
+
 -- 5. A team giving up its own lower plan falls back to its league's.
 INSERT INTO public.league_members (league_id, team_id, is_active) VALUES
   ('bd300000-0000-4000-8000-000000000001', 'bd400000-0000-4000-8000-000000000006', true);
@@ -173,9 +214,9 @@ SELECT is(
   '2/2/0', 'no player loses anything');
 
 -- 7. Nothing a preview does is kept.
-SELECT is((SELECT count(*)::int FROM previews), 8, 'eight previews ran');
+SELECT is((SELECT count(*)::int FROM previews), 14, 'fourteen previews ran');
 SELECT is_empty($$SELECT label FROM previews WHERE hash_before IS DISTINCT FROM hash_after$$,
-  'no preview changes a subscription record');
+  'no preview changes a subscription record or a grace stamp');
 
 -- 8. Bad calls and access.
 SELECT throws_ok(
