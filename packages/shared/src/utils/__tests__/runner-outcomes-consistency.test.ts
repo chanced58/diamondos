@@ -2,7 +2,7 @@
  * Every consumer that re-derives runs from the event log must agree on plays
  * whose runners have linked outcomes (BASERUNNER_OUT / BASERUNNER_ADVANCE with
  * relatedEventId → the play). deriveGameState is the reference; the line
- * score, batting / opponent batting / pitching stats and the MaxPreps copy
+ * score and batting / opponent batting / pitching stats
  * must match it. Spec: docs/superpowers/specs/2026-09-28-shared-runner-
  * advancement-and-sacrifice-outcomes-design.md.
  */
@@ -12,14 +12,6 @@ import { deriveBattingStats } from '../batting-stats';
 import { computeOpponentBatting } from '../opponent-batting-stats';
 import { derivePitchingStats } from '../pitching-stats';
 import type { GameEvent } from '../../types/game-event';
-
-// The MaxPreps export is a Deno edge function outside this package's rootDir
-// (it keeps a hand-synced copy of the logic). A runtime require keeps tsc from
-// pulling it into this program; jest's transform still compiles it.
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
-const { aggregateStats } = require('../../../../../supabase/functions/maxpreps-export/stats') as {
-  aggregateStats: (events: unknown[]) => Map<string, { r: number; rbi: number }>;
-};
 
 type Side = 'ours' | 'theirs';
 
@@ -110,8 +102,6 @@ type Scenario = {
   runs: number;
   runsBy: Record<string, number>;
   rbiBy: Record<string, number>;
-  /** Set when the MaxPreps copy can't model the scenario, with why. */
-  skipMaxPreps?: string;
 };
 
 const SCENARIOS: Scenario[] = [
@@ -290,7 +280,6 @@ const SCENARIOS: Scenario[] = [
     runs: 0,
     runsBy: { a1: 0, a2: 0 },
     rbiBy: { a1: 0, a2: 0 },
-    skipMaxPreps: 'the MaxPreps copy tracks no outs, so it cannot tell a run after the 3rd out',
   },
   {
     name: 'M: sac fly time play — the run from 2nd beat the tag, so it is recorded before the 3rd out',
@@ -327,7 +316,7 @@ const SCENARIOS: Scenario[] = [
 const PLAYERS = ['a1', 'a2', 'a3', 'a4', 'a5', 'p1'].map((id) => ({ id, firstName: id, lastName: 'X' }));
 const OPP_NAMES = new Map(['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => [id, id]));
 
-describe.each(SCENARIOS)('runner outcomes stay consistent — $name', ({ build, runs, runsBy, rbiBy, skipMaxPreps }) => {
+describe.each(SCENARIOS)('runner outcomes stay consistent — $name', ({ build, runs, runsBy, rbiBy }) => {
   const ours = builder('ours');
   build(ours);
   const theirs = builder('theirs');
@@ -358,12 +347,6 @@ describe.each(SCENARIOS)('runner outcomes stay consistent — $name', ({ build, 
   it('derivePitchingStats', () => {
     const stats = derivePitchingStats(theirs.rows, PLAYERS);
     expect(stats.get('p1')?.runsAllowed ?? 0).toBe(runs);
-  });
-
-  (skipMaxPreps ? it.skip : it)('MaxPreps export copy', () => {
-    const stats = aggregateStats(ours.rows as never);
-    for (const [id, r] of Object.entries(runsBy)) expect([id, stats.get(id)?.r ?? 0]).toEqual([id, r]);
-    for (const [id, rbi] of Object.entries(rbiBy)) expect([id, stats.get(id)?.rbi ?? 0]).toEqual([id, rbi]);
   });
 });
 

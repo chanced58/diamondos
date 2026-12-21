@@ -650,7 +650,7 @@ The scorer must prepare a game report containing:
 6. Time of game, weather, attendance.
 7. Notes on any unusual plays.
 
-**App implementation.** Reports are rendered by the web dashboard (`apps/web/src/app/(app)/games/[gameId]/box`) and statisticians can export to MaxPreps CSV via the `maxpreps-export` edge function.
+**App implementation.** Reports are rendered by the web dashboard (`apps/web/src/app/(app)/games/[gameId]/box`) and coaches can export a finished game to MaxPreps' import file (`apps/web/src/lib/services/games/maxpreps-export.ts`).
 
 ### 9.03 Official Score Report — Additional Rules
 
