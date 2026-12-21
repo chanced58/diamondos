@@ -6,8 +6,12 @@ export function UploadSteps(): JSX.Element {
     <section className="bg-white border border-gray-200 rounded-xl p-5">
       <h2 className="font-semibold text-gray-900 mb-3">Upload it to MaxPreps</h2>
       <ol className="list-decimal pl-5 space-y-1.5 text-sm text-gray-700">
-        <li>Sign in to MaxPreps with your Coach Admin account and open your team&apos;s Schedule.</li>
-        <li>Open the game&apos;s stat entry page, enter the final score and choose Save &amp; Import Stats.</li>
+        <li>
+          On a computer, sign in to MaxPreps with your Coach Admin account, open your team&apos;s admin page and select
+          Schedule. The import isn&apos;t on the public game page, and it doesn&apos;t work on a tablet.
+        </li>
+        <li>Select the pencil icon on the game&apos;s row, then Enter Stats.</li>
+        <li>Select Import Stats. If MaxPreps asks for the final score first, enter it and choose Save &amp; Import Stats.</li>
         <li>Choose the game&apos;s import.txt file and select Import.</li>
         <li>Select Calculate Team Totals, then Publish &amp; Continue.</li>
       </ol>
