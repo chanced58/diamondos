@@ -1,8 +1,7 @@
 /**
  * Where runners end up after a play — the one rule every consumer that
  * re-derives base state from the event log shares: deriveGameState, batting
- * and pitching stats, opponent batting stats, the line score, game history
- * (and, as a hand-kept copy, the MaxPreps export).
+ * and pitching stats, opponent batting stats, the line score and game history.
  *
  * A play's per-runner outcomes, when the scorer recorded any, are separate
  * linked BASERUNNER_OUT / BASERUNNER_ADVANCE (+ SCORE for an advance home)

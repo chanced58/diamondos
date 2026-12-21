@@ -3,6 +3,8 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
+import { Feature } from '@baseball/shared';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { loadGameStats } from '@/lib/game-stats/load-game-stats';
@@ -55,6 +57,8 @@ export default async function GameStatsPage({
 
   const { game, teamName, isHome, lineScore } = bundle;
   const canExport = isCoach || isPlatformAdmin;
+  const canExportToMaxPreps =
+    canExport && game.status === 'completed' && (await getTeamFeatures(game.teamId)).has(Feature.MAXPREPS_EXPORT);
 
   return (
     <div className="flex flex-col h-full">
@@ -68,6 +72,14 @@ export default async function GameStatsPage({
             {teamName} vs {game.opponentName}
           </h1>
           <div className="flex items-center gap-2">
+            {canExportToMaxPreps && (
+              <Link
+                href={`/games/${params.gameId}/maxpreps`}
+                className="text-xs font-semibold px-3 py-1 rounded-full border border-brand-300 text-brand-700 hover:bg-brand-50"
+              >
+                Export to MaxPreps
+              </Link>
+            )}
             {canExport && (
               <a
                 href={`/api/games/${params.gameId}/export`}

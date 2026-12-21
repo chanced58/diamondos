@@ -11,6 +11,7 @@ import { loadGameStats, type GameStatsBundle } from '@/lib/game-stats/load-game-
 import { POSITION_PLACEHOLDER_PREFIX } from '@/lib/game-stats/derive';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from './authorize';
+import { fileSlug } from './export-file-names';
 
 const UNPLAYED_STATUSES = ['scheduled', 'cancelled', 'postponed'];
 
@@ -18,11 +19,6 @@ export interface GameExport {
   filename: string;
   /** A ZIP of player-stats.csv and team-stats.csv. */
   content: ArrayBuffer;
-}
-
-/** Filesystem-safe slug for the download filename. */
-function slug(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'team';
 }
 
 /**
@@ -138,7 +134,7 @@ async function zipBundle(bundle: GameStatsBundle): Promise<GameExport> {
   const content = await zip.generateAsync({ type: 'arraybuffer' });
 
   return {
-    filename: `home-team-${slug(teamName)}-vs-${slug(opponent)}${date ? `-${date}` : ''}.zip`,
+    filename: `home-team-${fileSlug(teamName)}-vs-${fileSlug(opponent)}${date ? `-${date}` : ''}.zip`,
     content,
   };
 }

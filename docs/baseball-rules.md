@@ -650,7 +650,7 @@ The scorer must prepare a game report containing:
 6. Time of game, weather, attendance.
 7. Notes on any unusual plays.
 
-**App implementation.** Reports are rendered by the web dashboard (`apps/web/src/app/(app)/games/[gameId]/box`) and statisticians can export to MaxPreps CSV via the `maxpreps-export` edge function.
+**App implementation.** Reports are rendered by the web dashboard (`apps/web/src/app/(app)/games/[gameId]/box`) and coaches can export a finished game to MaxPreps' import file (`apps/web/src/lib/services/games/maxpreps-export.ts`).
 
 ### 9.03 Official Score Report — Additional Rules
 
@@ -756,7 +756,7 @@ On mobile, a runner thrown out on a sac bunt records the base he was put out at:
 - A fielder takes a throw and retires a runner without throwing to another fielder (no assist, just a PO).
 - The play is entirely by one fielder (e.g., catching a line drive unassisted).
 
-**App mapping.** The `fieldingSequence` array on `HIT`, `OUT`, `BASERUNNER_OUT`, and `DROPPED_THIRD_STRIKE` events records the chain of fielders involved. The fielding-stats module (`fielding-stats.ts`) derives PO and A from this sequence: the last fielder gets the PO, all others get assists.
+**App mapping.** The `fieldingSequence` array on `HIT`, `OUT`, `BASERUNNER_OUT`, and `DROPPED_THIRD_STRIKE` events records the chain of fielders involved. The fielding-stats module (`fielding-stats.ts`) derives PO and A from this sequence: the last fielder gets the PO, all others get assists. On a single out (a rundown included) a fielder gets one assist however many throws he makes.
 
 ### 9.11 Double and Triple Plays
 

@@ -30,7 +30,9 @@ export interface GameChangerBattingLine {
 export interface GameChangerPitchingLine {
   /** Outs recorded (innings pitched × 3). */
   outs: number;
-  gamesStarted: number; battersFaced: number; pitches: number;
+  gamesStarted: number; pitches: number;
+  /** Null when the export doesn't say. Imports made before that was kept stored 0 instead. */
+  battersFaced: number | null;
   win: number; loss: number; save: number;
   h: number; r: number; er: number; bb: number; so: number; soLooking: number;
   hbp: number; hr: number; wp: number; bk: number;
@@ -183,6 +185,21 @@ class RowReader {
     return 0;
   }
 
+  /** A count that must not pass for 0 when the export has no such column or no value. */
+  countOrUnknown(key: string): number | null {
+    const i = this.columns.get(key);
+    if (i == null) {
+      this.warnings.push(`The export has no ${key.replace(':', ' ')} column; it's left blank for every player.`);
+      return null;
+    }
+    const value = this.cells[i] ?? '';
+    if (/^\d+$/.test(value)) return Number(value);
+    if (value !== '' && value !== '-') {
+      this.warnings.push(`${this.who}: ${key.replace(':', ' ')} "${value}" isn't a number; left blank.`);
+    }
+    return null;
+  }
+
   outs(key: string): number {
     const value = this.text(key);
     if (value === '' || value === '-') return 0;
@@ -209,7 +226,7 @@ function readPitching(row: RowReader): GameChangerPitchingLine | null {
   const c = (name: string) => row.count(`Pitching:${name}`);
   return {
     outs: row.outs('Pitching:IP'),
-    gamesStarted: c('GS'), battersFaced: c('BF'), pitches: c('#P'),
+    gamesStarted: c('GS'), battersFaced: row.countOrUnknown('Pitching:BF'), pitches: c('#P'),
     win: c('W'), loss: c('L'), save: c('SV'),
     h: c('H'), r: c('R'), er: c('ER'), bb: c('BB'), so: c('SO'), soLooking: c('K-L'),
     hbp: c('HBP'), hr: c('HR'), wp: c('WP'), bk: c('BK'),

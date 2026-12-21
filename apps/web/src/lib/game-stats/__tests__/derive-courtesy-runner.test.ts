@@ -22,10 +22,11 @@ describe('computeFieldingStats with a courtesy runner', () => {
       { event_type: 'inning_change', payload: {} }, // to the bottom: we bat
       {
         event_type: 'substitution',
+        is_top_of_inning: false,
         payload: { substitutionType: 'courtesy_runner', outPlayerId: 'catcher', inPlayerId: 'cr', runnerBase: 1 },
       },
       { event_type: 'inning_change', payload: {} }, // back to the top: we field
-      { event_type: 'strikeout', payload: {} },
+      { event_type: 'strikeout', is_top_of_inning: true, payload: {} },
     ];
     const rows = computeFieldingStats(events, lineup, true, names);
     expect(rows.find((row) => row.playerId === 'catcher')?.putouts).toBe(1);
