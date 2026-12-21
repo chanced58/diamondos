@@ -1,6 +1,6 @@
 # Self-serve billing for teams and organizations: design
 
-Date: 2026-12-20. Status: draft for approval. Revised after a builder check against the code.
+Date: 2026-12-20. Status: approved 2026-12-20.
 
 ## Why
 
