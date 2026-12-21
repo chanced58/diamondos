@@ -30,6 +30,7 @@ function review(over: Partial<PlanChangeReviewData> = {}): PlanChangeReviewData 
     playerProfilesEnd: false,
     playerProfilesFrom: null,
     onTrial: false,
+    isManaged: false,
     fallback: null,
     bill: { lines: [{ label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
     leaguePlan: null,
@@ -148,13 +149,46 @@ describe('PlanChangeReview', () => {
     ['paid to Free', { kind: 'cancel', to: { ...monthly, tier: FREE } }, 'At the end of the paid period', 'No refund, no more charges.'],
     ['monthly to yearly', { ...upgrade, from: monthly, to: yearly }, 'When payment succeeds', 'The yearly price now, less the unused part of this month.'],
     ['yearly to monthly', { from: yearly, to: monthly }, 'At the end of the paid year', "Nothing now. Monthly charges start when the period you've paid for ends."],
-    ['a trial ended', { kind: 'cancel', onTrial: true, to: { ...monthly, tier: FREE } }, 'When the trial ends', "You haven't paid for this trial, so there's nothing to refund and nothing more to pay."],
+    ['a trial ended', { kind: 'cancel', onTrial: true, takesEffect: 'by_diamondos', to: { ...monthly, tier: FREE } }, 'When DiamondOS makes the change', "You haven't paid for this trial, so there's nothing to refund and nothing more to pay."],
     ["the team's own plan ended for its league's", { kind: 'cancel', to: { ...monthly, tier: FREE }, fallback: { by: 'Riverside', tier: STARTER } }, "Riverside's plan (Starter)", "No refund, no more charges. Riverside's plan covers your team from then on."],
     ["the league's plan", leaguePlan, 'Right away', "Nothing to pay. Valley League's plan covers your team."],
   ])('should say when %s takes effect and what is charged', (_name, over, when, billing) => {
     show(over);
     expect(section('What changes, and when')).toContain(when);
     expect(section('Billing')).toContain(billing);
+  });
+
+  describe('for a plan set by hand', () => {
+    const managed: Partial<PlanChangeReviewData> = { isManaged: true, takesEffect: 'by_diamondos', bill: null };
+    const NEW_PRICE = 'Your price was set with DiamondOS. Contact us for the new price.';
+    const PAID = "Contact us about anything you've already paid.";
+    const toFree = { kind: 'cancel', to: { ...monthly, tier: FREE } } as const;
+
+    it.each<[string, Partial<PlanChangeReviewData>, string]>([
+      ['a downgrade', {}, NEW_PRICE],
+      ['an upgrade', { kind: 'upgrade', from: { ...monthly, tier: STARTER }, to: monthly }, NEW_PRICE],
+      ['paying by the year', { kind: 'upgrade', from: monthly, to: yearly }, NEW_PRICE],
+      ['dropping player profiles', { from: { ...monthly, playerProfiles: true }, to: monthly }, NEW_PRICE],
+      ['Free', toFree, `There's nothing to pay on the Free plan. ${PAID}`],
+      [
+        "its league's plan",
+        { ...toFree, fallback: { by: 'Riverside', tier: STARTER } },
+        `Riverside's plan covers your team from then on, so there's nothing more for you to pay. ${PAID}`,
+      ],
+    ])('should say only what is known about %s', (_name, over, billing) => {
+      show({ ...managed, ...over });
+      expect(section('Billing')).toBe(`Billing${billing}`);
+      expect(section('What changes, and when')).toContain('When DiamondOS makes the change');
+    });
+
+    it('should name a period only when a year was asked for, since none is on record', () => {
+      const { unmount } = show(managed);
+      expect(section('What changes, and when')).not.toMatch(/monthly|yearly/);
+      unmount();
+      show({ ...managed, kind: 'upgrade', from: monthly, to: yearly });
+      expect(section('What changes, and when')).toContain('Pro, yearly');
+      expect(section('What changes, and when')).not.toContain('monthly');
+    });
   });
 
   it('should itemize the new bill, and say when a price is missing', () => {
@@ -235,6 +269,43 @@ describe('PlanChangeReview', () => {
       show({ ...ending, ...over });
       expect(screen.getByRole('checkbox', { name: /I understand what changes/ })).toBeTruthy();
     });
+  });
+
+  describe('dropping player profiles another plan still gives', () => {
+    const dropping: Partial<PlanChangeReviewData> = {
+      from: { ...monthly, playerProfiles: true },
+      to: monthly,
+      losses: [],
+      playerProfilesFrom: 'Valley League',
+      affected: { names: [], total: 0, unaffected: 0 },
+    };
+
+    it('should ask for no tick when nothing else changes', () => {
+      show(dropping);
+      expect(screen.getByText('Nothing changes for your features.')).toBeTruthy();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Contact us to continue' })).toBeTruthy();
+    });
+
+    it.each<[string, Partial<PlanChangeReviewData>]>([
+      ['no other plan gives them', { playerProfilesFrom: null }],
+      ['a feature is lost', { losses: [push] }],
+      ['the plan goes down too', { to: { ...monthly, tier: STARTER } }],
+      ['the period changes too', { from: { ...yearly, playerProfiles: true } }],
+    ])('should still ask for it when %s', (_name, over) => {
+      show({ ...dropping, ...over });
+      expect(screen.getByRole('checkbox', { name: /I understand what changes/ })).toBeTruthy();
+    });
+  });
+
+  it.each<[string, Partial<PlanChangeReviewData>, string]>([
+    ['the same payer', { playerProfilesFrom: 'Riverside' }, "Riverside's plan (Pro), with player profiles"],
+    ['another payer', { playerProfilesFrom: 'Valley' }, "Riverside's plan (Pro), with player profiles from Valley"],
+    ['nobody', { playerProfilesFrom: null }, "Riverside's plan (Pro)"],
+  ])("should say the league's plan comes with player profiles when they stay with %s", (_name, over, label) => {
+    const from = { ...monthly, playerProfiles: true };
+    show({ kind: 'cancel', from, to: { ...monthly, tier: FREE }, fallback: { by: 'Riverside', tier: PRO }, ...over });
+    expect(screen.getByText('To').nextElementSibling?.textContent).toBe(label);
   });
 
   it('should name who else changes, count the rest, and say who does not', () => {

@@ -387,8 +387,8 @@ describe('loadBilling for an organization', () => {
     const data = await load(orgDb({ leagues: [LEAGUE_A] }));
     expect(data.teams.counted).toBe(1);
     expect(data.teams.list).toEqual([
-      { id: 't1', name: 'Hawks', leagueName: 'North', counted: true, reason: 'own_plan' },
-      { id: 't2', name: 'Owls', leagueName: 'North', counted: false, reason: null },
+      { id: 't1', name: 'Hawks', leagueId: LEAGUE_A, leagueName: 'North', counted: true, reason: 'own_plan' },
+      { id: 't2', name: 'Owls', leagueId: LEAGUE_A, leagueName: 'North', counted: false, reason: null },
     ]);
     expect(data.players).toBe(1);
     expect(data.readOnly).toBe(false);

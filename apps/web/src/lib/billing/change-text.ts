@@ -21,31 +21,37 @@ function selectionLabel({ tier, period, playerProfiles }: PlanSelection, withPer
   return `${PLAN_LABEL[tier]}${withPeriod ? `, ${period}` : ''}${playerProfiles ? ', with player profiles' : ''}`;
 }
 
-/** The current plan's period is named only for a switch of period: plans set by hand don't record one. */
+/** The current plan's period is named only for a switch of period, and never for a plan set by hand: none is on record. */
 export function fromLabel(review: Review): string {
-  const label = selectionLabel(review.from, isPeriodSwitch(review));
+  const label = selectionLabel(review.from, isPeriodSwitch(review) && !review.isManaged);
   if (review.onTrial) return `${label} (trial)`;
   return review.kind === 'subscribe' && review.leaguePlan ? `${label} (from ${review.leaguePlan})` : label;
 }
 
 export function toLabel(review: Review): string {
-  if (review.kind === 'use_league_plan') return leaguePlanName(review);
-  if (review.fallback) return coveringPlanLabel(review.fallback);
-  const label = selectionLabel(review.to, review.kind !== 'cancel');
-  // Not sold here, but not gone either: another plan goes on giving them.
-  return review.from.playerProfiles && review.playerProfilesFrom
-    ? `${label}, with player profiles from ${review.playerProfilesFrom}`
-    : label;
+  const { fallback, from, kind, isManaged, leaguePlan, to } = review;
+  if (kind === 'use_league_plan') return `${leaguePlanName(review)}${keptProfiles(review, leaguePlan)}`;
+  if (fallback) return `${coveringPlanLabel(fallback)}${keptProfiles(review, fallback.by)}`;
+  // For a plan set by hand, only a period the customer picked is one they asked for.
+  const namesPeriod = kind !== 'cancel' && (!isManaged || to.period !== from.period);
+  return `${selectionLabel(to, namesPeriod)}${keptProfiles(review, null)}`;
+}
+
+/** Player profiles that stay because another plan goes on giving them, and whose when it isn't the plan named. */
+function keptProfiles({ from, playerProfilesFrom }: Review, planBy: string | null): string {
+  if (!from.playerProfiles || !playerProfilesFrom) return '';
+  return `, with player profiles${playerProfilesFrom === planBy ? '' : ` from ${playerProfilesFrom}`}`;
 }
 
 export function effectiveText(review: Review): string {
   if (review.takesEffect === 'now') return 'Right away';
   if (review.takesEffect === 'on_payment') return 'When payment succeeds';
-  if (review.onTrial) return 'When the trial ends';
+  if (review.takesEffect === 'by_diamondos') return 'When DiamondOS makes the change';
   return isPeriodSwitch(review) ? 'At the end of the paid year' : 'At the end of the paid period';
 }
 
 export function billingText(review: Review): string {
+  if (review.isManaged) return managedText(review);
   const yearly = review.to.period === 'yearly';
   switch (review.kind) {
     case 'use_league_plan':
@@ -63,6 +69,15 @@ export function billingText(review: Review): string {
         ? `Nothing now. Monthly charges start ${PERIOD_ENDS}.`
         : `Nothing now, no refund. The new price starts ${PERIOD_ENDS}.`;
   }
+}
+
+/** A plan set by hand has a price and payments we don't have on record, so nothing is said about either. */
+function managedText({ kind, fallback }: Review): string {
+  if (kind !== 'cancel') return 'Your price was set with DiamondOS. Contact us for the new price.';
+  const next = fallback
+    ? `${fallback.by}'s plan covers your team from then on, so there's nothing more for you to pay.`
+    : "There's nothing to pay on the Free plan.";
+  return `${next} Contact us about anything you've already paid.`;
 }
 
 function cancelText({ fallback, onTrial }: Review): string {

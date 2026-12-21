@@ -3,7 +3,7 @@ import { Feature } from '@baseball/shared';
 import { resolveFeatureRows, type PlanOwnerType } from '../plan-features/entity-features';
 import { readOrganizationLeagueIds, type BillingPageData } from './load-billing';
 
-/** Features no team has of its own: the app checks them on a league or the organization. */
+/** Features an organization doesn't have through its teams: the app checks them on its leagues or on itself. */
 export const NOT_TEAM_LEVEL: ReadonlySet<string> = new Set([
   Feature.CUSTOM_REGISTRATION_FORM,
   Feature.LEAGUE_MANAGEMENT,
@@ -28,7 +28,7 @@ export async function keptFeatures(
 ): Promise<ReadonlySet<string>> {
   const stays = (feature: string): boolean => !change.lost.has(feature) && !change.gained.has(feature);
   const { has, overridden } =
-    page.owner.type === 'team' ? await teamFeatures(db, page, change) : await organizationFeatures(db, page, change);
+    page.owner.type === 'team' ? await teamHas(db, page, change) : await organizationHas(db, page, change);
   return new Set([...has, ...overridden].filter(stays));
 }
 
@@ -37,7 +37,7 @@ interface Kept {
   overridden: readonly string[];
 }
 
-async function teamFeatures(db: SupabaseClient, { owner }: BillingPageData, change: FeatureChange): Promise<Kept> {
+async function teamHas(db: SupabaseClient, { owner }: BillingPageData, change: FeatureChange): Promise<Kept> {
   const [features = new Set<string>()] = (await enabledFeatures(db, 'team', [owner.id])).values();
   return { has: [...features], overridden: change.overridden };
 }
@@ -46,9 +46,10 @@ async function teamFeatures(db: SupabaseClient, { owner }: BillingPageData, chan
  * An organization has a team-level feature when every team on its bill has it,
  * the registration form when it does itself, and league management when it and
  * all of its leagues do. An override of its own is left out where one of its
- * teams is without the feature all the same.
+ * teams, or for league management one of its leagues, is without the feature
+ * all the same.
  */
-async function organizationFeatures(
+async function organizationHas(
   db: SupabaseClient,
   { owner, teams }: BillingPageData,
   change: FeatureChange,
@@ -62,6 +63,11 @@ async function organizationFeatures(
   const everyTeamHas = (feature: string): boolean => [...teamSets.values()].every((set) => set.has(feature));
   const everyLeagueHas = (feature: string): boolean => [...leagueSets.values()].every((set) => set.has(feature));
 
+  const reachesAll = (feature: string): boolean => {
+    if (feature === Feature.LEAGUE_MANAGEMENT) return everyLeagueHas(feature);
+    return NOT_TEAM_LEVEL.has(feature) || everyTeamHas(feature);
+  };
+
   const [firstTeam = new Set<string>()] = teamSets.values();
   const ofTeams = [...firstTeam].filter((feature) => !NOT_TEAM_LEVEL.has(feature) && everyTeamHas(feature));
   const ofItself = [...(own.get(owner.id) ?? [])].filter(
@@ -70,12 +76,12 @@ async function organizationFeatures(
   );
   return {
     has: [...ofTeams, ...ofItself],
-    overridden: change.overridden.filter((feature) => NOT_TEAM_LEVEL.has(feature) || everyTeamHas(feature)),
+    overridden: change.overridden.filter(reachesAll),
   };
 }
 
 /** The enabled features of each entity, by id. Throws when they can't be read. */
-async function enabledFeatures(
+export async function enabledFeatures(
   db: SupabaseClient,
   type: PlanOwnerType,
   ids: readonly string[],

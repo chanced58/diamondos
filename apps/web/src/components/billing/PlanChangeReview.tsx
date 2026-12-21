@@ -124,14 +124,14 @@ function Details({ review, billingHref }: PlanChangeReviewProps): JSX.Element {
 
       <BillingSection id="billing" title="Billing">
         <p className="text-sm text-gray-700">{billingText(review)}</p>
-        {bill ? (
+        {bill && (
           <div className="max-w-sm space-y-2">
             <h3 className="text-sm font-semibold text-gray-900">New bill</h3>
             <BillLines bill={bill} period={review.to.period} />
           </div>
-        ) : (
-          <p className="text-sm text-gray-700">Contact us for the price.</p>
         )}
+        {/* For a plan set by hand, the text above already says who to ask. */}
+        {!bill && !review.isManaged && <p className="text-sm text-gray-700">Contact us for the price.</p>}
       </BillingSection>
 
       {review.readOnly ? (
@@ -198,6 +198,21 @@ function Affected({ affected: { names, total, unaffected } }: { affected: PlanCh
 
 const TICK_HINT_ID = 'understand-hint';
 
+/**
+ * Whether there is something to understand first: any loss, and any step down
+ * but two that change nothing, the team's own plan for a league plan that gives
+ * the same, and only its own player profiles while another plan gives them.
+ */
+function needsUnderstanding(review: PlanChangeReviewData, losesSomething: boolean): boolean {
+  const { fallback, from, gains, kind, playerProfilesFrom, to } = review;
+  if (losesSomething) return true;
+  if (kind !== 'downgrade' && kind !== 'cancel') return false;
+  const isSwapForLeaguePlan = fallback !== null && gains.length === 0;
+  const onlyDropsKeptProfiles =
+    playerProfilesFrom !== null && from.playerProfiles && from.tier === to.tier && from.period === to.period;
+  return !isSwapForLeaguePlan && !onlyDropsKeptProfiles;
+}
+
 /** The tick a loss needs, then the two ways on: keep the current plan, or continue. */
 function Decision({
   review,
@@ -209,10 +224,7 @@ function Decision({
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Going from the team's own plan to a league plan that gives the same changes nothing to understand.
-  const isSwapForLeaguePlan = review.fallback !== null && review.gains.length === 0;
-  const isStepDown = review.kind === 'downgrade' || review.kind === 'cancel';
-  const needsTick = losesSomething || (isStepDown && !isSwapForLeaguePlan);
+  const needsTick = needsUnderstanding(review, losesSomething);
   const blocked = needsTick && !understood;
   const useLeaguePlan = review.kind === 'use_league_plan';
   const describedBy = blocked ? TICK_HINT_ID : undefined;

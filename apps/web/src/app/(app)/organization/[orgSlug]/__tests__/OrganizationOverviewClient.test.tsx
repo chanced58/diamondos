@@ -31,9 +31,19 @@ describe('OrganizationOverviewClient billing link', () => {
     expect(screen.queryByRole('link', { name: 'Home page' }) === null).toBe(autoCreated);
   });
 
-  it('should leave it out while it is closed', () => {
-    show(false, false);
-    expect(screen.queryByRole('link', { name: 'Billing' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Home page' })).toBeTruthy();
+  it('should render the header as it was before Billing while it is closed', () => {
+    const headerOf = (autoCreated: boolean) => {
+      const { unmount } = show(false, autoCreated);
+      const html = screen.getByRole('heading', { level: 1 }).parentElement?.innerHTML;
+      unmount();
+      return html;
+    };
+    const title = '<h1 class="text-2xl font-bold text-gray-900">Boise</h1>';
+    expect(headerOf(true)).toBe(title);
+    expect(headerOf(false)).toBe(
+      `${title}<div class="flex gap-4 text-sm font-semibold">` +
+        '<a class="text-brand-700 hover:underline" href="/organization/boise/home">Home page</a>' +
+        '<a href="/o/boise" class="text-brand-700 hover:underline">View public page →</a></div>',
+    );
   });
 });

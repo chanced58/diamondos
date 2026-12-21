@@ -27,6 +27,13 @@ export interface ChangeFacts {
    * league keeping league management.
    */
   leagueManagement?: 'leagues' | 'organization_home';
+  /** How many of an organization's leagues change league management, when the others don't. */
+  someLeagues?: { changed: number; total: number };
+  /**
+   * Where the links to a team's league change with its league management: its
+   * own plan decides the phone app's, its own or its league's the web menu's.
+   */
+  leagueLinks?: 'web_and_phone' | 'phone';
 }
 
 export interface FeatureChangeCopy {
@@ -77,20 +84,55 @@ const LEAGUE_MENU_GAIN =
 const LEAGUE_MENU_LOSS =
   'Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.';
 
-function leagueManagementGain(_owner: BillingOwnerType, { leagueManagement }: ChangeFacts): string {
-  if (leagueManagement === 'organization_home') {
-    return "Announcements and sponsors on your organization's home page, which you can also show on your leagues' pages.";
-  }
-  const places = leagueManagement === 'leagues' ? "your leagues' pages" : "your organization's home page and your leagues' pages";
-  return `Announcements and sponsors on ${places}, and sponsors for league-owned teams. ${LEAGUE_MENU_GAIN}`;
+/** The leagues a league management line speaks of, when it isn't all of them. */
+interface SomeLeagues {
+  pages: string;
+  those: string;
+  ifScheduling: string;
 }
 
-function leagueManagementLoss(_owner: BillingOwnerType, { leagueManagement }: ChangeFacts): string {
-  if (leagueManagement === 'organization_home') {
+function someLeagues({ changed, total }: NonNullable<ChangeFacts['someLeagues']>): SomeLeagues {
+  return {
+    pages: `the pages of ${changed} of your ${total} leagues`,
+    those: changed === 1 ? 'that league' : 'those leagues',
+    ifScheduling: changed === 1 ? 'if it schedules its own games' : 'if they schedule their own games',
+  };
+}
+
+function leagueManagementGain(owner: BillingOwnerType, facts: ChangeFacts): string {
+  if (owner === 'team') {
+    return facts.leagueLinks === 'phone'
+      ? 'League shows in the More tab in the phone app. The links to your league are already in the web menu.'
+      : 'The links to your league show in the web menu, and League shows in the More tab in the phone app.';
+  }
+  if (facts.leagueManagement === 'organization_home') {
+    return "Announcements and sponsors on your organization's home page, which you can also show on your leagues' pages.";
+  }
+  const home = facts.leagueManagement === 'leagues' ? '' : "your organization's home page and ";
+  if (!facts.someLeagues) {
+    return `Announcements and sponsors on ${home}your leagues' pages, and sponsors for league-owned teams. ${LEAGUE_MENU_GAIN}`;
+  }
+  const { pages, those, ifScheduling } = someLeagues(facts.someLeagues);
+  return `Announcements and sponsors on ${home}${pages}, and sponsors for league-owned teams in ${those}. In ${those}, Import and the League links show in the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
+}
+
+function leagueManagementLoss(owner: BillingOwnerType, facts: ChangeFacts): string {
+  if (owner === 'team') {
+    return facts.leagueLinks === 'phone'
+      ? 'League leaves the More tab in the phone app. The links to your league stay in the web menu.'
+      : 'The links to your league leave the web menu, and League leaves the More tab in the phone app.';
+  }
+  if (facts.leagueManagement === 'organization_home') {
     return "Announcements and sponsors stop showing on your organization's home page, and the ones it shares to your leagues' pages stop showing there.";
   }
-  const places = leagueManagement === 'leagues' ? "your leagues' pages" : "your organization's home page and on your leagues' pages";
-  return `Announcements and sponsors stop showing on ${places}, and so do sponsors of league-owned teams. ${LEAGUE_MENU_LOSS}`;
+  const home = facts.leagueManagement === 'leagues' ? '' : "your organization's home page and on ";
+  if (!facts.someLeagues) {
+    return `Announcements and sponsors stop showing on ${home}your leagues' pages, and so do sponsors of league-owned teams. ${LEAGUE_MENU_LOSS}`;
+  }
+  const { pages, those, ifScheduling } = someLeagues(facts.someLeagues);
+  // A league page shows the organization's items only while the organization has league management too.
+  const shared = home ? " The ones your organization shares stop showing on all of your leagues' pages." : '';
+  return `Announcements and sponsors stop showing on ${home}${pages}, and so do sponsors of league-owned teams in ${those}.${shared} In ${those}, Import and the League links leave the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
 }
 
 /** `copy` with a gain line in place of the catalog description. */
@@ -229,7 +271,7 @@ export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
     "Add or change your teams' logos and colors, and show team sponsors on their pages.",
   ),
   [Feature.LEAGUE_MANAGEMENT]: {
-    appliesTo: ORGANIZATION_ONLY,
+    appliesTo: BOTH,
     gain: leagueManagementGain,
     loss: leagueManagementLoss,
     data: () => 'Kept.',

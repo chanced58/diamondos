@@ -80,9 +80,9 @@ describe('BillingPage', () => {
 
   it('should offer a covered team only a plan above the one its league gives', () => {
     show(team({ kind: 'covered', by: 'Valley League', tier: STARTER }, STARTER));
-    expect(yourPlan()).toContain('Your plan comes from Valley League, which pays for it.');
+    expect(yourPlan()).toContain("Your plan comes from Valley League, so there's nothing for you to pay.");
     expect(within(card('Starter')).queryByRole('link')).toBeNull();
-    expect(card('Starter').textContent).not.toContain('$5.99');
+    expect(card('Starter').textContent).toBe('StarterCurrent planIncluded with Valley League');
     expect(within(card('Pro')).getByRole('link', { name: 'Review change to Pro' })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 3, name: 'Free' })).toBeNull();
   });
@@ -125,9 +125,63 @@ describe('BillingPage', () => {
     expect(screen.getByRole('link', { name: 'See what changes on Pro' })).toBeTruthy();
   });
 
-  it('should show a trial its end date and offer paid plans only', () => {
+  describe('player profiles', () => {
+    const profiles = (): HTMLElement => screen.getByRole('region', { name: 'Player profiles' });
+    const league = { by: 'Riverside Baseball', via: 'Valley League', tier: PRO };
+
+    it.each<[string, BillingState]>([
+      ['covered', { kind: 'covered', ...league }],
+      ['managed', { kind: 'managed', fallback: league }],
+      ['trial', { kind: 'trial', endsAt: null, fallback: league }],
+    ])("should be the league's to add for a %s team whose league gives Pro", (_name, state) => {
+      show(team(state, PRO));
+      expect(profiles().textContent).toContain("Riverside Baseball (Valley League's organization) can add player profiles to its plan.");
+      expect(profiles().textContent).not.toMatch(/\$|Needs the Pro plan/);
+      expect(within(profiles()).queryByRole('link')).toBeNull();
+    });
+
+    it('should still be for sale with Pro to a team whose league gives Starter', () => {
+      show(team({ kind: 'covered', ...league, tier: STARTER }, STARTER));
+      expect(profiles().textContent).toContain('Needs the Pro plan.');
+      expect(profiles().textContent).toContain('$1.99 per player, per month.');
+      expect(within(profiles()).getByRole('link', { name: 'Review Pro with player profiles' })).toBeTruthy();
+    });
+
+    it('should read as included on a trial that has them, not as a price with nothing to click', () => {
+      show(team({ kind: 'trial', endsAt: null, fallback: league }, PRO, { current: { tier: PRO, period: 'monthly', playerProfiles: true } }));
+      expect(profiles().textContent).toContain('Your plan includes them.');
+      expect(profiles().textContent).not.toContain('$');
+    });
+
+    it('should say they need Pro only below Pro', () => {
+      const { unmount } = show(team({ kind: 'managed' }, STARTER));
+      expect(profiles().textContent).toContain('Needs the Pro plan.');
+      expect(profiles().textContent).toContain('$1.99 per player, per month.');
+      unmount();
+      for (const data of [team({ kind: 'managed' }, PRO), page({ state: { kind: 'managed' }, current: { tier: PRO, period: 'monthly', playerProfiles: false } })]) {
+        const view = show(data);
+        expect(profiles().textContent).not.toContain('Needs the Pro plan');
+        expect(profiles().textContent).toContain('$1.99 per player, per month.');
+        view.unmount();
+      }
+    });
+  });
+
+  it.each([
+    ['2027-01-30T12:00:00Z', 'Trial end date: January 31, 2027.'],
+    // Still January 31 in the United States.
+    ['2027-02-01T05:00:00Z', 'Trial end date: January 31, 2027.'],
+    ['2027-02-01T12:00:00Z', 'Trial end date was January 31, 2027.'],
+  ])('should give the trial end date at %s as "%s"', (now, sentence) => {
+    jest.useFakeTimers().setSystemTime(new Date(now));
     show(team({ kind: 'trial', endsAt: '2027-01-31T00:00:00Z' }, PRO));
-    expect(yourPlan()).toContain('Trial end date: January 31, 2027.');
+    expect(yourPlan()).toContain(sentence);
+    jest.useRealTimers();
+  });
+
+  it('should show a trial its end date and offer paid plans only', () => {
+    show(team({ kind: 'trial', endsAt: '2999-01-31T00:00:00Z' }, PRO));
+    expect(yourPlan()).toContain('Trial end date: January 31, 2999.');
     expect(screen.queryByRole('heading', { level: 3, name: 'Free' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Review change to Starter' })).toBeTruthy();
     expect(within(card('Pro')).getByRole('link', { name: 'Review change to Pro' })).toBeTruthy();
@@ -203,8 +257,8 @@ describe('BillingPage', () => {
   it('should name the organization that pays, with the league the team knows it by', () => {
     const paid = { by: 'Riverside Baseball', via: 'Valley League', tier: PRO };
     const { unmount } = show(team({ kind: 'covered', ...paid, tier: STARTER }, STARTER));
-    expect(yourPlan()).toContain("Your plan comes from Riverside Baseball (Valley League's organization), which pays for it.");
-    expect(card('Starter').textContent).toContain('Paid for by Riverside Baseball');
+    expect(yourPlan()).toContain("Your plan comes from Riverside Baseball (Valley League's organization), so there's nothing for you to pay.");
+    expect(card('Starter').textContent).toContain('Included with Riverside Baseball');
     unmount();
     show(team({ kind: 'held_back', ...paid, canUseLeaguePlan: true }, FREE));
     expect(yourPlan()).toContain("Riverside Baseball (Valley League's organization) already gives you Pro.");
@@ -234,9 +288,9 @@ describe('BillingPage', () => {
         teams: {
           counted: 1,
           list: [
-            { id: 'a', name: 'Aces', leagueName: 'Minors', counted: true, reason: null },
-            { id: 'b', name: 'Bears', leagueName: 'Minors', counted: false, reason: 'own_plan' },
-            { id: 'c', name: 'Colts', leagueName: 'Majors', counted: false, reason: 'league_plan' },
+            { id: 'a', name: 'Aces', leagueId: 'l1', leagueName: 'Minors', counted: true, reason: null },
+            { id: 'b', name: 'Bears', leagueId: 'l1', leagueName: 'Minors', counted: false, reason: 'own_plan' },
+            { id: 'c', name: 'Colts', leagueId: 'l2', leagueName: 'Majors', counted: false, reason: 'league_plan' },
           ],
         },
       }),
@@ -245,8 +299,19 @@ describe('BillingPage', () => {
     expect(teams.textContent).toContain('1 team counts toward the bill.');
     const row = (name: string) => within(teams).getByText(name).closest('li')?.textContent;
     expect(row('Bears')).toContain('Not counted: has a plan of its own');
-    expect(row('Colts')).toContain('Not counted: Majors pays for its own plan');
+    expect(row('Colts')).toContain('Not counted: Majors has a plan of its own');
     expect(row('Aces')).not.toContain('Not counted');
+  });
+
+  it('should keep two leagues of one name apart', () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const list = ['a', 'b'].map((id) => ({ id, name: `Team ${id}`, leagueId: `l-${id}`, leagueName: 'Minors', counted: true, reason: null }));
+    show(page({ teams: { counted: 2, list } }));
+    const lists = within(screen.getByRole('region', { name: 'Teams' })).getAllByRole('list');
+    expect(lists.map((item) => item.textContent)).toEqual(['Team a', 'Team b']);
+    expect(screen.getAllByRole('heading', { level: 3, name: 'Minors' })).toHaveLength(2);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it('should bill an organization with no teams for one, and say so', () => {

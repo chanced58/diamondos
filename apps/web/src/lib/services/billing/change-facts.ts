@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getLeagueForTeam } from '@baseball/database';
 import { FREE_STAFF_LIMIT, Feature, type BillingOwnerType, type ChangeFacts } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { isStaffRole } from '../members/staff-limit';
 import { readByIds } from '../plan-features/entity-features';
+import { enabledFeatures } from './kept-features';
 
 /** The ErrorLog area of everything the review step can't work out. */
 export const REVIEW_ERROR_AREA = 'billing.review';
@@ -142,4 +144,19 @@ export async function hasOrganizationHomePage(db: SupabaseClient, organizationId
   if (error) throw error;
   if (!data) throw new Error('The organization is gone.');
   return (data as { auto_created: boolean | null }).auto_created !== true;
+}
+
+/**
+ * Where a team's links to its league follow its own league management; undefined
+ * when it is in no league, so there are none. The phone app's League row needs
+ * the team's own (`useCan` on More); the web menu's links show on the team's or
+ * its league's (`canShowLeagueNav`), for the same league as here. Throws when
+ * it can't be read.
+ */
+export async function loadLeagueLinks(db: SupabaseClient, teamId: string): Promise<ChangeFacts['leagueLinks']> {
+  const league = await getLeagueForTeam(db, teamId);
+  if (!league) return undefined;
+  const features = (await enabledFeatures(db, 'league', [league.id])).get(league.id);
+  if (!features) throw new Error("The league's features came back empty.");
+  return features.has(Feature.LEAGUE_MANAGEMENT) ? 'phone' : 'web_and_phone';
 }

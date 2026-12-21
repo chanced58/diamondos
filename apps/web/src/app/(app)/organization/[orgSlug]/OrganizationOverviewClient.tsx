@@ -189,24 +189,26 @@ export function OrganizationOverviewClient({
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-gray-900">{organization.name}</h1>
-        <div className="flex flex-wrap gap-4 text-sm font-semibold">
-          {showBilling && (
-            <Link href={`/organization/${encodeURIComponent(orgSlug)}/billing`} className="text-brand-700 hover:underline">
-              Billing
-            </Link>
-          )}
-          {/* An automatic (one-league) organization has no home page. */}
-          {!organization.autoCreated && (
-            <>
-              <Link href={`/organization/${encodeURIComponent(orgSlug)}/home`} className="text-brand-700 hover:underline">
-                Home page
+        {/* An automatic (one-league) organization has no home page, so without Billing no links. */}
+        {(showBilling || !organization.autoCreated) && (
+          <div className={`flex ${showBilling ? 'flex-wrap ' : ''}gap-4 text-sm font-semibold`}>
+            {showBilling && (
+              <Link href={`/organization/${encodeURIComponent(orgSlug)}/billing`} className="text-brand-700 hover:underline">
+                Billing
               </Link>
-              <a href={`/o/${encodeURIComponent(orgSlug)}`} className="text-brand-700 hover:underline">
-                View public page →
-              </a>
-            </>
-          )}
-        </div>
+            )}
+            {!organization.autoCreated && (
+              <>
+                <Link href={`/organization/${encodeURIComponent(orgSlug)}/home`} className="text-brand-700 hover:underline">
+                  Home page
+                </Link>
+                <a href={`/o/${encodeURIComponent(orgSlug)}`} className="text-brand-700 hover:underline">
+                  View public page →
+                </a>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {error && (

@@ -36,6 +36,15 @@ const PERIODS: ReadonlyArray<{ value: BillingPeriod; label: string }> = [
 
 // Trials are entered as a date, stored as its midnight in UTC.
 const trialDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+/** From a date's midnight in UTC until that day is over everywhere, twelve hours after it is in UTC. */
+const DAY_OVER_EVERYWHERE_MS = 36 * 60 * 60 * 1000;
+
+/** Nothing ends a trial on its date, so a date gone by is still shown, as past. */
+function trialEndText(endsAt: string): string {
+  const end = new Date(endsAt);
+  const isPast = end.getTime() + DAY_OVER_EVERYWHERE_MS <= Date.now();
+  return `Trial end date${isPast ? ' was' : ':'} ${trialDate.format(end)}.`;
+}
 
 /** A team's or organization's plan, what it costs and what it could change to. */
 export function BillingPage({ data, basePath, backHref, backLabel }: BillingPageProps): JSX.Element {
@@ -116,13 +125,13 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
       return (
         <p className={text}>
           You&apos;re on a trial.
-          {state.endsAt && ` Trial end date: ${trialDate.format(new Date(state.endsAt))}.`}
+          {state.endsAt && ` ${trialEndText(state.endsAt)}`}
           {state.fallback && ` ${coveringPlanLabel(state.fallback)} covers your team without it.`}
           {state.fallback?.tier !== SubscriptionTier.PRO && ' A paid plan replaces the trial.'}
         </p>
       );
     case 'covered':
-      return <p className={text}>Your plan comes from {coveringPayer(state)}, which pays for it.</p>;
+      return <p className={text}>Your plan comes from {coveringPayer(state)}, so there&apos;s nothing for you to pay.</p>;
     case 'held_back':
       return (
         <p className={text}>
@@ -216,7 +225,7 @@ function PlanCard({
   );
 }
 
-/** What the plan costs at list price, or who set or pays for the current one. */
+/** What the plan costs at list price, or where the current one comes from. */
 function PlanPrice({
   data,
   tier,
@@ -230,7 +239,7 @@ function PlanPrice({
 }): JSX.Element {
   const { current, owner, state } = data;
   const text = 'text-sm text-gray-600';
-  if (tier === current.tier && state.kind === 'covered') return <p className={text}>Paid for by {state.by}</p>;
+  if (tier === current.tier && state.kind === 'covered') return <p className={text}>Included with {state.by}</p>;
   // Prices set by hand vary, so the list price isn't shown as this customer's bill.
   if (tier === current.tier && state.kind === 'managed') return <p className={text}>Your price was set with DiamondOS.</p>;
   if (tier === SubscriptionTier.FREE) {
@@ -267,12 +276,14 @@ function PlayerProfiles({
 }): JSX.Element {
   const offer = playerProfilesOffer(data, period);
   const priced = data.prices.perPlayer !== null;
+  const needsPro =
+    data.current.tier !== SubscriptionTier.PRO && !data.current.playerProfiles && data.playerProfilesFrom === undefined;
   return (
     <BillingSection id="player-profiles" title="Player profiles">
       <div className="space-y-1 text-sm text-gray-700">
         <p>
           Player Pro for every player with a login: a recruiting page with career stats, highlights and photos.
-          {!data.current.playerProfiles && data.playerProfilesFrom === undefined && ' Needs the Pro plan.'}
+          {needsPro && ' Needs the Pro plan.'}
         </p>
         <p>
           {profilesPrice(data, period)} {playersCounted(data)}
@@ -288,10 +299,13 @@ function PlayerProfiles({
   );
 }
 
-/** The list price, unless a plan already includes them: a league's, or one whose price was set by hand. */
+/** The list price, unless a plan already includes them or, with Pro from its league, only the league's can. */
 function profilesPrice({ current, playerProfilesFrom, prices, state }: BillingPageData, period: BillingPeriod): string {
   if (playerProfilesFrom !== undefined) return `${playerProfilesFrom}'s plan already includes them.`;
-  if (state.kind === 'managed' && current.playerProfiles) return 'Your plan includes them.';
+  const leaguePlan = leaguePlanOf(state);
+  const givenPro = leaguePlan?.tier === SubscriptionTier.PRO;
+  if (current.playerProfiles && (state.kind === 'managed' || givenPro)) return 'Your plan includes them.';
+  if (leaguePlan && givenPro) return `${coveringPayer(leaguePlan)} can add player profiles to its plan.`;
   if (prices.perPlayer === null) return '';
   const unitCents = prices.perPlayer * (period === 'yearly' ? 12 : 1);
   return `${formatCents(unitCents)} per player, ${perPeriod(period)}.`;
@@ -304,12 +318,13 @@ function playersCounted({ owner, players }: BillingPageData): string {
 
 function reasonNotCounted(team: BillingTeamLine): string {
   return team.reason === 'league_plan'
-    ? `Not counted: ${team.leagueName} pays for its own plan`
+    ? `Not counted: ${team.leagueName} has a plan of its own`
     : 'Not counted: has a plan of its own';
 }
 
 function Teams({ teams: { counted, list } }: { teams: BillingPageData['teams'] }): JSX.Element {
-  const leagues = [...new Set(list.map((team) => team.leagueName))];
+  // By id: two leagues may share a name.
+  const leagues = [...new Map(list.map((team) => [team.leagueId, team.leagueName]))];
   return (
     <BillingSection id="teams" title="Teams">
       <p className="text-sm text-gray-700">
@@ -317,12 +332,12 @@ function Teams({ teams: { counted, list } }: { teams: BillingPageData['teams'] }
           ? 'No teams count toward the bill. A paid plan is billed for at least one team.'
           : `${countOf(counted, 'team')} ${counted === 1 ? 'counts' : 'count'} toward the bill.`}
       </p>
-      {leagues.map((league) => (
-        <div key={league}>
-          <h3 className="break-words text-sm font-semibold text-gray-900">{league}</h3>
+      {leagues.map(([leagueId, leagueName]) => (
+        <div key={leagueId}>
+          <h3 className="break-words text-sm font-semibold text-gray-900">{leagueName}</h3>
           <ul className="mt-1 divide-y divide-gray-100">
             {list
-              .filter((team) => team.leagueName === league)
+              .filter((team) => team.leagueId === leagueId)
               .map((team) => (
                 <li key={team.id} className="flex flex-wrap justify-between gap-x-4 py-1.5 text-sm text-gray-700">
                   <span className="min-w-0 break-words">{team.name}</span>

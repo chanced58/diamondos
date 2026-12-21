@@ -21,11 +21,10 @@ describe('PLAN_CHANGE_COPY', () => {
     }
   });
 
-  it('should apply league management and the registration form to organizations only', () => {
-    expect(PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT].appliesTo).toEqual(['organization']);
+  it('should apply only the registration form to organizations alone', () => {
     expect(PLAN_CHANGE_COPY[Feature.CUSTOM_REGISTRATION_FORM].appliesTo).toEqual(['organization']);
     for (const { key } of FEATURE_CATALOG) {
-      if (key === Feature.LEAGUE_MANAGEMENT || key === Feature.CUSTOM_REGISTRATION_FORM) continue;
+      if (key === Feature.CUSTOM_REGISTRATION_FORM) continue;
       expect(PLAN_CHANGE_COPY[key].appliesTo).toEqual(OWNERS);
     }
   });
@@ -120,6 +119,29 @@ describe('PLAN_CHANGE_COPY', () => {
       }
     });
 
+    it('should speak to a team only of the links it sees, never of running a league', () => {
+      const { gain, loss } = PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT];
+      for (const line of [gain, loss]) {
+        for (const leagueLinks of ['web_and_phone', 'phone'] as const) {
+          const text = line?.('team', { leagueLinks });
+          expect(text).toContain('More tab in the phone app');
+          expect(text).not.toMatch(/Import|announcements|sponsors|schedule/i);
+        }
+        expect(line?.('team', { leagueLinks: 'phone' })).toMatch(/links to your league (stay|are already) in the web menu/);
+      }
+    });
+
+    it('should count the leagues when only some change, one or several', () => {
+      const { gain, loss } = PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT];
+      const some = (changed: number) => ({ someLeagues: { changed, total: 3 } });
+      expect(gain?.('organization', some(1))).toBe(
+        "Announcements and sponsors on your organization's home page and the pages of 1 of your 3 leagues, and sponsors for league-owned teams in that league. In that league, Import and the League links show in the menus, and so do games, fields and the schedule builder if it schedules its own games.",
+      );
+      expect(loss('organization', { ...some(2), leagueManagement: 'leagues' })).toBe(
+        'Announcements and sponsors stop showing on the pages of 2 of your 3 leagues, and so do sponsors of league-owned teams in those leagues. In those leagues, Import and the League links leave the menus, and so do games, fields and the schedule builder if they schedule their own games.',
+      );
+    });
+
     it('should replace the catalog description only where that promises more than the feature turns on', () => {
       const replaced = FEATURE_CATALOG.filter(({ key }) => PLAN_CHANGE_COPY[key].gain).map(({ key }) => [
         key,
@@ -135,7 +157,8 @@ describe('PLAN_CHANGE_COPY', () => {
         [Feature.MAXPREPS_EXPORT]: 'Export game data for MaxPreps, for high school teams.',
         [Feature.CUSTOM_BRANDING]:
           "Add or change your team's logo and colors, and show team sponsors on its page if it's in a league.",
-        [Feature.LEAGUE_MANAGEMENT]: expect.stringContaining('leagues that schedule their own games'),
+        [Feature.LEAGUE_MANAGEMENT]:
+          'The links to your league show in the web menu, and League shows in the More tab in the phone app.',
       });
       expect(PLAN_CHANGE_COPY[Feature.CUSTOM_BRANDING].gain?.('organization', {})).toBe(
         "Add or change your teams' logos and colors, and show team sponsors on their pages.",

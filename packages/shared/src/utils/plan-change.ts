@@ -1,4 +1,5 @@
 import { SubscriptionTier } from '../constants/tiers';
+import { tierRank } from './subscription-plan';
 
 export type BillingPeriod = 'monthly' | 'yearly';
 
@@ -9,12 +10,6 @@ export interface PlanSelection {
 }
 
 export type ChangeKind = 'subscribe' | 'upgrade' | 'downgrade' | 'cancel' | 'none';
-
-const TIER_RANK: Record<SubscriptionTier, number> = {
-  [SubscriptionTier.FREE]: 0,
-  [SubscriptionTier.STARTER]: 1,
-  [SubscriptionTier.PRO]: 2,
-};
 
 /** Player profiles are sold with Pro only. */
 function hasPlayerProfiles(selection: PlanSelection): boolean {
@@ -34,7 +29,7 @@ export function planChangeKind(from: PlanSelection, to: PlanSelection): ChangeKi
   if (from.tier !== free && to.tier === free) return 'cancel';
   if (from.tier === free) return 'none';
 
-  const byTier = direction(TIER_RANK[to.tier] - TIER_RANK[from.tier]);
+  const byTier = direction(tierRank(to.tier) - tierRank(from.tier));
   if (byTier !== 'none') return byTier;
 
   if (from.period !== to.period) return to.period === 'yearly' ? 'upgrade' : 'downgrade';

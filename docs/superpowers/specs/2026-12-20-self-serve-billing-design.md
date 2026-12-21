@@ -114,13 +114,14 @@ left its organization); **card expiring** before the next charge.
 |---|---|
 | Plan billed through Zoho | Everything above |
 | Own plan lower than the league's | "<league> already gives you Pro. Your own <plan> is holding you back." Zoho-billed: cancel now, unused time not refunded. Hand-set Free: "Use the league's plan". Hand-set paid: contact us |
-| Paid plan set by hand | Plan and consequences; "This plan is managed by DiamondOS. Contact us to change it." Its own card shows no price: "Your price was set with DiamondOS." |
-| Trial set by hand | Its end date; plans can be bought and replace the trial |
-| Team covered by its league or organization | "Your plan comes from <name>, which pays for it." <name> is whoever pays, the league or its organization. Only a higher plan can be bought, and never the player profiles that plan already includes |
+| Paid plan set by hand | Plan and consequences; "This plan is managed by DiamondOS. Contact us to change it." Its own card shows no price: "Your price was set with DiamondOS." Its review quotes no bill and no paid period: "Your price was set with DiamondOS. Contact us for the new price.", taking effect "When DiamondOS makes the change"; to Free, that there is nothing to pay there and to contact us about anything already paid |
+| Trial set by hand | Its end date ("Trial end date was …" once it is past, since nothing ends a trial by itself); plans can be bought and replace the trial |
+| Team covered by its league or organization | "Your plan comes from <name>, so there's nothing for you to pay.", and its card "Included with <name>" (a plan set by hand may be free, so the page never says the league pays). <name> is whose plan it is, the league or its organization. Only a higher plan can be bought, and never the player profiles that plan already includes |
 | No plan, or a hand-set Free record | Free is current; Starter and Pro can be bought |
 
 In every state, a team isn't offered a plan its league already matches or beats, nor player profiles another plan
-already gives its players; the page says whose plan includes them.
+already gives its players; the page says whose plan includes them. A team whose league gives Pro without player
+profiles sees "<name> can add player profiles to its plan." and no price, since it can't buy them itself.
 
 If Zoho isn't configured or a price isn't set, "Contact us" (`/contact?plan=`) replaces the buttons. If Zoho doesn't
 answer, the plan shows from our database with "Payment details are unavailable right now."
@@ -140,7 +141,8 @@ paying for its own plan inside a larger organization gets a card with update car
 4. **What happens to your data.**
 5. **Who else is affected** (organizations): leagues and teams that change, named up to 10, then a count.
 6. **Billing:** the new bill, itemized, and the text below.
-7. For downgrades, cancellations and removing the add-on, a required checkbox, "I understand what changes". Then
+7. For downgrades, cancellations and removing the add-on, a required checkbox, "I understand what changes", unless
+   nothing changes (a league plan that gives the same, or an add-on another plan still gives). Then
    two buttons: keep the current plan, or continue. Anything charged now continues to Zoho's payment page.
 
 | Change | Takes effect | Billing text |
@@ -153,7 +155,8 @@ paying for its own plan inside a larger organization gets a card with update car
 | Yearly to monthly, same plan | End of the paid year | Nothing now. Monthly charges start on <date> |
 
 A change of both plan and period follows the plan: up is immediate, down waits. Pro to Starter also ends player
-profiles, since the add-on needs Pro. Someone on a custom price sees that changing plan moves them to the list price.
+profiles, since the add-on needs Pro. Someone on a price set by hand is told to contact us for the new price. A trial
+ended early takes effect when DiamondOS makes the change.
 Our page never quotes a prorated amount, since Zoho's API documents no preview of one.
 
 **Losing player profiles** says how many players lose Player Pro and that they keep it for the plan's grace period
@@ -202,13 +205,14 @@ also returns league features for a team.
 | Pitch count compliance | Alerts and the bullpen planner stop. "You must track pitch limits yourself." | Pitches are still recorded |
 | MaxPreps export | Exports stop. MaxPreps covers high school teams only | Games are kept |
 | Custom branding | Team logo and colors stay but can't be changed (only teams are gated; an organization's own logo is not). Team sponsors stop showing, unless a league's plan includes league management | Kept |
-| League management (organization) | League and organization announcements and sponsors (the organization's home page included), and league-owned teams' sponsors, stop showing. Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games. When every league keeps it (an override, or a plan of its own): only the organization's home page items, and those it shares to league pages, stop showing. A one-league automatic organization has no home page, so its line never names one, and nothing is lost when its league keeps the feature | Kept |
+| League management (team) | Only for a team in a league. The links to its league leave the web menu, and League leaves the More tab in the phone app. The web links also show on the league's own league management (`canShowLeagueNav`), the phone's row only on the team's, so when the league has it only the phone changes, and the line says the web links stay | Kept |
+| League management (organization) | League and organization announcements and sponsors (the organization's home page included), and league-owned teams' sponsors, stop showing. Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games. When every league keeps it (an override, or a plan of its own): only the organization's home page items, and those it shares to league pages, stop showing. When only some leagues lose it, the line counts them ("the pages of 1 of your 2 leagues"), keeps the menus to those leagues, and says the items the organization shares stop on every league's page. A one-league automatic organization has no home page, so its line never names one, and nothing is lost when its league keeps the feature | Kept |
 | Player Pro (player) | Players covered only by the plan lose Pro when their grace period ends, and their public profile pages stop showing | Profiles, highlights and photos are kept |
 | Custom registration form (organization) | Extra questions are no longer asked | Questions and answers are kept |
 
 **What a feature is read from.** For an organization, team-level features come from its teams, league management from
 its leagues and teams plus its own home page, and the registration form from the organization. So an organization with
-leagues but no teams shows no team-level changes.
+leagues but no teams shows no team-level changes. A team's league management is only its links to its league.
 
 **On gaining it**, the line is the feature's catalog description, except where that promises more than the feature
 turns on:
@@ -222,7 +226,8 @@ turns on:
 | Pitch count compliance | Pitch count alerts for teams with a pitch count rule, and the bullpen planner (rest tracking is on every plan) |
 | MaxPreps export | Export game data for MaxPreps, for high school teams |
 | Custom branding | Add or change the team's logo and colors, and show team sponsors on its page if it's in a league (not an organization's logo) |
-| League management | Announcements and sponsors where they appear, sponsors for league-owned teams, and the league menu items (teams and standings are on every plan) |
+| League management (team) | The links to its league show in the web menu, and League shows in the phone app's More tab; only the phone's when the league already has league management |
+| League management (organization) | Announcements and sponsors where they appear, sponsors for league-owned teams, and the league menu items (teams and standings are on every plan) |
 
 Counts show only when above zero. The builder checks each line against the code that enforces it; where they
 differ, the code wins and this table is corrected. The pitch count, push and MaxPreps lines describe the app after

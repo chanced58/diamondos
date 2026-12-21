@@ -34,6 +34,7 @@ export type BillingState =
 export interface BillingTeamLine {
   id: string;
   name: string;
+  leagueId: string;
   leagueName: string;
   counted: boolean;
   reason: 'own_plan' | 'league_plan' | null;
@@ -257,6 +258,7 @@ async function loadOrganizationBilling(db: SupabaseClient, organizationId: strin
   const rows = await readAll<{
     team_id: string;
     team_name: string;
+    league_id: string;
     league_name: string;
     counted: boolean;
     reason: string | null;
@@ -278,6 +280,7 @@ async function loadOrganizationBilling(db: SupabaseClient, organizationId: strin
   const list: BillingTeamLine[] = rows.map((row) => ({
     id: row.team_id,
     name: row.team_name,
+    leagueId: row.league_id,
     leagueName: row.league_name,
     counted: row.counted,
     reason: row.reason === 'own_plan' || row.reason === 'league_plan' ? row.reason : null,
