@@ -1,4 +1,4 @@
-import { EventType, type GameEvent } from '../types/game-event';
+import { EventType, SubstitutionType, type GameEvent } from '../types/game-event';
 import type { FieldingStats } from '../types/fielding';
 
 /**
@@ -12,9 +12,14 @@ import type { FieldingStats } from '../types/fielding';
  *   start of the game. Position keys not present here have no owner until a
  *   SUBSTITUTION event introduces one; events referencing empty positions
  *   are silently skipped so they don't accumulate against a phantom player.
+ * - `forOpponent` derives the other team's fielding instead: `startingPositions`
+ *   holds their player ids, their substitutions and pitching changes move them,
+ *   and imported GameChanger lines (our team's only) are left out. `isHome` is
+ *   still about our team.
  */
 export type FieldingLineupContext = {
   isHome: boolean;
+  forOpponent?: boolean;
   startingPositions: Map<number, string>;
 };
 
@@ -92,6 +97,8 @@ function makeEmpty(playerId: string, playerName: string): FieldingStats {
  *     putout each (the middle fielder records the force out at 2nd in the
  *     classic 6-4-3 case). All non-last positions also get an assist because
  *     every throw before the final out involves delivery from that fielder.
+ *   - PICKOFF_ATTEMPT / RUNDOWN ending in an out: like any other out, from the
+ *     recorded throws (a rundown's are its `throwSequence`).
  *   - TRIPLE_PLAY: 3 outs. The last three positions each get a putout, and
  *     non-last positions get an assist. Unassisted triple plays (length 1)
  *     credit only 1 PO — callers should not construct such events, but we
@@ -140,6 +147,7 @@ export function deriveFieldingStats(
   // credited here and seeded as a starter there still counts once per game.
   const appearedByGame = new Map<string, Set<string>>();
   for (const [importedGameId, gameEvents] of gameMap.entries()) {
+    if (alignmentByGameId.get(importedGameId)?.forOpponent) continue;
     const appeared = new Set<string>();
     appearedByGame.set(importedGameId, appeared);
     for (const event of gameEvents) {
@@ -148,15 +156,13 @@ export function deriveFieldingStats(
       if ((raw.event_type ?? raw.eventType) !== EventType.IMPORTED_PLAYER_LINE) continue;
       const line = raw.payload?.fielding;
       const playerId = raw.payload?.playerId;
-      if (!line || typeof playerId !== 'string') continue;
+      if (!line || typeof playerId !== 'string' || appeared.has(playerId)) continue;
       const s = getStats(playerId);
       s.putouts += line.po;
       s.assists += line.a;
       s.errors += line.e;
-      if (!appeared.has(playerId)) {
-        appeared.add(playerId);
-        s.gamesAppeared += 1;
-      }
+      appeared.add(playerId);
+      s.gamesAppeared += 1;
     }
   }
 
@@ -212,8 +218,36 @@ export function deriveFieldingStats(
     const playerAtPosition = (posNum: number): string | null =>
       positions.get(posNum) ?? null;
 
-    const isOurDefensiveHalf = (isTop: boolean): boolean =>
-      alignment.isHome ? isTop : !isTop;
+    const forOpponent = alignment.forOpponent === true;
+    // The home team fields in the top half.
+    const fieldsInTop = alignment.isHome !== forOpponent;
+    const isFieldingHalf = (isTop: boolean): boolean => isTop === fieldsInTop;
+
+    const vacate = (playerId: string): void => {
+      for (const [position, occupant] of positions) if (occupant === playerId) positions.delete(position);
+    };
+
+    /**
+     * Who fields where after a substitution. A named position puts the player
+     * there (a position change also leaves his old one); without one the
+     * incoming player takes over the position of the player he replaced, a
+     * pinch hitter included. A courtesy runner only runs, and an added batter
+     * replaces nobody.
+     */
+    const applySubstitution = (sub: {
+      inPlayerId?: string; outPlayerId?: string; newPosition?: string; substitutionType?: string;
+    }): void => {
+      const { inPlayerId: inId, outPlayerId: outId } = sub;
+      if (!inId || sub.substitutionType === SubstitutionType.COURTESY_RUNNER) return;
+      const position = positionNumberFrom(sub.newPosition);
+      if (position) {
+        if (outId) vacate(outId);
+        positions.set(position, inId);
+      } else if (outId) {
+        for (const [held, occupant] of positions) if (occupant === outId) positions.set(held, inId);
+      }
+      markAppeared(inId);
+    };
 
     /**
      * Resolve the id to credit for `posNum`. Returns the real player_id when
@@ -291,19 +325,11 @@ export function deriveFieldingStats(
       // event itself is logged with the half-inning state at the time of
       // recording. Apply unconditionally so the map stays correct.
       if (etype === 'substitution') {
-        const isOpponentSub = payload?.isOpponentSubstitution === true;
-        if (!isOpponentSub && payload?.inPlayerId) {
-          const inId = payload.inPlayerId as string;
-          const posNum = positionNumberFrom(payload?.newPosition as string | undefined);
-          if (posNum) positions.set(posNum, inId);
-          // Mark defensive sub as appeared even if they never record a PO/A/E.
-          markAppeared(inId);
-        }
+        if ((payload?.isOpponentSubstitution === true) === forOpponent) applySubstitution(payload);
         continue;
       }
       if (etype === 'pitching_change') {
-        const isOpponentChange = payload?.isOpponentChange === true;
-        if (!isOpponentChange && typeof payload?.newPitcherId === 'string') {
+        if ((payload?.isOpponentChange === true) === forOpponent && typeof payload?.newPitcherId === 'string') {
           const newPitcherId = payload.newPitcherId as string;
           positions.set(1, newPitcherId);
           markAppeared(newPitcherId);
@@ -311,8 +337,8 @@ export function deriveFieldingStats(
         continue;
       }
 
-      // ── All scoring events below require that we are fielding ──────────
-      if (!isOurDefensiveHalf(isTop)) continue;
+      // ── All scoring events below require that this team is fielding ─────
+      if (!isFieldingHalf(isTop)) continue;
 
       if (etype === EventType.OUT) {
         creditFieldingSequence(fieldingSequence, 1);
@@ -339,6 +365,12 @@ export function deriveFieldingStats(
 
       if (etype === 'caught_stealing' || etype === EventType.BASERUNNER_OUT) {
         creditFieldingSequence(fieldingSequence, 1);
+        continue;
+      }
+
+      if (etype === EventType.PICKOFF_ATTEMPT || etype === EventType.RUNDOWN) {
+        const throws = (etype === EventType.RUNDOWN ? payload?.throwSequence : fieldingSequence) as number[] | undefined;
+        if (payload?.outcome === 'out') creditFieldingSequence(throws, 1);
         continue;
       }
 

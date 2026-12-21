@@ -1,7 +1,7 @@
 /**
  * Loads one game's events/lineups/rosters and derives every stat the stats
- * page renders and the Home Team export needs. Extracted from the stats page so
- * the page and the export route compute stats identically.
+ * page renders and the Home Team and MaxPreps exports need, so the page and
+ * every export show the same numbers.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -14,8 +14,9 @@ import {
   computeLineScore,
   hasPitchingAppearance,
 } from '@baseball/shared';
-import type { BattingStats, PitchingStats, OppBattingRow } from '@baseball/shared';
+import type { BattingStats, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { loadEventsForTeamGames } from '@/lib/league-games/paired-book';
+import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import {
   DB_TO_POSITION,
   computeFieldingStats,
@@ -62,6 +63,8 @@ export interface GameStatsBundle {
   oppFielding: FieldingStatRow[];
   lineScore: ReturnType<typeof computeLineScore>;
   baserunning: Record<string, { sb: number; cs: number }>;
+  /** Pitches and batters faced from an imported GameChanger line; the reducers count pitches only from plays. */
+  importedPitching: Record<string, { pitches: number; battersFaced: number }>;
   roster: RosterPlayer[];
 }
 
@@ -72,31 +75,57 @@ interface PlayerRow {
   jersey_number: number | null;
 }
 
-/** The players a GameChanger import credits who aren't among the team's players now (traded or released). */
-async function loadImportedFormerPlayers(
+interface FormerPlayerRow extends PlayerRow {
+  is_guest_only: boolean | null;
+}
+
+/**
+ * Everyone who played for our side but isn't among the team's players now
+ * (traded or released): our starting lineup, whoever came in for us or took
+ * the mound, and the players a GameChanger import credits. Guests stay out.
+ */
+async function loadFormerPlayers(
   db: SupabaseClient,
   gameId: string,
   events: Record<string, unknown>[],
+  lineupPlayerIds: readonly string[],
+  guestIds: ReadonlySet<string>,
   currentRoster: readonly PlayerRow[],
 ): Promise<PlayerRow[]> {
   const known = new Set(currentRoster.map((p) => p.id));
   const missing = new Set<string>();
+  const note = (playerId: unknown) => {
+    if (typeof playerId === 'string' && !known.has(playerId) && !guestIds.has(playerId)) missing.add(playerId);
+  };
+  lineupPlayerIds.forEach(note);
   for (const event of events) {
-    if (event.event_type !== EventType.IMPORTED_PLAYER_LINE) continue;
-    const { playerId } = (event.payload ?? {}) as { playerId?: unknown };
-    if (typeof playerId === 'string' && !known.has(playerId)) missing.add(playerId);
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    if (event.event_type === EventType.IMPORTED_PLAYER_LINE) note(payload.playerId);
+    else if (event.event_type === EventType.SUBSTITUTION && !payload.isOpponentSubstitution) note(payload.inPlayerId);
+    else if (event.event_type === EventType.PITCHING_CHANGE && !payload.isOpponentChange) note(payload.newPitcherId);
   }
   if (missing.size === 0) return [];
 
   const { data, error } = await db
     .from('players')
-    .select('id, first_name, last_name, jersey_number')
+    .select('id, first_name, last_name, jersey_number, is_guest_only')
     .in('id', [...missing]);
   if (error) {
-    console.error('loadGameStats: read failed', { gameId, table: 'players (imported)', error: error.message });
+    console.error('loadGameStats: read failed', { gameId, table: 'players (former)', error: error.message });
     throw new Error(`Failed to load stats for game ${gameId}`);
   }
-  return (data ?? []) as PlayerRow[];
+  return ((data ?? []) as FormerPlayerRow[]).filter((p) => !p.is_guest_only);
+}
+
+/** An imported GameChanger pitching line's pitches and batters faced, by player. */
+function importedPitchingOf(events: Record<string, unknown>[]): GameStatsBundle['importedPitching'] {
+  const result: GameStatsBundle['importedPitching'] = {};
+  for (const event of events) {
+    if (event.event_type !== EventType.IMPORTED_PLAYER_LINE) continue;
+    const { playerId, pitching } = (event.payload ?? {}) as Partial<ImportedPlayerLinePayload>;
+    if (playerId && pitching) result[playerId] = { pitches: pitching.pitches, battersFaced: pitching.battersFaced };
+  }
+  return result;
 }
 
 /**
@@ -127,16 +156,17 @@ export async function loadGameStats(
     await Promise.all([
       db
         .from('game_lineups')
-        .select('player_id, batting_order, starting_position, players(id, first_name, last_name, jersey_number)')
+        .select('player_id, batting_order, starting_position, is_guest, players(id, first_name, last_name, jersey_number)')
         .eq('game_id', gameId)
         .order('batting_order', { ascending: true, nullsFirst: false }),
       // A league game the other team scored reads that team's book, translated for us.
-      game.result_source === 'paired'
-        ? loadEventsForTeamGames(db, game.team_id, [game], null).then(
-            (data) => ({ data, error: null as { message: string } | null }),
-            (error: Error) => ({ data: null, error: { message: error.message } }),
-          )
-        : db.from('game_events').select('*').eq('game_id', gameId).order('sequence_number'),
+      (game.result_source === 'paired'
+        ? loadEventsForTeamGames(db, game.team_id, [game], null)
+        : fetchAllEventsForGames(db, [gameId], null)
+      ).then(
+        (data) => ({ data, error: null as { message: string } | null }),
+        (error: Error) => ({ data: null, error: { message: error.message } }),
+      ),
       // Fetch ALL players (not just active) so deactivated players who
       // participated in this game still resolve their names in stats.
       db
@@ -222,9 +252,13 @@ export async function loadGameStats(
 
   // ── Our roster ──────────────────────────────────────────────────────────────
   const currentRoster = (rosterResult.data ?? []) as PlayerRow[];
-  // An import may credit a player who has since left the team. A row that reads
+  const lineupRows = (lineupResult.data ?? []) as unknown as { player_id: string; is_guest: boolean | null }[];
+  const guestIds = new Set(lineupRows.filter((row) => row.is_guest).map((row) => row.player_id));
+  // Traded and released players keep the line they earned in this game. A row that reads
   // the other team's book gets no imported lines (loadEventsForTeamGames).
-  const formerPlayers = await loadImportedFormerPlayers(db, gameId, effectiveEvents, currentRoster);
+  const formerPlayers = await loadFormerPlayers(
+    db, gameId, effectiveEvents, lineupRows.map((row) => row.player_id), guestIds, currentRoster,
+  );
   const teamRoster: RosterPlayer[] = [...currentRoster, ...formerPlayers].map((p) => ({
     id: p.id,
     firstName: p.first_name,
@@ -245,7 +279,8 @@ export async function loadGameStats(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ourBattingMap = deriveBattingStats(effectiveEvents as any, ourPlayers, lineupsByGameId);
   const ourBatting: BattingStats[] = Array.from(ourBattingMap.values())
-    .filter((s) => s.plateAppearances > 0 && ourPlayerIds.has(s.playerId));
+    // A pinch or courtesy runner has a line without ever batting.
+    .filter((s) => ourPlayerIds.has(s.playerId) && s.plateAppearances + s.runs + (s.stolenBases ?? 0) > 0);
 
   // ── Pitching stats (both teams) ─────────────────────────────────────────────
   const allPlayersForPitching = [
@@ -331,6 +366,7 @@ export async function loadGameStats(
     oppFielding,
     lineScore,
     baserunning,
+    importedPitching: importedPitchingOf(effectiveEvents),
     roster: teamRoster,
   };
 }

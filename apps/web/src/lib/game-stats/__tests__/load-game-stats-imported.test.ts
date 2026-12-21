@@ -73,6 +73,19 @@ describe('loadGameStats on an imported GameChanger game', () => {
     expect(pitcher).toMatchObject({ inningsPitchedOuts: 18, strikeouts: 7, totalPitches: 0 });
   });
 
+  it('should carry the imported pitch count, batters faced and steals', async () => {
+    const batting = {
+      pa: 3, ab: 3, h: 1, singles: 1, doubles: 0, triples: 0, hr: 0, rbi: 0, r: 0, bb: 0, so: 0, soLooking: 0,
+      hbp: 0, sac: 0, sf: 0, roe: 0, fc: 0, sb: 2, cs: 1, pickedOff: 0, gidp: 0, ci: 0, lob: 0,
+    };
+    const log = importedLog.map((e) => (e.id === 'e4' ? { ...e, payload: { ...e.payload, batting } } : e));
+    const { db } = setup({ 'game_events.select': { data: log } });
+    const bundle = await loadGameStats(db, GAME);
+
+    expect(bundle?.importedPitching).toEqual({ [PITCHER]: { pitches: 88, battersFaced: 24 } });
+    expect(bundle?.baserunning).toEqual({ [SHORTSTOP]: { sb: 2, cs: 1 } });
+  });
+
   it('should credit each imported fielding line once', async () => {
     const { db } = setup();
     const bundle = await loadGameStats(db, GAME);
