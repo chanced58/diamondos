@@ -217,10 +217,11 @@ DELETE FROM public.pitch_counts WHERE game_id = pg_temp.game(4);
 SELECT is((SELECT count(*) FROM private.stale_pitch_counts()), 2::bigint, 'a wrong and a missing count are stale');
 SET LOCAL ROLE service_role;
 SELECT results_eq(
-  $$ SELECT game_id, old_pitch_count, new_pitch_count FROM public.backfill_pitch_counts() ORDER BY game_id $$,
-  $$ VALUES ('d1c50000-0000-4000-8000-000000000001'::uuid, 7, 40),
-            ('d1c50000-0000-4000-8000-000000000004'::uuid, NULL, 20) $$,
-  'the backfill fixes both and says so');
+  $$ SELECT game_id, old_pitch_count, new_pitch_count, required_rest_days FROM public.backfill_pitch_counts() ORDER BY game_id $$,
+  $$ VALUES ('d1c50000-0000-4000-8000-000000000001'::uuid, 7, 40, 3),
+            ('d1c50000-0000-4000-8000-000000000002'::uuid, 43, 43, 3),
+            ('d1c50000-0000-4000-8000-000000000004'::uuid, NULL, 20, 0) $$,
+  'the backfill fixes both, with the rest of the other game that day, and says so');
 SELECT is((SELECT count(*) FROM public.backfill_pitch_counts()), 0::bigint, 'a second run changes nothing');
 RESET ROLE;
 SELECT is(
