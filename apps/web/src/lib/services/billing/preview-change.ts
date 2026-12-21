@@ -11,6 +11,7 @@ import {
   takesEffect,
   type BillLine,
   type BillingOwnerType,
+  type ChangeFacts,
   type ChangeKind,
   type FeatureCatalogEntry,
   type PlanSelection,
@@ -19,7 +20,7 @@ import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import type { BillingOwner } from './authorize';
-import { REVIEW_ERROR_AREA, loadChangeFacts, loadGraceDays } from './change-facts';
+import { REVIEW_ERROR_AREA, hasOrganizationHomePage, loadChangeFacts } from './change-facts';
 import { loadBilling, type BillingPageData } from './load-billing';
 
 export interface ReviewLine {
@@ -45,6 +46,8 @@ export interface PlanChangeReviewData {
   playersLosing: { count: number; graceDays: number } | null;
   /** The bill after the change; null when a price it needs isn't set, or the change can't be made. */
   bill: { lines: BillLine[]; totalCents: number } | null;
+  /** The league whose plan covers the team, or that its own record holds it back from. */
+  leaguePlan: string | null;
   /** Why this change can't be made; the lists are then empty. */
   unavailable: string | null;
 }
@@ -86,8 +89,8 @@ const PLAN_LABEL: Record<SubscriptionTier, string> = {
   [SubscriptionTier.PRO]: 'Pro',
 };
 
-/** What the app checks on the organization itself, so its own row says whether it has them. */
-const ORGANIZATION_RESOLVED: ReadonlySet<string> = new Set([Feature.CUSTOM_REGISTRATION_FORM, Feature.LEAGUE_MANAGEMENT]);
+/** Features no team has of its own: the app checks them on a league or the organization. */
+const NOT_TEAM_LEVEL: ReadonlySet<string> = new Set([Feature.CUSTOM_REGISTRATION_FORM, Feature.LEAGUE_MANAGEMENT]);
 
 const NOBODY = { names: [], total: 0, unaffected: 0 };
 
@@ -111,12 +114,20 @@ export async function loadPlanChangeReview(
   const timing: PlanChangeReviewData['takesEffect'] | null = kind === 'use_league_plan' ? 'now' : takesEffect(kind);
   if (kind === 'none' || timing === null) return serviceError('conflict', 'This is already the current plan.');
 
-  const base = { owner: page.owner, readOnly: page.readOnly, from: page.current, to, kind, takesEffect: timing };
+  const base = {
+    owner: page.owner,
+    readOnly: page.readOnly,
+    from: page.current,
+    to,
+    kind,
+    takesEffect: timing,
+    leaguePlan: leagueState(page)?.by ?? null,
+  };
   const unavailable = (reason: string): ServiceResult<PlanChangeReviewData> =>
     serviceOk({ ...base, gains: [], losses: [], keeps: [], affected: NOBODY, playersLosing: null, bill: null, unavailable: reason });
 
-  const alreadyCovered = kind === 'use_league_plan' ? null : leagueGivesAsMuch(page, to);
-  if (alreadyCovered) return unavailable(alreadyCovered);
+  const blocked = kind === 'use_league_plan' ? null : blockedByLeague(page, to);
+  if (blocked) return unavailable(blocked);
 
   try {
     const preview = await readPreview(db, page.owner, to);
@@ -134,23 +145,35 @@ export async function loadPlanChangeReview(
 }
 
 /**
- * Which change this is for the customer. A held back team moving to Free gives
- * up its own record for its league's plan. A covered team and a trial have paid
+ * Which change this is for the customer. A team held back by its own Free record
+ * gives that up for its league's plan. A covered team and a trial have paid
  * for nothing yet, so buying any plan is a first purchase.
  */
 function reviewKind(page: BillingPageData, to: PlanSelection): PlanChangeReviewData['kind'] | 'none' {
   const { state, current } = page;
   const buying = to.tier !== SubscriptionTier.FREE;
-  if (state.kind === 'held_back' && !buying) return 'use_league_plan';
+  if (state.kind === 'held_back' && state.canUseLeaguePlan && !buying) return 'use_league_plan';
   if (state.kind === 'trial' && buying) return 'subscribe';
 
   const kind = planChangeKind(current, to);
   return kind !== 'none' && state.kind === 'covered' && buying ? 'subscribe' : kind;
 }
 
-/** Why a team shouldn't move to a plan its league already matches or beats, or null. */
-function leagueGivesAsMuch({ state }: BillingPageData, to: PlanSelection): string | null {
-  if (state.kind !== 'covered' && state.kind !== 'held_back') return null;
+function leagueState({ state }: BillingPageData): Extract<BillingPageData['state'], { kind: 'covered' | 'held_back' }> | null {
+  return state.kind === 'covered' || state.kind === 'held_back' ? state : null;
+}
+
+/**
+ * Why a team in a league with a plan can't make this change, or null: its own
+ * paid record is DiamondOS's to end (`applyLeaguePlan` ends only a Free one),
+ * and it isn't sold a plan its league already matches or beats.
+ */
+function blockedByLeague(page: BillingPageData, to: PlanSelection): string | null {
+  const state = leagueState(page);
+  if (!state) return null;
+  if (state.kind === 'held_back' && to.tier === SubscriptionTier.FREE) {
+    return `Your team's ${PLAN_LABEL[page.current.tier]} plan is managed by DiamondOS. Contact us to switch to ${state.by}'s plan.`;
+  }
   const difference = PLAN_TIERS.indexOf(to.tier) - PLAN_TIERS.indexOf(state.tier);
   if (difference > 0) return null;
   const given = `${state.by} already gives you ${PLAN_LABEL[state.tier]}.`;
@@ -187,38 +210,35 @@ async function describeChange(
   preview: Preview,
 ): Promise<Pick<PlanChangeReviewData, 'gains' | 'losses' | 'keeps' | 'affected' | 'playersLosing'>> {
   const { owner } = page;
-  const gained = changedFeatures(owner.type, preview.changes, 'gained');
-  const lost = changedFeatures(owner.type, preview.changes, 'lost');
+  const [gained, lost] = await changedFeatures(db, owner, preview.changes);
 
-  const [facts, playersLosing] = await Promise.all([
-    loadChangeFacts(db, actorUserId, owner.type, (feature) =>
-      preview.changes.flatMap((row) => (row.entity_type === 'team' && row.lost.includes(feature) ? [row.entity_id] : [])),
-    ),
-    preview.players_losing > 0
-      ? loadGraceDays(db, owner).then((graceDays) => ({ count: preview.players_losing, graceDays }))
-      : null,
-  ]);
+  const counts = await loadChangeFacts(db, actorUserId, owner.type, (feature) =>
+    preview.changes.flatMap((row) => (row.entity_type === 'team' && row.lost.includes(feature) ? [row.entity_id] : [])),
+  );
+  const lossFacts: ChangeFacts = { ...counts, leagueManagement: lost.leagueManagement };
+  const gainFacts: ChangeFacts = { leagueManagement: gained.leagueManagement };
+  const playersLosing = losingPlayers(page, preview.players_losing);
 
   return {
-    gains: catalogEntries(owner.type, gained).map(({ key, label, description }) => ({
+    gains: catalogEntries(owner.type, gained.features).map(({ key, label, description }) => ({
       feature: key,
       label,
-      text: description,
+      text: PLAN_CHANGE_COPY[key].gain?.(owner.type, gainFacts) ?? description,
       data: null,
     })),
     // Losing Player Pro is told by playersLosing: who loses it, and when.
-    losses: catalogEntries(owner.type, lost)
+    losses: catalogEntries(owner.type, lost.features)
       .filter(({ key }) => key !== Feature.PLAYER_PRO)
       .map(({ key, label }) => ({
         feature: key,
         label,
-        text: PLAN_CHANGE_COPY[key].loss(owner.type, facts),
-        data: PLAN_CHANGE_COPY[key].data(facts),
+        text: PLAN_CHANGE_COPY[key].loss(owner.type, lossFacts),
+        data: PLAN_CHANGE_COPY[key].data(lossFacts),
       })),
     keeps: [
       ...CORE_INCLUDED.map((item) => item.label),
       ...catalogEntries(owner.type, new Set(preview.kept))
-        .filter(({ key }) => !lost.has(key) && !(key === Feature.PLAYER_PRO && playersLosing))
+        .filter(({ key }) => !lost.features.has(key) && !(key === Feature.PLAYER_PRO && playersLosing))
         .map(({ label }) => label),
     ],
     affected: owner.type === 'team' ? NOBODY : affectedByOrganization(page, preview.changes),
@@ -226,23 +246,62 @@ async function describeChange(
   };
 }
 
+/** Throws when the grace period isn't known: players must not be told a guess. */
+function losingPlayers({ playerProGraceDays }: BillingPageData, count: number): PlanChangeReviewData['playersLosing'] {
+  if (count === 0) return null;
+  if (playerProGraceDays === null) throw new Error('No plan record gives a Player Pro grace period.');
+  return { count, graceDays: playerProGraceDays };
+}
+
+interface ChangedFeatures {
+  features: ReadonlySet<string>;
+  /** See `ChangeFacts`: where league management changes, when not everywhere. */
+  leagueManagement?: ChangeFacts['leagueManagement'];
+}
+
+/** The features the customer gains and loses. */
+async function changedFeatures(
+  db: SupabaseClient,
+  owner: BillingOwner,
+  changes: readonly EntityChange[],
+): Promise<[gained: ChangedFeatures, lost: ChangedFeatures]> {
+  if (owner.type === 'team') {
+    return [
+      { features: new Set(changes.flatMap((row) => row.gained)) },
+      { features: new Set(changes.flatMap((row) => row.lost)) },
+    ];
+  }
+  const homePageMayChange = changes.some(
+    (row) => row.entity_type === 'organization' && [...row.gained, ...row.lost].includes(Feature.LEAGUE_MANAGEMENT),
+  );
+  const hasHomePage = homePageMayChange && (await hasOrganizationHomePage(db, owner.id));
+  return [organizationFeatures(changes, 'gained', hasHomePage), organizationFeatures(changes, 'lost', hasHomePage)];
+}
+
 /**
- * The features gained or lost. An organization's are its leagues' and teams':
- * its own row can't see their overrides, so it adds only what the app checks on
- * the organization itself.
+ * Each feature from the rows of what the app checks it on: team-level features
+ * from the teams (a league's own row changes nothing anyone sees), league
+ * management from the leagues, their teams and, when it has a home page, the
+ * organization, and the registration form from the organization.
  */
-function changedFeatures(
-  ownerType: BillingOwnerType,
+function organizationFeatures(
   changes: readonly EntityChange[],
   direction: Direction,
-): ReadonlySet<string> {
-  return new Set(
-    changes.flatMap((row) =>
-      ownerType === 'organization' && row.entity_type === 'organization'
-        ? row[direction].filter((feature) => ORGANIZATION_RESOLVED.has(feature))
-        : row[direction],
-    ),
-  );
+  hasHomePage: boolean,
+): ChangedFeatures {
+  const featuresOf = (...types: Array<EntityChange['entity_type']>): string[] =>
+    changes.filter((row) => types.includes(row.entity_type)).flatMap((row) => row[direction]);
+
+  const features = new Set(featuresOf('team').filter((feature) => !NOT_TEAM_LEVEL.has(feature)));
+  const ofOrganization = featuresOf('organization');
+  if (ofOrganization.includes(Feature.CUSTOM_REGISTRATION_FORM)) features.add(Feature.CUSTOM_REGISTRATION_FORM);
+
+  const inLeagues = featuresOf('league', 'team').includes(Feature.LEAGUE_MANAGEMENT);
+  const onHomePage = hasHomePage && ofOrganization.includes(Feature.LEAGUE_MANAGEMENT);
+  if (!inLeagues && !onHomePage) return { features };
+  features.add(Feature.LEAGUE_MANAGEMENT);
+  if (inLeagues && onHomePage) return { features };
+  return { features, leagueManagement: inLeagues ? 'leagues' : 'organization_home' };
 }
 
 /** Catalog order, without what doesn't concern this kind of customer. */

@@ -74,6 +74,8 @@ interface OrgScenario {
   leagueRecord?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
   leagues?: string[];
   teams?: Array<{ id: string; counted: boolean }>;
+  /** A one-league organization made for its league, which has no home page. */
+  automatic?: boolean;
   preview?: FakeResult;
   results?: Results;
 }
@@ -83,6 +85,7 @@ function orgDb(scenario: OrgScenario) {
   return fakeDb({
     'user_profiles.select': { data: { is_platform_admin: false } },
     'organization_staff.select': { data: { organizations: { id: ORG_ID, name: 'Valley', slug: 'valley' } } },
+    'organizations.select': { data: { auto_created: scenario.automatic === true } },
     'leagues.select': { data: leagues.map((id) => ({ id })) },
     'rpc.billable_teams': {
       data: (scenario.teams ?? []).map((team) => ({
@@ -197,6 +200,13 @@ describe('loadPlanChangeReview for a team', () => {
     const staffRead = reads(fake, 'team_members').find((c) => c.filters.user_id === undefined);
     expect(staffRead?.filters).toEqual({ team_id: [TEAM_ID], is_active: true });
     expect(reads(fake, 'team_invitations')[0].filters).toEqual({ team_id: [TEAM_ID], status: 'pending' });
+    const emailRead = reads(fake, 'user_profiles').find((c) => Array.isArray(c.filters.id));
+    expect(emailRead?.filters).toEqual({ id: ['c1', 'c2', 'c3'] });
+    // A paged read needs a unique order, or rows repeat and go missing between pages.
+    for (const read of [staffRead, reads(fake, 'team_invitations')[0], emailRead]) {
+      expect(read?.range).toEqual([0, 999]);
+      expect(read?.orders).toEqual(['id']);
+    }
     expect(reads(fake, 'player_documents')[0].filters).toEqual({ team_id: [TEAM_ID] });
     expect(reads(fake, 'messages')[0].filters).toEqual({
       'channels.team_id': [TEAM_ID],
@@ -248,14 +258,14 @@ describe('loadPlanChangeReview for a team', () => {
     expect(data.keeps).toEqual([...CORE_LABELS, labelOf(Feature.CUSTOM_BRANDING)]);
   });
 
-  it('should list gains with the catalog description when subscribing', async () => {
+  it('should list gains with the catalog description, or the truer line where there is one', async () => {
     const data = await review(
       teamDb({ preview: preview({ changes: [change('team', TEAM_ID, { gained: ['topic_channels', 'spray_charts', 'league_management'] })] }) }),
       teamInput({ plan: 'starter' }),
     );
     expect(data.gains).toEqual([
       { feature: Feature.SPRAY_CHARTS, label: 'Spray charts', text: descriptionOf(Feature.SPRAY_CHARTS), data: null },
-      { feature: Feature.TOPIC_CHANNELS, label: 'Topic channels', text: descriptionOf(Feature.TOPIC_CHANNELS), data: null },
+      { feature: Feature.TOPIC_CHANNELS, label: 'Topic channels', text: 'Create channels for separate topics.', data: null },
     ]);
     expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', losses: [] });
     expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 599, totalCents: 599 }], totalCents: 599 });
@@ -321,24 +331,17 @@ describe('loadPlanChangeReview for a team', () => {
     expect(some.keeps).toEqual(CORE_LABELS);
   });
 
-  it.each([
-    ['cannot be read', { error: { message: 'x' } }],
-    ['is on no record', { data: [] }],
-  ])('should answer failed when the grace period %s', async (_name, graceRead) => {
-    const subscriptions: FakeResult[] = [
-      { data: [{ entity_type: 'team', team_id: TEAM_ID, status: 'active', tier: 'pro', includes_player_pro: true }] },
-      graceRead,
-    ];
-    const fake = teamDb({ preview: preview({ players_losing: 3 }), results: { 'subscriptions.select': subscriptions } });
+  it('should answer failed when players lose Player Pro and no record gives a grace period', async () => {
+    const fake = teamDb({ record: { tier: 'pro', includes_player_pro: true }, preview: preview({ players_losing: 3 }) });
     expect(await loadPlanChangeReview(fake.db, ACTOR, teamInput({ plan: 'starter' }))).toMatchObject({ ok: false, code: 'failed' });
   });
 
-  it('should show both lists when cancelling its own plan gives it a better league plan', async () => {
+  it('should show both lists when giving up its own record both adds and removes features', async () => {
     const data = await review(
       teamDb({
-        record: { tier: 'starter' },
+        record: { tier: 'free' },
         league: { name: 'Valley Pro', tier: 'pro' },
-        preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'starter', tier_after: 'pro', gained: ['ai_practice'], lost: ['spray_charts'] })] }),
+        preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: ['ai_practice'], lost: ['spray_charts'] })] }),
       }),
       teamInput({ plan: 'free' }),
     );
@@ -354,7 +357,7 @@ describe('loadPlanChangeReview for a team', () => {
       preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: PRO_ONLY })] }),
     });
     const data = await review(fake, teamInput({ plan: 'free' }));
-    expect(data).toMatchObject({ kind: 'use_league_plan', takesEffect: 'now', unavailable: null, losses: [] });
+    expect(data).toMatchObject({ kind: 'use_league_plan', takesEffect: 'now', unavailable: null, losses: [], leaguePlan: 'Valley Pro' });
     expect(featuresOf(data.gains)).toEqual([
       Feature.OPPONENT_TRACKING,
       Feature.LEAGUE_WIDE_STATS,
@@ -371,11 +374,24 @@ describe('loadPlanChangeReview for a team', () => {
     ['a covered team asking to pay yearly for the same plan', undefined, { plan: 'pro', period: 'yearly' }, 'Valley Pro already gives you Pro.'],
     ['a held back team asking for less than the league', { tier: 'free' }, { plan: 'starter' }, 'Valley Pro already gives you Pro. Starter would give you less.'],
     ['a held back team asking to buy what the league gives', { tier: 'starter' }, { plan: 'pro' }, 'Valley Pro already gives you Pro.'],
+    [
+      'a team held back by its own paid plan asking for Free',
+      { tier: 'starter' },
+      { plan: 'free' },
+      "Your team's Starter plan is managed by DiamondOS. Contact us to switch to Valley Pro's plan.",
+    ],
+    [
+      'a team held back by its own trial asking for Free',
+      { tier: 'starter', status: 'trial' },
+      { plan: 'free' },
+      "Your team's Starter plan is managed by DiamondOS. Contact us to switch to Valley Pro's plan.",
+    ],
   ])('should not offer %s', async (_name, record, to, sentence) => {
     const fake = teamDb({ record, league: { name: 'Valley Pro', tier: 'pro' } });
     const data = await review(fake, teamInput(to));
     expect(data.unavailable).toBe(sentence);
-    expect(data).toMatchObject({ gains: [], losses: [], keeps: [], playersLosing: null, bill: null });
+    expect(data).toMatchObject({ gains: [], losses: [], keeps: [], playersLosing: null, bill: null, leaguePlan: 'Valley Pro' });
+    expect(data.kind).not.toBe('use_league_plan');
     expect(data.affected).toEqual({ names: [], total: 0, unaffected: 0 });
     expect(previewCalls(fake)).toEqual([]);
   });
@@ -395,6 +411,11 @@ describe('loadPlanChangeReview for a team', () => {
     const covered = teamDb({ league: { name: 'Valley Pro', tier: 'pro' } });
     expect(await loadPlanChangeReview(covered.db, ACTOR, teamInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'conflict' });
     for (const fake of [managed, free, covered]) expect(previewCalls(fake)).toEqual([]);
+  });
+
+  it('should name no league plan for a team on its own plan', async () => {
+    const data = await review(teamDb({ record: { tier: 'pro' }, league: { name: 'Valley Pro', tier: 'pro' } }), teamInput({ plan: 'starter' }));
+    expect(data.leaguePlan).toBeNull();
   });
 
   it('should let a trial buy a plan, its own tier included, as a subscribe', async () => {
@@ -435,15 +456,15 @@ describe('loadPlanChangeReview for a team', () => {
 });
 
 describe('loadPlanChangeReview for an organization', () => {
-  it('should list each loss of its leagues and teams once, and only its own registration form and league management', async () => {
+  it('should list each loss of its teams once, league management from its leagues and the registration form from itself', async () => {
     const data = await review(
       orgDb({
         record: { tier: 'pro' },
         preview: preview({
           changes: [
-            // ai_practice is a loss on the organization's own row only: an override keeps it everywhere.
-            change('organization', ORG_ID, { lost: ['custom_registration_form', 'ai_practice'] }),
-            change('league', LEAGUE_A, { lost: ['league_wide_stats', 'league_management'] }),
+            // An override keeps ai_practice for the teams; a league's own row changes nothing anyone sees.
+            change('organization', ORG_ID, { lost: ['custom_registration_form', 'ai_practice', 'league_management'] }),
+            change('league', LEAGUE_A, { lost: ['spray_charts', 'league_wide_stats', 'league_management'] }),
             change('team', 't1', { lost: ['opponent_tracking', 'league_wide_stats'] }),
             change('team', 't2', { lost: ['league_wide_stats', 'league_management'] }),
           ],
@@ -458,34 +479,105 @@ describe('loadPlanChangeReview for an organization', () => {
       Feature.CUSTOM_REGISTRATION_FORM,
     ]);
     expect(data.losses[1].text).toBe('League Stats and Team Comparison are hidden for your teams.');
+    expect(data.losses[2].text).toBe(
+      "Announcements and sponsors stop showing on your organization's home page and on your leagues' pages, and so do sponsors of league-owned teams. Games, fields, the schedule builder, import and the League links leave the menus.",
+    );
+    expect(data.leaguePlan).toBeNull();
   });
 
-  it('should gain from its leagues and teams, not from its own row', async () => {
+  it('should list no team-level features, lost or gained, when it has leagues but no teams', async () => {
+    const rows = (key: 'lost' | 'gained') => [
+      change('organization', ORG_ID, { [key]: ['ai_practice'] }),
+      change('league', LEAGUE_A, { [key]: ['ai_practice', 'spray_charts', 'player_pro', 'custom_registration_form'] }),
+    ];
+    const lost = await review(orgDb({ record: { tier: 'pro' }, preview: preview({ changes: rows('lost') }) }), orgInput({ plan: 'free' }));
+    expect(lost.losses).toEqual([]);
+    const gained = await review(orgDb({ preview: preview({ changes: rows('gained') }) }), orgInput({ plan: 'pro' }));
+    expect(gained.gains).toEqual([]);
+  });
+
+  it('should take the registration form from its own row only, and league management from a team row too', async () => {
+    const lost = ['league_management', 'custom_registration_form'];
+    const data = await review(
+      orgDb({ record: { tier: 'pro' }, preview: preview({ changes: [change('team', 't1', { lost })] }) }),
+      orgInput({ plan: 'free' }),
+    );
+    expect(featuresOf(data.losses)).toEqual([Feature.LEAGUE_MANAGEMENT]);
+  });
+
+  it('should gain Player Pro from a team row', async () => {
     const data = await review(
       orgDb({
+        record: { tier: 'pro' },
         preview: preview({
           changes: [
-            change('organization', ORG_ID, { gained: ['ai_practice', 'league_management', 'player_pro'] }),
-            change('league', LEAGUE_A, { gained: ['spray_charts'] }),
+            change('organization', ORG_ID, { tier_after: 'pro', gained: ['player_pro'] }),
+            change('team', 't1', { tier_after: 'pro', gained: ['player_pro'] }),
           ],
         }),
       }),
-      orgInput({ plan: 'pro' }),
+      orgInput({ plan: 'pro', players: true }),
     );
-    expect(featuresOf(data.gains)).toEqual([Feature.SPRAY_CHARTS, Feature.LEAGUE_MANAGEMENT]);
+    expect(data.gains).toEqual([
+      { feature: Feature.PLAYER_PRO, label: 'Player Pro', text: descriptionOf(Feature.PLAYER_PRO), data: null },
+    ]);
   });
 
-  it('should list league management as lost when its own row loses it and its league keeps it', async () => {
-    const data = await review(
-      orgDb({
+  describe('league management', () => {
+    const HOME_ONLY = [change('organization', ORG_ID, { lost: ['league_management'] })];
+    const lineOf = (lines: PlanChangeReviewData['losses']) => lines.find((l) => l.feature === Feature.LEAGUE_MANAGEMENT)?.text;
+
+    it('should speak only of the home page and what it shares when every league keeps it', async () => {
+      const data = await review(
+        orgDb({ record: { tier: 'pro' }, preview: preview({ changes: HOME_ONLY, kept: ['league_management', 'custom_branding'] }) }),
+        orgInput({ plan: 'starter' }),
+      );
+      expect(data.losses.map((l) => l.text)).toEqual([
+        "Announcements and sponsors stop showing on your organization's home page, and the ones it shares to your leagues' pages stop showing there.",
+      ]);
+      expect(data.keeps).toEqual([...CORE_LABELS, 'Custom branding']);
+    });
+
+    it('should stay kept for an automatic organization, which has no home page', async () => {
+      const fake = orgDb({
+        automatic: true,
         leagues: [LEAGUE_A],
         leagueRecord: { tier: 'pro' },
-        preview: preview({ changes: [change('organization', ORG_ID, { lost: ['league_management'] })], kept: ['league_management', 'custom_branding'] }),
-      }),
-      orgInput({ plan: 'starter' }),
-    );
-    expect(featuresOf(data.losses)).toEqual([Feature.LEAGUE_MANAGEMENT]);
-    expect(data.keeps).toEqual([...CORE_LABELS, 'Custom branding']);
+        preview: preview({ changes: HOME_ONLY, kept: ['league_management'] }),
+      });
+      const data = await review(fake, orgInput({ plan: 'starter' }));
+      expect(data.losses).toEqual([]);
+      expect(data.keeps).toEqual([...CORE_LABELS, 'League management']);
+      expect(reads(fake, 'organizations').map((c) => c.filters)).toEqual([{ id: ORG_ID }]);
+    });
+
+    it('should not speak of a home page when an automatic organization and its league both lose it', async () => {
+      const changes = [...HOME_ONLY, change('league', LEAGUE_A, { lost: ['league_management'] })];
+      const data = await review(
+        orgDb({ automatic: true, leagues: [LEAGUE_A], leagueRecord: { tier: 'pro' }, preview: preview({ changes }) }),
+        orgInput({ plan: 'free' }),
+      );
+      expect(lineOf(data.losses)).toMatch(/^Announcements and sponsors stop showing on your leagues' pages, and so do sponsors of league-owned teams\. Games/);
+    });
+
+    it('should gain it the same way', async () => {
+      const own = change('organization', ORG_ID, { gained: ['league_management'] });
+      const league = change('league', LEAGUE_A, { gained: ['league_management'] });
+      const gain = async (changes: Change[], automatic = false) =>
+        lineOf((await review(orgDb({ automatic, preview: preview({ changes }) }), orgInput({ plan: 'pro' }))).gains);
+      expect(await gain([own, league])).toMatch(/on your organization's home page and your leagues' pages/);
+      expect(await gain([own])).toMatch(/^Announcements and sponsors on your organization's home page, which/);
+      expect(await gain([own, league], true)).toMatch(/^Announcements and sponsors on your leagues' pages/);
+      expect(await gain([own], true)).toBeUndefined();
+    });
+
+    it.each([
+      ['cannot be read', { data: { auto_created: true }, error: { message: 'x' } }],
+      ['is gone', { data: null }],
+    ])('should answer failed when the organization %s', async (_name, organization) => {
+      const fake = orgDb({ record: { tier: 'pro' }, preview: preview({ changes: HOME_ONLY }), results: { 'organizations.select': organization } });
+      expect(await loadPlanChangeReview(fake.db, ACTOR, orgInput({ plan: 'free' }))).toMatchObject({ ok: false, code: 'failed' });
+    });
   });
 
   it('should name at most ten affected leagues and teams, count them all, and count the teams left alone', async () => {
@@ -553,7 +645,7 @@ describe('loadPlanChangeReview for an organization', () => {
     expect(data.losses[0].data).toBe('Kept. 250 channels stay saved.');
   });
 
-  it('should take the grace period from the only league, where a one-league plan is stored', async () => {
+  it('should take the grace period of the record behind the plan, which one league holds for its organization', async () => {
     const fake = orgDb({
       leagues: [LEAGUE_A],
       leagueRecord: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 10 },

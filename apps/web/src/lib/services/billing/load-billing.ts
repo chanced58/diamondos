@@ -36,6 +36,8 @@ export interface BillingPageData {
   current: PlanSelection;
   teams: { counted: number; list: BillingTeamLine[] };
   players: number;
+  /** Days players keep Player Pro once the owner's own plan stops covering them; null without a counting record. */
+  playerProGraceDays: number | null;
   prices: BillPrices;
 }
 
@@ -45,8 +47,9 @@ interface OpenRecord extends PlanRecordRow {
 }
 
 const RECORD_COLUMNS =
-  'entity_type, team_id, league_id, organization_id, tier, status, trial_ends_at, includes_player_pro';
-const COUNTING_STATUSES = ['active', 'trial'];
+  'entity_type, team_id, league_id, organization_id, tier, status, trial_ends_at, includes_player_pro, player_pro_grace_days';
+/** Statuses of a record that grants its plan. */
+export const COUNTING_STATUSES = ['active', 'trial'];
 const TIER_RANK = (tier: SubscriptionTier): number => PLAN_TIERS.indexOf(tier);
 
 function failed<T>(action: string, subject: string, actorUserId: string, error: unknown): ServiceResult<T> {
@@ -74,6 +77,13 @@ function selectionOf(record: OpenRecord | null): PlanSelection {
     period: 'monthly',
     playerProfiles: record?.includes_player_pro === true,
   };
+}
+
+/** The longest grace of the records with the add-on, as grace is stamped; of any record when a tier covers players. */
+function longestGraceDays(records: readonly OpenRecord[]): number | null {
+  const withAddon = records.filter((record) => record.includes_player_pro);
+  const days = (withAddon.length > 0 ? withAddon : records).flatMap((record) => record.player_pro_grace_days ?? []);
+  return days.length > 0 ? Math.max(...days) : null;
 }
 
 /** Free, managed (paid, set by hand) or trial, from the record that applies. */
@@ -104,20 +114,21 @@ export async function loadBilling(
   }
 }
 
-type Loaded = Pick<BillingPageData, 'state' | 'current' | 'teams' | 'players'>;
+type Loaded = Pick<BillingPageData, 'state' | 'current' | 'teams' | 'players' | 'playerProGraceDays'>;
 
 async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Loaded> {
   const [records, leagues] = await Promise.all([
     readPlanRecords(db, { team: [teamId] }, COUNTING_STATUSES, RECORD_COLUMNS),
     readTeamLeagues(db, teamId),
   ]);
-  const own = strongestRecord((records.get(entityKey('team', teamId)) ?? []) as OpenRecord[]);
+  const ownRecords = (records.get(entityKey('team', teamId)) ?? []) as OpenRecord[];
+  const own = strongestRecord(ownRecords);
   const covering = await strongestLeaguePlan(db, leagues);
 
   const { state, current } = teamState(own, covering);
   if (state.kind === 'covered') current.playerProfiles = await coveredIncludesPlayerPro(db, teamId);
   const players = await countPlayerLogins(db, [teamId]);
-  return { state, current, teams: { counted: 1, list: [] }, players };
+  return { state, current, teams: { counted: 1, list: [] }, players, playerProGraceDays: longestGraceDays(ownRecords) };
 }
 
 /** True when any plan covering the team includes Player Pro, by tier or add-on. */
@@ -223,6 +234,7 @@ async function loadOrganizationBilling(db: SupabaseClient, organizationId: strin
     current: selectionOf(record),
     teams: { counted: counted.length, list },
     players: await countPlayerLogins(db, counted.map((team) => team.id)),
+    playerProGraceDays: longestGraceDays(candidates),
   };
 }
 

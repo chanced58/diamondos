@@ -7,7 +7,13 @@ const LEAGUE_A = '55555555-5555-4555-8555-555555555555';
 const LEAGUE_B = '66666666-6666-4666-8666-666666666666';
 const ACTOR = 'actor-1';
 
-type PlanRow = { tier: string; status?: string; trial_ends_at?: string | null; includes_player_pro?: boolean };
+type PlanRow = {
+  tier: string;
+  status?: string;
+  trial_ends_at?: string | null;
+  includes_player_pro?: boolean;
+  player_pro_grace_days?: number;
+};
 
 interface Scenario {
   team?: PlanRow;
@@ -153,6 +159,11 @@ describe('loadBilling for a team', () => {
     expect((await loadTeam({ team: { tier: 'pro', includes_player_pro: false } })).current.playerProfiles).toBe(false);
   });
 
+  it('should carry the grace days of its own record, null without one', async () => {
+    expect((await loadTeam({ team: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 45 } })).playerProGraceDays).toBe(45);
+    expect((await loadTeam({})).playerProGraceDays).toBeNull();
+  });
+
   it('should count distinct logins of active, non-guest players', async () => {
     const data = await loadTeam({
       players: [
@@ -295,6 +306,17 @@ describe('loadBilling for an organization', () => {
       orgDb({ leagues: [LEAGUE_A], records: { league: [{ tier: 'starter' }], organization: [{ tier: 'pro', includes_player_pro: true }] } }),
     );
     expect(data.current).toEqual({ tier: 'pro', period: 'monthly', playerProfiles: true });
+  });
+
+  it('should carry the longest grace days of the records with the player add-on', async () => {
+    const graceDays = async (leagues: string[], organization: PlanRow, league: PlanRow) =>
+      (await load(orgDb({ leagues, records: { organization: [organization], league: [league] } }))).playerProGraceDays;
+    const addOn = (days: number): PlanRow => ({ tier: 'pro', includes_player_pro: true, player_pro_grace_days: days });
+    const without: PlanRow = { tier: 'pro', includes_player_pro: false, player_pro_grace_days: 90 };
+    expect(await graceDays([LEAGUE_A], addOn(10), addOn(20))).toBe(20);
+    expect(await graceDays([LEAGUE_A], addOn(10), without)).toBe(10);
+    // With several leagues a league's own record isn't behind the organization's plan.
+    expect(await graceDays([LEAGUE_A, LEAGUE_B], addOn(10), addOn(20))).toBe(10);
   });
 
   it('should ignore a league record when the organization has several leagues', async () => {

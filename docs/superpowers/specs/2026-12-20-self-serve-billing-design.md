@@ -197,9 +197,27 @@ also returns league features for a team.
 | Pitch count compliance | Alerts and the bullpen planner stop. "You must track pitch limits yourself." | Pitches are still recorded |
 | MaxPreps export | Exports stop. MaxPreps covers high school teams only | Games are kept |
 | Custom branding | Team logo and colors stay but can't be changed (only teams are gated; an organization's own logo is not). Team sponsors stop showing, unless a league's plan includes league management | Kept |
-| League management (organization) | League and organization announcements and sponsors (the organization's home page included), and league-owned teams' sponsors, stop showing. Games, fields, schedule builder, import and the League links leave the menus | Kept |
+| League management (organization) | League and organization announcements and sponsors (the organization's home page included), and league-owned teams' sponsors, stop showing. Games, fields, schedule builder, import and the League links leave the menus. When every league keeps it (an override, or a plan of its own): only the organization's home page items, and those it shares to league pages, stop showing. A one-league automatic organization has no home page, so its line never names one, and nothing is lost when its league keeps the feature | Kept |
 | Player Pro (player) | Players covered only by the plan lose Pro when their grace period ends, and their public profile pages stop showing | Profiles, highlights and photos are kept |
 | Custom registration form (organization) | Extra questions are no longer asked | Questions and answers are kept |
+
+**What a feature is read from.** For an organization, team-level features come from its teams, league management from
+its leagues and teams plus its own home page, and the registration form from the organization. So an organization with
+leagues but no teams shows no team-level changes.
+
+**On gaining it**, the line is the feature's catalog description, except where that promises more than the feature
+turns on:
+
+| Feature | Gain line |
+|---|---|
+| Opponent tracking | Opponents' season batting and pitching stats, and AI scouting cards (opponent rosters are on every plan) |
+| League-wide stats | League Stats and Team Comparison, for teams in a league |
+| Topic channels | Create channels for separate topics (there are no threads) |
+| Push notifications | Practice reminders, pitch count alerts and scorebooks that don't match (not games or messages) |
+| Pitch count compliance | Pitch count alerts for teams with a pitch count rule, and the bullpen planner (rest tracking is on every plan) |
+| MaxPreps export | Export game data for MaxPreps, for high school teams |
+| Custom branding | Add or change the team's logo and colors, and show team sponsors on its page if it's in a league (not an organization's logo) |
+| League management | Announcements and sponsors where they appear, sponsors for league-owned teams, and the league menu items (teams and standings are on every plan) |
 
 Counts show only when above zero. The builder checks each line against the code that enforces it; where they
 differ, the code wins and this table is corrected. The pitch count, push and MaxPreps lines describe the app after

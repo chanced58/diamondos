@@ -3,12 +3,10 @@ import { FREE_STAFF_LIMIT, Feature, type BillingOwnerType, type ChangeFacts } fr
 import { reportError } from '@/lib/errors/report-error';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { isStaffRole } from '../members/staff-limit';
-import { readAll, readByIds, readPlanRecords } from '../plan-features/entity-features';
+import { readByIds } from '../plan-features/entity-features';
 
 /** The ErrorLog area of everything the review step can't work out. */
 export const REVIEW_ERROR_AREA = 'billing.review';
-
-const COUNTING_STATUSES = ['active', 'trial'];
 
 /** The teams that lose a feature. */
 export type TeamsLosing = (feature: Feature) => string[];
@@ -138,34 +136,10 @@ function countTopicChannels(db: SupabaseClient, teamIds: readonly string[]): Pro
   );
 }
 
-/**
- * How long players keep Player Pro once the owner's plan stops covering them:
- * `player_pro_grace_days` of the record behind the plan. A one-league
- * organization's plan is stored on its league, so that record counts too, and
- * the longest grace of the records with the add-on wins, as it does when grace
- * is stamped. Throws when it can't be read: players must not be told a guess.
- */
-export async function loadGraceDays(
-  db: SupabaseClient,
-  owner: { type: BillingOwnerType; id: string },
-): Promise<number> {
-  const records = await readPlanRecords(
-    db,
-    owner.type === 'team' ? { team: [owner.id] } : { organization: [owner.id], league: await onlyLeague(db, owner.id) },
-    COUNTING_STATUSES,
-    'entity_type, team_id, league_id, organization_id, tier, status, includes_player_pro, player_pro_grace_days',
-  );
-  const all = [...records.values()].flat() as Array<{ includes_player_pro?: boolean; player_pro_grace_days?: number | null }>;
-  const covering = all.filter((record) => record.includes_player_pro);
-  const days = (covering.length > 0 ? covering : all).flatMap((record) => record.player_pro_grace_days ?? []);
-  if (days.length === 0) throw new Error('No plan record gives a Player Pro grace period.');
-  return Math.max(...days);
-}
-
-/** The organization's league when it has exactly one, else none. */
-async function onlyLeague(db: SupabaseClient, organizationId: string): Promise<string[]> {
-  const leagues = await readAll<{ id: string }>((from, to) =>
-    db.from('leagues').select('id').eq('organization_id', organizationId).order('id').range(from, to),
-  );
-  return leagues.length === 1 ? [leagues[0].id] : [];
+/** An automatic (one-league) organization has no home page of its own (`loadOrganizationHomeData`). Throws when it can't be read. */
+export async function hasOrganizationHomePage(db: SupabaseClient, organizationId: string): Promise<boolean> {
+  const { data, error } = await db.from('organizations').select('auto_created').eq('id', organizationId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('The organization is gone.');
+  return (data as { auto_created: boolean | null }).auto_created !== true;
 }

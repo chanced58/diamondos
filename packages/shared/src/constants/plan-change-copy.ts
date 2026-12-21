@@ -4,8 +4,9 @@ import { FREE_STAFF_LIMIT, Feature } from './tiers';
  * What losing each feature does, for the billing review step. Every line
  * follows the code that enforces the feature (see the Consequence text table
  * in docs/superpowers/specs/2026-12-20-self-serve-billing-design.md); the
- * gain line is the feature's FEATURE_CATALOG description. A team's text speaks
- * about the team, an organization's about its leagues and teams.
+ * gain line is the feature's FEATURE_CATALOG description, or `gain` where that
+ * promises more than the feature turns on. A team's text speaks about the
+ * team, an organization's about its leagues and teams.
  */
 
 export type BillingOwnerType = 'team' | 'organization';
@@ -19,10 +20,19 @@ export interface ChangeFacts {
   /** Messages in the team announcement channel. */
   announcements?: number;
   topicChannels?: number;
+  /**
+   * Where league management changes for an organization, when that isn't both
+   * its leagues and its own home page: only its `leagues` (an automatic
+   * organization has no home page), or only its `organization_home`, with every
+   * league keeping league management.
+   */
+  leagueManagement?: 'leagues' | 'organization_home';
 }
 
 export interface FeatureChangeCopy {
   appliesTo: readonly BillingOwnerType[];
+  /** Replaces the catalog description as the gain line. */
+  gain?: (owner: BillingOwnerType, facts: ChangeFacts) => string;
   loss: (owner: BillingOwnerType, facts: ChangeFacts) => string;
   data: (facts: ChangeFacts) => string | null;
 }
@@ -59,7 +69,32 @@ function staffLoss(owner: BillingOwnerType, facts: ChangeFacts): string {
 }
 
 function keptWithCount(n: number | undefined, singular: string, plural?: string): string {
-  return n && n > 0 ? `Kept. ${count(n, singular, plural)} stay saved.` : 'Kept.';
+  return n && n > 0 ? `Kept. ${count(n, singular, plural)} ${n === 1 ? 'stays' : 'stay'} saved.` : 'Kept.';
+}
+
+const LEAGUE_MENU_GAIN =
+  'Import and the League links show in the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.';
+const LEAGUE_MENU_LOSS = 'Games, fields, the schedule builder, import and the League links leave the menus.';
+
+function leagueManagementGain(_owner: BillingOwnerType, { leagueManagement }: ChangeFacts): string {
+  if (leagueManagement === 'organization_home') {
+    return "Announcements and sponsors on your organization's home page, which you can also show on your leagues' pages.";
+  }
+  const places = leagueManagement === 'leagues' ? "your leagues' pages" : "your organization's home page and your leagues' pages";
+  return `Announcements and sponsors on ${places}, and sponsors for league-owned teams. ${LEAGUE_MENU_GAIN}`;
+}
+
+function leagueManagementLoss(_owner: BillingOwnerType, { leagueManagement }: ChangeFacts): string {
+  if (leagueManagement === 'organization_home') {
+    return "Announcements and sponsors stop showing on your organization's home page, and the ones it shares to your leagues' pages stop showing there.";
+  }
+  const places = leagueManagement === 'leagues' ? "your leagues' pages" : "your organization's home page and on your leagues' pages";
+  return `Announcements and sponsors stop showing on ${places}, and so do sponsors of league-owned teams. ${LEAGUE_MENU_LOSS}`;
+}
+
+/** `copy` with a gain line in place of the catalog description. */
+function withGain(copy: FeatureChangeCopy, team: string, organization = team): FeatureChangeCopy {
+  return { ...copy, gain: perOwner(team, organization) };
 }
 
 export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
@@ -83,15 +118,21 @@ export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
     'The advanced pitching columns are hidden for your teams.',
     'They come back if you upgrade again, with all games included.',
   ),
-  [Feature.OPPONENT_TRACKING]: plain(
-    'Opponent stats and AI scouting cards are hidden for your team.',
-    'Opponent stats and AI scouting cards are hidden for your teams.',
-    'Kept.',
+  [Feature.OPPONENT_TRACKING]: withGain(
+    plain(
+      'Opponent stats and AI scouting cards are hidden for your team.',
+      'Opponent stats and AI scouting cards are hidden for your teams.',
+      'Kept.',
+    ),
+    "Opponents' season batting and pitching stats, and AI scouting cards.",
   ),
-  [Feature.LEAGUE_WIDE_STATS]: plain(
-    'League Stats and Team Comparison are hidden for your team.',
-    'League Stats and Team Comparison are hidden for your teams.',
-    'Kept.',
+  [Feature.LEAGUE_WIDE_STATS]: withGain(
+    plain(
+      'League Stats and Team Comparison are hidden for your team.',
+      'League Stats and Team Comparison are hidden for your teams.',
+      'Kept.',
+    ),
+    'League Stats and Team Comparison, for teams in a league.',
   ),
   [Feature.UNLIMITED_STAFF]: {
     appliesTo: BOTH,
@@ -127,23 +168,29 @@ export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
         ? `The history is kept, including ${count(facts.announcements, 'message')}.`
         : 'The history is kept.',
   },
-  [Feature.TOPIC_CHANNELS]: {
-    appliesTo: BOTH,
-    loss: perOwner(
-      "Topic channels leave everyone's list and no new ones can be made.",
-      "Topic channels leave everyone's list on your teams and no new ones can be made.",
-    ),
-    data: (facts) => keptWithCount(facts.topicChannels, 'channel'),
-  },
+  [Feature.TOPIC_CHANNELS]: withGain(
+    {
+      appliesTo: BOTH,
+      loss: perOwner(
+        "Topic channels leave everyone's list and no new ones can be made.",
+        "Topic channels leave everyone's list on your teams and no new ones can be made.",
+      ),
+      data: (facts) => keptWithCount(facts.topicChannels, 'channel'),
+    },
+    'Create channels for separate topics.',
+  ),
   [Feature.DIRECT_MESSAGES]: plain(
     "Direct messages leave everyone's list and no new ones can be started.",
     "Direct messages leave everyone's list on your teams and no new ones can be started.",
     'Kept.',
   ),
-  [Feature.PUSH_NOTIFICATIONS]: plain(
-    "Practice reminders, pitch count alerts and alerts about scorebooks that don't match stop.",
-    "Practice reminders, pitch count alerts and alerts about scorebooks that don't match stop for your teams.",
-    null,
+  [Feature.PUSH_NOTIFICATIONS]: withGain(
+    plain(
+      "Practice reminders, pitch count alerts and alerts about scorebooks that don't match stop.",
+      "Practice reminders, pitch count alerts and alerts about scorebooks that don't match stop for your teams.",
+      null,
+    ),
+    "Push notifications for practice reminders, pitch count alerts and scorebooks that don't match.",
   ),
   [Feature.PRACTICE_PLANNING]: plain(
     'The practice list, templates, drill library and planning from drills are locked. Coaches can still log a practice.',
@@ -155,25 +202,35 @@ export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
     'No more AI practice drafts, game prep plans or practice summaries for your teams.',
     'Saved practices are kept.',
   ),
-  [Feature.PITCH_COUNT_COMPLIANCE]: plain(
-    'Pitch count alerts and the bullpen planner stop. You must track pitch limits yourself.',
-    'Pitch count alerts and the bullpen planner stop for your teams. Your coaches must track pitch limits themselves.',
-    'Pitches are still recorded.',
+  [Feature.PITCH_COUNT_COMPLIANCE]: withGain(
+    plain(
+      'Pitch count alerts and the bullpen planner stop. You must track pitch limits yourself.',
+      'Pitch count alerts and the bullpen planner stop for your teams. Your coaches must track pitch limits themselves.',
+      'Pitches are still recorded.',
+    ),
+    'Pitch count alerts for teams with a pitch count rule, and the bullpen planner.',
   ),
-  [Feature.MAXPREPS_EXPORT]: plain(
-    'MaxPreps exports stop. MaxPreps covers high school teams only.',
-    'MaxPreps exports stop for your teams. MaxPreps covers high school teams only.',
-    'Games are kept.',
+  [Feature.MAXPREPS_EXPORT]: withGain(
+    plain(
+      'MaxPreps exports stop. MaxPreps covers high school teams only.',
+      'MaxPreps exports stop for your teams. MaxPreps covers high school teams only.',
+      'Games are kept.',
+    ),
+    'Export game data for MaxPreps, for high school teams.',
   ),
-  [Feature.CUSTOM_BRANDING]: plain(
-    "Your team's logo and colors stay, but they can't be changed. Team sponsors stop showing, unless your league's plan includes league management.",
-    "Your teams' logos and colors stay, but they can't be changed. Team sponsors stop showing, unless a league's plan includes league management.",
-    'Kept.',
+  [Feature.CUSTOM_BRANDING]: withGain(
+    plain(
+      "Your team's logo and colors stay, but they can't be changed. Team sponsors stop showing, unless your league's plan includes league management.",
+      "Your teams' logos and colors stay, but they can't be changed. Team sponsors stop showing, unless a league's plan includes league management.",
+      'Kept.',
+    ),
+    "Add or change your team's logo and colors, and show team sponsors on its page if it's in a league.",
+    "Add or change your teams' logos and colors, and show team sponsors on their pages.",
   ),
   [Feature.LEAGUE_MANAGEMENT]: {
     appliesTo: ORGANIZATION_ONLY,
-    loss: () =>
-      "Announcements and sponsors stop showing on your organization's home page and on your leagues' pages, and so do sponsors of league-owned teams. Games, fields, the schedule builder, import and the League links leave the menus.",
+    gain: leagueManagementGain,
+    loss: leagueManagementLoss,
     data: () => 'Kept.',
   },
   [Feature.CUSTOM_REGISTRATION_FORM]: {

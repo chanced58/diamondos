@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { SubscriptionTier } from '@baseball/shared';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { concurrentWriteRefusal } from '../write-conflict';
-import { loadBilling } from './load-billing';
+import { COUNTING_STATUSES, loadBilling } from './load-billing';
 
 const inputSchema = z.object({ teamId: z.string().uuid() });
 
@@ -40,7 +40,7 @@ export async function applyLeaguePlan(
     .select('id, tier')
     .eq('entity_type', 'team')
     .eq('team_id', teamId)
-    .in('status', ['active', 'trial'])
+    .in('status', COUNTING_STATUSES)
     .maybeSingle();
   if (readError) return failed(teamId, actorUserId, readError);
   const record = data as { id: string; tier: string } | null;

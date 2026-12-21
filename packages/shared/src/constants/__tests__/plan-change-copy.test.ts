@@ -71,19 +71,18 @@ describe('PLAN_CHANGE_COPY', () => {
   describe('counts in data lines', () => {
     it('should show a document count only above zero, singular for one', () => {
       const { data } = PLAN_CHANGE_COPY[Feature.PLAYER_DOCUMENTS];
-      expect(data({ documents: 1 })).toContain('1 document');
-      expect(data({ documents: 1 })).not.toContain('documents');
-      expect(data({ documents: 3 })).toContain('3 documents');
-      expect(data({ documents: 0 })).not.toMatch(/\d/);
-      expect(data({})).not.toMatch(/\d/);
+      expect(data({ documents: 1 })).toBe('Kept. 1 document stays saved.');
+      expect(data({ documents: 3 })).toBe('Kept. 3 documents stay saved.');
+      expect(data({ documents: 0 })).toBe('Kept.');
+      expect(data({})).toBe('Kept.');
     });
 
     it('should show message and channel counts with correct plurals', () => {
       expect(PLAN_CHANGE_COPY[Feature.ANNOUNCEMENT_CHANNELS].data({ announcements: 1 })).toContain('1 message');
       expect(PLAN_CHANGE_COPY[Feature.ANNOUNCEMENT_CHANNELS].data({ announcements: 4 })).toContain('4 messages');
       expect(PLAN_CHANGE_COPY[Feature.ANNOUNCEMENT_CHANNELS].data({ announcements: 0 })).not.toMatch(/\d/);
-      expect(PLAN_CHANGE_COPY[Feature.TOPIC_CHANNELS].data({ topicChannels: 1 })).toContain('1 channel');
-      expect(PLAN_CHANGE_COPY[Feature.TOPIC_CHANNELS].data({ topicChannels: 2 })).toContain('2 channels');
+      expect(PLAN_CHANGE_COPY[Feature.TOPIC_CHANNELS].data({ topicChannels: 1 })).toBe('Kept. 1 channel stays saved.');
+      expect(PLAN_CHANGE_COPY[Feature.TOPIC_CHANNELS].data({ topicChannels: 2 })).toBe('Kept. 2 channels stay saved.');
     });
   });
 
@@ -106,6 +105,40 @@ describe('PLAN_CHANGE_COPY', () => {
       const loss = PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT].loss('organization', {});
       expect(loss).toContain('home page');
       expect(loss).toContain('leagues');
+    });
+
+    it('should say only what changes when league management changes in one place', () => {
+      const { gain, loss } = PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT];
+      for (const line of [gain, loss]) {
+        const home = line?.('organization', { leagueManagement: 'organization_home' });
+        expect(home).toContain("organization's home page");
+        expect(home).not.toMatch(/menus|league-owned/);
+        const leagues = line?.('organization', { leagueManagement: 'leagues' });
+        expect(leagues).toMatch(/menus/);
+        expect(leagues).not.toContain('home page');
+      }
+    });
+
+    it('should replace the catalog description only where that promises more than the feature turns on', () => {
+      const replaced = FEATURE_CATALOG.filter(({ key }) => PLAN_CHANGE_COPY[key].gain).map(({ key }) => [
+        key,
+        PLAN_CHANGE_COPY[key].gain?.('team', {}),
+      ]);
+      expect(Object.fromEntries(replaced)).toEqual({
+        [Feature.OPPONENT_TRACKING]: "Opponents' season batting and pitching stats, and AI scouting cards.",
+        [Feature.LEAGUE_WIDE_STATS]: 'League Stats and Team Comparison, for teams in a league.',
+        [Feature.TOPIC_CHANNELS]: 'Create channels for separate topics.',
+        [Feature.PUSH_NOTIFICATIONS]:
+          "Push notifications for practice reminders, pitch count alerts and scorebooks that don't match.",
+        [Feature.PITCH_COUNT_COMPLIANCE]: 'Pitch count alerts for teams with a pitch count rule, and the bullpen planner.',
+        [Feature.MAXPREPS_EXPORT]: 'Export game data for MaxPreps, for high school teams.',
+        [Feature.CUSTOM_BRANDING]:
+          "Add or change your team's logo and colors, and show team sponsors on its page if it's in a league.",
+        [Feature.LEAGUE_MANAGEMENT]: expect.stringContaining('leagues that schedule their own games'),
+      });
+      expect(PLAN_CHANGE_COPY[Feature.CUSTOM_BRANDING].gain?.('organization', {})).toBe(
+        "Add or change your teams' logos and colors, and show team sponsors on their pages.",
+      );
     });
 
     it('should speak of teams for an organization and the team for a team', () => {
