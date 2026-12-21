@@ -52,6 +52,13 @@ Turn it off at any time, without losing plays:
 `alter table public.game_events disable trigger game_events_notify_pitch_count;`. Finalizing a game
 still counts it; the backfill catches up the rest.
 
+Games imported from GameChanger with no season (any time after `20261231100001`):
+
+- [ ] Apply `20261231120000_seasonless_import_workload.sql` (and set its version) before the web code
+      that needs it is deployed.
+- [ ] Once that web code is live: `select * from public.backfill_imported_workload();` answers every
+      row it added. Run it again: it must answer no rows.
+
 ## Render environment variables
 
 Checked at boot by `apps/web/src/instrumentation.ts` (`apps/web/src/lib/env/required-env.ts`). A

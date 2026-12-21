@@ -59,8 +59,6 @@ export interface GameChangerImportPreview {
     opponentName: string | null;
     ourSide: 'home' | 'away';
     leagueGame: boolean;
-    /** Pitch counts and catcher innings are saved only for a game in a season. */
-    hasSeason: boolean;
     /** The row's `updated_at` exactly as read; the commit sends it back. */
     updatedAt: string;
     imported: boolean;
@@ -359,7 +357,6 @@ export async function previewGameChangerImport(
       opponentName: game.opponent_name,
       ourSide: ourSideOf(game),
       leagueGame: game.league_game_id !== null,
-      hasSeason: game.season_id !== null,
       updatedAt: game.updated_at,
       imported,
     },
@@ -428,10 +425,7 @@ export async function commitGameChangerImport(
     importId, fileName, ourSide, importedBy: actorUserId, parsed: file.export, playerIdByLine,
   });
   const scores = importScores({ ourSide, ourRuns: file.export.team.runsFor, opponentRuns: file.export.team.runsAgainst });
-  // Both need a season.
-  const workload = game.season_id
-    ? workloadOf(file.export, playerIdByLine)
-    : { pitchCounts: [], catcherInnings: [] };
+  const workload = workloadOf(file.export, playerIdByLine);
 
   const { error } = await db.rpc('import_game_box_score_with_players', {
     p_game_id: gameId,
