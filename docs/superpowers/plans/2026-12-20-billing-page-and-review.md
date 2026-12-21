@@ -279,3 +279,29 @@ export function loadPlanChangeReview(db, actorUserId, input: unknown): Promise<S
 ### Task 8: Review
 
 - [ ] **Step 1: Run** `~/.local/bin/coderabbit review --agent --committed --base main -c CLAUDE.md`, fix what is real, re-run the checks from Task 7 Step 4, and commit as `fix(billing): address review`.
+
+---
+
+## Carried to part 2
+
+Found while building part 1 and left out on purpose. Settle these in the part 2 plan.
+
+**Decide with Chance**
+
+- A league on its own lower plan inside a paid organization gets the organization's higher tier, but `billable_teams` leaves its teams off the organization's bill (`league_plan`). Who pays for them?
+- A team whose league gives Pro can't buy player profiles itself; only the league or organization can add them.
+- Eight feature descriptions on `/pricing` promise more than the app does (push notifications, custom branding, opponent tracking, league-wide stats, topic channels, pitch count compliance, MaxPreps export, league management). `PLAN_CHANGE_COPY` has accurate text; the catalog needs a migration.
+
+**Before checkout opens**
+
+- `applyLeaguePlan` re-reads the team's record and then cancels it in a second call. `set_subscription_plan` should check the expected tier under its lock.
+- The review reads the current plan and the preview in two calls. The confirm action must compare them again and refuse a stale review.
+- `entity_feature_covering_plans` ignores `player_pro` overrides, so a team that has Player Pro only through an override is still offered it.
+- An organization preview holds the organization's row lock while the resolver runs twice. Measure it on real Postgres with hundreds of teams.
+- A past-due plan reads as plain Free until there is a payment-failed banner.
+
+**Small**
+
+- "You keep" lists "League management" for a team without saying it means the League links.
+- A typed `?plan=pro` link for a team held back by its own Free record says "Free (from <league>)".
+- `players_before` and `players_after` are returned by the preview and never read.
