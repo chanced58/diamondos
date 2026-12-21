@@ -112,6 +112,8 @@ sending to MaxPreps automatically, pricing or billing code.
   were cleared for those players (loss, double plays, fielder's choices, left on base, balks, steals
   allowed), as were the team total adjustments; players not in the file kept theirs. The change was
   on the public page without choosing Publish & Continue. The upload steps warn about it.
+- The stat entry page of a game that already had stats saved each row by itself, totaled itself and
+  had no Publish & Continue button, unlike MaxPreps' and GameChanger's written steps.
 - MaxPreps covers high school teams, so Starter's youth and adult customers can't use this.
 - The box score fixes change fielding totals shown for past games, and the pitching fixes change
   innings, runs, ERA and pitch totals app-wide, league leaderboards included (at the next snapshot

@@ -13,7 +13,10 @@ export function UploadSteps(): JSX.Element {
         <li>Select the pencil icon on the game&apos;s row, then Enter Stats.</li>
         <li>Select Import Stats. If MaxPreps asks for the final score first, enter it and choose Save &amp; Import Stats.</li>
         <li>Choose the game&apos;s import.txt file and select Import.</li>
-        <li>Select Calculate Team Totals, then Publish &amp; Continue.</li>
+        <li>
+          Check the numbers. MaxPreps may not show a success message. If it offers Calculate Team Totals and Publish
+          &amp; Continue, select both; otherwise the import is already saved.
+        </li>
       </ol>
       <h3 className="font-medium text-gray-900 text-sm mt-4 mb-2">Before you upload</h3>
       <ul className="list-disc pl-5 space-y-1.5 text-sm text-gray-600">
