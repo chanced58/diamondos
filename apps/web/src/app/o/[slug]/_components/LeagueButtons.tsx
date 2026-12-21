@@ -2,13 +2,16 @@ import type { JSX } from 'react';
 import NextImage from 'next/image';
 import type { OrganizationHomeLeague } from '@/lib/organization-home/leagues';
 
-/** A button per league the organization home shows, to the league's own home page. */
-export function LeagueButtons({ leagues }: { leagues: OrganizationHomeLeague[] }): JSX.Element {
+/**
+ * A button per league the organization home shows, to the league's own home
+ * page. `narrow`: in the side column from the `lg` width, one across.
+ */
+export function LeagueButtons({ leagues, narrow = false }: { leagues: OrganizationHomeLeague[]; narrow?: boolean }): JSX.Element {
   if (leagues.length === 0) {
     return <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-app-fg-muted">No leagues to show yet.</p>;
   }
   return (
-    <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
+    <ul className={`grid grid-cols-2 gap-3 md:grid-cols-3${narrow ? ' lg:grid-cols-1' : ''}`}>
       {leagues.map((league) => (
         <li key={league.id}>
           <a
