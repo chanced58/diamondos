@@ -28,6 +28,7 @@ function review(over: Partial<PlanChangeReviewData> = {}): PlanChangeReviewData 
     affected: { names: ['Minors', 'Aces'], total: 14, unaffected: 2 },
     playersLosing: null,
     playerProfilesEnd: false,
+    playerProfilesFrom: null,
     onTrial: false,
     fallback: null,
     bill: { lines: [{ label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
@@ -201,9 +202,9 @@ describe('PlanChangeReview', () => {
 
   it('should not say a covered team loses or drops the player profiles it keeps', () => {
     const starter = { tier: STARTER, period: 'monthly', playerProfiles: true } as const;
-    show({ ...upgrade, kind: 'subscribe', from: starter, to: monthly, leaguePlan: 'Valley League', gains: [] });
+    show({ ...upgrade, kind: 'subscribe', from: starter, to: monthly, leaguePlan: 'Valley League', playerProfilesFrom: 'Valley League', gains: [] });
     expect(section('What changes, and when')).toContain('Starter, with player profiles (from Valley League)');
-    expect(section('What changes, and when')).toContain('Pro, monthly, keeping your player profiles');
+    expect(section('What changes, and when')).toContain('Pro, monthly, with player profiles from Valley League');
     expect(screen.queryByRole('region', { name: 'You lose' })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });

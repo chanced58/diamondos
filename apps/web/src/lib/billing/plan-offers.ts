@@ -1,5 +1,5 @@
 import { APP_TIERS, SubscriptionTier, tierRank, type BillingPeriod, type PlanSelection } from '@baseball/shared';
-import type { BillingPageData } from '@/lib/services/billing/load-billing';
+import type { BillingPageData, BillingState, CoveringPlan } from '@/lib/services/billing/load-billing';
 import { PLAN_LABEL } from './format';
 
 /**
@@ -18,8 +18,8 @@ export interface PlanOffer {
 const LOOK = 'See what changes';
 
 /**
- * What buying a plan means here. The player profiles a league's plan already
- * includes are never sold to the team again.
+ * What buying a plan means here. The player profiles another plan already gives
+ * the team are never sold to it again.
  */
 export function selectionFor(
   { current, playerProfilesFrom }: BillingPageData,
@@ -33,15 +33,25 @@ export function canChangePlan({ readOnly, state }: BillingPageData): boolean {
   return !readOnly && state.kind !== 'managed';
 }
 
+/** The plan a team's league gives it, or would give it without the team's own. */
+export function leaguePlanOf(state: BillingState): CoveringPlan | null {
+  if (state.kind === 'covered' || state.kind === 'held_back') return state;
+  return (state.kind !== 'free' && state.fallback) || null;
+}
+
+/** Never a plan the team's league already matches or beats. */
 function isOffered({ state, current }: BillingPageData, tier: SubscriptionTier): boolean {
+  const leaguePlan = leaguePlanOf(state);
+  const isAboveLeague = leaguePlan === null || tierRank(tier) > tierRank(leaguePlan.tier);
   switch (state.kind) {
     case 'free':
-    case 'managed':
       return tier !== current.tier;
+    case 'managed':
+      return tier !== current.tier && (tier === SubscriptionTier.FREE || isAboveLeague);
     case 'trial':
-      return tier !== SubscriptionTier.FREE;
+      return tier !== SubscriptionTier.FREE && isAboveLeague;
     case 'covered':
-      return tierRank(tier) > tierRank(state.tier);
+      return isAboveLeague;
     case 'held_back':
       return false;
   }
@@ -66,20 +76,26 @@ export function planOffers(
 
 /** Adding or removing player profiles on Pro, or Pro bought with them; null when neither is possible. */
 export function playerProfilesOffer(data: BillingPageData, period: BillingPeriod): PlanOffer | null {
-  const { current, state } = data;
-  if (!isOffered(data, SubscriptionTier.PRO) && !(state.kind === 'managed' && current.tier === SubscriptionTier.PRO)) {
-    return null;
-  }
+  const { current, playerProfilesFrom, state } = data;
   const looking = !canChangePlan(data);
+  const isPro = current.tier === SubscriptionTier.PRO;
+  const isManagedPro = isPro && state.kind === 'managed';
 
-  if (current.tier === SubscriptionTier.PRO) {
+  // Dropping its own from a plan set by hand buys nothing, so nothing stands in the way.
+  if (isManagedPro && current.playerProfiles) {
+    return { label: LOOK, about: 'without player profiles', to: { ...current, playerProfiles: false } };
+  }
+  // Another plan gives them already, or its league gives Pro, the plan they are sold with.
+  if (playerProfilesFrom !== undefined || leaguePlanOf(state)?.tier === SubscriptionTier.PRO) return null;
+
+  if (isPro) {
     const adding = !current.playerProfiles;
     // A plan set by hand has no billing period of its own to switch.
-    const to = { tier: SubscriptionTier.PRO, period: state.kind === 'managed' ? current.period : period, playerProfiles: adding };
+    const to = { tier: SubscriptionTier.PRO, period: isManagedPro ? current.period : period, playerProfiles: adding };
     if (looking) return { label: LOOK, about: adding ? 'with player profiles' : 'without player profiles', to };
     return { label: adding ? 'Review adding' : 'Review removing', about: 'player profiles', to };
   }
-  // Already included: by a league's plan, or by hand on a lower plan, whose Pro link carries them.
+  // Already included by hand on a lower plan: the Pro link above carries them.
   if (current.playerProfiles) return null;
   const to = { tier: SubscriptionTier.PRO, period, playerProfiles: true };
   if (looking) return { label: LOOK, about: 'on Pro with player profiles', to };

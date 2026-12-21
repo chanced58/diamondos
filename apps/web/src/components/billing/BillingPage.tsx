@@ -3,7 +3,7 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
-import { SubscriptionTier, buildBill, type BillingPeriod } from '@baseball/shared';
+import { SubscriptionTier, buildBill, tierRank, type BillingPeriod } from '@baseball/shared';
 import { Badge } from '@/components/ui/Badge';
 import type { BillingPageData, BillingTeamLine } from '@/lib/services/billing/load-billing';
 import {
@@ -15,7 +15,7 @@ import {
   formatCents,
   perPeriod,
 } from '@/lib/billing/format';
-import { canChangePlan, planOffers, playerProfilesOffer, selectionFor, type PlanOffer } from '@/lib/billing/plan-offers';
+import { canChangePlan, leaguePlanOf, planOffers, playerProfilesOffer, selectionFor, type PlanOffer } from '@/lib/billing/plan-offers';
 import { reviewHref } from '@/lib/billing/review-link';
 import { BillLines } from './BillLines';
 import { BillingSection } from './BillingSection';
@@ -73,7 +73,9 @@ export function BillingPage({ data, basePath, backHref, backLabel }: BillingPage
       )}
 
       {/* A team held back has one thing to do: use its league's plan. */}
-      {data.state.kind !== 'held_back' && <PlayerProfiles data={data} period={period} basePath={basePath} />}
+      {(data.state.kind !== 'held_back' || data.playerProfilesFrom !== undefined) && (
+        <PlayerProfiles data={data} period={period} basePath={basePath} />
+      )}
       {owner.type === 'organization' && <Teams teams={data.teams} />}
     </div>
   );
@@ -114,8 +116,9 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
       return (
         <p className={text}>
           You&apos;re on a trial.
-          {state.endsAt && ` Trial end date: ${trialDate.format(new Date(state.endsAt))}.`} A paid plan replaces the
-          trial.
+          {state.endsAt && ` Trial end date: ${trialDate.format(new Date(state.endsAt))}.`}
+          {state.fallback && ` ${coveringPlanLabel(state.fallback)} covers your team without it.`}
+          {state.fallback?.tier !== SubscriptionTier.PRO && ' A paid plan replaces the trial.'}
         </p>
       );
     case 'covered':
@@ -239,6 +242,11 @@ function PlanPrice({
       </>
     );
   }
+  // A trial of a plan its league already gives: there is nothing here to buy.
+  const leaguePlan = leaguePlanOf(state);
+  if (tier === current.tier && leaguePlan && tierRank(leaguePlan.tier) >= tierRank(tier)) {
+    return <p className={text}>On trial</p>;
+  }
   if (!bill) return <p className={text}>No price set yet</p>;
   return (
     <>
@@ -264,7 +272,7 @@ function PlayerProfiles({
       <div className="space-y-1 text-sm text-gray-700">
         <p>
           Player Pro for every player with a login: a recruiting page with career stats, highlights and photos.
-          {!data.current.playerProfiles && ' Needs the Pro plan.'}
+          {!data.current.playerProfiles && data.playerProfilesFrom === undefined && ' Needs the Pro plan.'}
         </p>
         <p>
           {profilesPrice(data, period)} {playersCounted(data)}

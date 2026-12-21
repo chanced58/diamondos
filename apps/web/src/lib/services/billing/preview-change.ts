@@ -17,6 +17,7 @@ import {
   type PlanSelection,
 } from '@baseball/shared';
 import { PLAN_LABEL, coveringPayer } from '@/lib/billing/format';
+import { leaguePlanOf } from '@/lib/billing/plan-offers';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -48,6 +49,8 @@ export interface PlanChangeReviewData {
   playersLosing: { count: number; graceDays: number } | null;
   /** The customer's teams stop getting Player Pro, even when no player loses it today. */
   playerProfilesEnd: boolean;
+  /** Whose plan, other than the team's own, gives its players Player Pro whatever it changes to. */
+  playerProfilesFrom: string | null;
   /** The bill after the change; null when a price it needs isn't set, or the change can't be made. */
   bill: { lines: BillLine[]; totalCents: number } | null;
   /** Who pays for the league plan that covers the team, or that its own record holds it back from: the league or its organization. */
@@ -108,7 +111,7 @@ export async function loadPlanChangeReview(
   if (!billing.ok) return billing;
   const page = billing.data;
 
-  // Player profiles are sold with Pro only, and never to a team its league's plan already gives them.
+  // Player profiles are sold with Pro only, and never to a team another plan already gives them.
   const sellsProfiles = plan === SubscriptionTier.PRO && page.playerProfilesFrom === undefined;
   const to: PlanSelection = { tier: plan, period, playerProfiles: players && sellsProfiles };
   const kind = reviewKind(page, to);
@@ -123,6 +126,7 @@ export async function loadPlanChangeReview(
     kind,
     takesEffect: timing,
     leaguePlan: leagueState(page)?.by ?? null,
+    playerProfilesFrom: page.playerProfilesFrom ?? null,
     onTrial: page.state.kind === 'trial',
     fallback: kind === 'cancel' ? fallbackPlan(page) : null,
   };
@@ -181,20 +185,30 @@ function fallbackPlan({ state }: BillingPageData): CoveringPlan | null {
 }
 
 /**
- * Why a team in a league with a plan can't make this change, or null: its own
- * paid record is DiamondOS's to end (`applyLeaguePlan` ends only a Free one),
- * and it isn't sold a plan its league already matches or beats.
+ * Why a team in a league with a plan can't make this change, or null. It is
+ * never sold a plan its league already matches or beats, whatever plan of its
+ * own it has. Ending its own plan is fine, except one that holds it back: a paid
+ * record like that is DiamondOS's to end (`applyLeaguePlan` ends only a Free one).
  */
-function blockedByLeague(page: BillingPageData, to: PlanSelection): string | null {
-  const state = leagueState(page);
-  if (!state) return null;
-  if (state.kind === 'held_back' && to.tier === SubscriptionTier.FREE) {
-    return `Your team's ${PLAN_LABEL[page.current.tier]} plan is managed by DiamondOS. Contact us to switch to ${state.by}'s plan.`;
+function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection): string | null {
+  const leaguePlan = leaguePlanOf(state);
+  if (!leaguePlan) return null;
+  if (to.tier === SubscriptionTier.FREE && state.kind !== 'covered') {
+    return state.kind === 'held_back'
+      ? `Your team's ${PLAN_LABEL[current.tier]} plan is managed by DiamondOS. Contact us to switch to ${leaguePlan.by}'s plan.`
+      : null;
   }
-  const difference = tierRank(to.tier) - tierRank(state.tier);
+  // Dropping player profiles from a plan set by hand buys nothing.
+  if (state.kind === 'managed' && onlyDropsPlayerProfiles(current, to)) return null;
+
+  const difference = tierRank(to.tier) - tierRank(leaguePlan.tier);
   if (difference > 0) return null;
-  const given = `${coveringPayer(state)} already gives you ${PLAN_LABEL[state.tier]}.`;
+  const given = `${coveringPayer(leaguePlan)} already gives you ${PLAN_LABEL[leaguePlan.tier]}.`;
   return difference < 0 ? `${given} ${PLAN_LABEL[to.tier]} would give you less.` : given;
+}
+
+function onlyDropsPlayerProfiles(from: PlanSelection, to: PlanSelection): boolean {
+  return from.tier === to.tier && from.period === to.period && from.playerProfiles && !to.playerProfiles;
 }
 
 function refusalSentence(refusal: NonNullable<Preview['refusal']>): string {

@@ -87,7 +87,7 @@ function teamDb(scenario: TeamScenario) {
         : [],
     },
     'rpc.entity_feature_covering_plans': {
-      data: scenario.league?.playerPro ? [{ owner_name: scenario.league.name, by_tier: false, by_addon: true }] : [],
+      data: scenario.league?.playerPro ? [{ owner_type: 'league', owner_name: scenario.league.name, by_tier: false, by_addon: true }] : [],
     },
     'rpc.resolve_entity_features': resolver({ [TEAM_ID]: scenario.has ?? [] }),
     'player_team_memberships.select': { data: [] },
@@ -482,6 +482,46 @@ describe('loadPlanChangeReview for a team', () => {
     expect(data).toMatchObject({ losses: [], playersLosing: null, playerProfilesEnd: false });
     expect(data.keeps).toContain('Player Pro');
   });
+
+  it.each<[string, TeamScenario, Selection]>([
+    ['a trial, its own tier', { record: { tier: 'pro', status: 'trial' }, league: { name: 'Valley', tier: 'pro' } }, { plan: 'pro' }],
+    ['a trial, without its add-on', { record: { tier: 'pro', status: 'trial', includes_player_pro: true }, league: { name: 'Valley', tier: 'pro' } }, { plan: 'pro' }],
+    ['a managed plan by the year', { record: { tier: 'pro' }, league: { name: 'Valley', tier: 'pro' } }, { plan: 'pro', period: 'yearly' }],
+    ['a managed plan with player profiles', { record: { tier: 'pro' }, league: { name: 'Valley', tier: 'pro' } }, { plan: 'pro', players: true }],
+  ])('should not sell what its league already gives: %s', async (_name, scenario, to) => {
+    const fake = teamDb(scenario);
+    const data = await review(fake, teamInput(to));
+    expect(data).toMatchObject({ unavailable: 'Valley already gives you Pro.', bill: null, gains: [], losses: [] });
+    expect(previewCalls(fake)).toEqual([]);
+  });
+
+  it.each(['active', 'trial'])('should offer an %s plan only what is above the league plan, and ending it', async (status) => {
+    const scenario = { record: { tier: 'pro', status }, league: { name: 'Valley', tier: 'pro', payer: 'Riverside' } };
+    expect((await review(teamDb(scenario), teamInput({ plan: 'starter' }))).unavailable).toBe(
+      "Riverside (Valley's organization) already gives you Pro. Starter would give you less.",
+    );
+    expect((await review(teamDb(scenario), teamInput({ plan: 'free' }))).unavailable).toBeNull();
+    const above = { record: { tier: 'starter', status }, league: { name: 'Valley', tier: 'starter' } };
+    expect((await review(teamDb(above), teamInput({ plan: 'pro' }))).unavailable).toBeNull();
+  });
+
+  it('should still let a hand-set plan drop its own player profiles in a league with the same plan', async () => {
+    const record = { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 30 };
+    const data = await review(teamDb({ record, league: { name: 'Valley', tier: 'pro' } }), teamInput({ plan: 'pro' }));
+    expect(data).toMatchObject({ kind: 'downgrade', unavailable: null });
+  });
+
+  it.each([undefined, { tier: 'free' }, { tier: 'starter' }, { tier: 'starter', status: 'trial' }])(
+    'should not bill a team (own plan %j) for player profiles another plan gives it',
+    async (record) => {
+      const fake = teamDb({ record, league: { name: 'Valley', tier: 'free', playerPro: true } });
+      const data = await review(fake, teamInput({ plan: 'pro', players: true }));
+      expect(data.to.playerProfiles).toBe(false);
+      expect(data.playerProfilesFrom).toBe('Valley');
+      expect(data.bill?.totalCents).toBe(799);
+      expect(previewCalls(fake)[0].payload).toMatchObject({ p_player_pro: false });
+    },
+  );
 
   it('should say player profiles end only when the team really loses Player Pro', async () => {
     const record = { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 30 };

@@ -21,25 +21,21 @@ function selectionLabel({ tier, period, playerProfiles }: PlanSelection, withPer
   return `${PLAN_LABEL[tier]}${withPeriod ? `, ${period}` : ''}${playerProfiles ? ', with player profiles' : ''}`;
 }
 
-/** A covered team buying a plan of its own, on top of what its league's plan gives. */
-function isBoughtOverLeaguePlan({ kind, leaguePlan }: Review): boolean {
-  return kind === 'subscribe' && leaguePlan !== null;
-}
-
 /** The current plan's period is named only for a switch of period: plans set by hand don't record one. */
 export function fromLabel(review: Review): string {
   const label = selectionLabel(review.from, isPeriodSwitch(review));
   if (review.onTrial) return `${label} (trial)`;
-  return isBoughtOverLeaguePlan(review) ? `${label} (from ${review.leaguePlan})` : label;
+  return review.kind === 'subscribe' && review.leaguePlan ? `${label} (from ${review.leaguePlan})` : label;
 }
 
 export function toLabel(review: Review): string {
   if (review.kind === 'use_league_plan') return leaguePlanName(review);
   if (review.fallback) return coveringPlanLabel(review.fallback);
   const label = selectionLabel(review.to, review.kind !== 'cancel');
-  const keepsProfiles =
-    isBoughtOverLeaguePlan(review) && review.from.playerProfiles && !review.to.playerProfiles && !review.playerProfilesEnd;
-  return keepsProfiles ? `${label}, keeping your player profiles` : label;
+  // Not sold here, but not gone either: another plan goes on giving them.
+  return review.from.playerProfiles && review.playerProfilesFrom
+    ? `${label}, with player profiles from ${review.playerProfilesFrom}`
+    : label;
 }
 
 export function effectiveText(review: Review): string {

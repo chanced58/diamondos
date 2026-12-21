@@ -35,7 +35,24 @@ const cases: Case[] = [
   ...both({ kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, links: 5 }),
   ...both({ kind: 'trial', record: { tier: 'starter', status: 'trial' }, links: 6 }),
   ...both({ kind: 'trial', record: { tier: 'pro', status: 'trial' }, links: 6 }),
-  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'pro' }, links: 5 },
+  // A league plan at or above a plan leaves only what is above it, and ending the team's own.
+  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'pro' }, links: 2 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, league: { tier: 'pro' }, links: 3 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'starter' }, links: 3 },
+  { type: 'team', kind: 'managed', record: { tier: 'starter' }, league: { tier: 'starter' }, links: 6 },
+  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'pro' }, links: 0 },
+  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial', includes_player_pro: true }, league: { tier: 'pro' }, links: 0 },
+  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'starter' }, links: 4 },
+  { type: 'team', kind: 'trial', record: { tier: 'starter', status: 'trial' }, league: { tier: 'starter' }, links: 4 },
+  // Player Pro from another plan is never sold, whatever the state.
+  { type: 'team', kind: 'free', league: { tier: 'free', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'free', record: { tier: 'free' }, league: { tier: 'free', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'managed', record: { tier: 'starter' }, league: { tier: 'free', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'free', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, league: { tier: 'pro', playerPro: true }, links: 3 },
+  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'free', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial', includes_player_pro: true }, league: { tier: 'free', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'held_back', record: { tier: 'free' }, league: { tier: 'pro', playerPro: true }, links: 1 },
   { type: 'team', kind: 'covered', league: { tier: 'starter' }, links: 4 },
   { type: 'team', kind: 'covered', league: { tier: 'starter', playerPro: true }, links: 2 },
   { type: 'team', kind: 'covered', league: { tier: 'pro' }, links: 0 },
@@ -62,7 +79,7 @@ function dbFor({ type, record, league, platformAdmin }: Case) {
       data: league ? [{ entity_id: LEAGUE_ID, tier: league.tier, source_entity_type: 'league', source_name: 'North' }] : [],
     },
     'rpc.entity_feature_covering_plans': {
-      data: league?.playerPro ? [{ owner_name: 'North', by_tier: false, by_addon: true }] : [],
+      data: league?.playerPro ? [{ owner_type: 'league', owner_name: 'North', by_tier: false, by_addon: true }] : [],
     },
     'rpc.preview_plan_change': { data: { refusal: null, changes: [], kept: [], players_losing: 0 } },
   }).db;
@@ -104,6 +121,7 @@ describe('the review links of a Billing page', () => {
       expect(query).not.toBeNull();
       const review = await loadPlanChangeReview(dbFor(scenario), 'actor-1', { ...ref, ...query });
       expect(review).toMatchObject({ ok: true, data: { unavailable: null } });
+      if (scenario.league?.playerPro) expect(review).toMatchObject({ data: { to: { playerProfiles: false } } });
     }
   });
 });

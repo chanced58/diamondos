@@ -46,7 +46,7 @@ export interface BillingPageData {
   current: PlanSelection;
   teams: { counted: number; list: BillingTeamLine[] };
   players: number;
-  /** Whose plan already gives a covered team's players Player Pro. */
+  /** Whose plan, other than the team's own, already gives its players Player Pro. */
   playerProfilesFrom?: string;
   /** Days players keep Player Pro once the owner's own plan stops covering them; null without a counting record. */
   playerProGraceDays: number | null;
@@ -143,8 +143,9 @@ async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Load
   const covering = await strongestLeaguePlan(db, leagues);
 
   const { state, current } = teamState(own, covering);
-  const playerProfilesFrom = state.kind === 'covered' ? await playerProPayer(db, teamId) : null;
-  if (playerProfilesFrom !== null) current.playerProfiles = true;
+  const playerProfilesFrom = await otherPlayerProPayer(db, teamId);
+  // A covered team's current plan is the one it is given; every other state's is its own.
+  if (state.kind === 'covered' && playerProfilesFrom !== null) current.playerProfiles = true;
   return {
     state,
     current,
@@ -155,16 +156,21 @@ async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Load
   };
 }
 
-/** Whose plan covers the team's players with Player Pro, by tier or add-on; null when none does. */
-async function playerProPayer(db: SupabaseClient, teamId: string): Promise<string | null> {
+/** Whose plan covers the team's players with Player Pro, by tier or add-on, the team's own aside; null when none does. */
+async function otherPlayerProPayer(db: SupabaseClient, teamId: string): Promise<string | null> {
   const { data, error } = await db.rpc('entity_feature_covering_plans', {
     p_entity_type: 'team',
     p_entity_ids: [teamId],
     p_feature: Feature.PLAYER_PRO,
   });
   if (error) throw error;
-  const plans = (data ?? []) as Array<{ owner_name: string; by_tier: boolean; by_addon: boolean }>;
-  return plans.find((plan) => plan.by_tier || plan.by_addon)?.owner_name ?? null;
+  const plans = (data ?? []) as Array<{
+    owner_type: string;
+    owner_name: string;
+    by_tier: boolean;
+    by_addon: boolean;
+  }>;
+  return plans.find((plan) => plan.owner_type !== 'team' && (plan.by_tier || plan.by_addon))?.owner_name ?? null;
 }
 
 function teamState(

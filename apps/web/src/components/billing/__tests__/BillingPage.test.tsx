@@ -161,6 +161,45 @@ describe('BillingPage', () => {
     expect(profiles).not.toMatch(/\$1\.99|Needs the Pro plan/);
   });
 
+  it.each<[string, BillingState, SubscriptionTier]>([
+    ['free', { kind: 'free' }, FREE],
+    ['managed', { kind: 'managed' }, PRO],
+    ['trial', { kind: 'trial', endsAt: null }, PRO],
+    ['held back', { kind: 'held_back', by: 'Valley League', tier: PRO, canUseLeaguePlan: true }, FREE],
+  ])("should say another plan includes player profiles for a %s team, and not sell them", (_name, state, tier) => {
+    show(team(state, tier, { playerProfilesFrom: 'Valley League' }));
+    const profiles = screen.getByRole('region', { name: 'Player profiles' });
+    expect(profiles.textContent).toContain("Valley League's plan already includes them.");
+    expect(profiles.textContent).not.toMatch(/\$|Needs the Pro plan/);
+    expect(within(profiles).queryByRole('link')).toBeNull();
+    for (const link of reviewLinks()) expect(link.getAttribute('href')).toMatch(/players=off$/);
+  });
+
+  it('should still let a team with its own player profiles look at dropping them', () => {
+    const current = { tier: PRO, period: 'monthly', playerProfiles: true } as const;
+    show(team({ kind: 'managed' }, PRO, { current, playerProfilesFrom: 'Valley League' }));
+    expect(screen.getByRole('link', { name: 'See what changes without player profiles' })).toBeTruthy();
+  });
+
+  it('should offer a trial only plans above the one its league gives', () => {
+    const fallback = { by: 'Valley League', tier: STARTER };
+    const { unmount } = show(team({ kind: 'trial', endsAt: null, fallback }, STARTER));
+    expect(within(card('Starter')).queryByRole('link')).toBeNull();
+    expect(card('Starter').textContent).not.toContain('$');
+    expect(screen.getByRole('link', { name: 'Review change to Pro' })).toBeTruthy();
+    expect(yourPlan()).toContain("Valley League's plan (Starter) covers your team without it.");
+    unmount();
+    show(team({ kind: 'trial', endsAt: null, fallback: { ...fallback, tier: PRO } }, PRO));
+    expect(reviewLinks()).toEqual([]);
+    expect(yourPlan()).not.toContain('A paid plan replaces the trial.');
+  });
+
+  it('should show a hand-set plan only what is above its league plan, and ending it', () => {
+    show(team({ kind: 'managed', fallback: { by: 'Valley League', tier: PRO } }, PRO));
+    expect(screen.queryByRole('heading', { level: 3, name: 'Starter' })).toBeNull();
+    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual(['/billing/change?plan=free&period=monthly&players=off']);
+  });
+
   it('should name the organization that pays, with the league the team knows it by', () => {
     const paid = { by: 'Riverside Baseball', via: 'Valley League', tier: PRO };
     const { unmount } = show(team({ kind: 'covered', ...paid, tier: STARTER }, STARTER));
@@ -176,7 +215,7 @@ describe('BillingPage', () => {
     const fallback = { by: 'Riverside Baseball', via: 'Valley League', tier: STARTER };
     const { unmount } = show(team({ kind: 'managed', fallback }, PRO));
     expect(card('Free').textContent).toContain("Your team would go to Riverside Baseball's plan (Starter).");
-    expect(card('Starter').textContent).not.toContain('would go to');
+    expect(card('Pro').textContent).not.toContain('would go to');
     unmount();
     show(team({ kind: 'managed' }, PRO));
     expect(card('Free').textContent).not.toContain('would go to');

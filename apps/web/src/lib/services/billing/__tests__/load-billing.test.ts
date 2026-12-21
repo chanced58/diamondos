@@ -21,7 +21,7 @@ interface Scenario {
   leagues?: Array<{ id: string; name: string; tier: string; payer?: string }>;
   players?: Array<{ user_id: string | null; is_active?: boolean; is_guest_only?: boolean }>;
   /** Rows entity_feature_covering_plans answers for the team's Player Pro. */
-  coveringPlayerPro?: Array<{ owner_name: string; by_tier: boolean; by_addon: boolean }>;
+  coveringPlayerPro?: Array<{ owner_type?: string; owner_name: string; by_tier: boolean; by_addon: boolean }>;
   /** A past due Pro record, which a read for active and trial records must not return. */
   pastDuePro?: boolean;
 }
@@ -227,6 +227,22 @@ describe('loadBilling for a team', () => {
       p_entity_ids: [TEAM_ID],
       p_feature: PLAYER_PRO,
     });
+  });
+
+  it.each<[string, Scenario]>([
+    ['free', { team: { tier: 'free' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'free' }] }],
+    ['managed', { team: { tier: 'pro' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'free' }] }],
+    ['trial', { team: { tier: 'pro', status: 'trial' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'starter' }] }],
+    ['held_back', { team: { tier: 'free' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'pro' }] }],
+  ])('should say whose plan other than its own gives a %s team Player Pro', async (kind, scenario) => {
+    const own = { owner_type: 'team', owner_name: 'Hawks', by_tier: false, by_addon: true };
+    const league = { owner_type: 'league', owner_name: 'Valley', by_tier: false, by_addon: true };
+    const data = await loadTeam({ ...scenario, coveringPlayerPro: [own, league] });
+    expect(data.state.kind).toBe(kind);
+    expect(data.playerProfilesFrom).toBe('Valley');
+    // The team's own plan still says what it includes itself.
+    expect(data.current.playerProfiles).toBe(false);
+    expect((await loadTeam({ ...scenario, coveringPlayerPro: [own] })).playerProfilesFrom).toBeUndefined();
   });
 
   it('should answer failed when the covering plans read fails', async () => {

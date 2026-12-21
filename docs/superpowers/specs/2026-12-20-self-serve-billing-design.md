@@ -119,6 +119,9 @@ left its organization); **card expiring** before the next charge.
 | Team covered by its league or organization | "Your plan comes from <name>, which pays for it." <name> is whoever pays, the league or its organization. Only a higher plan can be bought, and never the player profiles that plan already includes |
 | No plan, or a hand-set Free record | Free is current; Starter and Pro can be bought |
 
+In every state, a team isn't offered a plan its league already matches or beats, nor player profiles another plan
+already gives its players; the page says whose plan includes them.
+
 If Zoho isn't configured or a price isn't set, "Contact us" (`/contact?plan=`) replaces the buttons. If Zoho doesn't
 answer, the plan shows from our database with "Payment details are unavailable right now."
 
