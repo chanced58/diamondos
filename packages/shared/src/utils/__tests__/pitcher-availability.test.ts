@@ -83,6 +83,12 @@ describe('computePitcherAvailability', () => {
     expect(out[2].reason).toBe('No pitch count rule applies to this team.');
   });
 
+  it('does not hold back a pitcher who threw that day when no rule applies', () => {
+    const counts: PitchCountRecord[] = [{ playerId: 'p1', gameDate: '2026-04-22', pitchCount: 50 }];
+    expect(computePitcherAvailability([player('p1')], counts, null, target)[0].status).toBe(PitcherAvailabilityStatus.AVAILABLE);
+    expect(computePitcherAvailability([player('p1')], counts, NFHS, target)[0].status).toBe(PitcherAvailabilityStatus.UNAVAILABLE);
+  });
+
   it('marks a pitcher available when past rest window', () => {
     const counts: PitchCountRecord[] = [
       { playerId: 'p1', gameDate: '2026-04-10', pitchCount: 85 },

@@ -87,7 +87,8 @@ export function computePitcherAvailability(
     let blockingEntry = mostRecent;
     let blockingRest = 0;
     for (const entry of history) {
-      const rest = entry.requiredRestDays ?? (rule ? getRequiredRestDays(entry.pitchCount, rule) : 0);
+      const rest = entry.requiredRestDays ?? (rule ? getRequiredRestDays(entry.pitchCount, rule) : null);
+      if (rest === null) continue; // No rule: nothing keeps the pitcher off the mound, not even that day.
       const eligible = getEligibleDate(entry.gameDate, rest);
       if (eligible > maxEligibleDate) {
         maxEligibleDate = eligible;

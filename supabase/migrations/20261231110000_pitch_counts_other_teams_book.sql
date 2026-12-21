@@ -382,6 +382,7 @@ declare
   v_games   uuid[] := array(select private.pitched_game_rows());
   v_before  jsonb;
   v_game_id uuid;
+  v_day     record;
 begin
   perform 1 from public.games g
   where g.id = any (v_games)
@@ -395,6 +396,14 @@ begin
     select g.id from public.games g where g.id = any (v_games) order by g.scheduled_at, g.id
   loop
     perform public.recount_pitch_counts(v_game_id);
+  end loop;
+
+  -- Imported games keep their pitch counts, but those saved before the rest
+  -- triggers hold the rest of one game, not of the day.
+  for v_day in
+    select distinct pc.player_id, pc.game_date from public.pitch_counts pc
+  loop
+    perform private.refresh_rest_for_day(v_day.player_id, v_day.game_date);
   end loop;
 
   return query
