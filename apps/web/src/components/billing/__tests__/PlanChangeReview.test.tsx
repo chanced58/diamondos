@@ -27,6 +27,9 @@ function review(over: Partial<PlanChangeReviewData> = {}): PlanChangeReviewData 
     keeps: ['Roster', 'Schedule'],
     affected: { names: ['Minors', 'Aces'], total: 14, unaffected: 2 },
     playersLosing: null,
+    playerProfilesEnd: false,
+    onTrial: false,
+    fallback: null,
     bill: { lines: [{ label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
     leaguePlan: null,
     unavailable: null,
@@ -144,6 +147,8 @@ describe('PlanChangeReview', () => {
     ['paid to Free', { kind: 'cancel', to: { ...monthly, tier: FREE } }, 'At the end of the paid period', 'No refund, no more charges.'],
     ['monthly to yearly', { ...upgrade, from: monthly, to: yearly }, 'When payment succeeds', 'The yearly price now, less the unused part of this month.'],
     ['yearly to monthly', { from: yearly, to: monthly }, 'At the end of the paid year', "Nothing now. Monthly charges start when the period you've paid for ends."],
+    ['a trial ended', { kind: 'cancel', onTrial: true, to: { ...monthly, tier: FREE } }, 'When the trial ends', "You haven't paid for this trial, so there's nothing to refund and nothing more to pay."],
+    ["the team's own plan ended for its league's", { kind: 'cancel', to: { ...monthly, tier: FREE }, fallback: { by: 'Riverside', tier: STARTER } }, "Riverside's plan (Starter)", "No refund, no more charges. Riverside's plan covers your team from then on."],
     ["the league's plan", leaguePlan, 'Right away', "Nothing to pay. Valley League's plan covers your team."],
   ])('should say when %s takes effect and what is charged', (_name, over, when, billing) => {
     show(over);
@@ -189,9 +194,46 @@ describe('PlanChangeReview', () => {
   });
 
   it('should not call it "nothing" when the plan stops including player profiles but nobody loses Player Pro', () => {
-    show({ losses: [], from: { ...monthly, playerProfiles: true }, to: monthly });
+    show({ losses: [], from: { ...monthly, playerProfiles: true }, to: monthly, playerProfilesEnd: true });
     expect(section('You lose')).toContain('No player loses Player Pro.');
     expect(screen.queryByText('Nothing changes for your features.')).toBeNull();
+  });
+
+  it('should not say a covered team loses or drops the player profiles it keeps', () => {
+    const starter = { tier: STARTER, period: 'monthly', playerProfiles: true } as const;
+    show({ ...upgrade, kind: 'subscribe', from: starter, to: monthly, leaguePlan: 'Valley League', gains: [] });
+    expect(section('What changes, and when')).toContain('Starter, with player profiles (from Valley League)');
+    expect(section('What changes, and when')).toContain('Pro, monthly, keeping your player profiles');
+    expect(screen.queryByRole('region', { name: 'You lose' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  describe("ending the team's own plan when its league covers it", () => {
+    const ending: Partial<PlanChangeReviewData> = {
+      ...leaguePlan,
+      kind: 'cancel',
+      takesEffect: 'period_end',
+      from: monthly,
+      gains: [],
+      leaguePlan: null,
+      fallback: { by: 'Valley League', tier: PRO },
+    };
+
+    it('should say nothing changes and ask for no tick when the league gives the same', () => {
+      show(ending);
+      expect(screen.getByText('Nothing changes for your features.')).toBeTruthy();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Contact us to continue' })).toBeTruthy();
+    });
+
+    it.each([
+      ['a feature', { losses: [push] }],
+      ['player profiles', { playerProfilesEnd: true }],
+      ['the league plan itself', { fallback: null }],
+    ])('should still ask for it without %s', (_name, over) => {
+      show({ ...ending, ...over });
+      expect(screen.getByRole('checkbox', { name: /I understand what changes/ })).toBeTruthy();
+    });
   });
 
   it('should name who else changes, count the rest, and say who does not', () => {

@@ -79,7 +79,14 @@ describe('reviewPageData', () => {
     expect(mockLoadReview.mock.calls[0][2]).toMatchObject({ players: true });
   });
 
+  it.each(['team', 'organization'] as const)('should not tell a refused %s viewer a bad link from an unknown page', async (type) => {
+    mockLoadBilling.mockResolvedValue(refusal('not_found'));
+    await expect(reviewPageData(viewer, { type, id: 'x' }, { plan: 'nope' }, '/billing')).rejects.toThrow('NOT_FOUND');
+    expect(mockLoadBilling).toHaveBeenCalledWith(db, 'user-1', { type, id: 'x' });
+  });
+
   it('should go back to billing for a missing or unknown plan', async () => {
+    mockLoadBilling.mockResolvedValue({ ok: true, data: {} });
     await expect(load({})).rejects.toThrow('REDIRECT /billing');
     expect(mockLoadReview).not.toHaveBeenCalled();
   });

@@ -1,4 +1,4 @@
-import { SubscriptionTier, type BillingPeriod, type PlanSelection } from '@baseball/shared';
+import { APP_TIERS, SubscriptionTier, tierRank, type BillingPeriod, type PlanSelection } from '@baseball/shared';
 import type { BillingPageData } from '@/lib/services/billing/load-billing';
 import { PLAN_LABEL } from './format';
 
@@ -15,9 +15,19 @@ export interface PlanOffer {
   to: PlanSelection;
 }
 
-const TIERS = [SubscriptionTier.FREE, SubscriptionTier.STARTER, SubscriptionTier.PRO] as const;
-const rank = (tier: SubscriptionTier): number => TIERS.indexOf(tier);
 const LOOK = 'See what changes';
+
+/**
+ * What buying a plan means here. The player profiles a league's plan already
+ * includes are never sold to the team again.
+ */
+export function selectionFor(
+  { current, playerProfilesFrom }: BillingPageData,
+  tier: SubscriptionTier,
+  period: BillingPeriod,
+): PlanSelection {
+  return { tier, period, playerProfiles: current.playerProfiles && playerProfilesFrom === undefined };
+}
 
 export function canChangePlan({ readOnly, state }: BillingPageData): boolean {
   return !readOnly && state.kind !== 'managed';
@@ -31,7 +41,7 @@ function isOffered({ state, current }: BillingPageData, tier: SubscriptionTier):
     case 'trial':
       return tier !== SubscriptionTier.FREE;
     case 'covered':
-      return rank(tier) > rank(state.tier);
+      return tierRank(tier) > tierRank(state.tier);
     case 'held_back':
       return false;
   }
@@ -39,12 +49,8 @@ function isOffered({ state, current }: BillingPageData, tier: SubscriptionTier):
 
 function planOffer(data: BillingPageData, tier: SubscriptionTier, period: BillingPeriod): PlanOffer | null {
   if (!isOffered(data, tier)) return null;
-  const { current } = data;
-  const to: PlanSelection = { tier, period, playerProfiles: current.playerProfiles };
+  const to = selectionFor(data, tier, period);
   if (!canChangePlan(data)) return { label: LOOK, about: `on ${PLAN_LABEL[tier]}`, to };
-  if (tier === current.tier && period !== current.period) {
-    return { label: `Switch to ${period}`, about: `on ${PLAN_LABEL[tier]}`, to };
-  }
   return { label: 'Review change', about: `to ${PLAN_LABEL[tier]}`, to };
 }
 
@@ -53,7 +59,7 @@ export function planOffers(
   data: BillingPageData,
   period: BillingPeriod,
 ): Array<{ tier: SubscriptionTier; offer: PlanOffer | null }> {
-  const plans = TIERS.map((tier) => ({ tier, offer: planOffer(data, tier, period) }));
+  const plans = APP_TIERS.map((tier) => ({ tier, offer: planOffer(data, tier, period) }));
   if (plans.every(({ offer }) => offer === null)) return [];
   return plans.filter(({ tier, offer }) => offer !== null || tier === data.current.tier);
 }
@@ -73,7 +79,7 @@ export function playerProfilesOffer(data: BillingPageData, period: BillingPeriod
     if (looking) return { label: LOOK, about: adding ? 'with player profiles' : 'without player profiles', to };
     return { label: adding ? 'Review adding' : 'Review removing', about: 'player profiles', to };
   }
-  // Already included by hand on a lower plan: the Pro link above carries them.
+  // Already included: by a league's plan, or by hand on a lower plan, whose Pro link carries them.
   if (current.playerProfiles) return null;
   const to = { tier: SubscriptionTier.PRO, period, playerProfiles: true };
   if (looking) return { label: LOOK, about: 'on Pro with player profiles', to };

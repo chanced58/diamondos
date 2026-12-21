@@ -17,7 +17,8 @@ import {
 } from '@/lib/billing/change-text';
 import { contactHref, countOf } from '@/lib/billing/format';
 import { BillLines } from './BillLines';
-import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_HEADING, TEXT_LINK } from './billing-styles';
+import { BillingSection } from './BillingSection';
+import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from './billing-styles';
 
 interface PlanChangeReviewProps {
   review: PlanChangeReviewData;
@@ -80,7 +81,7 @@ function Details({ review, billingHref }: PlanChangeReviewProps): JSX.Element {
 
   return (
     <>
-      <Section id="what-changes" title="What changes, and when">
+      <BillingSection id="what-changes" title="What changes, and when">
         <dl className="grid gap-3 text-sm md:grid-cols-3">
           <Fact term="From">{fromLabel(review)}</Fact>
           <Fact term="To">{toLabel(review)}</Fact>
@@ -89,39 +90,39 @@ function Details({ review, billingHref }: PlanChangeReviewProps): JSX.Element {
         {gains.length === 0 && losses.length === 0 && (
           <p className="text-sm text-gray-700">Nothing changes for your features.</p>
         )}
-      </Section>
+      </BillingSection>
 
       {gains.length > 0 && (
-        <Section id="you-gain" title="You gain">
+        <BillingSection id="you-gain" title="You gain">
           <ItemList items={gains} read={(item) => item.text} />
-        </Section>
+        </BillingSection>
       )}
       {losses.length > 0 && (
-        <Section id="you-lose" title="You lose">
+        <BillingSection id="you-lose" title="You lose">
           <ItemList items={losses} read={(item) => item.text} />
-        </Section>
+        </BillingSection>
       )}
       {keeps.length > 0 && (
-        <Section id="you-keep" title="You keep">
+        <BillingSection id="you-keep" title="You keep">
           <ul className="grid list-disc gap-x-8 gap-y-1 pl-5 text-sm text-gray-700 md:grid-cols-2">
             {keeps.map((label) => (
               <li key={label}>{label}</li>
             ))}
           </ul>
-        </Section>
+        </BillingSection>
       )}
       {kept.length > 0 && (
-        <Section id="your-data" title="What happens to your data">
+        <BillingSection id="your-data" title="What happens to your data">
           <ItemList items={kept} read={(item) => item.data} />
-        </Section>
+        </BillingSection>
       )}
       {hasAffected && (
-        <Section id="who-else" title="Who else is affected">
+        <BillingSection id="who-else" title="Who else is affected">
           <Affected affected={affected} />
-        </Section>
+        </BillingSection>
       )}
 
-      <Section id="billing" title="Billing">
+      <BillingSection id="billing" title="Billing">
         <p className="text-sm text-gray-700">{billingText(review)}</p>
         {bill ? (
           <div className="max-w-sm space-y-2">
@@ -131,7 +132,7 @@ function Details({ review, billingHref }: PlanChangeReviewProps): JSX.Element {
         ) : (
           <p className="text-sm text-gray-700">Contact us for the price.</p>
         )}
-      </Section>
+      </BillingSection>
 
       {review.readOnly ? (
         <p role="note" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
@@ -141,17 +142,6 @@ function Details({ review, billingHref }: PlanChangeReviewProps): JSX.Element {
         <Decision review={review} billingHref={billingHref} losesSomething={losses.length > 0} />
       )}
     </>
-  );
-}
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }): JSX.Element {
-  return (
-    <section aria-labelledby={id} className={`${CARD} space-y-3`}>
-      <h2 id={id} className={SECTION_HEADING}>
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 
@@ -219,7 +209,10 @@ function Decision({
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const needsTick = losesSomething || review.kind === 'downgrade' || review.kind === 'cancel';
+  // Going from the team's own plan to a league plan that gives the same changes nothing to understand.
+  const isSwapForLeaguePlan = review.fallback !== null && review.gains.length === 0;
+  const isStepDown = review.kind === 'downgrade' || review.kind === 'cancel';
+  const needsTick = losesSomething || (isStepDown && !isSwapForLeaguePlan);
   const blocked = needsTick && !understood;
   const useLeaguePlan = review.kind === 'use_league_plan';
   const describedBy = blocked ? TICK_HINT_ID : undefined;

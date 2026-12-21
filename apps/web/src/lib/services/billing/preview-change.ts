@@ -4,11 +4,11 @@ import {
   FEATURE_CATALOG,
   Feature,
   PLAN_CHANGE_COPY,
-  PLAN_TIERS,
   SubscriptionTier,
   buildBill,
   planChangeKind,
   takesEffect,
+  tierRank,
   type BillLine,
   type BillingOwnerType,
   type ChangeFacts,
@@ -16,13 +16,14 @@ import {
   type FeatureCatalogEntry,
   type PlanSelection,
 } from '@baseball/shared';
-import { PLAN_LABEL } from '@/lib/billing/format';
+import { PLAN_LABEL, coveringPayer } from '@/lib/billing/format';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import type { BillingOwner } from './authorize';
 import { REVIEW_ERROR_AREA, hasOrganizationHomePage, loadChangeFacts } from './change-facts';
-import { loadBilling, type BillingPageData } from './load-billing';
+import { NOT_TEAM_LEVEL, keptFeatures } from './kept-features';
+import { loadBilling, type BillingPageData, type CoveringPlan } from './load-billing';
 
 export interface ReviewLine {
   feature: Feature;
@@ -45,10 +46,16 @@ export interface PlanChangeReviewData {
   /** An organization's leagues and teams that change (at most 10 named), and its teams on other plans that don't. */
   affected: { names: string[]; total: number; unaffected: number };
   playersLosing: { count: number; graceDays: number } | null;
+  /** The customer's teams stop getting Player Pro, even when no player loses it today. */
+  playerProfilesEnd: boolean;
   /** The bill after the change; null when a price it needs isn't set, or the change can't be made. */
   bill: { lines: BillLine[]; totalCents: number } | null;
-  /** The league whose plan covers the team, or that its own record holds it back from. */
+  /** Who pays for the league plan that covers the team, or that its own record holds it back from: the league or its organization. */
   leaguePlan: string | null;
+  /** The plan is a trial, so nothing has been paid for it. */
+  onTrial: boolean;
+  /** The league plan a team goes to when its own plan ends; null when that is Free, and for every other change. */
+  fallback: CoveringPlan | null;
   /** Why this change can't be made; the lists are then empty. */
   unavailable: string | null;
 }
@@ -85,9 +92,6 @@ type Direction = 'gained' | 'lost';
 
 const MAX_NAMED = 10;
 
-/** Features no team has of its own: the app checks them on a league or the organization. */
-const NOT_TEAM_LEVEL: ReadonlySet<string> = new Set([Feature.CUSTOM_REGISTRATION_FORM, Feature.LEAGUE_MANAGEMENT]);
-
 const NOBODY = { names: [], total: 0, unaffected: 0 };
 
 /** What moving a team or organization to another plan does to it, with nothing changed. */
@@ -104,8 +108,9 @@ export async function loadPlanChangeReview(
   if (!billing.ok) return billing;
   const page = billing.data;
 
-  // Player profiles are sold with Pro only.
-  const to: PlanSelection = { tier: plan, period, playerProfiles: players && plan === SubscriptionTier.PRO };
+  // Player profiles are sold with Pro only, and never to a team its league's plan already gives them.
+  const sellsProfiles = plan === SubscriptionTier.PRO && page.playerProfilesFrom === undefined;
+  const to: PlanSelection = { tier: plan, period, playerProfiles: players && sellsProfiles };
   const kind = reviewKind(page, to);
   const timing: PlanChangeReviewData['takesEffect'] | null = kind === 'use_league_plan' ? 'now' : takesEffect(kind);
   if (kind === 'none' || timing === null) return serviceError('conflict', 'This is already the current plan.');
@@ -118,9 +123,21 @@ export async function loadPlanChangeReview(
     kind,
     takesEffect: timing,
     leaguePlan: leagueState(page)?.by ?? null,
+    onTrial: page.state.kind === 'trial',
+    fallback: kind === 'cancel' ? fallbackPlan(page) : null,
   };
   const unavailable = (reason: string): ServiceResult<PlanChangeReviewData> =>
-    serviceOk({ ...base, gains: [], losses: [], keeps: [], affected: NOBODY, playersLosing: null, bill: null, unavailable: reason });
+    serviceOk({
+      ...base,
+      gains: [],
+      losses: [],
+      keeps: [],
+      affected: NOBODY,
+      playersLosing: null,
+      playerProfilesEnd: false,
+      bill: null,
+      unavailable: reason,
+    });
 
   const blocked = kind === 'use_league_plan' ? null : blockedByLeague(page, to);
   if (blocked) return unavailable(blocked);
@@ -159,6 +176,10 @@ function leagueState({ state }: BillingPageData): Extract<BillingPageData['state
   return state.kind === 'covered' || state.kind === 'held_back' ? state : null;
 }
 
+function fallbackPlan({ state }: BillingPageData): CoveringPlan | null {
+  return ((state.kind === 'managed' || state.kind === 'trial') && state.fallback) || null;
+}
+
 /**
  * Why a team in a league with a plan can't make this change, or null: its own
  * paid record is DiamondOS's to end (`applyLeaguePlan` ends only a Free one),
@@ -170,9 +191,9 @@ function blockedByLeague(page: BillingPageData, to: PlanSelection): string | nul
   if (state.kind === 'held_back' && to.tier === SubscriptionTier.FREE) {
     return `Your team's ${PLAN_LABEL[page.current.tier]} plan is managed by DiamondOS. Contact us to switch to ${state.by}'s plan.`;
   }
-  const difference = PLAN_TIERS.indexOf(to.tier) - PLAN_TIERS.indexOf(state.tier);
+  const difference = tierRank(to.tier) - tierRank(state.tier);
   if (difference > 0) return null;
-  const given = `${state.by} already gives you ${PLAN_LABEL[state.tier]}.`;
+  const given = `${coveringPayer(state)} already gives you ${PLAN_LABEL[state.tier]}.`;
   return difference < 0 ? `${given} ${PLAN_LABEL[to.tier]} would give you less.` : given;
 }
 
@@ -204,13 +225,18 @@ async function describeChange(
   actorUserId: string,
   page: BillingPageData,
   preview: Preview,
-): Promise<Pick<PlanChangeReviewData, 'gains' | 'losses' | 'keeps' | 'affected' | 'playersLosing'>> {
+): Promise<
+  Pick<PlanChangeReviewData, 'gains' | 'losses' | 'keeps' | 'affected' | 'playersLosing' | 'playerProfilesEnd'>
+> {
   const { owner } = page;
   const [gained, lost] = await changedFeatures(db, owner, preview.changes);
 
-  const counts = await loadChangeFacts(db, actorUserId, owner.type, (feature) =>
-    preview.changes.flatMap((row) => (row.entity_type === 'team' && row.lost.includes(feature) ? [row.entity_id] : [])),
-  );
+  const [counts, kept] = await Promise.all([
+    loadChangeFacts(db, actorUserId, owner.type, (feature) =>
+      preview.changes.flatMap((row) => (row.entity_type === 'team' && row.lost.includes(feature) ? [row.entity_id] : [])),
+    ),
+    keptFeatures(db, page, { gained: gained.features, lost: lost.features, overridden: preview.kept }),
+  ]);
   const lossFacts: ChangeFacts = { ...counts, leagueManagement: lost.leagueManagement };
   const gainFacts: ChangeFacts = { leagueManagement: gained.leagueManagement };
   const playersLosing = losingPlayers(page, preview.players_losing);
@@ -233,12 +259,13 @@ async function describeChange(
       })),
     keeps: [
       ...CORE_INCLUDED.map((item) => item.label),
-      ...catalogEntries(owner.type, new Set(preview.kept))
-        .filter(({ key }) => !lost.features.has(key) && !(key === Feature.PLAYER_PRO && playersLosing))
+      ...catalogEntries(owner.type, kept)
+        .filter(({ key }) => !(key === Feature.PLAYER_PRO && playersLosing))
         .map(({ label }) => label),
     ],
     affected: owner.type === 'team' ? NOBODY : affectedByOrganization(page, preview.changes),
     playersLosing,
+    playerProfilesEnd: lost.features.has(Feature.PLAYER_PRO),
   };
 }
 

@@ -17,10 +17,11 @@ type PlanRow = {
 
 interface Scenario {
   team?: PlanRow;
-  leagues?: Array<{ id: string; name: string; tier: string }>;
+  /** `payer` is the organization whose plan the league has; the league pays without one. */
+  leagues?: Array<{ id: string; name: string; tier: string; payer?: string }>;
   players?: Array<{ user_id: string | null; is_active?: boolean; is_guest_only?: boolean }>;
   /** Rows entity_feature_covering_plans answers for the team's Player Pro. */
-  coveringPlayerPro?: Array<{ by_tier: boolean; by_addon: boolean }>;
+  coveringPlayerPro?: Array<{ owner_name: string; by_tier: boolean; by_addon: boolean }>;
   /** A past due Pro record, which a read for active and trial records must not return. */
   pastDuePro?: boolean;
 }
@@ -42,7 +43,16 @@ function teamDb(scenario: Scenario) {
     },
     'rpc.entity_feature_covering_plans': { data: scenario.coveringPlayerPro ?? [] },
     'league_members.select': { data: leagues.map((l) => ({ league_id: l.id, leagues: { name: l.name } })) },
-    'rpc.entity_plans': { data: leagues.map((l) => ({ entity_id: l.id, tier: l.tier, status: 'active' })) },
+    'rpc.entity_plans': {
+      data: leagues.map((l) => ({
+        entity_id: l.id,
+        tier: l.tier,
+        status: 'active',
+        source_entity_type: l.payer ? 'organization' : 'league',
+        source_entity_id: l.payer ? ORG_ID : l.id,
+        source_name: l.payer ?? l.name,
+      })),
+    },
     'player_team_memberships.select': {
       data: (scenario.players ?? []).map((p) => ({ players: { is_active: true, is_guest_only: false, ...p } })),
     },
@@ -109,6 +119,26 @@ describe('loadBilling for a team', () => {
     expect(data.state).toMatchObject({ kind: 'covered', by: 'Alpha' });
   });
 
+  it('should name the organization that pays for the league plan, and the league it comes through', async () => {
+    const league = { id: LEAGUE_A, name: 'Valley Pro', tier: 'pro', payer: 'Riverside Baseball' };
+    const paid = { by: 'Riverside Baseball', via: 'Valley Pro', tier: 'pro' };
+    expect((await loadTeam({ leagues: [league] })).state).toEqual({ kind: 'covered', ...paid });
+    expect((await loadTeam({ team: { tier: 'free' }, leagues: [league] })).state).toEqual({ kind: 'held_back', ...paid, canUseLeaguePlan: true });
+    // A one-league organization is named after its league.
+    const automatic = await loadTeam({ leagues: [{ ...league, payer: 'Valley Pro' }] });
+    expect(automatic.state).toStrictEqual({ kind: 'covered', by: 'Valley Pro', tier: 'pro' });
+  });
+
+  it("should name a league's own plan before an organization's of the same tier, as the resolver does", async () => {
+    const data = await loadTeam({
+      leagues: [
+        { id: LEAGUE_A, name: 'Alpha', tier: 'pro', payer: 'Able Org' },
+        { id: LEAGUE_B, name: 'Zeta', tier: 'pro' },
+      ],
+    });
+    expect(data.state).toMatchObject({ by: 'Zeta' });
+  });
+
   it('should read held back, without the league plan on offer, for its own Starter in a Pro league', async () => {
     const data = await loadTeam({ team: { tier: 'starter' }, leagues: [{ id: LEAGUE_A, name: 'Valley Pro', tier: 'pro' }] });
     expect(data.state).toEqual({ kind: 'held_back', by: 'Valley Pro', tier: 'pro', canUseLeaguePlan: false });
@@ -128,12 +158,16 @@ describe('loadBilling for a team', () => {
 
   it('should keep its own plan managed when the league has the same tier', async () => {
     const data = await loadTeam({ team: { tier: 'pro' }, leagues: [{ id: LEAGUE_A, name: 'Valley Pro', tier: 'pro' }] });
-    expect(data.state).toEqual({ kind: 'managed' });
+    expect(data.state).toEqual({ kind: 'managed', fallback: { by: 'Valley Pro', tier: 'pro' } });
   });
 
-  it('should keep its own Pro plan when the league is lower', async () => {
-    const data = await loadTeam({ team: { tier: 'pro' }, leagues: [{ id: LEAGUE_A, name: 'Valley Starter', tier: 'starter' }] });
-    expect(data.state).toEqual({ kind: 'managed' });
+  it.each([
+    ['active', { kind: 'managed' }],
+    ['trial', { kind: 'trial', endsAt: null }],
+  ])("should carry the league plan its own higher %s plan would fall back to", async (status, state) => {
+    const data = await loadTeam({ team: { tier: 'pro', status }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'starter', payer: 'Riverside' }] });
+    expect(data.state).toEqual({ ...state, fallback: { by: 'Riverside', via: 'Valley', tier: 'starter' } });
+    expect((await loadTeam({ team: { tier: 'pro', status } })).state).toStrictEqual(state);
   });
 
   it('should read free for its own Free record in leagues that are all Free', async () => {
@@ -180,12 +214,14 @@ describe('loadBilling for a team', () => {
 
   it('should offer no player profiles add-on a covered team already has by tier or add-on', async () => {
     const league = { id: LEAGUE_A, name: 'Valley Pro', tier: 'pro' };
-    const byAddon = await loadTeamWithCalls({ leagues: [league], coveringPlayerPro: [{ by_tier: false, by_addon: true }] });
+    const byAddon = await loadTeamWithCalls({ leagues: [league], coveringPlayerPro: [{ owner_name: 'Riverside', by_tier: false, by_addon: true }] });
     expect(byAddon.data.current.playerProfiles).toBe(true);
-    const byTier = await loadTeam({ leagues: [league], coveringPlayerPro: [{ by_tier: true, by_addon: false }] });
+    expect(byAddon.data.playerProfilesFrom).toBe('Riverside');
+    const byTier = await loadTeam({ leagues: [league], coveringPlayerPro: [{ owner_name: 'Valley Pro', by_tier: true, by_addon: false }] });
     expect(byTier.current.playerProfiles).toBe(true);
     const without = await loadTeamWithCalls({ leagues: [league], coveringPlayerPro: [] });
     expect(without.data.current.playerProfiles).toBe(false);
+    expect(without.data.playerProfilesFrom).toBeUndefined();
     expect(without.calls.find((c) => c.table === 'rpc.entity_feature_covering_plans')?.payload).toEqual({
       p_entity_type: 'team',
       p_entity_ids: [TEAM_ID],

@@ -41,7 +41,11 @@ export async function billingPageData({ db, userId }: BillingViewer, ref: Billin
   return dataOrNotFound(await loadBilling(db, userId, ref));
 }
 
-/** Sends a link with no such change (unknown plan, or the current one) back to the Billing page. */
+/**
+ * Sends a link with no such change (unknown plan, or the current one) back to
+ * the Billing page, but only for a viewer who may see it: anyone else gets the
+ * same 404 as for a page that doesn't exist.
+ */
 export async function reviewPageData(
   viewer: BillingViewer,
   ref: BillingRef,
@@ -49,7 +53,10 @@ export async function reviewPageData(
   billingHref: string,
 ): Promise<PlanChangeReviewData> {
   const query = parseReviewQuery(searchParams);
-  if (!query) redirect(billingHref);
+  if (!query) {
+    await billingPageData(viewer, ref);
+    redirect(billingHref);
+  }
 
   const players = query.players ?? (await billingPageData(viewer, ref)).current.playerProfiles;
   const result = await loadPlanChangeReview(viewer.db, viewer.userId, { ...ref, ...query, players });

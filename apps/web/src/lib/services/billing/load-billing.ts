@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { Feature, PLAN_TIERS, SubscriptionTier, type BillPrices, type PlanSelection } from '@baseball/shared';
+import { Feature, SubscriptionTier, tierRank, type BillPrices, type PlanSelection } from '@baseball/shared';
 import { BILLING_PRICES } from '@/lib/billing/prices';
 import {
   effectiveTier,
@@ -14,12 +14,22 @@ import {
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeBilling, type BillingOwner } from './authorize';
 
+/** The plan a team gets, or would get, from its league. */
+export interface CoveringPlan {
+  /** Who pays for it: the league, or its organization. */
+  by: string;
+  /** The team's league, when its organization pays, so the team knows whose plan it is. */
+  via?: string;
+  tier: SubscriptionTier;
+}
+
+/** `fallback` is the plan a team goes to when its own ends; without one that is Free. */
 export type BillingState =
   | { kind: 'free' }
-  | { kind: 'managed' }
-  | { kind: 'trial'; endsAt: string | null }
-  | { kind: 'covered'; by: string; tier: SubscriptionTier }
-  | { kind: 'held_back'; by: string; tier: SubscriptionTier; canUseLeaguePlan: boolean };
+  | { kind: 'managed'; fallback?: CoveringPlan }
+  | { kind: 'trial'; endsAt: string | null; fallback?: CoveringPlan }
+  | ({ kind: 'covered' } & CoveringPlan)
+  | ({ kind: 'held_back'; canUseLeaguePlan: boolean } & CoveringPlan);
 
 export interface BillingTeamLine {
   id: string;
@@ -36,6 +46,8 @@ export interface BillingPageData {
   current: PlanSelection;
   teams: { counted: number; list: BillingTeamLine[] };
   players: number;
+  /** Whose plan already gives a covered team's players Player Pro. */
+  playerProfilesFrom?: string;
   /** Days players keep Player Pro once the owner's own plan stops covering them; null without a counting record. */
   playerProGraceDays: number | null;
   prices: BillPrices;
@@ -50,7 +62,6 @@ const RECORD_COLUMNS =
   'entity_type, team_id, league_id, organization_id, tier, status, trial_ends_at, includes_player_pro, player_pro_grace_days';
 /** Statuses of a record that grants its plan. */
 export const COUNTING_STATUSES = ['active', 'trial'];
-const TIER_RANK = (tier: SubscriptionTier): number => PLAN_TIERS.indexOf(tier);
 
 function failed<T>(action: string, subject: string, actorUserId: string, error: unknown): ServiceResult<T> {
   console.error(`[billing] ${action} failed ${subject} actor=${actorUserId}:`, error);
@@ -65,7 +76,7 @@ const tierOf = (value: string): SubscriptionTier => effectiveTier(value) as Subs
 function strongestRecord(records: readonly OpenRecord[]): OpenRecord | null {
   const ranked = [...records].sort(
     (a, b) =>
-      TIER_RANK(tierOf(b.tier)) - TIER_RANK(tierOf(a.tier)) ||
+      tierRank(tierOf(b.tier)) - tierRank(tierOf(a.tier)) ||
       Number(b.status === 'active') - Number(a.status === 'active'),
   );
   return ranked[0] ?? null;
@@ -86,10 +97,13 @@ function longestGraceDays(records: readonly OpenRecord[]): number | null {
   return days.length > 0 ? Math.max(...days) : null;
 }
 
-/** Free, managed (paid, set by hand) or trial, from the record that applies. */
-function ownState(record: OpenRecord | null): BillingState {
+/** Free, managed (paid, set by hand) or trial, from the record that applies, and what a team falls back to without it. */
+function ownState(record: OpenRecord | null, covering: CoveringPlan | null = null): BillingState {
   if (!record || tierOf(record.tier) === SubscriptionTier.FREE) return { kind: 'free' };
-  return record.status === 'trial' ? { kind: 'trial', endsAt: record.trial_ends_at } : { kind: 'managed' };
+  const fallback = covering ? { fallback: covering } : {};
+  return record.status === 'trial'
+    ? { kind: 'trial', endsAt: record.trial_ends_at ?? null, ...fallback }
+    : { kind: 'managed', ...fallback };
 }
 
 /** The data behind a team's or organization's Billing page. */
@@ -114,7 +128,10 @@ export async function loadBilling(
   }
 }
 
-type Loaded = Pick<BillingPageData, 'state' | 'current' | 'teams' | 'players' | 'playerProGraceDays'>;
+type Loaded = Pick<
+  BillingPageData,
+  'state' | 'current' | 'teams' | 'players' | 'playerProfilesFrom' | 'playerProGraceDays'
+>;
 
 async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Loaded> {
   const [records, leagues] = await Promise.all([
@@ -126,42 +143,50 @@ async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Load
   const covering = await strongestLeaguePlan(db, leagues);
 
   const { state, current } = teamState(own, covering);
-  if (state.kind === 'covered') current.playerProfiles = await coveredIncludesPlayerPro(db, teamId);
-  const players = await countPlayerLogins(db, [teamId]);
-  return { state, current, teams: { counted: 1, list: [] }, players, playerProGraceDays: longestGraceDays(ownRecords) };
+  const playerProfilesFrom = state.kind === 'covered' ? await playerProPayer(db, teamId) : null;
+  if (playerProfilesFrom !== null) current.playerProfiles = true;
+  return {
+    state,
+    current,
+    teams: { counted: 1, list: [] },
+    players: await countPlayerLogins(db, [teamId]),
+    ...(playerProfilesFrom !== null && { playerProfilesFrom }),
+    playerProGraceDays: longestGraceDays(ownRecords),
+  };
 }
 
-/** True when any plan covering the team includes Player Pro, by tier or add-on. */
-async function coveredIncludesPlayerPro(db: SupabaseClient, teamId: string): Promise<boolean> {
+/** Whose plan covers the team's players with Player Pro, by tier or add-on; null when none does. */
+async function playerProPayer(db: SupabaseClient, teamId: string): Promise<string | null> {
   const { data, error } = await db.rpc('entity_feature_covering_plans', {
     p_entity_type: 'team',
     p_entity_ids: [teamId],
     p_feature: Feature.PLAYER_PRO,
   });
   if (error) throw error;
-  return ((data ?? []) as Array<{ by_tier: boolean; by_addon: boolean }>).some((row) => row.by_tier || row.by_addon);
+  const plans = (data ?? []) as Array<{ owner_name: string; by_tier: boolean; by_addon: boolean }>;
+  return plans.find((plan) => plan.by_tier || plan.by_addon)?.owner_name ?? null;
 }
 
 function teamState(
   own: OpenRecord | null,
-  covering: { by: string; tier: SubscriptionTier } | null,
+  covering: CoveringPlan | null,
 ): Pick<Loaded, 'state' | 'current'> {
   const ownTier = own ? tierOf(own.tier) : SubscriptionTier.FREE;
-  const leagueOutranks = covering !== null && TIER_RANK(covering.tier) > TIER_RANK(ownTier);
+  const leagueOutranks = covering !== null && tierRank(covering.tier) > tierRank(ownTier);
 
   if (!own && covering) {
     return {
-      state: { kind: 'covered', by: covering.by, tier: covering.tier },
+      state: { kind: 'covered', ...covering },
       current: { tier: covering.tier, period: 'monthly', playerProfiles: false },
     };
   }
   if (own && leagueOutranks) {
     return {
-      state: { kind: 'held_back', by: covering.by, tier: covering.tier, canUseLeaguePlan: ownTier === SubscriptionTier.FREE },
+      state: { kind: 'held_back', ...covering, canUseLeaguePlan: ownTier === SubscriptionTier.FREE },
       current: selectionOf(own),
     };
   }
-  return { state: ownState(own), current: selectionOf(own) };
+  return { state: ownState(own, covering), current: selectionOf(own) };
 }
 
 /** The active leagues a team is in. */
@@ -182,24 +207,47 @@ async function readTeamLeagues(db: SupabaseClient, teamId: string): Promise<Arra
   }));
 }
 
-/** The highest plan among the leagues' (a league's is the higher of its own and its organization's); ties go to the league name. */
+/**
+ * The highest plan among the leagues' (a league's is the higher of its own and
+ * its organization's), with who pays for it. Ties go as the resolver breaks
+ * them: a league's own plan before an organization's, then the payer's name.
+ */
 async function strongestLeaguePlan(
   db: SupabaseClient,
   leagues: ReadonlyArray<{ id: string; name: string }>,
-): Promise<{ by: string; tier: SubscriptionTier } | null> {
+): Promise<CoveringPlan | null> {
   if (leagues.length === 0) return null;
   const plans = await readEntityPlans(db, 'league', leagues.map((league) => league.id));
   const candidates = leagues
-    .map((league) => ({ by: league.name, tier: tierOf(plans.get(league.id)?.tier ?? 'free') }))
+    .map((league) => {
+      const plan = plans.get(league.id);
+      const byOrganization = plan?.source_entity_type === 'organization';
+      const by = (byOrganization && plan?.source_name) || league.name;
+      return { by, league: league.name, byOrganization, tier: tierOf(plan?.tier ?? 'free') };
+    })
     .filter((candidate) => candidate.tier !== SubscriptionTier.FREE)
-    .sort((a, b) => TIER_RANK(b.tier) - TIER_RANK(a.tier) || a.by.localeCompare(b.by));
-  return candidates[0] ?? null;
+    .sort(
+      (a, b) =>
+        tierRank(b.tier) - tierRank(a.tier) ||
+        Number(a.byOrganization) - Number(b.byOrganization) ||
+        a.by.localeCompare(b.by),
+    );
+  const strongest = candidates[0];
+  if (!strongest) return null;
+  const { by, league, tier } = strongest;
+  // A one-league organization carries its league's name, so naming both says nothing more.
+  return by === league ? { by, tier } : { by, via: league, tier };
 }
 
-async function loadOrganizationBilling(db: SupabaseClient, organizationId: string): Promise<Loaded> {
+export async function readOrganizationLeagueIds(db: SupabaseClient, organizationId: string): Promise<string[]> {
   const leagues = await readAll<{ id: string }>((from, to) =>
     db.from('leagues').select('id').eq('organization_id', organizationId).order('id').range(from, to),
   );
+  return leagues.map((league) => league.id);
+}
+
+async function loadOrganizationBilling(db: SupabaseClient, organizationId: string): Promise<Loaded> {
+  const leagueIds = await readOrganizationLeagueIds(db, organizationId);
   const rows = await readAll<{
     team_id: string;
     team_name: string;
@@ -211,13 +259,13 @@ async function loadOrganizationBilling(db: SupabaseClient, organizationId: strin
   // With one league the plan is stored on it; a record of the organization's own counts too.
   const records = await readPlanRecords(
     db,
-    { organization: [organizationId], league: leagues.length === 1 ? [leagues[0].id] : [] },
+    { organization: [organizationId], league: leagueIds.length === 1 ? leagueIds : [] },
     COUNTING_STATUSES,
     RECORD_COLUMNS,
   );
   const candidates = [
     ...(records.get(entityKey('organization', organizationId)) ?? []),
-    ...(leagues.length === 1 ? records.get(entityKey('league', leagues[0].id)) ?? [] : []),
+    ...(leagueIds.length === 1 ? records.get(entityKey('league', leagueIds[0])) ?? [] : []),
   ] as OpenRecord[];
   const record = strongestRecord(candidates);
 

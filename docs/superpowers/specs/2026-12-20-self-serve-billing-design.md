@@ -114,9 +114,9 @@ left its organization); **card expiring** before the next charge.
 |---|---|
 | Plan billed through Zoho | Everything above |
 | Own plan lower than the league's | "<league> already gives you Pro. Your own <plan> is holding you back." Zoho-billed: cancel now, unused time not refunded. Hand-set Free: "Use the league's plan". Hand-set paid: contact us |
-| Paid plan set by hand | Plan and consequences; "This plan is managed by DiamondOS. Contact us to change it." |
+| Paid plan set by hand | Plan and consequences; "This plan is managed by DiamondOS. Contact us to change it." Its own card shows no price: "Your price was set with DiamondOS." |
 | Trial set by hand | Its end date; plans can be bought and replace the trial |
-| Team covered by its league or organization | "Your plan comes from <name>, which pays for it." Only a higher plan can be bought |
+| Team covered by its league or organization | "Your plan comes from <name>, which pays for it." <name> is whoever pays, the league or its organization. Only a higher plan can be bought, and never the player profiles that plan already includes |
 | No plan, or a hand-set Free record | Free is current; Starter and Pro can be bought |
 
 If Zoho isn't configured or a price isn't set, "Contact us" (`/contact?plan=`) replaces the buttons. If Zoho doesn't
@@ -131,7 +131,9 @@ paying for its own plan inside a larger organization gets a card with update car
 
 1. **What changes, when.** From, to, and the effective date.
 2. **You gain** or **You lose:** one line per feature that really changes for this customer.
-3. **You keep:** core features, plus features kept because of an override.
+3. **You keep:** core features, then every feature the customer has now that the change doesn't take away, in catalog
+   order, overrides included. For an organization, a team-level feature counts only when every team on its bill has it
+   and none loses it.
 4. **What happens to your data.**
 5. **Who else is affected** (organizations): leagues and teams that change, named up to 10, then a count.
 6. **Billing:** the new bill, itemized, and the text below.
@@ -143,7 +145,7 @@ paying for its own plan inside a larger organization gets a card with update car
 | Free to paid | When payment succeeds | The full period now, then every month or year until cancelled |
 | Starter to Pro, or adding player profiles | When payment succeeds | The difference for the rest of this period now. Zoho shows the exact amount before paying |
 | Pro to Starter, or removing player profiles | End of the paid period | Nothing now, no refund. The new price starts on <date> |
-| Paid to Free | End of the paid period | No refund, no more charges |
+| Paid to Free (for a team in a league with a plan: to that league's plan) | End of the paid period | No refund, no more charges |
 | Monthly to yearly, same plan | When payment succeeds | The yearly price now, less the unused part of this month |
 | Yearly to monthly, same plan | End of the paid year | Nothing now. Monthly charges start on <date> |
 

@@ -1,16 +1,25 @@
 'use client';
 
-import type { JSX, ReactNode } from 'react';
+import type { JSX } from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
 import { SubscriptionTier, buildBill, type BillingPeriod } from '@baseball/shared';
 import { Badge } from '@/components/ui/Badge';
 import type { BillingPageData, BillingTeamLine } from '@/lib/services/billing/load-billing';
-import { PLAN_LABEL, contactHref, countOf, formatCents, perPeriod } from '@/lib/billing/format';
-import { canChangePlan, planOffers, playerProfilesOffer, type PlanOffer } from '@/lib/billing/plan-offers';
+import {
+  PLAN_LABEL,
+  contactHref,
+  countOf,
+  coveringPayer,
+  coveringPlanLabel,
+  formatCents,
+  perPeriod,
+} from '@/lib/billing/format';
+import { canChangePlan, planOffers, playerProfilesOffer, selectionFor, type PlanOffer } from '@/lib/billing/plan-offers';
 import { reviewHref } from '@/lib/billing/review-link';
 import { BillLines } from './BillLines';
-import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_HEADING, TEXT_LINK } from './billing-styles';
+import { BillingSection } from './BillingSection';
+import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from './billing-styles';
 
 interface BillingPageProps {
   data: BillingPageData;
@@ -53,37 +62,27 @@ export function BillingPage({ data, basePath, backHref, backLabel }: BillingPage
       <YourPlan data={data} basePath={basePath} />
 
       {plans.length > 0 && (
-        <Section id="change-plan" title={canChangePlan(data) ? 'Change plan' : 'Plans'}>
+        <BillingSection id="change-plan" title={canChangePlan(data) ? 'Change plan' : 'Plans'}>
           <PeriodChoice period={period} onChange={setPeriod} />
           <ul className="grid gap-4 lg:grid-cols-3">
             {plans.map(({ tier, offer }) => (
               <PlanCard key={tier} data={data} tier={tier} offer={offer} period={period} basePath={basePath} />
             ))}
           </ul>
-        </Section>
+        </BillingSection>
       )}
 
-      <PlayerProfiles data={data} period={period} basePath={basePath} />
+      {/* A team held back has one thing to do: use its league's plan. */}
+      {data.state.kind !== 'held_back' && <PlayerProfiles data={data} period={period} basePath={basePath} />}
       {owner.type === 'organization' && <Teams teams={data.teams} />}
     </div>
-  );
-}
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }): JSX.Element {
-  return (
-    <section aria-labelledby={id} className={`${CARD} space-y-4`}>
-      <h2 id={id} className={SECTION_HEADING}>
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 
 function YourPlan({ data, basePath }: { data: BillingPageData; basePath: string }): JSX.Element {
   const { current, readOnly, state } = data;
   return (
-    <Section id="your-plan" title="Your plan">
+    <BillingSection id="your-plan" title="Your plan">
       <p className="text-xl font-bold text-gray-900">
         {PLAN_LABEL[current.tier]}
         {current.playerProfiles && <span className="text-base font-medium text-gray-600"> with player profiles</span>}
@@ -97,7 +96,7 @@ function YourPlan({ data, basePath }: { data: BillingPageData; basePath: string 
           {readOnly ? `See what changes on ${state.by}'s plan` : `Use ${state.by}'s plan`}
         </Link>
       )}
-    </Section>
+    </BillingSection>
   );
 }
 
@@ -120,11 +119,11 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
         </p>
       );
     case 'covered':
-      return <p className={text}>Your plan comes from {state.by}, which pays for it.</p>;
+      return <p className={text}>Your plan comes from {coveringPayer(state)}, which pays for it.</p>;
     case 'held_back':
       return (
         <p className={text}>
-          {state.by} already gives you {PLAN_LABEL[state.tier]}. Your own {PLAN_LABEL[current.tier]} plan is holding you
+          {coveringPayer(state)} already gives you {PLAN_LABEL[state.tier]}. Your own {PLAN_LABEL[current.tier]} plan is holding you
           back.
           {!state.canUseLeaguePlan && <> {contact} to switch to {state.by}&apos;s plan.</>}
         </p>
@@ -170,6 +169,14 @@ function OfferLink({ offer, basePath }: { offer: PlanOffer; basePath: string }):
   );
 }
 
+function ContactLink({ tier, about }: { tier: SubscriptionTier; about: string }): JSX.Element {
+  return (
+    <Link href={contactHref(tier)} className={SECONDARY_BUTTON}>
+      Contact us<span className="sr-only">{` about ${about}`}</span>
+    </Link>
+  );
+}
+
 function PlanCard({
   data,
   tier,
@@ -183,28 +190,22 @@ function PlanCard({
   period: BillingPeriod;
   basePath: string;
 }): JSX.Element {
-  const { current, state } = data;
-  const isCurrent = tier === current.tier;
-  const priced = data.prices.perTeam[tier] !== null;
+  const { players, prices, teams } = data;
+  const isCurrent = tier === data.current.tier;
+  const bill = buildBill(selectionFor(data, tier, period), teams.counted, players, prices);
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-lg border border-gray-200 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold text-gray-900">{PLAN_LABEL[tier]}</h3>
         {isCurrent && <Badge>Current plan</Badge>}
       </div>
-      {isCurrent && state.kind === 'covered' ? (
-        <p className="text-sm text-gray-600">Paid for by {state.by}</p>
-      ) : (
-        <PlanPrice data={data} tier={tier} period={period} />
-      )}
+      <PlanPrice data={data} tier={tier} period={period} bill={bill} />
       {offer && (
         <div className="mt-auto">
-          {priced || !canChangePlan(data) ? (
+          {bill || !canChangePlan(data) ? (
             <OfferLink offer={offer} basePath={basePath} />
           ) : (
-            <Link href={contactHref(tier)} className={SECONDARY_BUTTON}>
-              Contact us<span className="sr-only">{` about ${PLAN_LABEL[tier]}`}</span>
-            </Link>
+            <ContactLink tier={tier} about={PLAN_LABEL[tier]} />
           )}
         </div>
       )}
@@ -212,23 +213,36 @@ function PlanCard({
   );
 }
 
-/** The price of a team, and what it comes to with the plan's review link. */
+/** What the plan costs at list price, or who set or pays for the current one. */
 function PlanPrice({
   data,
   tier,
   period,
+  bill,
 }: {
   data: BillingPageData;
   tier: SubscriptionTier;
   period: BillingPeriod;
+  bill: ReturnType<typeof buildBill>;
 }): JSX.Element {
-  if (tier === SubscriptionTier.FREE) return <p className="text-sm text-gray-600">$0</p>;
-  const { current, owner, players, prices, teams } = data;
-  const bill = buildBill({ tier, period, playerProfiles: current.playerProfiles }, teams.counted, players, prices);
-  if (!bill) return <p className="text-sm text-gray-600">No price set yet</p>;
+  const { current, owner, state } = data;
+  const text = 'text-sm text-gray-600';
+  if (tier === current.tier && state.kind === 'covered') return <p className={text}>Paid for by {state.by}</p>;
+  // Prices set by hand vary, so the list price isn't shown as this customer's bill.
+  if (tier === current.tier && state.kind === 'managed') return <p className={text}>Your price was set with DiamondOS.</p>;
+  if (tier === SubscriptionTier.FREE) {
+    const fallback = state.kind === 'managed' ? state.fallback : undefined;
+    return (
+      <>
+        <p className={text}>$0</p>
+        {fallback && <p className={text}>Your team would go to {coveringPlanLabel(fallback)}.</p>}
+      </>
+    );
+  }
+  if (!bill) return <p className={text}>No price set yet</p>;
   return (
     <>
-      <p className="text-sm text-gray-600">{`${formatCents(bill.lines[0].unitCents)} per team, ${perPeriod(period)}`}</p>
+      <p className={text}>{`${formatCents(bill.lines[0].unitCents)} per team, ${perPeriod(period)}`}</p>
       {(owner.type === 'organization' || bill.lines.length > 1) && <BillLines bill={bill} period={period} />}
     </>
   );
@@ -243,21 +257,41 @@ function PlayerProfiles({
   period: BillingPeriod;
   basePath: string;
 }): JSX.Element {
-  const { players, prices } = data;
   const offer = playerProfilesOffer(data, period);
-  const unitCents = prices.perPlayer === null ? null : prices.perPlayer * (period === 'yearly' ? 12 : 1);
+  const priced = data.prices.perPlayer !== null;
   return (
-    <Section id="player-profiles" title="Player profiles">
+    <BillingSection id="player-profiles" title="Player profiles">
       <div className="space-y-1 text-sm text-gray-700">
-        <p>Player Pro for every player with a login: a recruiting page with career stats, highlights and photos. Needs the Pro plan.</p>
         <p>
-          {unitCents !== null && `${formatCents(unitCents)} per player, ${perPeriod(period)}. `}
-          {players === 0 ? 'No players have a login yet.' : `${countOf(players, 'player')} with a login now.`}
+          Player Pro for every player with a login: a recruiting page with career stats, highlights and photos.
+          {!data.current.playerProfiles && ' Needs the Pro plan.'}
+        </p>
+        <p>
+          {profilesPrice(data, period)} {playersCounted(data)}
         </p>
       </div>
-      {offer && unitCents !== null && <OfferLink offer={offer} basePath={basePath} />}
-    </Section>
+      {offer &&
+        (priced || !canChangePlan(data) ? (
+          <OfferLink offer={offer} basePath={basePath} />
+        ) : (
+          <ContactLink tier={SubscriptionTier.PRO} about="player profiles" />
+        ))}
+    </BillingSection>
   );
+}
+
+/** The list price, unless a plan already includes them: a league's, or one whose price was set by hand. */
+function profilesPrice({ current, playerProfilesFrom, prices, state }: BillingPageData, period: BillingPeriod): string {
+  if (playerProfilesFrom !== undefined) return `${playerProfilesFrom}'s plan already includes them.`;
+  if (state.kind === 'managed' && current.playerProfiles) return 'Your plan includes them.';
+  if (prices.perPlayer === null) return '';
+  const unitCents = prices.perPlayer * (period === 'yearly' ? 12 : 1);
+  return `${formatCents(unitCents)} per player, ${perPeriod(period)}.`;
+}
+
+function playersCounted({ owner, players }: BillingPageData): string {
+  const where = owner.type === 'organization' ? ' on the teams your bill counts' : '';
+  return players === 0 ? `No players have a login yet${where}.` : `${countOf(players, 'player')} with a login now${where}.`;
 }
 
 function reasonNotCounted(team: BillingTeamLine): string {
@@ -269,7 +303,7 @@ function reasonNotCounted(team: BillingTeamLine): string {
 function Teams({ teams: { counted, list } }: { teams: BillingPageData['teams'] }): JSX.Element {
   const leagues = [...new Set(list.map((team) => team.leagueName))];
   return (
-    <Section id="teams" title="Teams">
+    <BillingSection id="teams" title="Teams">
       <p className="text-sm text-gray-700">
         {counted === 0
           ? 'No teams count toward the bill. A paid plan is billed for at least one team.'
@@ -290,6 +324,6 @@ function Teams({ teams: { counted, list } }: { teams: BillingPageData['teams'] }
           </ul>
         </div>
       ))}
-    </Section>
+    </BillingSection>
   );
 }
