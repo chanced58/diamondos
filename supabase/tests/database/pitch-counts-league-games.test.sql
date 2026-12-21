@@ -2,7 +2,7 @@
 -- team's pitchers are counted from the book that has them, on their own team's
 -- row. Counting one team's own book is pitch-counts.test.sql.
 BEGIN;
-SELECT plan(39);
+SELECT plan(44);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('d2c10000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
@@ -202,6 +202,7 @@ SELECT is(
   '{"2":40}'::jsonb, 'and count for nobody');
 
 UPDATE public.opponent_players SET linked_player_id = pg_temp.player(3) WHERE id = 'd2c80000-0000-4000-8000-000000000001';
+SELECT is(pg_temp.calls(), (SELECT n FROM seen), 'a match after the game alerts nobody');
 SELECT results_eq(
   $$ SELECT game_id, player_id, stored, counted FROM private.stale_pitch_counts() $$,
   $$ VALUES (pg_temp.game(2), pg_temp.player(3), NULL::int, 5) $$,
@@ -269,7 +270,32 @@ SELECT pg_temp.play(2, 42, 48, 'pitch_thrown', pg_temp.theirs(pg_temp.entry(1)))
 SELECT pg_temp.recount(2);
 SELECT is(pg_temp.stored(1, 1), 7, 'the home pitcher counts from the away book the same way');
 
--- 9. Service role only --------------------------------------------------------------------------------------
+-- 9. Alerts for a pitcher who isn't throwing when the count jumps ----------------------------------------
+-- The away starter threw 90 by the home book, 80 by their own, and is relieved.
+SELECT pg_temp.play(1, 57, 146, 'pitch_thrown', pg_temp.theirs(pg_temp.entry(2)));
+SELECT pg_temp.play(2, 49, 128, 'pitch_thrown', pg_temp.ours(2));
+SELECT pg_temp.recount(2);
+SELECT is(pg_temp.stored(2, 2), 80, 'ten behind, their own book counts');
+TRUNCATE seen;
+INSERT INTO seen SELECT pg_temp.calls();
+SELECT pg_temp.play(1, 147, 147, 'pitch_thrown', pg_temp.theirs(pg_temp.entry(3)));
+SELECT is(pg_temp.calls_after((SELECT n FROM seen)), '[{"game":2,"type":"pitch_thrown","pitchers":[2,3]}]'::jsonb,
+  'the reliever''s pitch, which moves the count to the home book, names the starter too');
+SELECT pg_temp.recount(2);
+SELECT is(pg_temp.stored(2, 2), 90, 'whose count it raises');
+
+-- An unknown pitcher, matched while the home team is still scoring.
+UPDATE public.games SET status = 'in_progress' WHERE id = pg_temp.game(1);
+INSERT INTO public.opponent_players (id, opponent_team_id, first_name, last_name, placeholder_game_id)
+VALUES ('d2c80000-0000-4000-8000-000000000003', pg_temp.record(2), 'Unknown', 'Reliever', 'd2c70000-0000-4000-8000-000000000001');
+SELECT pg_temp.play(1, 148, 150, 'pitch_thrown', pg_temp.theirs('d2c80000-0000-4000-8000-000000000003'));
+TRUNCATE seen;
+INSERT INTO seen SELECT pg_temp.calls();
+UPDATE public.opponent_players SET linked_player_id = pg_temp.player(3) WHERE id = 'd2c80000-0000-4000-8000-000000000003';
+SELECT is(pg_temp.calls_after((SELECT n FROM seen)), '[{"game":2,"type":"pitch_thrown","pitchers":[2,3]}]'::jsonb,
+  'a match during the game queues the call their pitches would have');
+
+-- 10. Service role only --------------------------------------------------------------------------------------
 SELECT is(
   (SELECT array_agg(f) FROM unnest(ARRAY['private.other_league_game_row(uuid)', 'private.effective_pitches(uuid)',
                                          'private.live_pitch_totals(uuid)', 'public.recount_pitch_counts(uuid)']) f

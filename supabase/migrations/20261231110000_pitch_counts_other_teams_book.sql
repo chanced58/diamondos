@@ -110,14 +110,14 @@ $$;
 -- (found by id, else by sequence number). A pitch by the row's own team
 -- carries pitcherId, one by the other team opponentPitcherId.
 create or replace function private.effective_pitches(p_game_id uuid)
-returns table (pitcher_id uuid, opponent_pitcher_id uuid)
+returns table (event_id uuid, occurred_at timestamptz, pitcher_id uuid, opponent_pitcher_id uuid)
 language sql
 stable
 security definer
 set search_path = public
 as $$
   with log as (
-    select ge.id, ge.sequence_number, ge.event_type, ge.payload
+    select ge.id, ge.sequence_number, ge.event_type, ge.payload, ge.occurred_at
     from public.game_events ge
     where ge.game_id = p_game_id
       and ge.event_type in ('pitch_thrown', 'pitch_reverted', 'event_voided')
@@ -144,7 +144,9 @@ as $$
       on target.game_id = p_game_id and target.id::text = l.payload ->> 'voidedEventId'
     where l.event_type = 'event_voided'
   )
-  select private.uuid_or_null(t.payload ->> 'pitcherId'),
+  select t.id,
+         t.occurred_at,
+         private.uuid_or_null(t.payload ->> 'pitcherId'),
          case when t.payload ->> 'pitcherId' is null
               then private.uuid_or_null(t.payload ->> 'opponentPitcherId') end
   from log t
@@ -163,6 +165,33 @@ $$;
 comment on function private.effective_pitches(uuid) is
   'The pitches in a game''s effective log (after the last reset, corrections applied), each with its pitcher as that book names them.';
 
+-- The row's own team's pitchers in each book that has pitches of theirs: its
+-- own, and for a league game the other team's (in_other_book).
+create or replace function private.team_pitches(p_game_id uuid)
+returns table (player_id uuid, in_other_book boolean, pitches int, last_thrown_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select pl.id, false, count(*)::int, max(t.occurred_at)
+  from private.effective_pitches(p_game_id) t
+  join public.players pl on pl.id = t.pitcher_id
+  group by pl.id
+  union all
+  select pitcher.id, true, sum(thrown.pitches)::int, max(thrown.last_thrown_at)
+  from (select private.other_league_game_row(p_game_id) as id) o
+  cross join lateral (
+    select t.opponent_pitcher_id, count(*) as pitches, max(t.occurred_at) as last_thrown_at
+    from private.effective_pitches(o.id) t
+    where t.opponent_pitcher_id is not null
+    group by t.opponent_pitcher_id
+  ) thrown
+  cross join lateral (select private.other_teams_pitcher(o.id, thrown.opponent_pitcher_id) as id) pitcher
+  where o.id is not null and pitcher.id is not null
+  group by pitcher.id;
+$$;
+
 create or replace function private.live_pitch_totals(p_game_id uuid)
 returns table (player_id uuid, pitch_count int)
 language sql
@@ -170,31 +199,13 @@ stable
 security definer
 set search_path = public
 as $$
-  with own as (
-    select pl.id, count(*)::int as pitches
-    from private.effective_pitches(p_game_id) t
-    join public.players pl on pl.id = t.pitcher_id
-    group by pl.id
-  ),
-  other_row as (
-    select private.other_league_game_row(p_game_id) as id
-  ),
-  theirs as (
-    select pitcher.id, sum(thrown.pitches)::int as pitches
-    from other_row o
-    cross join lateral (
-      select t.opponent_pitcher_id, count(*) as pitches
-      from private.effective_pitches(o.id) t
-      where t.opponent_pitcher_id is not null
-      group by t.opponent_pitcher_id
-    ) thrown
-    cross join lateral (select private.other_teams_pitcher(o.id, thrown.opponent_pitcher_id) as id) pitcher
-    where o.id is not null and pitcher.id is not null
-    group by pitcher.id
+  with pitched as materialized (
+    select * from private.team_pitches(p_game_id)
   ),
   total as (
-    select coalesce((select sum(own.pitches) from own), 0) as own,
-           coalesce((select sum(theirs.pitches) from theirs), 0) as theirs
+    select coalesce(sum(p.pitches) filter (where not p.in_other_book), 0) as own,
+           coalesce(sum(p.pitches) filter (where p.in_other_book), 0) as theirs
+    from pitched p
   ),
   book as (
     select total.theirs > 0
@@ -202,9 +213,9 @@ as $$
                 or (total.theirs > total.own + 10 and not private.is_finished_book(p_game_id))) as is_theirs
     from total
   )
-  select own.id, own.pitches from own, book where not book.is_theirs
-  union all
-  select theirs.id, theirs.pitches from theirs, book where book.is_theirs;
+  select p.player_id, p.pitches
+  from pitched p cross join book
+  where p.in_other_book = book.is_theirs;
 $$;
 
 comment on function private.live_pitch_totals(uuid) is
@@ -451,8 +462,16 @@ $$;
 -- pitch-count-calculator recounts, and alerts the coaches of, the game it is
 -- given. So a pitch by a league game's other team queues a call about their
 -- row, naming the real player: their coaches are alerted under their own plan,
--- once for each threshold, whoever keeps the book. An unknown player's pitch
--- queues nothing until they are matched.
+-- once for each threshold, whoever keeps the book.
+--
+-- A pitch can also change which book counts, and so raise a pitcher who didn't
+-- throw it and may not throw again. For a league game the call therefore names
+-- every pitcher of that team, each with their newest pitch in either book. The
+-- edge function skips anyone below a threshold, already alerted about, or
+-- whose newest pitch is old.
+--
+-- An unknown player's pitch queues nothing; matching them during the game does
+-- (notify_matched_pitcher).
 --
 -- As before: one call per statement and game, `record` the newest pitch (else
 -- the newest correction), nothing that rejects or delays a play. A correction
@@ -490,8 +509,14 @@ begin
                || jsonb_build_object('game_id', p.game_id) as event,
              (select coalesce(jsonb_object_agg(newest.pitcher_id, newest.thrown_at), '{}'::jsonb)
               from (select thrown.pitcher_id, max(thrown.occurred_at) as thrown_at
-                    from plays thrown
-                    where thrown.game_id = p.game_id and thrown.pitcher_id is not null
+                    from (select arrived.pitcher_id, arrived.occurred_at
+                          from plays arrived
+                          where arrived.game_id = p.game_id and arrived.pitcher_id is not null
+                          union all
+                          select team.player_id::text, team.last_thrown_at
+                          from private.team_pitches(p.game_id) team
+                          where p.event_type = 'pitch_thrown'
+                            and private.other_league_game_row(p.game_id) is not null) thrown
                     group by 1) newest) as pitchers
       from plays p
       order by p.game_id, (p.event_type = 'pitch_thrown') desc, p.sequence_number desc
@@ -519,10 +544,84 @@ begin
 end;
 $$;
 
+-- A placeholder matched to a real pitcher while the book they are in is still
+-- being scored: their pitches start to count at once, and they may already be
+-- out of the game, so no later pitch would raise the alert. Queues the call
+-- their newest pitch would have. A match after the game queues nothing, and
+-- nothing here rejects or delays the match.
+create or replace function private.notify_matched_pitcher()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_scoring_id uuid;
+  v_game_id    uuid;
+  v_event      jsonb;
+begin
+  begin
+    select scoring.id, private.other_league_game_row(scoring.id)
+      into v_scoring_id, v_game_id
+    from public.games scoring
+    where scoring.league_game_id = new.placeholder_game_id
+      and scoring.opponent_team_id = new.opponent_team_id
+      and scoring.status = 'in_progress'
+      and private.other_teams_pitcher(scoring.id, new.id) is not null;
+    if v_game_id is null then
+      return null;
+    end if;
+
+    select to_jsonb(e) || jsonb_build_object('game_id', v_game_id) into v_event
+    from private.effective_pitches(v_scoring_id) t
+    join public.game_events e on e.id = t.event_id
+    where t.opponent_pitcher_id = new.id
+    order by e.sequence_number desc
+    limit 1;
+    if v_event is null then
+      return null;
+    end if;
+
+    perform private.job_http(
+      'pitch-count-calculator',
+      'POST',
+      'job_functions_base_url',
+      '/pitch-count-calculator',
+      'internal',
+      jsonb_build_object(
+        'type', 'INSERT', 'table', 'game_events', 'record', v_event,
+        'pitchers', (select jsonb_object_agg(newest.player_id, newest.thrown_at)
+                     from (select team.player_id, max(team.last_thrown_at) as thrown_at
+                           from private.team_pitches(v_game_id) team
+                           group by 1) newest)),
+      10000
+    );
+  exception when others then
+    begin
+      insert into public.app_error_log (source, area, message, details)
+      values ('db', 'job.pitch-count-calculator', sqlerrm, jsonb_build_object('sqlstate', sqlstate));
+    exception when others then
+      null;
+    end;
+  end;
+  return null;
+end;
+$$;
+
+create or replace trigger opponent_players_notify_matched_pitcher
+  after update of linked_player_id on public.opponent_players
+  for each row
+  when (new.placeholder_game_id is not null
+        and new.linked_player_id is not null
+        and new.linked_player_id is distinct from old.linked_player_id)
+  execute function private.notify_matched_pitcher();
+
 revoke all on function private.uuid_or_null(text) from public, anon, authenticated;
 revoke all on function private.other_league_game_row(uuid) from public, anon, authenticated;
 revoke all on function private.is_finished_book(uuid) from public, anon, authenticated;
 revoke all on function private.other_teams_pitcher(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.effective_pitches(uuid) from public, anon, authenticated;
+revoke all on function private.team_pitches(uuid) from public, anon, authenticated;
+revoke all on function private.notify_matched_pitcher() from public, anon, authenticated;
 revoke all on function private.write_pitch_counts(uuid) from public, anon, authenticated;
 revoke all on function private.pitched_game_rows() from public, anon, authenticated;

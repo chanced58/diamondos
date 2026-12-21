@@ -116,7 +116,11 @@ export function alertsFor(count: PitcherCount): Alert[] {
   return alerts;
 }
 
-/** The pitchers whose pitches arrived, each with when their newest was thrown. */
+/**
+ * The pitchers to check, each with when their newest pitch was thrown: those
+ * whose pitches arrived, and for a league game the rest of their team's too,
+ * since a pitch can change which team's book counts.
+ */
 function newestPitches(pitchers: unknown, record: GameEventRecord): Map<string, string> {
   if (pitchers && typeof pitchers === 'object') {
     return new Map(Object.entries(pitchers).map(([id, thrownAt]) => [id, String(thrownAt)]));
