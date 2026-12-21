@@ -233,9 +233,9 @@ SELECT is(
   (SELECT game_date FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
   '2026-06-01'::date, 'the pitch count is dated on the game''s local day, not the UTC day');
 SELECT ok(
-  (SELECT required_rest_days = 3 AND can_pitch_next_day = false
+  (SELECT required_rest_days = 2 AND can_pitch_next_day = false
    FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
-  'the rest fields given with a pitch count are stored');
+  'the rest comes from the game''s rule (NFHS: 72 owes 2 days), not from what the import sent');
 SELECT ok(
   (SELECT count(*) = 1 AND bool_and(player_id = 'c7a40000-0000-4000-8000-000000000002'
           AND innings_caught = 6 AND game_date = '2026-06-01')
@@ -318,9 +318,9 @@ SELECT ok(
    FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
   'the pitch count is replaced, not added to');
 SELECT ok(
-  (SELECT required_rest_days IS NULL AND can_pitch_next_day IS NULL
+  (SELECT required_rest_days = 3 AND can_pitch_next_day = false
    FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'),
-  'rest fields left out of a pitch count are stored as null');
+  'and follows the replacing import''s count (80 owes 3)');
 SELECT is((SELECT count(*)::int FROM public.catcher_innings WHERE game_id = 'c7a50000-0000-4000-8000-000000000001'), 1,
   'the catcher innings are replaced, not added to');
 

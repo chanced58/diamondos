@@ -76,6 +76,35 @@ describe('finalizeGame', () => {
     expect(mockRunReconciliation).not.toHaveBeenCalled();
   });
 
+  it('should recount the pitches once the row is completed', async () => {
+    const { db, calls } = fakeDb({
+      'game_events.select': endedLog,
+      'games.select': { data: { team_id: 'team-1', season_id: null, league_game_id: null } },
+    });
+
+    await finalizeGame(db, ARGS);
+
+    const order = calls.map((c) => `${c.table}.${c.op}`);
+    expect(order.indexOf('rpc.recount_pitch_counts.select')).toBeGreaterThan(order.indexOf('games.update'));
+    expect(calls.find((c) => c.table === 'rpc.recount_pitch_counts')?.payload).toEqual({ p_game_id: 'game-1' });
+  });
+
+  it('should still finalize, and report it, when the pitches cannot be recounted', async () => {
+    const { db } = fakeDb({
+      'game_events.select': endedLog,
+      'games.select': { data: { team_id: 'team-1', season_id: 'season-1', league_game_id: 'lg-1' } },
+      'rpc.recount_pitch_counts': { error: { message: 'recount down' } },
+    });
+
+    expect(await finalizeGame(db, ARGS)).toEqual({ ok: true });
+    expect(mockReportError).toHaveBeenCalledWith(
+      'finalize.pitch-counts',
+      expect.objectContaining({ message: 'recount down' }),
+      expect.objectContaining({ gameId: 'game-1' }),
+    );
+    expect(mockRefreshLeagueGame).toHaveBeenCalled();
+  });
+
   it('should report a failed snapshot rebuild as finalize.snapshot and still finalize', async () => {
     mockRecomputeSnapshot.mockRejectedValueOnce(new Error('snapshot down'));
     const { db } = fakeDb({

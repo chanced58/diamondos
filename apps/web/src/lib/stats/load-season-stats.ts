@@ -204,7 +204,11 @@ function pickSeason(
   return match ? { id: match.id, name: match.name } : null;
 }
 
-/** Each pitcher's most recent `pitch_counts` row and rolling 7-day total. */
+/**
+ * Each pitcher's most recent `pitch_counts` row and rolling 7-day total. Of
+ * two games on one day, the row asking for more rest wins: both hold the
+ * day's rest, each under its own game's rule.
+ */
 async function loadPitcherCompliance(
   db: SupabaseClient,
   pitcherIds: string[],
@@ -217,7 +221,8 @@ async function loadPitcherCompliance(
       .from('pitch_counts')
       .select('player_id, pitch_count, required_rest_days, can_pitch_next_day, game_date, games(time_zone)')
       .in('player_id', pitcherIds)
-      .order('game_date', { ascending: false }),
+      .order('game_date', { ascending: false })
+      .order('required_rest_days', { ascending: false, nullsFirst: false }),
     db
       .from('v_pitcher_rolling_7d')
       .select('player_id, game_date, pitches_7d')

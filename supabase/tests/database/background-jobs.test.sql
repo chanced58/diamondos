@@ -15,12 +15,12 @@ VALUES ('93000000-0000-4000-8000-000000000001', '92000000-0000-4000-8000-0000000
 INSERT INTO public.games (id, team_id, season_id, opponent_name, scheduled_at, created_by)
 VALUES ('96000000-0000-4000-8000-000000000001', '92000000-0000-4000-8000-000000000001', '93000000-0000-4000-8000-000000000001', 'Hawks', '2026-11-10 16:00:00+00', '91000000-0000-4000-8000-000000000001');
 
--- 1. The trigger ships disabled.
+-- 1. The trigger is on (20261231100002).
 SELECT is(
   (SELECT tgenabled::text FROM pg_trigger
     WHERE tgrelid = 'public.game_events'::regclass AND tgname = 'game_events_notify_pitch_count'),
-  'D',
-  'the pitch-count trigger exists and is disabled'
+  'O',
+  'the pitch-count trigger exists and is enabled'
 );
 
 -- 2. The four schedules.
@@ -42,8 +42,7 @@ SELECT throws_ok($$ SELECT private.job_config('job_internal_secret') $$, '42501'
 SELECT throws_ok($$ SELECT * FROM public.admin_job_health() $$, '42501', NULL, 'authenticated cannot execute admin_job_health');
 RESET ROLE;
 
--- 4. Enabled, with no Vault secrets: the pitch is saved and the missing config is logged.
-ALTER TABLE public.game_events ENABLE TRIGGER game_events_notify_pitch_count;
+-- 4. With no Vault secrets the pitch is saved and the missing config is logged.
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000001', true);
@@ -100,7 +99,7 @@ SELECT is(
   'the pitch records one job run with its pg_net request id'
 );
 
--- 8. Health, with the trigger back off.
+-- 8. Health, with the trigger turned off.
 ALTER TABLE public.game_events DISABLE TRIGGER game_events_notify_pitch_count;
 -- A collected success, then a newer run still waiting on its response.
 INSERT INTO public.job_runs (job, request_id, requested_at, status_code, completed_at)
