@@ -3682,6 +3682,7 @@ export type Database = {
           auto_created: boolean
           created_at: string
           created_by: string
+          home_layout: Json | null
           id: string
           logo_url: string | null
           name: string
@@ -3695,6 +3696,7 @@ export type Database = {
           auto_created?: boolean
           created_at?: string
           created_by: string
+          home_layout?: Json | null
           id?: string
           logo_url?: string | null
           name: string
@@ -3708,6 +3710,7 @@ export type Database = {
           auto_created?: boolean
           created_at?: string
           created_by?: string
+          home_layout?: Json | null
           id?: string
           logo_url?: string | null
           name?: string

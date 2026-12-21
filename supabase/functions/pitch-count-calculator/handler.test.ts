@@ -260,6 +260,23 @@ Deno.test('in one synced batch, only the pitcher with a recent pitch is alerted 
   assertEquals(pushes.map((p) => p.data.pitcherId), [LEE]);
 });
 
+Deno.test("a league game's other team is alerted about its own game and pitcher", async () => {
+  // The trigger names their row and their player; the play still carries the scorer's id for him.
+  const theirGame = 'their-game';
+  const { deps, pushes, claims } = setup({ counts: [count({ pitches_on_day: 100 })] });
+  await handlePitchCountCall(
+    {
+      record: pitch({ game_id: theirGame, payload: { opponentPitcherId: 'roster-entry-1' } }),
+      pitchers: { [SAM]: JUST_NOW },
+    },
+    deps,
+  );
+  assertEquals(pushes.map((p) => [p.body, p.data.gameId, p.data.pitcherId]), [
+    ['Sam Ortiz has thrown 100 pitches today (limit: 110)', theirGame, SAM],
+  ]);
+  assertEquals([...claims], [`${SAM}|${theirGame}|daily_danger`]);
+});
+
 Deno.test('a failed recount answers 500 and is reported', async () => {
   const { deps, reported, pushes } = setup({ recountError: { message: 'boom' } });
   const result = await handlePitchCountCall({ record: pitch() }, deps);

@@ -45,6 +45,10 @@ In this order; nothing alerts until the last step. Outside game hours.
 - [ ] Apply `20261231100002_enable_pitch_count_trigger.sql` (and set its version). It refuses with
       HINT `pitch_counts_not_backfilled` if a game was scored since the backfill: run the backfill
       again. On a lock timeout, retry later.
+- [ ] Apply `20261231110000_pitch_counts_other_teams_book.sql` (and set its version), then run
+      `select * from public.backfill_pitch_counts();` again: it answers the pitchers of league games
+      only the other team scored. A second run must answer no rows, and so must
+      `select * from private.stale_pitch_counts();`.
 - [ ] Verify: `admin_job_health()` shows `pitch-count-calculator` enabled. After the first scored
       half-inning, the Jobs panel shows its calls succeeding and `pitch_counts` has the pitcher.
 

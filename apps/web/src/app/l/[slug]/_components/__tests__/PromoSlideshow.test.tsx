@@ -79,4 +79,13 @@ describe('PromoSlideshow', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(jest.getTimerCount()).toBe(0);
   });
+
+  it('should wrap its slide dots so many slides fit a side column or a phone', () => {
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    const dots = screen.getByRole('button', { name: 'Show slide 1 of 3' }).parentElement!;
+    expect(dots.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'flex-wrap']));
+    for (const name of ['Previous', 'Next', 'Pause slideshow']) {
+      expect(screen.getByRole('button', { name }).className.split(' ')).toContain('shrink-0');
+    }
+  });
 });

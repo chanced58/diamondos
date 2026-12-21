@@ -94,6 +94,14 @@ describe('loadOrganizationHomeData', () => {
     expect(await loadOrganizationHomeData(fakeDb({ organizations: [organization({ auto_created: true })] }), 'metro', NOW, true)).toBeNull();
   });
 
+  it('should give the saved layout, or the default when none is saved', async () => {
+    const saved = { main: ['leagues', 'register', 'announcements'], side: ['sponsors'] };
+    const read = async (overrides: Row) =>
+      (await loadOrganizationHomeData(fakeDb({ organizations: [organization(overrides)] }), 'metro', NOW, true))?.layout;
+    expect(await read({ home_layout: saved })).toEqual(saved);
+    expect(await read({ home_layout: null })).toEqual({ main: ['register', 'announcements', 'leagues', 'sponsors'], side: [] });
+  });
+
   it('should list the shown leagues and every current item, flagged or not', async () => {
     const db = fakeDb({
       organizations: [organization()],
