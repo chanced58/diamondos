@@ -62,7 +62,7 @@ SELECT is(
    JOIN public.games g ON g.ctid = held.locked_row
    WHERE g.id = 'c7b50000-0000-4000-8000-000000000001'),
   ARRAY['For Key Share'],
-  'it holds a game against an import or a removal only, never in the way of a schedule or season edit');
+  'it holds a game no more strongly than a foreign key check, so never in the way of a schedule or season edit');
 
 UPDATE public.games SET season_id = 'c7b30000-0000-4000-8000-000000000001'
 WHERE team_id = 'c7b20000-0000-4000-8000-000000000001' AND season_id IS NULL;
