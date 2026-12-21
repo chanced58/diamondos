@@ -1,0 +1,256 @@
+/** @jest-environment jsdom */
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Feature, SubscriptionTier } from '@baseball/shared';
+import type { PlanChangeReviewData } from '@/lib/services/billing/preview-change';
+import { PlanChangeReview } from '../PlanChangeReview';
+
+const mockApply = jest.fn();
+const mockPush = jest.fn();
+const mockRefresh = jest.fn();
+jest.mock('@/lib/billing/actions', () => ({ applyLeaguePlanAction: (...args: unknown[]) => mockApply(...args) }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush, refresh: mockRefresh }) }));
+
+const { FREE, STARTER, PRO } = SubscriptionTier;
+const spray = { feature: Feature.SPRAY_CHARTS, label: 'Spray charts', text: "Hit location can't be recorded.", data: 'Locations are kept.' };
+const push = { feature: Feature.PUSH_NOTIFICATIONS, label: 'Push notifications', text: 'Reminders stop.', data: null };
+
+function review(over: Partial<PlanChangeReviewData> = {}): PlanChangeReviewData {
+  return {
+    owner: { type: 'organization', id: 'org-1', name: 'Riverside Baseball', slug: 'riverside' },
+    readOnly: false,
+    from: { tier: PRO, period: 'monthly', playerProfiles: false },
+    to: { tier: STARTER, period: 'monthly', playerProfiles: false },
+    kind: 'downgrade',
+    takesEffect: 'period_end',
+    gains: [],
+    losses: [spray, push],
+    keeps: ['Roster', 'Schedule'],
+    affected: { names: ['Minors', 'Aces'], total: 14, unaffected: 2 },
+    playersLosing: null,
+    bill: { lines: [{ label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
+    leaguePlan: null,
+    unavailable: null,
+    ...over,
+  };
+}
+
+const upgrade: Partial<PlanChangeReviewData> = {
+  kind: 'upgrade',
+  takesEffect: 'on_payment',
+  from: { tier: STARTER, period: 'monthly', playerProfiles: false },
+  to: { tier: PRO, period: 'monthly', playerProfiles: false },
+  gains: [spray],
+  losses: [],
+};
+const leaguePlan: Partial<PlanChangeReviewData> = {
+  owner: { type: 'team', id: 'team-1', name: 'Lions', slug: null },
+  kind: 'use_league_plan',
+  takesEffect: 'now',
+  from: { tier: FREE, period: 'monthly', playerProfiles: false },
+  to: { tier: FREE, period: 'monthly', playerProfiles: false },
+  gains: [spray],
+  losses: [],
+  affected: { names: [], total: 0, unaffected: 0 },
+  bill: { lines: [], totalCents: 0 },
+  leaguePlan: 'Valley League',
+};
+
+const show = (over: Partial<PlanChangeReviewData> = {}) =>
+  render(<PlanChangeReview review={review(over)} billingHref="/billing" />);
+const headings = (): Array<string | null> => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+const section = (name: string): string => screen.getByRole('region', { name }).textContent ?? '';
+const tick = () => fireEvent.click(screen.getByRole('checkbox', { name: /I understand what changes/ }));
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('PlanChangeReview', () => {
+  it("should show the sections in the spec's order", () => {
+    show({ gains: [push], playersLosing: { count: 140, graceDays: 30 } });
+    expect(headings()).toEqual([
+      'What changes, and when',
+      'You gain',
+      'You lose',
+      'You keep',
+      'What happens to your data',
+      'Who else is affected',
+      'Billing',
+    ]);
+    expect(section('What changes, and when')).toContain('Pro');
+    expect(section('What changes, and when')).toContain('Starter');
+    expect(section('What changes, and when')).toContain('At the end of the paid period');
+    expect(section('What happens to your data')).toContain('Spray charts');
+    expect(section('What happens to your data')).not.toContain('Push notifications');
+  });
+
+  it('should keep a downgrade disabled until "I understand what changes" is ticked', () => {
+    show();
+    const disabled = screen.getByRole('button', { name: 'Contact us to continue' }) as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    expect(screen.queryByRole('link', { name: 'Contact us to continue' })).toBeNull();
+    expect((screen.getByRole('checkbox') as HTMLInputElement).required).toBe(true);
+
+    tick();
+    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=starter');
+    expect(screen.queryByRole('button', { name: 'Contact us to continue' })).toBeNull();
+    tick();
+    expect(screen.queryByRole('link', { name: 'Contact us to continue' })).toBeNull();
+  });
+
+  it('should ask nothing of an upgrade', () => {
+    show(upgrade);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=pro');
+    expect(screen.getByRole('link', { name: 'Keep current plan' }).getAttribute('href')).toBe('/billing');
+  });
+
+  it.each([
+    ['a loss', { losses: [push] }],
+    ['a player losing Player Pro', { playersLosing: { count: 1, graceDays: 30 } }],
+  ])('should require the tick for an upgrade with %s', (_name, over) => {
+    show({ ...upgrade, ...over });
+    expect((screen.getByRole('button', { name: 'Contact us to continue' }) as HTMLButtonElement).disabled).toBe(true);
+    tick();
+    expect(screen.getByRole('link', { name: 'Contact us to continue' })).toBeTruthy();
+  });
+
+  it('should link a cancellation to the plain contact page', () => {
+    show({ kind: 'cancel', to: { tier: FREE, period: 'monthly', playerProfiles: false }, bill: { lines: [], totalCents: 0 } });
+    tick();
+    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact');
+    expect(section('Billing')).toContain('$0.00');
+  });
+
+  it("should show only the reason when the change can't be made", () => {
+    show({ unavailable: "End these leagues' own plans first: Minors.", losses: [], keeps: [], bill: null });
+    expect(screen.getByText("End these leagues' own plans first: Minors.")).toBeTruthy();
+    expect(headings()).toEqual([]);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText('Contact us to continue')).toBeNull();
+    expect(screen.queryByText('Nothing changes for your features.')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Contact us' }).getAttribute('href')).toBe('/contact?plan=starter');
+    expect(screen.getByRole('link', { name: 'Back to billing' }).getAttribute('href')).toBe('/billing');
+  });
+
+  const monthly = { tier: PRO, period: 'monthly', playerProfiles: false } as const;
+  const yearly = { ...monthly, period: 'yearly' } as const;
+  it.each<[string, Partial<PlanChangeReviewData>, string, string]>([
+    ['Free to paid, monthly', { ...upgrade, kind: 'subscribe', from: { ...monthly, tier: FREE }, to: monthly }, 'When payment succeeds', 'The full period now, then every month until cancelled.'],
+    ['Free to paid, yearly', { ...upgrade, kind: 'subscribe', from: { ...monthly, tier: FREE }, to: yearly }, 'When payment succeeds', 'The full period now, then every year until cancelled.'],
+    ['a trial bought by the year', { ...upgrade, kind: 'subscribe', from: monthly, to: yearly }, 'When payment succeeds', 'The full period now, then every year until cancelled.'],
+    ['Starter to Pro', upgrade, 'When payment succeeds', 'The difference for the rest of this period now.'],
+    ['adding player profiles', { ...upgrade, from: monthly, to: { ...monthly, playerProfiles: true } }, 'When payment succeeds', 'The difference for the rest of this period now.'],
+    ['Pro to Starter', {}, 'At the end of the paid period', "Nothing now, no refund. The new price starts when the period you've paid for ends."],
+    ['removing player profiles', { from: { ...monthly, playerProfiles: true }, to: monthly }, 'At the end of the paid period', "Nothing now, no refund. The new price starts when the period you've paid for ends."],
+    ['paid to Free', { kind: 'cancel', to: { ...monthly, tier: FREE } }, 'At the end of the paid period', 'No refund, no more charges.'],
+    ['monthly to yearly', { ...upgrade, from: monthly, to: yearly }, 'When payment succeeds', 'The yearly price now, less the unused part of this month.'],
+    ['yearly to monthly', { from: yearly, to: monthly }, 'At the end of the paid year', "Nothing now. Monthly charges start when the period you've paid for ends."],
+    ["the league's plan", leaguePlan, 'Right away', "Nothing to pay. Valley League's plan covers your team."],
+  ])('should say when %s takes effect and what is charged', (_name, over, when, billing) => {
+    show(over);
+    expect(section('What changes, and when')).toContain(when);
+    expect(section('Billing')).toContain(billing);
+  });
+
+  it('should itemize the new bill, and say when a price is missing', () => {
+    const { unmount } = show({
+      ...upgrade,
+      bill: {
+        lines: [
+          { label: 'Teams', quantity: 12, unitCents: 799, totalCents: 9588 },
+          { label: 'Player profiles', quantity: 140, unitCents: 199, totalCents: 27860 },
+        ],
+        totalCents: 37448,
+      },
+    });
+    for (const text of ['12 × $7.99', '$95.88', '140 × $1.99', '$278.60', '$374.48 per month']) {
+      expect(section('Billing')).toContain(text);
+    }
+    unmount();
+    show({ ...upgrade, bill: null });
+    expect(section('Billing')).toContain('Contact us for the price.');
+  });
+
+  it('should say nothing changes for a switch of period, without empty lists', () => {
+    show({ ...upgrade, from: monthly, to: yearly, gains: [], affected: { names: [], total: 0, unaffected: 0 } });
+    expect(screen.getByText('Nothing changes for your features.')).toBeTruthy();
+    expect(headings()).toEqual(['What changes, and when', 'You keep', 'Billing']);
+    expect(section('What changes, and when')).toContain('Pro, monthly');
+    expect(section('What changes, and when')).toContain('Pro, yearly');
+  });
+
+  it('should say how many players lose Player Pro, and for how long they keep it', () => {
+    const { unmount } = show({ losses: [], playersLosing: { count: 140, graceDays: 30 } });
+    expect(section('You lose')).toContain('140 players lose Player Pro. They keep it for 30 days after the change takes effect');
+    expect(section('What happens to your data')).toContain('Profiles, highlights and photos are kept.');
+    expect(screen.queryByText('Nothing changes for your features.')).toBeNull();
+    unmount();
+    show({ losses: [], playersLosing: { count: 1, graceDays: 0 } });
+    expect(section('You lose')).toContain('1 player loses Player Pro as soon as the change takes effect');
+  });
+
+  it('should not call it "nothing" when the plan stops including player profiles but nobody loses Player Pro', () => {
+    show({ losses: [], from: { ...monthly, playerProfiles: true }, to: monthly });
+    expect(section('You lose')).toContain('No player loses Player Pro.');
+    expect(screen.queryByText('Nothing changes for your features.')).toBeNull();
+  });
+
+  it('should name who else changes, count the rest, and say who does not', () => {
+    show();
+    const text = section('Who else is affected');
+    expect(text).toContain('Minors');
+    expect(text).toContain('and 12 more');
+    expect(text).toContain("2 teams on other plans don't change.");
+  });
+
+  describe("using the league's plan", () => {
+    const use = () => screen.getByRole('button', { name: "Use Valley League's plan" });
+
+    it('should apply it and return to the billing page', async () => {
+      mockApply.mockResolvedValue(null);
+      show(leaguePlan);
+      expect(screen.queryByText('Contact us to continue')).toBeNull();
+      expect(section('What changes, and when')).toContain("Valley League's plan");
+      await act(async () => {
+        fireEvent.click(use());
+      });
+      expect(mockApply).toHaveBeenCalledWith('team-1');
+      expect(mockPush).toHaveBeenCalledWith('/billing');
+      expect(mockRefresh).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a refusal', () => mockApply.mockResolvedValue('Reload the page to see your plan.'), 'Reload the page to see your plan.'],
+      ['a failure', () => mockApply.mockRejectedValue(new Error('offline')), 'Something went wrong. Please try again.'],
+    ])('should show %s in place and allow another try', async (_name, arrange, message) => {
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      arrange();
+      show(leaguePlan);
+      await act(async () => {
+        fireEvent.click(use());
+      });
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      expect(mockPush).not.toHaveBeenCalled();
+      expect((use() as HTMLButtonElement).disabled).toBe(false);
+      logged.mockRestore();
+    });
+
+    it('should wait for the tick when something is lost', () => {
+      show({ ...leaguePlan, playersLosing: { count: 2, graceDays: 30 } });
+      expect((use() as HTMLButtonElement).disabled).toBe(true);
+      tick();
+      expect((use() as HTMLButtonElement).disabled).toBe(false);
+    });
+  });
+
+  it.each<[string, Partial<PlanChangeReviewData>]>([
+    ['a downgrade', {}],
+    ["the league's plan", leaguePlan],
+    ['an unavailable change', { unavailable: 'Not here.' }],
+  ])('should give a platform admin no action on %s', (_name, over) => {
+    show({ ...over, readOnly: true });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('link', { name: /contact/i })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back to billing' })).toBeTruthy();
+  });
+});

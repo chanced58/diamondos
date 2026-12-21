@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
+import { showBillingCard } from '@/lib/billing/billing-pages';
 import { teamsCreatorMayCoach } from '@/lib/membership-self-heal';
 import { TeamBrandingForm } from './TeamBrandingForm';
 import { MyProfileForm } from './MyProfileForm';
@@ -72,6 +73,7 @@ export default async function TeamAdminPage({
 
   const teamName = team?.name ?? 'Your Team';
   const profile = profileResult.data;
+  const showBilling = await showBillingCard(db, user.id, params.teamId);
 
   const cards = [
     {
@@ -110,6 +112,16 @@ export default async function TeamAdminPage({
       description: 'Calendar subscription URL and external-service links.',
       icon: '🔗',
     },
+    ...(showBilling
+      ? [
+          {
+            href: `/teams/${params.teamId}/admin/billing`,
+            title: 'Billing',
+            description: "See the team's plan, what it costs and what changing it does.",
+            icon: '💳',
+          },
+        ]
+      : []),
   ];
 
   return (

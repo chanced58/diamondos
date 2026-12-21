@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { getOrganizationBySlug } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
+import { isBillingPageOpen } from '@/lib/billing/billing-gate';
 import { listPlayingFields } from '@/lib/services/playing-fields/playing-fields';
 import { loadOrganizationOverview } from '@/lib/services/organizations/organizations';
 import { OrganizationOverviewClient } from './OrganizationOverviewClient';
@@ -46,6 +47,7 @@ export default async function OrganizationOverviewPage({
       overview={result.data}
       fieldsLeagueId={fieldsLeagueId}
       fields={fields?.ok ? fields.data.fields : []}
+      showBilling={isBillingPageOpen()}
     />
   );
 }

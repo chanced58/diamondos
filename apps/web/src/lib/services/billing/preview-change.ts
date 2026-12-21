@@ -16,6 +16,7 @@ import {
   type FeatureCatalogEntry,
   type PlanSelection,
 } from '@baseball/shared';
+import { PLAN_LABEL } from '@/lib/billing/format';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -83,11 +84,6 @@ type EntityChange = Preview['changes'][number];
 type Direction = 'gained' | 'lost';
 
 const MAX_NAMED = 10;
-const PLAN_LABEL: Record<SubscriptionTier, string> = {
-  [SubscriptionTier.FREE]: 'Free',
-  [SubscriptionTier.STARTER]: 'Starter',
-  [SubscriptionTier.PRO]: 'Pro',
-};
 
 /** Features no team has of its own: the app checks them on a league or the organization. */
 const NOT_TEAM_LEVEL: ReadonlySet<string> = new Set([Feature.CUSTOM_REGISTRATION_FORM, Feature.LEAGUE_MANAGEMENT]);
