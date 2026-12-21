@@ -74,7 +74,8 @@ function keptWithCount(n: number | undefined, singular: string, plural?: string)
 
 const LEAGUE_MENU_GAIN =
   'Import and the League links show in the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.';
-const LEAGUE_MENU_LOSS = 'Games, fields, the schedule builder, import and the League links leave the menus.';
+const LEAGUE_MENU_LOSS =
+  'Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.';
 
 function leagueManagementGain(_owner: BillingOwnerType, { leagueManagement }: ChangeFacts): string {
   if (leagueManagement === 'organization_home') {

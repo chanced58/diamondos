@@ -115,6 +115,7 @@ describe('PLAN_CHANGE_COPY', () => {
         expect(home).not.toMatch(/menus|league-owned/);
         const leagues = line?.('organization', { leagueManagement: 'leagues' });
         expect(leagues).toMatch(/menus/);
+        expect(leagues).toContain('for leagues that schedule their own games');
         expect(leagues).not.toContain('home page');
       }
     });

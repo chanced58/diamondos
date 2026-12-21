@@ -480,7 +480,7 @@ describe('loadPlanChangeReview for an organization', () => {
     ]);
     expect(data.losses[1].text).toBe('League Stats and Team Comparison are hidden for your teams.');
     expect(data.losses[2].text).toBe(
-      "Announcements and sponsors stop showing on your organization's home page and on your leagues' pages, and so do sponsors of league-owned teams. Games, fields, the schedule builder, import and the League links leave the menus.",
+      "Announcements and sponsors stop showing on your organization's home page and on your leagues' pages, and so do sponsors of league-owned teams. Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.",
     );
     expect(data.leaguePlan).toBeNull();
   });
@@ -557,7 +557,7 @@ describe('loadPlanChangeReview for an organization', () => {
         orgDb({ automatic: true, leagues: [LEAGUE_A], leagueRecord: { tier: 'pro' }, preview: preview({ changes }) }),
         orgInput({ plan: 'free' }),
       );
-      expect(lineOf(data.losses)).toMatch(/^Announcements and sponsors stop showing on your leagues' pages, and so do sponsors of league-owned teams\. Games/);
+      expect(lineOf(data.losses)).toMatch(/^Announcements and sponsors stop showing on your leagues' pages, and so do sponsors of league-owned teams\. Import/);
     });
 
     it('should gain it the same way', async () => {
