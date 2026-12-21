@@ -1,9 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { SubscriptionTier, type BillPrices, type PlanSelection } from '@baseball/shared';
+import { Feature, PLAN_TIERS, SubscriptionTier, type BillPrices, type PlanSelection } from '@baseball/shared';
 import { BILLING_PRICES } from '@/lib/billing/prices';
-import { readEntityPlans, readAll, readByIds, readPlanRecords, effectiveTier, entityKey, failed, type PlanRecordRow } from '../plan-features/entity-features';
-import { invalidInput, serviceOk, type ServiceResult } from '../result';
+import {
+  effectiveTier,
+  entityKey,
+  readAll,
+  readByIds,
+  readEntityPlans,
+  readPlanRecords,
+  type PlanRecordRow,
+} from '../plan-features/entity-features';
+import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeBilling, type BillingOwner } from './authorize';
 
 export type BillingState =
@@ -39,11 +47,12 @@ interface OpenRecord extends PlanRecordRow {
 const RECORD_COLUMNS =
   'entity_type, team_id, league_id, organization_id, tier, status, trial_ends_at, includes_player_pro';
 const COUNTING_STATUSES = ['active', 'trial'];
-const TIER_RANK: Record<SubscriptionTier, number> = {
-  [SubscriptionTier.FREE]: 0,
-  [SubscriptionTier.STARTER]: 1,
-  [SubscriptionTier.PRO]: 2,
-};
+const TIER_RANK = (tier: SubscriptionTier): number => PLAN_TIERS.indexOf(tier);
+
+function failed<T>(action: string, subject: string, actorUserId: string, error: unknown): ServiceResult<T> {
+  console.error(`[billing] ${action} failed ${subject} actor=${actorUserId}:`, error);
+  return serviceError('failed', 'Something went wrong. Please try again.');
+}
 
 const billingRefSchema = z.object({ type: z.enum(['team', 'organization']), id: z.string().uuid() });
 
@@ -53,7 +62,7 @@ const tierOf = (value: string): SubscriptionTier => effectiveTier(value) as Subs
 function strongestRecord(records: readonly OpenRecord[]): OpenRecord | null {
   const ranked = [...records].sort(
     (a, b) =>
-      TIER_RANK[tierOf(b.tier)] - TIER_RANK[tierOf(a.tier)] ||
+      TIER_RANK(tierOf(b.tier)) - TIER_RANK(tierOf(a.tier)) ||
       Number(b.status === 'active') - Number(a.status === 'active'),
   );
   return ranked[0] ?? null;
@@ -106,8 +115,20 @@ async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Load
   const covering = await strongestLeaguePlan(db, leagues);
 
   const { state, current } = teamState(own, covering);
+  if (state.kind === 'covered') current.playerProfiles = await coveredIncludesPlayerPro(db, teamId);
   const players = await countPlayerLogins(db, [teamId]);
   return { state, current, teams: { counted: 1, list: [] }, players };
+}
+
+/** True when any plan covering the team includes Player Pro, by tier or add-on. */
+async function coveredIncludesPlayerPro(db: SupabaseClient, teamId: string): Promise<boolean> {
+  const { data, error } = await db.rpc('entity_feature_covering_plans', {
+    p_entity_type: 'team',
+    p_entity_ids: [teamId],
+    p_feature: Feature.PLAYER_PRO,
+  });
+  if (error) throw error;
+  return ((data ?? []) as Array<{ by_tier: boolean; by_addon: boolean }>).some((row) => row.by_tier || row.by_addon);
 }
 
 function teamState(
@@ -115,7 +136,7 @@ function teamState(
   covering: { by: string; tier: SubscriptionTier } | null,
 ): Pick<Loaded, 'state' | 'current'> {
   const ownTier = own ? tierOf(own.tier) : SubscriptionTier.FREE;
-  const leagueOutranks = covering !== null && TIER_RANK[covering.tier] > TIER_RANK[ownTier];
+  const leagueOutranks = covering !== null && TIER_RANK(covering.tier) > TIER_RANK(ownTier);
 
   if (!own && covering) {
     return {
@@ -160,7 +181,7 @@ async function strongestLeaguePlan(
   const candidates = leagues
     .map((league) => ({ by: league.name, tier: tierOf(plans.get(league.id)?.tier ?? 'free') }))
     .filter((candidate) => candidate.tier !== SubscriptionTier.FREE)
-    .sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || a.by.localeCompare(b.by));
+    .sort((a, b) => TIER_RANK(b.tier) - TIER_RANK(a.tier) || a.by.localeCompare(b.by));
   return candidates[0] ?? null;
 }
 
@@ -168,15 +189,13 @@ async function loadOrganizationBilling(db: SupabaseClient, organizationId: strin
   const leagues = await readAll<{ id: string }>((from, to) =>
     db.from('leagues').select('id').eq('organization_id', organizationId).order('id').range(from, to),
   );
-  const { data, error } = await db.rpc('billable_teams', { p_organization_id: organizationId });
-  if (error) throw error;
-  const rows = (data ?? []) as Array<{
+  const rows = await readAll<{
     team_id: string;
     team_name: string;
     league_name: string;
     counted: boolean;
     reason: string | null;
-  }>;
+  }>((from, to) => db.rpc('billable_teams', { p_organization_id: organizationId }).range(from, to));
 
   // With one league the plan is stored on it; a record of the organization's own counts too.
   const records = await readPlanRecords(

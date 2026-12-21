@@ -13,7 +13,13 @@ interface Scenario {
   team?: PlanRow;
   leagues?: Array<{ id: string; name: string; tier: string }>;
   players?: Array<{ user_id: string | null; is_active?: boolean; is_guest_only?: boolean }>;
+  /** Rows entity_feature_covering_plans answers for the team's Player Pro. */
+  coveringPlayerPro?: Array<{ by_tier: boolean; by_addon: boolean }>;
+  /** A past due Pro record, which a read for active and trial records must not return. */
+  pastDuePro?: boolean;
 }
+
+const PLAYER_PRO = 'player_pro';
 
 function teamDb(scenario: Scenario) {
   const leagues = scenario.leagues ?? [];
@@ -21,10 +27,14 @@ function teamDb(scenario: Scenario) {
     'user_profiles.select': { data: { is_platform_admin: false } },
     'teams.select': { data: { id: TEAM_ID, name: 'Hawks' } },
     'team_members.select': { data: { role: 'head_coach' } },
-    'subscriptions.select': (call: FakeCall) =>
-      call.filters.entity_type === 'team' && scenario.team
-        ? { data: [{ entity_type: 'team', team_id: TEAM_ID, status: 'active', ...scenario.team }] }
-        : { data: [] },
+    'subscriptions.select': (call: FakeCall) => {
+      if (call.filters.entity_type !== 'team') return { data: [] };
+      const rows = scenario.team ? [{ entity_type: 'team', team_id: TEAM_ID, status: 'active', ...scenario.team }] : [];
+      if (scenario.pastDuePro) rows.push({ entity_type: 'team', team_id: TEAM_ID, tier: 'pro', status: 'past_due' });
+      const allowed = call.filters.status as string[];
+      return { data: rows.filter((row) => allowed.includes(row.status)) };
+    },
+    'rpc.entity_feature_covering_plans': { data: scenario.coveringPlayerPro ?? [] },
     'league_members.select': { data: leagues.map((l) => ({ league_id: l.id, leagues: { name: l.name } })) },
     'rpc.entity_plans': { data: leagues.map((l) => ({ entity_id: l.id, tier: l.tier, status: 'active' })) },
     'player_team_memberships.select': {
@@ -34,10 +44,15 @@ function teamDb(scenario: Scenario) {
 }
 
 async function loadTeam(scenario: Scenario) {
+  return (await loadTeamWithCalls(scenario)).data;
+}
+
+async function loadTeamWithCalls(scenario: Scenario) {
   process.env.BILLING_PAGE_ENABLED = 'true';
-  const result = await loadBilling(teamDb(scenario).db, ACTOR, { type: 'team', id: TEAM_ID });
+  const { db, calls } = teamDb(scenario);
+  const result = await loadBilling(db, ACTOR, { type: 'team', id: TEAM_ID });
   if (!result.ok) throw new Error(result.error);
-  return result.data;
+  return { data: result.data, calls };
 }
 
 describe('loadBilling for a team', () => {
@@ -128,12 +143,9 @@ describe('loadBilling for a team', () => {
   });
 
   it('should read free for a past due record, which does not count', async () => {
-    const { db, calls } = teamDb({});
-    process.env.BILLING_PAGE_ENABLED = 'true';
-    const result = await loadBilling(db, ACTOR, { type: 'team', id: TEAM_ID });
-    expect(result).toMatchObject({ ok: true, data: { state: { kind: 'free' } } });
-    const recordRead = calls.find((c) => c.table === 'subscriptions');
-    expect(recordRead?.filters.status).toEqual(['active', 'trial']);
+    const data = await loadTeam({ pastDuePro: true });
+    expect(data.state).toEqual({ kind: 'free' });
+    expect(data.current.tier).toBe('free');
   });
 
   it('should follow includes_player_pro for the player profiles of the current plan', async () => {
@@ -153,6 +165,56 @@ describe('loadBilling for a team', () => {
       ],
     });
     expect(data.players).toBe(2);
+  });
+
+  it('should offer no player profiles add-on a covered team already has by tier or add-on', async () => {
+    const league = { id: LEAGUE_A, name: 'Valley Pro', tier: 'pro' };
+    const byAddon = await loadTeamWithCalls({ leagues: [league], coveringPlayerPro: [{ by_tier: false, by_addon: true }] });
+    expect(byAddon.data.current.playerProfiles).toBe(true);
+    const byTier = await loadTeam({ leagues: [league], coveringPlayerPro: [{ by_tier: true, by_addon: false }] });
+    expect(byTier.current.playerProfiles).toBe(true);
+    const without = await loadTeamWithCalls({ leagues: [league], coveringPlayerPro: [] });
+    expect(without.data.current.playerProfiles).toBe(false);
+    expect(without.calls.find((c) => c.table === 'rpc.entity_feature_covering_plans')?.payload).toEqual({
+      p_entity_type: 'team',
+      p_entity_ids: [TEAM_ID],
+      p_feature: PLAYER_PRO,
+    });
+  });
+
+  it('should answer failed when the covering plans read fails', async () => {
+    process.env.BILLING_PAGE_ENABLED = 'true';
+    const { db } = fakeDb({
+      'user_profiles.select': { data: { is_platform_admin: false } },
+      'teams.select': { data: { id: TEAM_ID, name: 'Hawks' } },
+      'team_members.select': { data: { role: 'head_coach' } },
+      'subscriptions.select': { data: [] },
+      'league_members.select': { data: [{ league_id: LEAGUE_A, leagues: { name: 'Valley Pro' } }] },
+      'rpc.entity_plans': { data: [{ entity_id: LEAGUE_A, tier: 'pro', status: 'active' }] },
+      'rpc.entity_feature_covering_plans': { error: { message: 'x' } },
+    });
+    expect(await loadBilling(db, ACTOR, { type: 'team', id: TEAM_ID })).toMatchObject({ ok: false, code: 'failed' });
+  });
+
+  it('should scope every read to the team, to active rows and to the leagues it is in', async () => {
+    const { calls } = await loadTeamWithCalls({ leagues: [{ id: LEAGUE_A, name: 'Valley Pro', tier: 'pro' }], players: [{ user_id: 'u1' }] });
+    const seat = calls.find((c) => c.table === 'team_members');
+    expect(seat?.filters).toEqual({ team_id: TEAM_ID, user_id: ACTOR, is_active: true });
+    expect(calls.find((c) => c.table === 'league_members')?.filters).toEqual({ team_id: TEAM_ID, is_active: true });
+    expect(calls.find((c) => c.table === 'rpc.entity_plans')?.payload).toEqual({
+      p_entity_type: 'league',
+      p_entity_ids: [LEAGUE_A],
+    });
+    const records = calls.find((c) => c.table === 'subscriptions');
+    expect(records?.filters).toMatchObject({ entity_type: 'team', team_id: [TEAM_ID], status: ['active', 'trial'] });
+    expect(calls.find((c) => c.table === 'player_team_memberships')?.filters).toEqual({ team_id: [TEAM_ID], is_active: true });
+  });
+
+  it('should read every page of memberships when a team has more than 1000 players', async () => {
+    const players = Array.from({ length: 1500 }, (_, i) => ({ user_id: `u${i}` }));
+    const { data, calls } = await loadTeamWithCalls({ players });
+    expect(data.players).toBe(1500);
+    expect(calls.filter((c) => c.table === 'player_team_memberships').map((c) => c.range)).toEqual([[0, 999], [1000, 1999]]);
   });
 
   it('should carry the prices and the owner', async () => {
@@ -194,6 +256,7 @@ describe('loadBilling for an organization', () => {
     leagues: string[];
     records?: { [type: string]: PlanRow[] };
     teams?: FakeResult['data'];
+    memberships?: unknown[];
   }) =>
     fakeDb({
       'user_profiles.select': { data: { is_platform_admin: false } },
@@ -211,7 +274,7 @@ describe('loadBilling for an organization', () => {
         const id = type === 'organization' ? ORG_ID : LEAGUE_A;
         return { data: (opts.records?.[type] ?? []).map((r) => ({ entity_type: type, [column]: id, status: 'active', ...r })) };
       },
-      'player_team_memberships.select': { data: [{ players: { user_id: 'u1', is_active: true, is_guest_only: false } }] },
+      'player_team_memberships.select': { data: opts.memberships ?? [{ players: { user_id: 'u1', is_active: true, is_guest_only: false } }] },
     });
 
   const load = async (db: ReturnType<typeof orgDb>) => {
@@ -255,6 +318,53 @@ describe('loadBilling for an organization', () => {
     ]);
     expect(data.players).toBe(1);
     expect(data.readOnly).toBe(false);
+  });
+
+  it('should read every page of billable teams when the organization has more than 1000', async () => {
+    const teams = Array.from({ length: 1200 }, (_, i) => ({
+      team_id: `t${i}`,
+      team_name: `Team ${i}`,
+      league_id: LEAGUE_A,
+      league_name: 'North',
+      counted: i % 2 === 0,
+      reason: i % 2 === 0 ? 'own_plan' : null,
+    }));
+    const fake = orgDb({ leagues: [LEAGUE_A], teams });
+    const data = await load(fake);
+    expect(data.teams.list).toHaveLength(1200);
+    expect(data.teams.counted).toBe(600);
+    const reads = fake.calls.filter((c) => c.table === 'rpc.billable_teams');
+    expect(reads.map((c) => c.range)).toEqual([[0, 999], [1000, 1999]]);
+    expect(reads.every((c) => (c.payload as { p_organization_id: string }).p_organization_id === ORG_ID)).toBe(true);
+  });
+
+  it('should count players only on the counted teams, in active memberships', async () => {
+    const fake = orgDb({ leagues: [LEAGUE_A] });
+    await load(fake);
+    const reads = fake.calls.filter((c) => c.table === 'player_team_memberships');
+    expect(reads).toHaveLength(1);
+    expect(reads[0].filters).toEqual({ team_id: ['t1'], is_active: true });
+    expect(fake.calls.find((c) => c.table === 'leagues')?.filters).toEqual({ organization_id: ORG_ID });
+    const records = fake.calls.filter((c) => c.table === 'subscriptions').map((c) => c.filters);
+    expect(records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entity_type: 'organization', organization_id: [ORG_ID], status: ['active', 'trial'] }),
+      ]),
+    );
+  });
+
+  it('should read every page of memberships for more than 1000 players', async () => {
+    const fake = orgDb({ leagues: [LEAGUE_A], memberships: Array.from({ length: 1500 }, (_, i) => ({ players: { user_id: `u${i}`, is_active: true, is_guest_only: false } })) });
+    const data = await load(fake);
+    expect(data.players).toBe(1500);
+    expect(fake.calls.filter((c) => c.table === 'player_team_memberships').map((c) => c.range)).toEqual([[0, 999], [1000, 1999]]);
+  });
+
+  it('should refuse an organization admin while the page is closed', async () => {
+    const fake = orgDb({ leagues: [LEAGUE_A] });
+    delete process.env.BILLING_PAGE_ENABLED;
+    expect(await loadBilling(fake.db, ACTOR, { type: 'organization', id: ORG_ID })).toMatchObject({ ok: false, code: 'not_found' });
+    expect(fake.calls.some((c) => c.table === 'rpc.billable_teams')).toBe(false);
   });
 
   it('should answer failed when the billable teams read fails', async () => {
