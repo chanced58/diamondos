@@ -782,6 +782,35 @@ describe('refreshLeagueGame', () => {
     expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
   });
 
+  it('should recount both teams pitches, which a match or an import changed without a new play', async () => {
+    const { db, calls } = leagueGameDb({ home: gameRow('home'), away: gameRow('away') });
+
+    await refreshLeagueGame(db, LEAGUE_GAME);
+
+    expect(calls.filter((c) => c.table === 'rpc.recount_pitch_counts').map((c) => c.payload)).toEqual([
+      { p_game_id: HOME_GAME },
+    ]);
+  });
+
+  it('should report a failed recount and still write the result and rebuild the snapshot', async () => {
+    const { db, rows } = leagueGameDb({
+      home: gameRow('home', { status: 'completed', away_score: 1 }),
+      away: gameRow('away'),
+      events: { [HOME_GAME]: HOME_BOOK },
+      overrides: { 'rpc.recount_pitch_counts': { error: { message: 'recount down' } } },
+    });
+
+    await refreshLeagueGame(db, LEAGUE_GAME, 'home-coach');
+
+    expect(reportError).toHaveBeenCalledWith(
+      'league.refresh',
+      expect.objectContaining({ message: 'recount down' }),
+      { gameId: HOME_GAME, userId: 'home-coach', details: { step: 'pitch-counts' } },
+    );
+    expect(rows.get(AWAY_GAME)).toMatchObject({ status: 'completed', result_source: 'paired' });
+    expect(recomputeLeagueSnapshot).toHaveBeenCalledWith(db, LEAGUE, SEASON);
+  });
+
   it('should report a failed league game load as league.refresh with the league game id', async () => {
     const { db } = leagueGameDb({
       home: gameRow('home'),
