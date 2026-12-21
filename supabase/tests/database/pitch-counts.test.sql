@@ -2,7 +2,7 @@
 -- what the alert is decided from. The edge function's half (count to push) is
 -- supabase/functions/pitch-count-calculator/handler.test.ts.
 BEGIN;
-SELECT plan(52);
+SELECT plan(53);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('d1c10000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
@@ -227,6 +227,11 @@ RESET ROLE;
 SELECT is(
   (SELECT jsonb_build_object('n', pitch_count, 'rest', required_rest_days) FROM public.pitch_counts WHERE game_id = pg_temp.game(3)),
   '{"n":60,"rest":2}'::jsonb, 'the import is untouched');
+UPDATE public.pitch_counts SET required_rest_days = 0, can_pitch_next_day = true WHERE game_id = pg_temp.game(3);
+SELECT results_eq(
+  $$ SELECT game_id, old_pitch_count, new_pitch_count, required_rest_days FROM public.backfill_pitch_counts() $$,
+  $$ VALUES ('d1c50000-0000-4000-8000-000000000003'::uuid, 60, 60, 2) $$,
+  'an import saved with the wrong rest gets it corrected, and keeps its count');
 SELECT is((SELECT count(*) FROM private.stale_pitch_counts()), 0::bigint, 'nothing is stale after the backfill');
 
 -- 8. A corrected date moves the counts ------------------------------------------------------
