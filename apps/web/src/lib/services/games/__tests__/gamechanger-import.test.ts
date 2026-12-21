@@ -84,7 +84,7 @@ function setup(options: Setup = {}) {
     'player_team_memberships.select': { data: options.memberships ?? membershipRows },
     'players.select': (call) =>
       call.filters.team_id ? { data: roster } : { data: [] },
-    'pitch_compliance_rules.select': options.rule ?? { data: [] },
+    'rpc.resolve_team_compliance_rule': options.rule ?? { data: [] },
     'rpc.import_game_box_score_with_players': { data: '2026-12-02T10:00:00.654321+00:00' },
     'rpc.remove_game_import': { data: '2026-12-02T10:00:00.654321+00:00' },
     ...options.rpc,
@@ -97,6 +97,9 @@ const allExisting = FILE_ROWS.map(([line]) => ({ line, kind: 'existing' as const
 const commitInput = (decisions: unknown[] = allExisting) => ({
   ...previewInput, expectedUpdatedAt: UPDATED_AT, importId: IMPORT_ID, decisions,
 });
+/** Every function called that could write: all but the rule lookup. */
+const writingRpcs = (calls: FakeCall[]) =>
+  calls.filter((c) => c.table.startsWith('rpc.') && c.table !== 'rpc.resolve_team_compliance_rule');
 const rpcCall = (calls: FakeCall[], name: string) => calls.find((c) => c.table === `rpc.${name}`);
 const importArgs = (calls: FakeCall[]) => rpcCall(calls, 'import_game_box_score_with_players')?.payload as Record<string, unknown>;
 
@@ -297,8 +300,7 @@ describe('commitGameChangerImport', () => {
     const { db, calls } = setup({ rule: { data: [rule] } });
     await commitGameChangerImport(db, COACH, commitInput(), 'web');
 
-    const ruleRead = calls.find((c) => c.table === 'pitch_compliance_rules');
-    expect(ruleRead?.filters).toMatchObject({ or: `team_id.eq.${TEAM},team_id.is.null`, is_active: true });
+    expect(rpcCall(calls, 'resolve_team_compliance_rule')?.payload).toEqual({ p_team_id: TEAM });
     const args = importArgs(calls);
     expect(args.p_pitch_counts).toEqual([
       { player_id: ADAMS, pitch_count: 129, required_rest_days: 4, can_pitch_next_day: false },
@@ -325,7 +327,7 @@ describe('commitGameChangerImport', () => {
     const result = await commitGameChangerImport(db, COACH, commitInput(), 'web');
     expect(result.ok).toBe(true);
     expect(importArgs(calls)).toMatchObject({ p_pitch_counts: [], p_catcher_innings: [] });
-    expect(calls.some((c) => c.table === 'pitch_compliance_rules')).toBe(false);
+    expect(rpcCall(calls, 'resolve_team_compliance_rule')).toBeUndefined();
   });
 
   const withNewBaker = allExisting.map((d) =>
@@ -340,7 +342,7 @@ describe('commitGameChangerImport', () => {
     expect(result.ok).toBe(true);
 
     // Two calls would be two transactions: a refused import would leave its players on the roster.
-    expect(calls.filter((c) => c.table.startsWith('rpc.')).map((c) => c.table)).toEqual([
+    expect(writingRpcs(calls).map((c) => c.table)).toEqual([
       'rpc.import_game_box_score_with_players',
     ]);
     expect(importArgs(calls).p_new_players).toEqual([{
@@ -372,7 +374,7 @@ describe('commitGameChangerImport', () => {
     const { db, calls } = setup();
     const result = await commitGameChangerImport(db, COACH, commitInput(withNewBaker), 'web');
     expect(result).toMatchObject({ ok: false, code: 'forbidden' });
-    expect(calls.filter((c) => c.table.startsWith('rpc.'))).toEqual([]);
+    expect(writingRpcs(calls)).toEqual([]);
   });
 
   it('should refuse a stale commit before adding any new player to the roster', async () => {
@@ -384,7 +386,7 @@ describe('commitGameChangerImport', () => {
     );
     const result = await commitGameChangerImport(db, COACH, commitInput(decisions), 'web');
     expect(result).toEqual({ ok: false, code: 'conflict', error: STALE_EDIT_MESSAGE });
-    expect(calls.filter((c) => c.table.startsWith('rpc.'))).toEqual([]);
+    expect(writingRpcs(calls)).toEqual([]);
   });
 
   it('should compare updated_at exactly, so a microsecond difference is stale', async () => {
@@ -404,7 +406,7 @@ describe('commitGameChangerImport', () => {
     const result = await commitGameChangerImport(db, COACH, commitInput(decisions), 'web');
     expect(result).toMatchObject({ ok: false, code: 'invalid' });
     expect(JSON.stringify(result)).toContain('Each new player needs its own id.');
-    expect(calls.filter((c) => c.table.startsWith('rpc.'))).toEqual([]);
+    expect(writingRpcs(calls)).toEqual([]);
   });
 
   it('should answer a stale game as a conflict', async () => {

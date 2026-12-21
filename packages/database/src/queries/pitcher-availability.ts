@@ -33,8 +33,11 @@ export interface BullpenPlan {
  * → game_history when multiple apply. The caller (UI) uses it to explain to a
  * coach why a player shows up in the list.
  *
- * Returns `rule: null` when no compliance rule is configured — caller should
- * render a "configure your compliance rule" callout.
+ * The rule is the team's (`resolve_team_compliance_rule`: its own, the
+ * season's, the league's default, then the preset for its level), the one the
+ * pitch count alerts use. Returns `rule: null` when none applies (an adult
+ * recreation or pro team whose league set no default); the caller says so.
+ * That function is service-role only, so `supabase` must be too.
  */
 export async function listPitchersWithUsage(
   supabase: TypedSupabaseClient,
@@ -53,13 +56,7 @@ export async function listPitchersWithUsage(
         .select('*')
         .eq('team_id', teamId)
         .eq('is_active', true),
-      supabase
-        .from('pitch_compliance_rules')
-        .select('*')
-        .or(`team_id.eq.${teamId},team_id.is.null`)
-        .eq('is_active', true)
-        .order('team_id', { ascending: false, nullsFirst: false })
-        .limit(1),
+      supabase.rpc('resolve_team_compliance_rule', { p_team_id: teamId, p_on: toIso }),
     ]);
   if (playersErr) throw playersErr;
   if (ruleErr) throw ruleErr;
@@ -190,7 +187,7 @@ export async function listPitchersWithUsage(
           pitchesLast7d: 0,
           reason: rule
             ? 'No recent pitching history — fully rested.'
-            : 'No compliance rule configured for this team.',
+            : 'No pitch count rule applies to this team.',
         },
         eligibilitySource:
           sourceByPlayerId.get(p.id) ?? PitcherEligibilitySource.PRIMARY,

@@ -45,6 +45,18 @@ describe('computePitcherAvailability', () => {
     expect(out[0].nextAvailableDate).toBe('2026-04-25');
   });
 
+  it("rests a pitcher on the day's total after a doubleheader", () => {
+    // 40 and 40 need two days each; 80 in a day needs four.
+    const counts: PitchCountRecord[] = [
+      { playerId: 'p1', gameDate: '2026-04-19', pitchCount: 40 },
+      { playerId: 'p1', gameDate: '2026-04-19', pitchCount: 40 },
+    ];
+    const out = computePitcherAvailability([player('p1')], counts, NFHS, target);
+    expect(out[0].status).toBe(PitcherAvailabilityStatus.UNAVAILABLE);
+    expect(out[0].nextAvailableDate).toBe('2026-04-24');
+    expect(out[0].pitchesLast7d).toBe(80);
+  });
+
   it('marks a pitcher available when past rest window', () => {
     const counts: PitchCountRecord[] = [
       { playerId: 'p1', gameDate: '2026-04-10', pitchCount: 85 },

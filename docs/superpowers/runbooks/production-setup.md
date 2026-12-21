@@ -23,11 +23,33 @@ Each step is safe on its own; applied early, the jobs log one `job.config` row a
       Apply outside game hours; if it fails with a lock timeout, retry later.
 - [ ] Verify: `select * from admin_job_health();` shows a successful `rebuild-league-snapshots`
       and `practice-notifications-dispatch` run (allow up to six hours for the rebuild, or call the
-      cron route once by hand), and `pitch-count-calculator` as off.
+      cron route once by hand), and `pitch-count-calculator` as off (see **Turning pitch counting on**).
 - [ ] Send a test push from the web and confirm it arrives.
 
 Rollback for the jobs: `select cron.unschedule('rebuild-league-snapshots');` and
 `select cron.unschedule('practice-notifications-dispatch');`.
+
+## Turning pitch counting on
+
+In this order; nothing alerts until the last step. Outside game hours.
+
+- [ ] Apply `20261231100000_pitch_counts_from_live_games.sql`, before the web code that needs it is
+      deployed (a merge to `main` deploys the web). Set its
+      `supabase_migrations.schema_migrations.version` to the file's timestamp, as above.
+- [ ] Deploy the web, then `pitch-count-calculator` with `verify_jwt` false. The older deployed
+      version counts undone pitches and must not be the one the trigger calls.
+- [ ] Backfill: `select * from public.backfill_pitch_counts();` answers every row it changed (old
+      count null = newly counted). It sends no alerts and leaves imported games alone. Run it again:
+      it must answer no rows.
+- [ ] Apply `20261231100001_enable_pitch_count_trigger.sql` (and set its version). It refuses with
+      HINT `pitch_counts_not_backfilled` if a game was scored since the backfill: run the backfill
+      again. On a lock timeout, retry later.
+- [ ] Verify: `admin_job_health()` shows `pitch-count-calculator` enabled. After the first scored
+      half-inning, the Jobs panel shows its calls succeeding and `pitch_counts` has the pitcher.
+
+Turn it off at any time, without losing plays:
+`alter table public.game_events disable trigger game_events_notify_pitch_count;`. Finalizing a game
+still counts it; the backfill catches up the rest.
 
 ## Render environment variables
 
@@ -99,7 +121,7 @@ Platform admins only. The admin index shows the error count for the last 24 hour
 
 - [ ] The table lists the newest 200 rows from the last 7 days; filter by source (`web`,
       `web_client`, `mobile`, `edge`, `db`) and area (`league.refresh`, `league.snapshot`,
-      `finalize.snapshot`, `finalize.failed`, `push.send`, `cron.rebuild`, `service.failed`,
+      `finalize.snapshot`, `finalize.pitch-counts`, `finalize.failed`, `push.send`, `cron.rebuild`, `service.failed`,
       `admin.job-health`, `scoring.record`, `sync.failed`, `config`, `render`, `edge.push`,
       `edge.practice-dispatch`, `edge.pitch-count`, `job.config`, `job.<job name>`). Pitch-count
       trigger call failures are counted in the Jobs panel (`job_runs`), not written to the error log. Expand a row for its details (ids and
@@ -108,7 +130,7 @@ Platform admins only. The admin index shows the error count for the last 24 hour
 - [ ] Jobs panel (`admin_job_health()`): for the snapshot rebuild and the practice dispatch, the
       last run, its result (HTTP status, or the error) and the last success. A request with no
       response after 10 minutes is marked failed. For `pitch-count-calculator`: whether the
-      `game_events_notify_pitch_count` trigger is on (it stays **off** until Phase 3) and its calls
+      `game_events_notify_pitch_count` trigger is on (see **Turning pitch counting on**) and its calls
       and failures in 24 hours.
 - [ ] A `job.config` row means a Vault secret is missing. A `job.<name>` row is a failed run.
 - [ ] If `rebuild-league-snapshots` shows "timed out" although Render's logs show the rebuild

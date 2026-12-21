@@ -472,15 +472,9 @@ export async function commitGameChangerImport(
   return serviceOk({ gameId });
 }
 
-/** The team's pitch compliance rule: its own first, else the system default (as the bullpen planner reads it). */
+/** The team's pitch count rule, as the bullpen planner and the pitch count alerts resolve it. */
 async function loadComplianceRule(db: SupabaseClient, teamId: string): Promise<PitchComplianceRule | null> {
-  const { data, error } = await db
-    .from('pitch_compliance_rules')
-    .select('*')
-    .or(`team_id.eq.${teamId},team_id.is.null`)
-    .eq('is_active', true)
-    .order('team_id', { ascending: false, nullsFirst: false })
-    .limit(1);
+  const { data, error } = await db.rpc('resolve_team_compliance_rule', { p_team_id: teamId });
   if (error) throw error;
   const row = ((data ?? []) as Array<{
     id: string; team_id: string | null; rule_name: string; max_pitches_per_day: number;

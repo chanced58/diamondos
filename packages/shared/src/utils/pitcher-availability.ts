@@ -55,7 +55,7 @@ export function computePitcherAvailability(
   const dailyLimit = computeDailyLimit(rule);
 
   return pitchers.map((pitcher) => {
-    const history = (countsByPitcher.get(pitcher.id) ?? []).sort((a, b) =>
+    const history = totalsByDay(countsByPitcher.get(pitcher.id) ?? []).sort((a, b) =>
       b.gameDate.localeCompare(a.gameDate),
     );
 
@@ -132,6 +132,14 @@ export function computePitcherAvailability(
           : `Light recent usage (${pitchesLast7d} pitches in 7d). Available.`,
     };
   });
+}
+
+/** One record per day: rest follows the day's total, so a doubleheader's games add up. */
+function totalsByDay(counts: PitchCountRecord[]): PitchCountRecord[] {
+  return Array.from(groupBy(counts, (c) => c.gameDate).values(), (day) => ({
+    ...day[0],
+    pitchCount: day.reduce((sum, c) => sum + c.pitchCount, 0),
+  }));
 }
 
 function groupBy<T, K>(arr: T[], keyFn: (t: T) => K): Map<K, T[]> {

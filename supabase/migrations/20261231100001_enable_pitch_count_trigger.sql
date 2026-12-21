@@ -1,0 +1,86 @@
+-- Turn pitch counting on for live games. Apply LAST: after
+-- 20261231100000, the pitch-count-calculator edge function that calls
+-- recount_pitch_counts, the web, and select * from backfill_pitch_counts().
+-- Refuses (HINT pitch_counts_not_backfilled) while a past game's stored count
+-- doesn't match its log.
+--
+-- The trigger was built per row (20261114000001). A phone syncing a whole
+-- game inserts hundreds of pitches in one statement, and a call for each
+-- would only queue behind the others to recount the same game. It is now per
+-- statement: one call per game, naming the pitchers whose pitches arrived.
+-- It also fires for undo, void and reset, so a taken-back pitch leaves the
+-- count, and no longer for the other team's pitches, which are never counted.
+--
+-- Turn it off again with:
+--   alter table public.game_events disable trigger game_events_notify_pitch_count;
+
+do $$
+begin
+  if exists (select 1 from private.stale_pitch_counts()) then
+    raise exception 'Past games have pitch counts that do not match their plays. Run select * from backfill_pitch_counts() first.'
+      using errcode = 'P0001', hint = 'pitch_counts_not_backfilled';
+  end if;
+end;
+$$;
+
+-- Never rejects or delays a play: pg_net only queues, and every error is
+-- swallowed after logging. `record` is the newest pitch of ours in the
+-- statement (else the newest correction): the edge function uses it for the
+-- game and the age of the play.
+create or replace function private.notify_pitch_count()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_call record;
+begin
+  begin
+    for v_call in
+      select distinct on (e.game_id)
+             e.game_id,
+             to_jsonb(e) as event,
+             (select coalesce(jsonb_agg(distinct p.payload ->> 'pitcherId'), '[]'::jsonb)
+              from new_events p
+              where p.game_id = e.game_id
+                and p.event_type = 'pitch_thrown'
+                and p.payload ->> 'pitcherId' is not null) as pitcher_ids
+      from new_events e
+      where e.event_type in ('pitch_reverted', 'event_voided', 'game_reset')
+         or (e.event_type = 'pitch_thrown' and e.payload ->> 'pitcherId' is not null)
+      order by e.game_id, (e.event_type = 'pitch_thrown') desc, e.sequence_number desc
+    loop
+      perform private.job_http(
+        'pitch-count-calculator',
+        'POST',
+        'job_functions_base_url',
+        '/pitch-count-calculator',
+        'internal',
+        jsonb_build_object('type', 'INSERT', 'table', 'game_events',
+                           'record', v_call.event, 'pitcherIds', v_call.pitcher_ids),
+        10000
+      );
+    end loop;
+  exception when others then
+    begin
+      insert into public.app_error_log (source, area, message, details)
+      values ('db', 'job.pitch-count-calculator', sqlerrm, jsonb_build_object('sqlstate', sqlstate));
+    exception when others then
+      null;
+    end;
+  end;
+  return null;
+end;
+$$;
+
+revoke all on function private.notify_pitch_count() from public, anon, authenticated;
+
+set lock_timeout = '5s';
+drop trigger if exists game_events_notify_pitch_count on public.game_events;
+create trigger game_events_notify_pitch_count
+  after insert on public.game_events
+  referencing new table as new_events
+  for each statement
+  execute function private.notify_pitch_count();
+reset lock_timeout;
