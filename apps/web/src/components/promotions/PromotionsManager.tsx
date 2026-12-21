@@ -40,8 +40,8 @@ const COPY = {
     planLapsed:
       "Your organization's plan doesn't include announcements and sponsor ads, so they're hidden from the organization and league pages.",
     announcementsIntro:
-      'News at the top of the organization page. Tick “Also show on league home pages” to put one on every league page too.',
-    sponsorAdsIntro: 'Sponsor photos in “Our sponsors”, after the leagues. Each ad shows only between its dates.',
+      'News on the organization page. Tick “Also show on league home pages” to put one on every league page too.',
+    sponsorAdsIntro: 'Sponsor photos in “Our sponsors” on the organization page. Each ad shows only between its dates.',
     pageName: 'organization page',
   },
   team: {

@@ -15,8 +15,8 @@ import {
 
 /**
  * The organization's announcements and sponsor ads for its home page (and,
- * when ticked, its league homes). On the organization Home page and the
- * platform admin organization Home tab.
+ * when ticked, its league homes). On the Announcements & sponsors page under
+ * the organization Home page and under the platform admin organization Home tab.
  */
 export function OrganizationPromotionsManager({
   organizationId,

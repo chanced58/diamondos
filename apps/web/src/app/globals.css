@@ -450,6 +450,9 @@
     width: 3px; border-radius: 0 3px 3px 0;
     background: linear-gradient(to bottom, var(--turf-400), var(--brand-500));
   }
+  /* A page under the link above it; the collapsed rail draws it like the rest. */
+  .sb-item.nested { margin-left: 18px; }
+  .sb-item.nested.active::before { left: -32px; }
   .sb-item .ico { width: 18px; height: 18px; display: grid; place-items: center; }
   .sb-item .badge-count {
     margin-left: auto;
@@ -512,6 +515,9 @@
   html[data-sidebar="collapsed"] .sb-item {
     justify-content: center;
     padding: 10px 8px;
+  }
+  html[data-sidebar="collapsed"] .sb-item.nested {
+    margin-left: 0;
   }
   html[data-sidebar="collapsed"] .sb-item.active::before {
     left: -8px;
