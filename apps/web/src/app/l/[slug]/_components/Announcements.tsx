@@ -41,7 +41,8 @@ function AnnouncementCard({ item, narrow }: { item: LeagueHomeAnnouncement; narr
           <NextImage unoptimized src={item.imageUrl} alt="" width={448} height={299} className="h-full w-full object-contain" />
         </div>
       ) : null}
-      <div className="min-w-0">
+      {/* A long link or word breaks rather than running past the card. */}
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <h3 className="text-lg font-bold text-app-fg">{item.title}</h3>
         {item.body ? <p className="mt-1 whitespace-pre-line text-sm text-app-fg">{item.body}</p> : null}
         {item.linkUrl ? (
