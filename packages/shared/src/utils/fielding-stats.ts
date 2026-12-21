@@ -1,4 +1,5 @@
 import { EventType, SubstitutionType, type GameEvent } from '../types/game-event';
+import { inPlayOrder } from './event-filters';
 import type { FieldingStats } from '../types/fielding';
 
 /**
@@ -103,7 +104,8 @@ function makeEmpty(playerId: string, playerName: string): FieldingStats {
  *     non-last positions get an assist. Unassisted triple plays (length 1)
  *     credit only 1 PO — callers should not construct such events, but we
  *     defend against it.
- *   - FIELD_ERROR: errorBy position is charged with an error.
+ *   - FIELD_ERROR, or a BASERUNNER_ADVANCE on an error: errorBy position is
+ *     charged with an error.
  *   - DROPPED_THIRD_STRIKE (reached_on_error): errorBy position is charged
  *     with an error; fieldingSequence is ignored.
  *
@@ -171,15 +173,7 @@ export function deriveFieldingStats(
   // credited with gamesAppeared (they played defense; absence of fielding
   // chances doesn't mean absence of participation).
   for (const [gameId, alignment] of alignmentByGameId.entries()) {
-    const gameEvents = gameMap.get(gameId) ?? [];
-
-    gameEvents.sort((a, b) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const aSeq = (a as any).sequence_number ?? a.sequenceNumber;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const bSeq = (b as any).sequence_number ?? b.sequenceNumber;
-      return aSeq - bSeq;
-    });
+    const gameEvents = inPlayOrder(gameMap.get(gameId) ?? []);
 
     // Track which players have been credited with an appearance this game.
     // Arrow function so it satisfies no-inner-declarations while still
@@ -346,6 +340,14 @@ export function deriveFieldingStats(
       }
 
       if (etype === EventType.FIELD_ERROR) {
+        const errPos = payload?.errorBy as number | undefined;
+        if (typeof errPos === 'number') creditError(errPos);
+        continue;
+      }
+
+      // A runner who moved up on a throwing or fielding error, charged to the
+      // fielder the scorer named.
+      if (etype === EventType.BASERUNNER_ADVANCE) {
         const errPos = payload?.errorBy as number | undefined;
         if (typeof errPos === 'number') creditError(errPos);
         continue;

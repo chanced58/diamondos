@@ -106,6 +106,43 @@ describe('pitching with untracked opponent batters', () => {
   });
 });
 
+describe('pitching changes and corrections', () => {
+  const outsBy = (rows: GameEvent[]) =>
+    Object.fromEntries([...derivePitchingStats(rows, [])].map(([id, s]) => [id, s.inningsPitchedOuts]));
+
+  it('should credit a corrected out to the pitcher on the mound when it happened', () => {
+    const { rows, add } = log();
+    add('hit', { opponentBatterId: 'o1', hitType: 'single' });
+    add('pitching_change', { outgoingPitcherId: 'p', newPitcherId: 'reliever' });
+    add('strikeout', { opponentBatterId: 'o2' });
+    add('inning_change');
+    add('strikeout', { batterId: 'a' });
+    add('caught_stealing', { runnerId: 'o1', fromBase: 1, toBase: 2, insertAfterSequence: 2 });
+    expect(outsBy(rows)).toEqual({ p: 1, reliever: 1, other: 1 });
+  });
+
+  it("should not give our next pitcher an out made while we bat", () => {
+    const { rows, add } = log();
+    add('inning_change'); // our half: `other` pitches to us
+    add('hit', { batterId: 'a', hitType: 'single' });
+    add('pitching_change', { outgoingPitcherId: 'p', newPitcherId: 'reliever' });
+    add('caught_stealing', { runnerId: 'a', fromBase: 1, toBase: 2 });
+    add('inning_change');
+    add('strikeout', { opponentBatterId: 'o1' });
+    expect(outsBy(rows)).toEqual({ other: 1, reliever: 1 });
+  });
+
+  it('should count a batter faced once, for the pitcher who finished with him', () => {
+    const { rows, add } = log();
+    for (let i = 0; i < 3; i += 1) add('pitch_thrown', { pitcherId: 'p', opponentBatterId: 'o1', outcome: 'ball' });
+    add('pitching_change', { outgoingPitcherId: 'p', newPitcherId: 'reliever' });
+    add('pitch_thrown', { pitcherId: 'reliever', opponentBatterId: 'o1', outcome: 'ball' });
+    add('walk', { pitcherId: 'reliever', opponentBatterId: 'o1' });
+    const stats = derivePitchingStats(rows, []);
+    expect([stats.get('p')?.battersFaced ?? 0, stats.get('reliever')?.battersFaced]).toEqual([0, 1]);
+  });
+});
+
 describe('batting runs after a runner is picked off', () => {
   it('should not score a runner who was picked off or run down', () => {
     const { rows, add } = log();

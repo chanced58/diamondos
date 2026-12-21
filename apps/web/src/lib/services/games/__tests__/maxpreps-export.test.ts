@@ -34,7 +34,7 @@ const batter = (playerId: string, over: Record<string, unknown> = {}) => ({
   sacrificeFlies: 0, sacrificeHits: 0, walks: 0, strikeouts: 1, hitByPitch: 0, ...over,
 });
 const pitcher = (playerId: string, over: Record<string, unknown> = {}) => ({
-  playerId, playerName: `${playerId} Player`, inningsPitchedOuts: 20, totalPitches: 90, totalPAs: 28, hitsAllowed: 4, runsAllowed: 2,
+  playerId, playerName: `${playerId} Player`, inningsPitchedOuts: 20, totalPitches: 90, totalPAs: 31, battersFaced: 28, hitsAllowed: 4, runsAllowed: 2,
   earnedRunsAllowed: 1, walksAllowed: 3, strikeouts: 9, hitBatters: 0, wildPitches: 1, ...over,
 });
 const roster = (jerseys: Record<string, number | null>) =>
@@ -124,18 +124,26 @@ describe("one game's file", () => {
 
   it('should take pitch counts from a GameChanger import, whose plays have none', async () => {
     const rows = parse(await gameText({
-      ourPitching: [pitcher('bo', { totalPitches: 0, totalPAs: 0 })], importedPitching: { bo: { pitches: 88, battersFaced: 27 } },
+      ourPitching: [pitcher('bo', { totalPitches: 0, battersFaced: undefined })], importedPitching: { bo: { pitches: 88, battersFaced: 27 } },
     }));
     expect(rows['7']).toMatchObject({ NumberOfPitches: '88', BattersFaced: '27' });
   });
 
   it('should leave the pitch count out when no pitches were recorded', async () => {
-    expect(await gameText({ ourPitching: [pitcher('bo', { totalPitches: 0, totalPAs: 0 })] })).not.toMatch(/NumberOfPitches|BattersFaced/);
+    expect(await gameText({ ourPitching: [pitcher('bo', { totalPitches: 0, battersFaced: undefined })] })).not.toMatch(/NumberOfPitches|BattersFaced/);
   });
 
   it('should leave out chances at a position nobody was assigned to', async () => {
     const chances = { playerId: '__POS__5', playerName: 'Position 3B', position: '3B', putouts: 0, assists: 3, errors: 0 };
     expect(await gameText({ ourFielding: [chances] })).not.toContain('Assists');
+  });
+
+  it("should leave a guest out without calling him one of ours", async () => {
+    mockLoadGameStats.mockResolvedValue(bundle({
+      ourFielding: [{ playerId: 'guest', playerName: 'Vic Guest', position: 'SS', putouts: 0, assists: 1, errors: 0 }],
+    }));
+    const result = await loadMaxPrepsGame(setup('head_coach'), 'coach', { gameId: gameId(1) });
+    expect(result).toMatchObject({ ok: true, data: { playerCount: 2, missingJersey: [] } });
   });
 
   it('should keep a pinch runner whose only play was being caught stealing', async () => {

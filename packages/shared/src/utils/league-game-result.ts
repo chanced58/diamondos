@@ -366,6 +366,8 @@ const PITCHING_COUNT_KEYS = [
 export function mergePitchingStats(a: PitchingStats, b: PitchingStats, inningsPerGame?: number): PitchingStats {
   const merged: PitchingStats = { ...a, playerName: a.playerName || b.playerName, baByCount: {} };
   for (const key of PITCHING_COUNT_KEYS) merged[key] = a[key] + b[key];
+  if (a.battersFaced === undefined || b.battersFaced === undefined) delete merged.battersFaced;
+  else merged.battersFaced = a.battersFaced + b.battersFaced;
   const noCount = { atBats: 0, hits: 0, average: NaN };
   for (const count of new Set([...Object.keys(a.baByCount), ...Object.keys(b.baByCount)])) {
     const left = a.baByCount[count] ?? noCount;

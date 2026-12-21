@@ -8,6 +8,7 @@ import {
   type PitchingChangePayload,
 } from '../types/game-event';
 import { DEFAULT_STAT_INNINGS, OUTS_PER_INNING } from '../constants/baseball';
+import { inPlayOrder } from './event-filters';
 import type { CountStat, PitchingStats } from '../types/pitching';
 import {
   applyLinkedAdvance,
@@ -22,6 +23,13 @@ import {
 
 /** Stands in for an opponent batter with no id (their batting order isn't tracked). Never a stats row. */
 const UNTRACKED_BATTER = 'untracked-batter';
+
+/** The events that end a plate appearance: one batter faced for the pitcher who was on the mound. */
+const PLATE_APPEARANCE_ENDS: ReadonlySet<string> = new Set([
+  EventType.HIT, EventType.OUT, EventType.STRIKEOUT, EventType.DROPPED_THIRD_STRIKE, EventType.WALK,
+  EventType.HIT_BY_PITCH, EventType.CATCHER_INTERFERENCE, EventType.FIELD_ERROR, EventType.DOUBLE_PLAY,
+  EventType.TRIPLE_PLAY, EventType.SACRIFICE_BUNT, EventType.SACRIFICE_FLY,
+]);
 
 // All 12 valid ball-strike counts
 const ALL_COUNTS = [
@@ -192,14 +200,8 @@ export function derivePitchingStats(
     gameMap.get(gameId)!.push(event);
   }
 
-  for (const gameEvents of gameMap.values()) {
-    // Sort by sequence number within each game (should already be sorted,
-    // but guard against any ordering issues)
-    gameEvents.sort((a, b) => {
-      const aSeq = (a as any).sequence_number ?? a.sequenceNumber;
-      const bSeq = (b as any).sequence_number ?? b.sequenceNumber;
-      return aSeq - bSeq;
-    });
+  for (const loggedEvents of gameMap.values()) {
+    const gameEvents = inPlayOrder(loggedEvents);
 
     // Track which pitchers appeared in this game
     const appearedThisGame = new Set<string>();
@@ -413,24 +415,33 @@ export function derivePitchingStats(
         continue;
       }
 
+      if (PLATE_APPEARANCE_ENDS.has(etype)) {
+        const pitcherId = resolvePitcher(payload?.pitcherId ?? payload?.opponentPitcherId);
+        if (pitcherId) {
+          const s = getStats(pitcherId);
+          s.battersFaced = (s.battersFaced ?? 0) + 1;
+        }
+      }
+
       // ── Pitching change / game start → update current pitcher ──────────
       if (etype === EventType.PITCHING_CHANGE) {
         const p = payload as PitchingChangePayload;
         const newPitcherId = normalizePitcherId(p.newPitcherId);
-        currentPitcherId = newPitcherId;
-        // Update the appropriate side's cached starter so a subsequent
-        // INNING_CHANGE restores this pitcher (not the original starter).
-        // Whichever team is currently *defending* — i.e. the opposite of
-        // who's batting — is the one being changed. When isTopOfInning is
-        // true, the home team is in the field.
-        if (isTopOfInning) {
-          homeStartingPitcher = newPitcherId;
-        } else {
-          awayStartingPitcher = newPitcherId;
+        // The team in the field changes its pitcher, unless the one coming out
+        // is the batting team's: a coach may record his next pitcher early,
+        // while his team bats. INNING_CHANGE restores each side's from here.
+        const outgoing = normalizePitcherId(p.outgoingPitcherId);
+        const fieldingPitcher: string | null = isTopOfInning ? homeStartingPitcher : awayStartingPitcher;
+        const battingPitcher: string | null = isTopOfInning ? awayStartingPitcher : homeStartingPitcher;
+        const isBattingTeams: boolean = outgoing !== null && outgoing === battingPitcher && outgoing !== fieldingPitcher;
+        if (isTopOfInning !== isBattingTeams) homeStartingPitcher = newPitcherId;
+        else awayStartingPitcher = newPitcherId;
+        if (!isBattingTeams) {
+          currentPitcherId = newPitcherId;
+          // The new pitcher inherits the runners, not the count.
+          atBatState.clear();
+          pendingContact.clear();
         }
-        // Clear at-bat state on pitching change (new pitcher inherits runners but not count)
-        atBatState.clear();
-        pendingContact.clear();
       }
 
       if (etype === EventType.GAME_START) {

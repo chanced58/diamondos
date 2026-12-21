@@ -26,7 +26,7 @@ function playedLog(plays: Array<[half: 'top' | 'bottom', type: string, payload: 
     .map((event, index) => ({ id: `e${index}`, game_id: GAME, sequence_number: index + 1, inning: 1, ...event }));
 }
 
-function load(events: Row[], { onTeam, elsewhere = [], lineup = LINEUP }: { onTeam: string[]; elsewhere?: Row[]; lineup?: Row[] }) {
+function load(events: Row[], { onTeam, elsewhere = [], lineup = LINEUP, worn = [] }: { onTeam: Array<string | Row>; elsewhere?: Row[]; lineup?: Row[]; worn?: Row[] }) {
   const { db } = fakeDb({
     'games.select': {
       data: {
@@ -39,9 +39,10 @@ function load(events: Row[], { onTeam, elsewhere = [], lineup = LINEUP }: { onTe
     'game_events.select': { data: events },
     'players.select': (call: FakeCall) => ({
       data: call.filters.team_id
-        ? onTeam.map((id, i) => player(id, i + 1))
+        ? onTeam.map((p, i) => (typeof p === 'string' ? player(p, i + 1) : p))
         : elsewhere.filter((p) => (call.filters.id as string[]).includes(p.id as string)),
     }),
+    'player_team_memberships.select': { data: worn },
     'teams.select': { data: { name: 'Huskies' } },
   });
   return loadGameStats(db, GAME);
@@ -67,11 +68,23 @@ describe('loadGameStats: who has a batting line', () => {
       ['top', 'pitching_change', { newPitcherId: 'reliever' }],
       ['top', 'strikeout', { pitcherId: 'reliever' }],
       ['bottom', 'hit', { batterId: 'second', hitType: 'double' }],
-    ]), { onTeam: ['pitcher', 'catcher', 'first', 'short'], elsewhere: [player('second', 14), player('reliever', 21)] });
+    ]), { onTeam: ['pitcher', 'catcher', 'first', 'short'], elsewhere: [player('second', 14), player('reliever', 21)],
+      // Newest first: the reliever left, came back with a new number and left again.
+      worn: [{ player_id: 'reliever', jersey_number: 8 }, { player_id: 'reliever', jersey_number: 5 }],
+    });
 
     expect(bundle?.ourBatting).toEqual([expect.objectContaining({ playerId: 'second', playerName: 'second Player', doubles: 1 })]);
     expect(bundle?.ourPitching.map((s) => [s.playerId, s.inningsPitchedOuts])).toEqual([['pitcher', 1], ['reliever', 1]]);
-    expect(bundle?.roster).toContainEqual({ id: 'reliever', firstName: 'reliever', lastName: 'Player', jerseyNumber: 21 });
+    expect(bundle?.roster).toContainEqual({ id: 'reliever', firstName: 'reliever', lastName: 'Player', jerseyNumber: 8 });
+    // No number on record here: his new team's must not stand in for it.
+    expect(bundle?.roster.find((p) => p.id === 'second')?.jerseyNumber).toBeNull();
+  });
+
+  it("should keep a deactivated player's number, which his player record loses", async () => {
+    const bundle = await load(playedLog([['bottom', 'hit', { batterId: 'catcher', hitType: 'single' }]]), {
+      onTeam: ['pitcher', player('catcher', 0, { jersey_number: null })], worn: [{ player_id: 'catcher', jersey_number: 9 }],
+    });
+    expect(bundle?.roster.find((p) => p.id === 'catcher')?.jerseyNumber).toBe(9);
   });
 
   it('should leave guests out', async () => {
@@ -122,6 +135,23 @@ describe('loadGameStats: fielding credit', () => {
       ['top', 'substitution', { substitutionType: 'defensive', inPlayerId: 'sub', outPlayerId: 'short' }],
       ['top', 'out', { fieldingSequence: [6, 3] }],
     ])).toEqual({ sub: [0, 1, 0], first: [1, 0, 0] });
+  });
+
+  it('should credit a corrected out to whoever fielded when it happened', async () => {
+    const log = playedLog([
+      ['top', 'out', { fieldingSequence: [5, 3] }],
+      ['top', 'substitution', { substitutionType: 'defensive', inPlayerId: 'sub', outPlayerId: 'short', newPosition: 'SS' }],
+      ['top', 'event_voided', { voidedEventId: 'e1' }],
+      ['top', 'out', { fieldingSequence: [6, 3], insertAfterSequence: 2 }],
+    ]);
+    const bundle = await load(log, { onTeam: [...EVERYONE, 'sub'] });
+    expect(bundle?.ourFielding.map((f) => [f.playerId, f.assists])).toEqual(expect.arrayContaining([['short', 1]]));
+    expect(bundle?.ourFielding.some((f) => f.playerId === 'sub')).toBe(false);
+  });
+
+  it('should charge an error that let a runner move up', async () => {
+    expect(await line([['top', 'baserunner_advance', { runnerId: 'o1', fromBase: 1, toBase: 2, reason: 'error', errorBy: 2 }]]))
+      .toEqual({ catcher: [0, 0, 1] });
   });
 
   it('should follow a player who changes position', async () => {

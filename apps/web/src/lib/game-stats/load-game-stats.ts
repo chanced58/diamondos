@@ -117,6 +117,24 @@ async function loadFormerPlayers(
   return ((data ?? []) as FormerPlayerRow[]).filter((p) => !p.is_guest_only);
 }
 
+interface MembershipNumber {
+  player_id: string;
+  jersey_number: number | null;
+}
+
+/**
+ * The number each player last wore on this team, by player. `players` has only
+ * today's: none once he is deactivated, another team's once he is traded.
+ */
+function lastNumbers(memberships: readonly MembershipNumber[]): Map<string, number> {
+  const numbers = new Map<string, number>();
+  // Newest first, so the first number found is the last one worn.
+  for (const { player_id, jersey_number } of memberships) {
+    if (jersey_number !== null && !numbers.has(player_id)) numbers.set(player_id, jersey_number);
+  }
+  return numbers;
+}
+
 /** An imported GameChanger pitching line's pitches and batters faced, by player. */
 function importedPitchingOf(events: Record<string, unknown>[]): GameStatsBundle['importedPitching'] {
   const result: GameStatsBundle['importedPitching'] = {};
@@ -152,7 +170,7 @@ export async function loadGameStats(
   }
   if (!game) return null;
 
-  const [lineupResult, eventsResult, rosterResult, teamResult, opponentPlayersResult, opponentLineupResult] =
+  const [lineupResult, eventsResult, rosterResult, teamResult, opponentPlayersResult, opponentLineupResult, membershipResult] =
     await Promise.all([
       db
         .from('game_lineups')
@@ -189,6 +207,11 @@ export async function loadGameStats(
             .eq('game_id', gameId)
             .order('batting_order', { ascending: true, nullsFirst: false })
         : Promise.resolve({ data: [] as { opponent_player_id: string; batting_order: number | null; starting_position: string | null; opponent_players: unknown }[] }),
+      db
+        .from('player_team_memberships')
+        .select('player_id, jersey_number')
+        .eq('team_id', game.team_id)
+        .order('joined_at', { ascending: false }),
     ]);
 
   // The lineup, events, and roster reads drive every derived stat — a silent
@@ -197,6 +220,7 @@ export async function loadGameStats(
     ['game_lineups', lineupResult],
     ['game_events', eventsResult],
     ['players', rosterResult],
+    ['player_team_memberships', membershipResult],
   ] as const) {
     if (result.error) {
       console.error('loadGameStats: read failed', { gameId, table, error: result.error.message });
@@ -259,12 +283,11 @@ export async function loadGameStats(
   const formerPlayers = await loadFormerPlayers(
     db, gameId, effectiveEvents, lineupRows.map((row) => row.player_id), guestIds, currentRoster,
   );
-  const teamRoster: RosterPlayer[] = [...currentRoster, ...formerPlayers].map((p) => ({
-    id: p.id,
-    firstName: p.first_name,
-    lastName: p.last_name,
-    jerseyNumber: p.jersey_number ?? null,
-  }));
+  const numbersWorn = lastNumbers((membershipResult.data ?? []) as MembershipNumber[]);
+  const teamRoster: RosterPlayer[] = [
+    ...currentRoster.map((p) => ({ ...p, jersey_number: p.jersey_number ?? numbersWorn.get(p.id) ?? null })),
+    ...formerPlayers.map((p) => ({ ...p, jersey_number: numbersWorn.get(p.id) ?? null })),
+  ].map((p) => ({ id: p.id, firstName: p.first_name, lastName: p.last_name, jerseyNumber: p.jersey_number }));
 
   // ── Batting stats (our team) ────────────────────────────────────────────────
   const ourPlayers = teamRoster.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName }));

@@ -52,6 +52,7 @@ function setup(overrides: Parameters<typeof fakeDb>[0] = {}) {
       ],
     },
     'teams.select': { data: { name: 'Huskies' } },
+    'player_team_memberships.select': { data: [{ player_id: PITCHER, jersey_number: 17 }] },
     ...overrides,
   });
 }
@@ -98,7 +99,8 @@ describe('loadGameStats on an imported GameChanger game', () => {
 });
 
 describe('loadGameStats with an imported player who has left the team', () => {
-  const pat = { id: PITCHER, first_name: 'Pat', last_name: 'Pitcher', jersey_number: 17 };
+  // He wears 44 for his new team; here he wore 17.
+  const pat = { id: PITCHER, first_name: 'Pat', last_name: 'Pitcher', jersey_number: 44 };
   const sam = { id: SHORTSTOP, first_name: 'Sam', last_name: 'Short', jersey_number: 6 };
   /** Pat plays elsewhere now: the team read has only Sam, a read by id finds Pat. */
   const playersRead = (call: FakeCall) => ({ data: call.filters.team_id ? [sam] : [pat] });

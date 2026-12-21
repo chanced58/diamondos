@@ -1,5 +1,6 @@
 import { EventType, HitType, HitTrajectory, type GameEvent, type HitPayload, type OutPayload } from '../types/game-event';
 import { OUTS_PER_INNING } from '../constants/baseball';
+import { inPlayOrder } from './event-filters';
 import type { BattingStats } from '../types/batting';
 import {
   applyLinkedAdvance,
@@ -221,12 +222,8 @@ export function deriveBattingStats(
     gameMap.get(gameId)!.push(event);
   }
 
-  for (const [gameId, rawGameEvents] of gameMap.entries()) {
-    rawGameEvents.sort((a, b) => {
-      const aSeq = (a as any).sequence_number ?? a.sequenceNumber;
-      const bSeq = (b as any).sequence_number ?? b.sequenceNumber;
-      return aSeq - bSeq;
-    });
+  for (const [gameId, loggedEvents] of gameMap.entries()) {
+    const rawGameEvents = inPlayOrder(loggedEvents);
 
     const normalizedEvents = rawGameEvents.map((event, index) => {
       const raw = event as unknown as Record<string, unknown>;
@@ -244,7 +241,8 @@ export function deriveBattingStats(
         deviceId: String(raw.device_id ?? raw.deviceId ?? ''),
       } satisfies GameEvent;
     });
-    const gameEvents = effectiveBattingOrderEvents(normalizedEvents);
+    // effectiveBattingOrderEvents sorts by sequence number, so corrected plays go back in place after it.
+    const gameEvents = inPlayOrder(effectiveBattingOrderEvents(normalizedEvents));
 
     currentExcluded = lineupsByGameId?.get(gameId)?.excludedPlayerIds ?? new Set<string>();
     const appearedThisGame = new Set<string>();

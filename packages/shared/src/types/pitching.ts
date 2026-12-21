@@ -35,6 +35,9 @@ export interface PitchingStats {
   /** threeZeroCountPAs / totalPAs */
   threeZeroCountPercentage: number;
 
+  /** Plate appearances finished against this pitcher. Absent when the source has no plays (imported or hand-entered lines). */
+  battersFaced?: number;
+
   hitsAllowed: number;
   runsAllowed: number;
   earnedRunsAllowed: number;

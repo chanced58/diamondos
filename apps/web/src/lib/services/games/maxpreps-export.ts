@@ -11,7 +11,6 @@ import {
   type MaxPrepsPlayerLine,
 } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
-import { POSITION_PLACEHOLDER_PREFIX } from '@/lib/game-stats/derive';
 import { loadGameStats, type GameStatsBundle } from '@/lib/game-stats/load-game-stats';
 import { requireTeamFeature } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -111,16 +110,17 @@ function toPlayerLines(bundle: GameStatsBundle): MaxPrepsPlayerLine[] {
     if (player) lineFor(playerId, `${player.firstName} ${player.lastName}`).steals = { stolen: sb, caught: cs };
   }
   for (const fielding of bundle.ourFielding) {
-    if (fielding.playerId.startsWith(POSITION_PLACEHOLDER_PREFIX)) continue;
+    // Not a guest or an unassigned position: MaxPreps has only the team's own players.
+    if (!rosterById.has(fielding.playerId)) continue;
     lineFor(fielding.playerId, fielding.playerName).fielding = fielding;
   }
   for (const pitching of bundle.ourPitching) {
     const line = lineFor(pitching.playerId, pitching.playerName);
     const imported = bundle.importedPitching[pitching.playerId];
     line.pitching = pitching;
-    // Zero pitches with outs or batters means nobody counted them, not that none were thrown.
+    // Zero pitches means nobody counted them, not that none were thrown.
     line.pitchCount = (imported?.pitches ?? pitching.totalPitches) || undefined;
-    line.battersFaced = (imported?.battersFaced ?? pitching.totalPAs) || undefined;
+    line.battersFaced = (imported?.battersFaced ?? pitching.battersFaced) || undefined;
   }
   return [...lines.values()];
 }

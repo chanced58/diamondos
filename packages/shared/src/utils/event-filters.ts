@@ -3,6 +3,24 @@
  * Used by both per-game stats and season-level stats aggregation.
  */
 
+/** An event's position in the log, from a DB row or the camelCase domain shape. */
+function sequenceOf(event: Record<string, unknown>): number {
+  return Number(event.sequence_number ?? event.sequenceNumber);
+}
+
+/**
+ * One game's events in the order the plays happened: by sequence number, with
+ * a correction (`insertAfterSequence`, recorded at the end of the log) put
+ * back where its play belongs. Stat reducers replay in this order, so a
+ * corrected early out goes to whoever pitched and fielded then.
+ */
+export function inPlayOrder<T extends object>(events: readonly T[]): T[] {
+  const sorted = [...events].sort(
+    (a, b) => sequenceOf(a as Record<string, unknown>) - sequenceOf(b as Record<string, unknown>),
+  );
+  return applyInsertionOrder(sorted as unknown as Record<string, unknown>[]) as unknown as T[];
+}
+
 /**
  * Reorder events so that any event with `insertAfterSequence` in its payload
  * is positioned immediately after the event with that sequence number.
@@ -21,7 +39,7 @@ export function applyInsertionOrder(events: Record<string, unknown>[]): Record<s
   if (insertions.length === 0) return events;
 
   const result = [...normal];
-  insertions.sort((a, b) => (a.sequence_number as number) - (b.sequence_number as number));
+  insertions.sort((a, b) => sequenceOf(a) - sequenceOf(b));
   for (const ins of insertions) {
     const targetSeq = ((ins.payload ?? {}) as Record<string, unknown>).insertAfterSequence as number;
     if (targetSeq <= 0) {
@@ -32,7 +50,7 @@ export function applyInsertionOrder(events: Record<string, unknown>[]): Record<s
     for (let i = result.length - 1; i >= 0; i--) {
       const r = result[i];
       const rPayload = (r.payload ?? {}) as Record<string, unknown>;
-      const rTarget = typeof rPayload.insertAfterSequence === 'number' ? rPayload.insertAfterSequence : (r.sequence_number as number);
+      const rTarget = typeof rPayload.insertAfterSequence === 'number' ? rPayload.insertAfterSequence : sequenceOf(r);
       if (rTarget <= targetSeq) {
         insertIdx = i + 1;
         break;
