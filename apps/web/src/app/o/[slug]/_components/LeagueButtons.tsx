@@ -13,10 +13,10 @@ export function LeagueButtons({ leagues, narrow = false }: { leagues: Organizati
   return (
     <ul className={`grid grid-cols-2 gap-3 md:grid-cols-3${narrow ? ' lg:grid-cols-1' : ''}`}>
       {leagues.map((league) => (
-        <li key={league.id}>
+        <li key={league.id} className="flex flex-col">
           <a
             href={`/l/${league.slug}`}
-            className="flex h-full items-center gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-gray-300 hover:shadow"
+            className="flex flex-1 items-center gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-gray-300 hover:shadow"
           >
             {league.logoUrl ? (
               <NextImage
