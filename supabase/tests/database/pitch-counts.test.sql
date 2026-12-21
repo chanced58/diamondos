@@ -2,7 +2,7 @@
 -- what the alert is decided from. The edge function's half (count to push) is
 -- supabase/functions/pitch-count-calculator/handler.test.ts.
 BEGIN;
-SELECT plan(41);
+SELECT plan(44);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('d1c10000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000',
@@ -89,7 +89,8 @@ RESET ROLE;
 SELECT is(pg_temp.calls(), 1::bigint, 'the pitch queues one call');
 SELECT is(pg_temp.last_call() ->> 'url', 'http://127.0.0.1:54321/functions/v1/pitch-count-calculator', 'to the edge function');
 SELECT is(
-  jsonb_build_object('type', pg_temp.last_call() #>> '{record,event_type}', 'game', pg_temp.last_call() #>> '{record,game_id}', 'pitchers', pg_temp.last_call() -> 'pitcherIds'),
+  jsonb_build_object('type', pg_temp.last_call() #>> '{record,event_type}', 'game', pg_temp.last_call() #>> '{record,game_id}',
+                     'pitchers', (SELECT jsonb_agg(k) FROM jsonb_object_keys(pg_temp.last_call() -> 'pitchers') k)),
   '{"type":"pitch_thrown","game":"d1c50000-0000-4000-8000-000000000001","pitchers":["d1c40000-0000-4000-8000-000000000001"]}'::jsonb,
   'with the play, its game and its pitcher');
 
@@ -100,7 +101,9 @@ SELECT pg_temp.game(1), n, 'pitch_thrown', 1, true,
        now(), 'd1c10000-0000-4000-8000-000000000001', 'pitch-counts-test'
 FROM generate_series(2, 45) n;
 SELECT is(pg_temp.calls(), 2::bigint, 'a synced batch of pitches queues one call, not one each');
-SELECT is(jsonb_array_length(pg_temp.last_call() -> 'pitcherIds'), 2, 'naming every pitcher in the batch');
+SELECT is(
+  (SELECT count(*) FROM jsonb_each_text(pg_temp.last_call() -> 'pitchers') p WHERE p.value::timestamptz = now()),
+  2::bigint, 'with every pitcher in the batch and when their newest pitch was thrown');
 
 SELECT pg_temp.play(1, 46, 50, 'pitch_thrown', '{"opponentPitcherId":"d1c40000-0000-4000-8000-0000000000ff","outcome":"ball"}');
 SELECT pg_temp.play(1, 51, 51, 'hit', '{}');
@@ -129,7 +132,7 @@ SELECT is(
 -- Undo back to 38: pitches 39 and 40 go, and player 2's five.
 SELECT pg_temp.play(1, 52, 52, 'pitch_reverted', '{"revertToSequenceNumber":38}');
 SELECT is(pg_temp.calls(), 3::bigint, 'an undo queues a call');
-SELECT is(pg_temp.last_call() -> 'pitcherIds', '[]'::jsonb, 'naming no pitcher to alert about');
+SELECT is(pg_temp.last_call() -> 'pitchers', '{}'::jsonb, 'naming no pitcher to alert about');
 DO $$ BEGIN PERFORM public.recount_pitch_counts(pg_temp.game(1)); END $$;
 SELECT is(pg_temp.stored(1, 1), 38, 'an undone pitch leaves the count');
 SELECT is(pg_temp.stored(1, 2), NULL, 'a pitcher with every pitch undone leaves the table');
@@ -208,6 +211,10 @@ SELECT is(
   (SELECT jsonb_build_object('d', game_date, 's', season_id) FROM public.pitch_counts WHERE game_id = pg_temp.game(1)),
   '{"d":"2026-04-12","s":"d1c30000-0000-4000-8000-000000000001"}'::jsonb,
   'editing a game''s date and season moves its counts');
+SELECT is(pg_temp.rest(1, 1), 1, 'its own 40 pitches are all it owes rest for now');
+SELECT is(pg_temp.rest(2, 1), 1, 'and the game left behind no longer owes the day''s total');
+UPDATE public.games SET scheduled_at = '2026-04-11 01:00:00+00' WHERE id = pg_temp.game(1);
+SELECT is(pg_temp.rest(2, 1), 3, 'moving it back makes the day a doubleheader again');
 
 -- 9. Which rule --------------------------------------------------------------------------------
 SELECT results_eq(

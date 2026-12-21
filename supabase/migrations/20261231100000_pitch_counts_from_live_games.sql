@@ -309,6 +309,36 @@ $$;
 comment on function private.live_pitch_totals(uuid) is
   'Pitches per pitcher of the game''s own team in its effective log (after the last reset, corrections applied).';
 
+-- Sets the rest a pitcher owes for one day on every live game they pitched that
+-- day, from the day's total, each under its own game's rule. An imported
+-- game's row counts toward the total but is never written.
+create or replace function private.refresh_rest_for_day(p_player_id uuid, p_day date)
+returns void
+language sql
+volatile
+security definer
+set search_path = public
+as $$
+  update public.pitch_counts pc
+  set required_rest_days = owed.rest,
+      can_pitch_next_day = (owed.rest = 0),
+      updated_at = now()
+  from (
+    select day_row.id,
+           case when r.id is not null
+                then private.rest_days_for(
+                  (sum(day_row.pitch_count) over ())::int, r.rest_day_thresholds) end as rest
+    from public.pitch_counts day_row
+    join public.games g on g.id = day_row.game_id
+    left join public.pitch_compliance_rules r
+      on r.id = private.pitch_rule_for(p_player_id, g.team_id, g.season_id, p_day)
+    where day_row.player_id = p_player_id and day_row.game_date = p_day
+  ) owed
+  where pc.id = owed.id
+    and (pc.required_rest_days, pc.can_pitch_next_day) is distinct from (owed.rest, owed.rest = 0)
+    and not private.game_log_is_import(pc.game_id);
+$$;
+
 -- Rewrites one game's pitch_counts from its log and answers one row per
 -- pitcher in it, with what an alert needs. Safe to repeat. Does nothing (no
 -- rows) for a game that is gone or whose log is a GameChanger import.
@@ -318,9 +348,8 @@ comment on function private.live_pitch_totals(uuid) is
 -- the locks: the last call to run always sees every committed pitch. The
 -- import lock is held shared, so an import can't land in the middle.
 --
--- Rest is set from the day's total on all of the pitcher's live games that
--- day, so a doubleheader's first game follows the second. An imported game's
--- row counts toward the total but is never written.
+-- Rest is set on all of the pitcher's live games that day, so a doubleheader's
+-- first game follows the second.
 create or replace function public.recount_pitch_counts(p_game_id uuid)
 returns table (
   player_id            uuid,
@@ -345,7 +374,6 @@ declare
   v_pitcher   uuid;
   v_rule      public.pitch_compliance_rules%rowtype;
   v_day_total int;
-  v_rest      smallint;
 begin
   perform pg_advisory_xact_lock_shared(private.game_import_lock_key(p_game_id));
   perform pg_advisory_xact_lock(hashtextextended('pitch_counts:' || p_game_id::text, 0));
@@ -387,26 +415,17 @@ begin
       is distinct from (excluded.season_id, excluded.game_date, excluded.pitch_count);
 
   foreach v_pitcher in array v_affected loop
-    select coalesce(sum(pc.pitch_count), 0)::int into v_day_total
-    from public.pitch_counts pc
-    where pc.player_id = v_pitcher and pc.game_date = v_date;
-
-    select r.* into v_rule
-    from public.pitch_compliance_rules r
-    where r.id = private.pitch_rule_for(v_pitcher, v_game.team_id, v_game.season_id, v_date);
-    v_rest := case when v_rule.id is not null
-                   then private.rest_days_for(v_day_total, v_rule.rest_day_thresholds) end;
-
-    update public.pitch_counts pc
-    set required_rest_days = v_rest,
-        can_pitch_next_day = (v_rest = 0),
-        updated_at = now()
-    where pc.player_id = v_pitcher
-      and pc.game_date = v_date
-      and (pc.required_rest_days, pc.can_pitch_next_day) is distinct from (v_rest, v_rest = 0)
-      and not private.game_log_is_import(pc.game_id);
+    perform private.refresh_rest_for_day(v_pitcher, v_date);
 
     if v_pitcher = any (v_pitchers) then
+      select coalesce(sum(pc.pitch_count), 0)::int into v_day_total
+      from public.pitch_counts pc
+      where pc.player_id = v_pitcher and pc.game_date = v_date;
+
+      select r.* into v_rule
+      from public.pitch_compliance_rules r
+      where r.id = private.pitch_rule_for(v_pitcher, v_game.team_id, v_game.season_id, v_date);
+
       player_id := v_pitcher;
       pitch_count := v_counts[array_position(v_pitchers, v_pitcher)];
       pitches_on_day := v_day_total;
@@ -414,7 +433,8 @@ begin
         select sum(pc.pitch_count)::int from public.pitch_counts pc
         where pc.player_id = v_pitcher and pc.game_date between v_date - 6 and v_date
       );
-      required_rest_days := v_rest;
+      required_rest_days := case when v_rule.id is not null
+        then private.rest_days_for(v_day_total, v_rule.rest_day_thresholds) end;
       max_pitches_per_day := v_rule.max_pitches_per_day;
       max_pitches_per_week := v_rule.max_pitches_per_week;
       return next;
@@ -431,19 +451,29 @@ grant execute on function public.recount_pitch_counts(uuid) to service_role;
 
 -- 5) A game's date or season edited after it was pitched --------------------------------
 -- Moves its rows, imported ones too, so rest is counted from the right day and
--- a season that takes in dateless games takes their counts.
+-- a season that takes in dateless games takes their counts, then settles the
+-- rest owed for the day the pitches left and the day they joined.
 create or replace function private.move_pitch_counts_with_game()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_day   date := private.game_local_day(new.scheduled_at, new.time_zone);
+  v_moved record;
 begin
-  update public.pitch_counts pc
-  set season_id = new.season_id,
-      game_date = private.game_local_day(new.scheduled_at, new.time_zone),
-      updated_at = now()
-  where pc.game_id = new.id;
+  for v_moved in
+    select pc.player_id, pc.game_date from public.pitch_counts pc
+    where pc.game_id = new.id
+    order by pc.player_id
+  loop
+    update public.pitch_counts pc
+    set season_id = new.season_id, game_date = v_day, updated_at = now()
+    where pc.game_id = new.id and pc.player_id = v_moved.player_id;
+    perform private.refresh_rest_for_day(v_moved.player_id, v_moved.game_date);
+    perform private.refresh_rest_for_day(v_moved.player_id, v_day);
+  end loop;
   return null;
 end;
 $$;
@@ -540,6 +570,7 @@ $$;
 revoke all on function private.pitch_rule_for(uuid, uuid, uuid, date) from public, anon, authenticated;
 revoke all on function private.game_local_day(timestamptz, text) from public, anon, authenticated;
 revoke all on function private.rest_days_for(int, jsonb) from public, anon, authenticated;
+revoke all on function private.refresh_rest_for_day(uuid, date) from public, anon, authenticated;
 revoke all on function private.live_pitch_totals(uuid) from public, anon, authenticated;
 revoke all on function private.move_pitch_counts_with_game() from public, anon, authenticated;
 revoke all on function private.stale_pitch_counts() from public, anon, authenticated;

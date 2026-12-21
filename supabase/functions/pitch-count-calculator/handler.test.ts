@@ -11,6 +11,7 @@ import {
 } from './handler.ts';
 
 const NOW = Date.parse('2027-04-10T20:00:00Z');
+const JUST_NOW = '2027-04-10T19:59:00Z';
 const GAME = 'game-1';
 const SAM = 'pitcher-sam';
 const LEE = 'pitcher-lee';
@@ -41,6 +42,8 @@ interface Setup {
   features?: string[];
   coaches?: string[];
   pushError?: unknown;
+  /** The send throws instead of answering an error. */
+  pushThrows?: boolean;
 }
 
 /** A client that keeps the alerts-sent table, so repeat calls see earlier claims. */
@@ -102,7 +105,7 @@ function setup(options: Setup = {}) {
     db,
     sendPush: (request) => {
       pushes.push(request);
-      return Promise.resolve({ error: state.pushError });
+      return options.pushThrows ? Promise.reject(new Error('network')) : Promise.resolve({ error: state.pushError });
     },
     reportError: (_error, details) => {
       reported.push(String(details.step));
@@ -123,9 +126,9 @@ Deno.test('a pitch below 75% of the limit is counted and alerts nobody', async (
 
 Deno.test("the pitch that reaches 75% alerts the team's coaches once, by the pitcher's name", async () => {
   const { deps, pushes, state } = setup({ counts: [count({ pitch_count: 82, pitches_on_day: 82 })] });
-  await handlePitchCountCall({ record: pitch(), pitcherIds: [SAM] }, deps);
+  await handlePitchCountCall({ record: pitch(), pitchers: { [SAM]: JUST_NOW } }, deps);
   state.counts = [count({ pitch_count: 83, pitches_on_day: 83 })];
-  await handlePitchCountCall({ record: pitch(), pitcherIds: [SAM] }, deps);
+  await handlePitchCountCall({ record: pitch(), pitchers: { [SAM]: JUST_NOW } }, deps);
 
   assertEquals(pushes.length, 1);
   assertEquals(pushes[0].userIds, ['coach-1', 'coach-2']);
@@ -163,18 +166,18 @@ Deno.test('no rule means no alert, however many pitches', () => {
 Deno.test('only pitchers whose pitches arrived are alerted, every one of them', async () => {
   const counts = [count({ pitches_on_day: 100 }), count({ player_id: LEE, pitches_on_day: 100 })];
   const one = setup({ counts });
-  await handlePitchCountCall({ record: pitch(), pitcherIds: [LEE] }, one.deps);
+  await handlePitchCountCall({ record: pitch(), pitchers: { [LEE]: JUST_NOW } }, one.deps);
   assertEquals(one.pushes.map((p) => p.data.pitcherId), [LEE]);
 
   const both = setup({ counts });
-  await handlePitchCountCall({ record: pitch(), pitcherIds: [SAM, LEE] }, both.deps);
+  await handlePitchCountCall({ record: pitch(), pitchers: { [SAM]: JUST_NOW, [LEE]: JUST_NOW } }, both.deps);
   assertEquals(both.pushes.map((p) => p.data.pitcherId), [SAM, LEE]);
 });
 
 Deno.test('undo, void and reset recount and never alert', async () => {
   for (const event_type of ['pitch_reverted', 'event_voided', 'game_reset']) {
     const { deps, pushes, rpcs } = setup({ counts: [count({ pitches_on_day: 105 })] });
-    const result = await handlePitchCountCall({ record: pitch({ event_type, payload: {} }), pitcherIds: [SAM] }, deps);
+    const result = await handlePitchCountCall({ record: pitch({ event_type, payload: {} }), pitchers: { [SAM]: JUST_NOW } }, deps);
     assertEquals(result.status, 200);
     assertEquals(rpcs, ['recount_pitch_counts']);
     assertEquals(pushes, []);
@@ -217,6 +220,24 @@ Deno.test('a failed push is reported and tried again on the next pitch', async (
   const retry = await handlePitchCountCall({ record: pitch() }, deps);
   assertEquals(retry.body.alertsSent, 1);
   assertEquals(pushes.length, 2);
+});
+
+Deno.test('a push that throws gives the alert back too', async () => {
+  const { deps, reported, claims } = setup({ counts: [count({ pitches_on_day: 100 })], pushThrows: true });
+  const result = await handlePitchCountCall({ record: pitch() }, deps);
+  assertEquals(result.body.alertsSent, 0);
+  assertEquals(reported, ['push_invoke']);
+  assertEquals(claims.size, 0);
+});
+
+Deno.test('in one synced batch, only the pitcher with a recent pitch is alerted about', async () => {
+  const counts = [count({ pitches_on_day: 100 }), count({ player_id: LEE, pitches_on_day: 100 })];
+  const { deps, pushes } = setup({ counts });
+  await handlePitchCountCall(
+    { record: pitch({ payload: { pitcherId: LEE } }), pitchers: { [SAM]: '2027-04-10T12:00:00Z', [LEE]: JUST_NOW } },
+    deps,
+  );
+  assertEquals(pushes.map((p) => p.data.pitcherId), [LEE]);
 });
 
 Deno.test('a failed recount answers 500 and is reported', async () => {

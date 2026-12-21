@@ -7,7 +7,8 @@
 -- The trigger was built per row (20261114000001). A phone syncing a whole
 -- game inserts hundreds of pitches in one statement, and a call for each
 -- would only queue behind the others to recount the same game. It is now per
--- statement: one call per game, naming the pitchers whose pitches arrived.
+-- statement: one call per game, with each pitcher whose pitches arrived and
+-- when their newest was thrown (an old pitch raises no alert).
 -- It also fires for undo, void and reset, so a taken-back pitch leaves the
 -- count, and no longer for the other team's pitches, which are never counted.
 --
@@ -25,8 +26,7 @@ $$;
 
 -- Never rejects or delays a play: pg_net only queues, and every error is
 -- swallowed after logging. `record` is the newest pitch of ours in the
--- statement (else the newest correction): the edge function uses it for the
--- game and the age of the play.
+-- statement (else the newest correction).
 create or replace function private.notify_pitch_count()
 returns trigger
 language plpgsql
@@ -41,11 +41,13 @@ begin
       select distinct on (e.game_id)
              e.game_id,
              to_jsonb(e) as event,
-             (select coalesce(jsonb_agg(distinct p.payload ->> 'pitcherId'), '[]'::jsonb)
-              from new_events p
-              where p.game_id = e.game_id
-                and p.event_type = 'pitch_thrown'
-                and p.payload ->> 'pitcherId' is not null) as pitcher_ids
+             (select coalesce(jsonb_object_agg(newest.pitcher_id, newest.thrown_at), '{}'::jsonb)
+              from (select p.payload ->> 'pitcherId' as pitcher_id, max(p.occurred_at) as thrown_at
+                    from new_events p
+                    where p.game_id = e.game_id
+                      and p.event_type = 'pitch_thrown'
+                      and p.payload ->> 'pitcherId' is not null
+                    group by 1) newest) as pitchers
       from new_events e
       where e.event_type in ('pitch_reverted', 'event_voided', 'game_reset')
          or (e.event_type = 'pitch_thrown' and e.payload ->> 'pitcherId' is not null)
@@ -58,7 +60,7 @@ begin
         '/pitch-count-calculator',
         'internal',
         jsonb_build_object('type', 'INSERT', 'table', 'game_events',
-                           'record', v_call.event, 'pitcherIds', v_call.pitcher_ids),
+                           'record', v_call.event, 'pitchers', v_call.pitchers),
         10000
       );
     end loop;

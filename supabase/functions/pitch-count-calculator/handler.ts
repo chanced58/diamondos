@@ -110,17 +110,17 @@ export function alertsFor(count: PitcherCount): Alert[] {
   return alerts;
 }
 
-/** The pitchers whose pitches arrived; older triggers send only the play. */
-function pitchersInCall(body: { pitcherIds?: unknown }, record: GameEventRecord): Set<string> {
-  if (Array.isArray(body.pitcherIds)) {
-    return new Set(body.pitcherIds.filter((id): id is string => typeof id === 'string'));
+/** The pitchers whose pitches arrived, each with when their newest was thrown. */
+function newestPitches(pitchers: unknown, record: GameEventRecord): Map<string, string> {
+  if (pitchers && typeof pitchers === 'object') {
+    return new Map(Object.entries(pitchers).map(([id, thrownAt]) => [id, String(thrownAt)]));
   }
   const pitcherId = record.payload?.pitcherId;
-  return new Set(typeof pitcherId === 'string' ? [pitcherId] : []);
+  return new Map(typeof pitcherId === 'string' ? [[pitcherId, record.occurred_at]] : []);
 }
 
 export async function handlePitchCountCall(
-  body: { record?: GameEventRecord; pitcherIds?: unknown } | null,
+  body: { record?: GameEventRecord; pitchers?: unknown } | null,
   deps: PitchCountDeps,
 ): Promise<HandlerResult> {
   const record = body?.record;
@@ -146,11 +146,13 @@ export async function handlePitchCountCall(
   // Taking a pitch back never raises an alert.
   if (record.event_type !== 'pitch_thrown') return answer();
 
-  // An old play (a phone syncing hours later) keeps the count current but
-  // sends no alert about a game that is long over.
-  if (!shouldSendPitchAlert(record.occurred_at, deps.nowMs)) return answer({ alertsSkipped: 'stale_event' });
+  // An old pitch (a phone syncing hours later) keeps the count current but
+  // sends no alert about an outing that is long over.
+  const newest = newestPitches(body.pitchers, record);
+  const recent = [...newest].filter(([, thrownAt]) => shouldSendPitchAlert(thrownAt, deps.nowMs));
+  if (recent.length === 0) return answer({ alertsSkipped: 'stale_event' });
 
-  const pitcherIds = pitchersInCall(body, record);
+  const pitcherIds = new Set(recent.map(([id]) => id));
   const due = counts
     .filter((count) => pitcherIds.has(count.player_id))
     .flatMap((count) => alertsFor(count).map((alert) => ({ count, alert })));
@@ -228,7 +230,7 @@ async function sendOnce(
     return false;
   }
 
-  const { error: pushError } = await deps.sendPush({
+  const { error: pushError } = await settled(deps.sendPush({
     userIds: coachIds,
     title: alert.title,
     body: `${name} ${alert.message}`,
@@ -242,7 +244,7 @@ async function sendOnce(
       type: alert.type,
       ...(alert.type === 'pitch_count_weekly_alert' ? { pitches7d: count.pitches_7d } : {}),
     },
-  });
+  }));
   if (!pushError) return true;
 
   await deps.reportError(pushError, { step: 'push_invoke', ...context });
@@ -254,4 +256,9 @@ async function sendOnce(
     .eq('alert_kind', alert.kind);
   if (releaseError) await deps.reportError(releaseError, { step: 'alert_release', ...context });
   return false;
+}
+
+/** A send that throws counts as failed, so the claim is always given back. */
+function settled(sending: Promise<{ error: unknown }>): Promise<{ error: unknown }> {
+  return sending.catch((error: unknown) => ({ error: error ?? 'Push failed' }));
 }
