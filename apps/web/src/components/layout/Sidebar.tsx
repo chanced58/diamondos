@@ -91,7 +91,7 @@ function MenuLink({ item, active }: { item: LinkItem; active: boolean }): JSX.El
   return (
     <Link
       href={item.href}
-      className={`sb-item ${active ? 'active' : ''}`}
+      className={`sb-item ${item.nested ? 'nested ' : ''}${active ? 'active' : ''}`}
       style={{ textDecoration: 'none' }}
       title={item.label}
       aria-label={item.label}

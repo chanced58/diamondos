@@ -24,7 +24,8 @@ function usePrefersReducedMotion(): boolean {
  * the pointer or focus is inside, and on Pause until Play; never moves by
  * itself for visitors who ask for reduced motion (the buttons still work). Every slide sits in the same
  * grid cell, so the box is as tall as the tallest slide and the page doesn't
- * jump. A single slide shows with no controls.
+ * jump. A single slide shows with no controls. The dots wrap, so many slides
+ * still fit a side column or a phone.
  */
 export function PromoSlideshow({ label, slides }: { label: string; slides: ReactNode[] }): JSX.Element {
   const [index, setIndex] = useState(0);
@@ -42,7 +43,7 @@ export function PromoSlideshow({ label, slides }: { label: string; slides: React
     return () => clearTimeout(timer);
   }, [current, count, playing, hovered, focused, reducedMotion]);
 
-  const control = 'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50';
+  const control = 'shrink-0 rounded-full border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50';
 
   return (
     <div
@@ -76,7 +77,7 @@ export function PromoSlideshow({ label, slides }: { label: string; slides: React
             <span aria-hidden>‹</span>
             <span className="sr-only">Previous</span>
           </button>
-          <div className="flex gap-1.5">
+          <div className="flex min-w-0 flex-wrap justify-center gap-1.5">
             {slides.map((_, i) => (
               <button
                 key={i}

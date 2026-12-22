@@ -6,6 +6,7 @@ import type {
   PromotionDisplay,
   PromotionKind,
   SaveOrganizationAnnouncementInput,
+  SaveOrganizationHomeLayoutInput,
   SaveOrganizationSponsorAdInput,
 } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
@@ -19,11 +20,13 @@ import {
   setOrganizationPromotionDisplay,
 } from '@/lib/services/organizations/organization-promotions';
 import { setOrganizationLeagueHidden } from '@/lib/services/organizations/organization-home';
+import { saveOrganizationHomeLayout } from '@/lib/services/organizations/organization-home-layout';
 import type { ServiceResult } from '@/lib/services/result';
 
-// Thin wrappers over lib/services/organizations/organization-promotions and
-// organization-home, for the organization Home page and the platform admin
-// organization Home tab; each returns an error message or null.
+// Thin wrappers over lib/services/organizations/organization-promotions,
+// organization-home and organization-home-layout, for the organization Home
+// page and the platform admin organization Home tab; each returns an error
+// message or null.
 
 async function run<T>(action: (db: SupabaseClient, userId: string) => Promise<ServiceResult<T>>): Promise<string | null> {
   const auth = createServerClient();
@@ -81,6 +84,10 @@ export async function setOrganizationPromotionDisplayAction(
   display: PromotionDisplay,
 ): Promise<string | null> {
   return run((db, userId) => setOrganizationPromotionDisplay(db, userId, { organizationId, kind, display }));
+}
+
+export async function saveOrganizationHomeLayoutAction(input: SaveOrganizationHomeLayoutInput): Promise<string | null> {
+  return run((db, userId) => saveOrganizationHomeLayout(db, userId, input));
 }
 
 export async function setOrganizationLeagueHiddenAction(organizationId: string, leagueId: string, hidden: boolean): Promise<string | null> {

@@ -252,6 +252,7 @@ describe('buildSidebarMenu', () => {
     expect(hrefs(context)).toEqual([
       '/organization/boise',
       '/organization/boise/home',
+      '/organization/boise/home/announcements',
       '/organization/boise/registration',
       '/o/boise',
     ]);
@@ -263,14 +264,19 @@ describe('buildSidebarMenu', () => {
     ]);
   });
 
-  it('should put Registration right after Home page in the organization menu', () => {
+  it('should nest Announcements & sponsors under Home page, then Registration, in the organization menu', () => {
     const ws: Workspace = {
       kind: 'organization',
       organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
     };
     const { context } = buildSidebarMenu(input({ workspace: ws }));
     const h = hrefs(context);
-    expect(h[h.indexOf('/organization/boise/home') + 1]).toBe('/organization/boise/registration');
+    const homeIndex = h.indexOf('/organization/boise/home');
+    expect(h.slice(homeIndex + 1, homeIndex + 3)).toEqual(['/organization/boise/home/announcements', '/organization/boise/registration']);
+    expect(context.find((i) => i.type === 'link' && i.href === '/organization/boise/home/announcements')).toMatchObject({
+      label: 'Announcements & sponsors',
+      nested: true,
+    });
     expect(context.find((i) => i.type === 'link' && i.href === '/organization/boise/registration')).toMatchObject({
       label: 'Registration',
       icon: 'team',

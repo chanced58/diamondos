@@ -5,13 +5,12 @@ import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { getOrganizationBySlug } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
-import { listOrganizationPromotions } from '@/lib/services/organizations/organization-promotions';
-import { listOrganizationHomeLeagues } from '@/lib/services/organizations/organization-home';
+import { loadOrganizationHomeSettings } from '@/lib/services/organizations/organization-home-layout';
 import { OrganizationHomeAdmin } from './OrganizationHomeAdmin';
 
 export const metadata: Metadata = { title: 'Organization home page' };
 
-/** Organization admin: the public organization home page's news, sponsors and leagues. */
+/** Organization admin: the public organization home page's layout and leagues. */
 export default async function OrganizationHomeSettingsPage({
   params,
 }: {
@@ -27,21 +26,15 @@ export default async function OrganizationHomeSettingsPage({
   const organization = await getOrganizationBySlug(db, params.orgSlug);
   if (!organization) notFound();
 
-  const [promotions, leagues] = await Promise.all([
-    listOrganizationPromotions(db, user.id, { organizationId: organization.id }),
-    listOrganizationHomeLeagues(db, user.id, { organizationId: organization.id }),
-  ]);
-  for (const result of [promotions, leagues]) {
-    // A non-admin gets the same 404 as an unknown slug, so slugs can't be probed.
-    if (!result.ok) {
-      if (result.code === 'not_found' || result.code === 'forbidden') notFound();
-      throw new Error(result.error);
-    }
+  const settings = await loadOrganizationHomeSettings(db, user.id, { organizationId: organization.id });
+  // A non-admin gets the same 404 as an unknown slug, so slugs can't be probed.
+  if (!settings.ok) {
+    if (settings.code === 'not_found' || settings.code === 'forbidden') notFound();
+    throw new Error(settings.error);
   }
-  if (!promotions.ok || !leagues.ok) notFound();
   const overviewHref = `/organization/${encodeURIComponent(params.orgSlug)}`;
   // An automatic (one-league) organization has no home page.
-  if (promotions.data.autoCreated) redirect(overviewHref);
+  if (settings.data.autoCreated) redirect(overviewHref);
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
@@ -54,8 +47,8 @@ export default async function OrganizationHomeSettingsPage({
       <OrganizationHomeAdmin
         organizationId={organization.id}
         slug={organization.slug}
-        promotions={promotions.data}
-        leagues={leagues.data.leagues}
+        settings={settings.data}
+        announcementsHref={`${overviewHref}/home/announcements`}
       />
     </div>
   );
