@@ -520,26 +520,18 @@ function ReviewSection({
         </ul>
       </div>
 
-      <div>
-        {game.hasSeason ? (
-          pitchers.length > 0 && (
-            <>
-              <h3 className="text-sm font-semibold text-gray-900 mb-2">Pitch counts that will count toward rest rules</h3>
-              <ul className="space-y-1">
-                {pitchers.map((row) => (
-                  <li key={row.line} className="text-sm text-gray-700">
-                    {`${rowLabel(row)} — ${row.pitching?.pitches ?? 0} pitches`}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )
-        ) : (
-          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            This game has no season, so pitch counts can&apos;t be saved.
-          </p>
-        )}
-      </div>
+      {pitchers.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900 mb-2">Pitch counts that will count toward rest rules</h3>
+          <ul className="space-y-1">
+            {pitchers.map((row) => (
+              <li key={row.line} className="text-sm text-gray-700">
+                {`${rowLabel(row)} — ${row.pitching?.pitches ?? 0} pitches`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
