@@ -253,6 +253,8 @@ dual-scorekeeper reconciliation and the league snapshot rebuild
 A game with no season (`season_id` null) still imports, but no pitch count
 or catcher innings can be saved (`season_id` is NOT NULL); the review step
 says so before the coach confirms.
+(Superseded by `20261231120000`: both are saved with `season_id` null, and the
+review step no longer says so.)
 
 ### Plays that arrive after an import
 

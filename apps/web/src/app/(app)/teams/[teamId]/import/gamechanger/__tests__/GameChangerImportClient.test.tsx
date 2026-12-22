@@ -68,7 +68,6 @@ function makePreview(overrides: Partial<GameChangerImportPreview['game']> = {}):
       opponentName: 'Bulldogs',
       ourSide: 'away',
       leagueGame: false,
-      hasSeason: true,
       updatedAt: '2026-06-14 20:01:02.123456+00',
       imported: false,
       ...overrides,
@@ -185,14 +184,6 @@ describe('GameChangerImportClient', () => {
     await uploadFile();
     expect(screen.getByText('Pitch counts that will count toward rest rules')).toBeTruthy();
     expect(screen.getByText(/62 pitches/)).toBeTruthy();
-  });
-
-  it('says pitch counts cannot be saved for a game with no season', async () => {
-    onPreview.mockResolvedValue({ ok: true, data: makePreview({ hasSeason: false }) });
-    setup();
-    await uploadFile();
-    expect(screen.getByText("This game has no season, so pitch counts can't be saved.")).toBeTruthy();
-    expect(screen.queryByText('Pitch counts that will count toward rest rules')).toBeNull();
   });
 
   it('commits the decisions, a new player with an editable name, and opens the game', async () => {

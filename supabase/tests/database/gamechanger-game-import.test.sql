@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(69);
+SELECT plan(75);
 
 -- One coach (the actor) of team 1. Team 2 is a league opponent.
 -- Email-provider signups pass enforce_invite_only_signup.
@@ -404,9 +404,6 @@ SELECT is(pg_temp.error_of(format('SELECT pg_temp.import(%L, pg_temp.stamp(%L), 
   'invalid_import_input: An import can only write game start, summary, player line and game end events.',
   'an import carrying a play is refused');
 
-SELECT is(pg_temp.workload_error(6, '[{"player_id":"c7a40000-0000-4000-8000-000000000001","pitch_count":50,"required_rest_days":-1}]', '[]'),
-  'invalid_import_input: Rest days must be whole numbers from 0 to 365.',
-  'negative rest days are refused');
 SELECT is(pg_temp.workload_error(6,
     '[{"player_id":"c7a40000-0000-4000-8000-000000000001","pitch_count":50},{"player_id":"C7A40000-0000-4000-8000-000000000001","pitch_count":20}]',
     '[]'),
@@ -439,10 +436,28 @@ RESET ROLE;
 
 SELECT ok(
   (SELECT status = 'completed' AND home_score = 4 AND away_score = 2 FROM public.games
-   WHERE id = 'c7a50000-0000-4000-8000-000000000006')
-  AND NOT EXISTS (SELECT 1 FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000006')
-  AND NOT EXISTS (SELECT 1 FROM public.catcher_innings WHERE game_id = 'c7a50000-0000-4000-8000-000000000006'),
-  'a game with no season completes but saves no pitch count or catcher innings');
+   WHERE id = 'c7a50000-0000-4000-8000-000000000006'),
+  'a game with no season completes');
+SELECT results_eq(
+  $$SELECT player_id, season_id, game_date, pitch_count::int, required_rest_days::int, can_pitch_next_day
+    FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000006'$$,
+  $$VALUES ('c7a40000-0000-4000-8000-000000000001'::uuid, NULL::uuid, '2026-06-12'::date, 50, 1, false)$$,
+  'and saves its pitch count, with the rest it owes');
+SELECT results_eq(
+  $$SELECT player_id, season_id, game_date, innings_caught
+    FROM public.catcher_innings WHERE game_id = 'c7a50000-0000-4000-8000-000000000006'$$,
+  $$VALUES ('c7a40000-0000-4000-8000-000000000002'::uuid, NULL::uuid, '2026-06-12'::date, 7::numeric)$$,
+  'and its catcher innings');
+
+UPDATE public.games SET season_id = 'c7a30000-0000-4000-8000-000000000001', scheduled_at = '2026-06-13 23:00:00+00'
+WHERE id = 'c7a50000-0000-4000-8000-000000000006';
+SELECT results_eq(
+  $$SELECT season_id, game_date FROM public.pitch_counts WHERE game_id = 'c7a50000-0000-4000-8000-000000000006'
+    UNION ALL
+    SELECT season_id, game_date FROM public.catcher_innings WHERE game_id = 'c7a50000-0000-4000-8000-000000000006'$$,
+  $$VALUES ('c7a30000-0000-4000-8000-000000000001'::uuid, '2026-06-13'::date),
+           ('c7a30000-0000-4000-8000-000000000001'::uuid, '2026-06-13'::date)$$,
+  'both follow the game when it is given a season and a new date');
 SELECT lives_ok(
   $$INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
     VALUES ('c7ae0000-0000-4000-8000-000000000021', 'c7a50000-0000-4000-8000-000000000006', 4, 'game_reset', 1, true,
@@ -544,6 +559,70 @@ SELECT ok(
   AND NOT has_function_privilege('anon', 'public.import_game_box_score_with_players(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb, jsonb)', 'EXECUTE')
   AND has_function_privilege('service_role', 'public.import_game_box_score_with_players(uuid, uuid, text, timestamptz, jsonb, integer, integer, jsonb, jsonb, jsonb)', 'EXECUTE'),
   'only the service role can import with new players');
+
+-- ── J. Imports from before games with no season kept their counts ───────────
+
+-- 12 imported twice, 13 imported then removed (both with no season), 14 in
+-- the season with a pitch count of its own that differs from its events.
+INSERT INTO public.games (id, team_id, season_id, opponent_name, scheduled_at, time_zone, status, created_by)
+SELECT ('c7a50000-0000-4000-8000-0000000000' || n)::uuid, 'c7a20000-0000-4000-8000-000000000001',
+       CASE WHEN n = 14 THEN 'c7a30000-0000-4000-8000-000000000001'::uuid END,
+       'Past Opponent', '2026-06-20 02:00:00+00'::timestamptz + (n - 12) * interval '7 days', 'America/Chicago',
+       'scheduled', 'c7a10000-0000-4000-8000-000000000001'
+FROM generate_series(12, 14) n;
+
+-- Import game n as the web did for a game with no season: player 1's pitches
+-- and player 2's outs caught are in the events, and no workload is sent.
+CREATE FUNCTION pg_temp.import_without_workload(n int, p_pitches int, p_outs int)
+RETURNS timestamptz
+LANGUAGE sql
+AS $$
+  SELECT public.import_game_box_score(
+    ('c7a50000-0000-4000-8000-0000000000' || n)::uuid, 'c7a10000-0000-4000-8000-000000000001', 'test-device',
+    pg_temp.stamp(('c7a50000-0000-4000-8000-0000000000' || n)::uuid),
+    jsonb_build_array(
+      '{"event_type":"imported_game_summary","inning":1,"is_top_of_inning":true,"payload":{"ourSide":"home"}}'::jsonb,
+      jsonb_build_object('event_type', 'imported_player_line', 'inning', 1, 'is_top_of_inning', true, 'payload',
+        jsonb_build_object('playerId', 'c7a40000-0000-4000-8000-000000000001', 'pitching', jsonb_build_object('pitches', p_pitches),
+                           'fielding', '{"outsByPosition":{"P":9}}'::jsonb)),
+      jsonb_build_object('event_type', 'imported_player_line', 'inning', 1, 'is_top_of_inning', true, 'payload',
+        jsonb_build_object('playerId', 'c7a40000-0000-4000-8000-000000000002', 'pitching', NULL,
+                           'fielding', jsonb_build_object('outsByPosition', jsonb_build_object('C', p_outs))))),
+    8, 9, '[]'::jsonb, '[]'::jsonb);
+$$;
+
+DO $$ BEGIN
+  PERFORM pg_temp.import_without_workload(12, 90, 9);
+  PERFORM pg_temp.import_without_workload(12, 45, 14);
+  PERFORM pg_temp.import_without_workload(13, 60, 9);
+  PERFORM pg_temp.remove('c7a50000-0000-4000-8000-000000000013', pg_temp.stamp('c7a50000-0000-4000-8000-000000000013'));
+  PERFORM pg_temp.import_without_workload(14, 60, 12);
+END $$;
+INSERT INTO public.pitch_counts (game_id, player_id, season_id, game_date, pitch_count)
+VALUES ('c7a50000-0000-4000-8000-000000000014', 'c7a40000-0000-4000-8000-000000000001',
+        'c7a30000-0000-4000-8000-000000000001', '2026-07-03', 30);
+
+SET LOCAL ROLE service_role;
+SELECT results_eq(
+  $$SELECT game_id, player_id, pitch_count, innings_caught FROM public.backfill_imported_workload()
+    ORDER BY game_id, player_id$$,
+  $$VALUES ('c7a50000-0000-4000-8000-000000000012'::uuid, 'c7a40000-0000-4000-8000-000000000001'::uuid, 45, NULL::numeric),
+           ('c7a50000-0000-4000-8000-000000000012'::uuid, 'c7a40000-0000-4000-8000-000000000002'::uuid, NULL, 4.67),
+           ('c7a50000-0000-4000-8000-000000000014'::uuid, 'c7a40000-0000-4000-8000-000000000002'::uuid, NULL, 4)$$,
+  'the backfill adds what the current import''s events hold and nothing stores, and says so');
+SELECT is((SELECT count(*) FROM public.backfill_imported_workload()), 0::bigint, 'a second run changes nothing');
+RESET ROLE;
+SELECT results_eq(
+  $$SELECT game_id, season_id, game_date, pitch_count::int, required_rest_days::int FROM public.pitch_counts
+    WHERE game_id::text ~ '1[234]$' ORDER BY game_id$$,
+  $$VALUES ('c7a50000-0000-4000-8000-000000000012'::uuid, NULL::uuid, '2026-06-19'::date, 45, 1),
+           ('c7a50000-0000-4000-8000-000000000014'::uuid, 'c7a30000-0000-4000-8000-000000000001'::uuid, '2026-07-03'::date, 30, 1)$$,
+  'on the game''s local day with its rest, leaving a removed import out and a stored count as it was');
+SELECT ok(
+  NOT has_function_privilege('authenticated', 'public.backfill_imported_workload()', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.backfill_imported_workload()', 'EXECUTE')
+  AND has_function_privilege('service_role', 'public.backfill_imported_workload()', 'EXECUTE'),
+  'only the service role can run it');
 
 SELECT * FROM finish();
 ROLLBACK;

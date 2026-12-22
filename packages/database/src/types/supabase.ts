@@ -120,7 +120,7 @@ export type Database = {
           id: string
           innings_caught: number
           player_id: string
-          season_id: string
+          season_id: string | null
           updated_at: string
         }
         Insert: {
@@ -130,7 +130,7 @@ export type Database = {
           id?: string
           innings_caught?: number
           player_id: string
-          season_id: string
+          season_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -140,7 +140,7 @@ export type Database = {
           id?: string
           innings_caught?: number
           player_id?: string
-          season_id?: string
+          season_id?: string | null
           updated_at?: string
         }
         Relationships: [
