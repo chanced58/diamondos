@@ -7298,6 +7298,17 @@ export type Database = {
         Args: { p_change: Json; p_void: Json }
         Returns: undefined
       }
+      billable_teams: {
+        Args: { p_organization_id: string }
+        Returns: {
+          counted: boolean
+          league_id: string
+          league_name: string
+          reason: string | null
+          team_id: string
+          team_name: string
+        }[]
+      }
       can_edit_block: { Args: { p_block_id: string }; Returns: boolean }
       start_tournament_game: {
         Args: {
@@ -7920,6 +7931,15 @@ export type Database = {
         Args: { p_order: string[]; p_practice_id: string }
         Returns: undefined
       }
+      preview_plan_change: {
+        Args: {
+          p_entity_id: string
+          p_entity_type: string
+          p_player_pro: boolean
+          p_tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Returns: Json
+      }
       recompute_catcher_innings_for_game: {
         Args: { p_game_id: string }
         Returns: undefined
@@ -8123,6 +8143,14 @@ export type Database = {
       update_playing_field: {
         Args: { p_changes: Json; p_field_id: string }
         Returns: Json
+      }
+      use_league_plan: {
+        Args: {
+          p_expected_updated_at: string
+          p_subscription_id: string
+          p_team_id: string
+        }
+        Returns: undefined
       }
     }
     Enums: {

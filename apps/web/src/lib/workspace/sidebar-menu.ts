@@ -52,6 +52,8 @@ export interface SidebarMenuInput {
   isCertified: boolean;
   hasPlayerProfile: boolean;
   childProfiles: Array<{ userId: string; firstName: string }>;
+  /** The Billing page is open (`isBillingPageOpen`), so the organization menu links it. */
+  showBilling: boolean;
   /**
    * The user has fewer than two workspaces (no selector). In a team
    * workspace, or with none, they keep today's single list.
@@ -171,6 +173,7 @@ function organizationMenu(
     link(`/organization/${slug}/home`, 'Home page', 'stats'),
     link(`/organization/${slug}/home/announcements`, 'Announcements & sponsors', 'msg', { nested: true }),
     link(`/organization/${slug}/registration`, 'Registration', 'team'),
+    ...(input.showBilling ? [link(`/organization/${slug}/billing`, 'Billing', 'admin')] : []),
     link(`/o/${slug}`, 'Public page', 'stats', { external: true }),
     ...(leagues.length > 0 ? [LEAGUES_HEADING] : []),
     ...leagues.map(

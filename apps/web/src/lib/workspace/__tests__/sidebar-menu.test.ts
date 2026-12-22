@@ -36,6 +36,7 @@ function input(over: Partial<Input> = {}): Input {
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    showBilling: false,
     singleWorkspace: false,
     ...over,
   };
@@ -280,6 +281,19 @@ describe('buildSidebarMenu', () => {
       label: 'Registration',
       icon: 'team',
     });
+  });
+
+  it('should put Billing right after Registration in the organization menu only when billing is open', () => {
+    const ws: Workspace = {
+      kind: 'organization',
+      organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
+    };
+    const open = buildSidebarMenu(input({ workspace: ws, showBilling: true })).context;
+    const h = hrefs(open);
+    expect(h[h.indexOf('/organization/boise/registration') + 1]).toBe('/organization/boise/billing');
+    expect(labels(open)).toContain('Billing');
+    expect(labels(buildSidebarMenu(input({ workspace: ws })).context)).not.toContain('Billing');
+    expect(labels(buildSidebarMenu(input({ showBilling: true })).context)).not.toContain('Billing');
   });
 
   it('should list only the organization leagues the user holds a seat in', () => {

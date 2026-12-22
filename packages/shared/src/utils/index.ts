@@ -53,3 +53,4 @@ export * from './organization-home-layout';
 export * from './goal-progress';
 export * from './registration';
 export * from './game-import-refusal';
+export * from './plan-change';
