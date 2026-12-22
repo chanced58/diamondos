@@ -13,9 +13,10 @@ describe('TeamHeading', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Huskies' })).toBeTruthy();
   });
 
-  it('should show the name alone when the team has no logo', () => {
+  it('should show the team initials when it has no logo', () => {
     const { container } = render(<TeamHeading name="Huskies" logoUrl={null} eyebrow="Metro League" />);
     expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('[data-team-initials]')?.textContent).toBe('HU');
     expect(screen.getByText('Metro League')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Huskies' })).toBeTruthy();
   });

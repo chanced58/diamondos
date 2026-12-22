@@ -1,4 +1,5 @@
 import NextImage from 'next/image';
+import { TeamInitials } from '@/components/ui/TeamInitials';
 import { leagueStatsHref } from '@/lib/league-home/stats-href';
 import type { TeamRecord } from '@/lib/league-home/team-load';
 
@@ -47,7 +48,9 @@ export function TeamHero({
             alt=""
             className="logo-chip h-14 w-14 rounded-lg object-contain"
           />
-        ) : null}
+        ) : (
+          <TeamInitials name={team.name} className="h-14 w-14 rounded-lg text-xl" />
+        )}
         <div>
           <h1 className="display text-2xl font-bold text-app-fg">{team.name}</h1>
           <p className="text-sm text-app-fg-muted">

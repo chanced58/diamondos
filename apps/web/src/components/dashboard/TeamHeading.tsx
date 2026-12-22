@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import Image from 'next/image';
+import { TeamInitials } from '@/components/ui/TeamInitials';
 
 /** Lowercase words separated and surrounded by single spaces. */
 function paddedWords(text: string): string {
@@ -14,8 +15,8 @@ function containsPhrase(text: string, phrase: string): boolean {
 /**
  * The dashboard's heading: the team's uploaded logo, large, beside its name.
  * The logo keeps its own proportions up to a maximum width, so a wide wordmark
- * isn't shrunk into a square. A team with no logo gets the name alone. The
- * mascot sits under the name unless the name already says it.
+ * isn't shrunk into a square. A team with no logo gets its initials. The mascot
+ * sits under the name unless the name already says it.
  */
 export function TeamHeading({
   name,
@@ -41,14 +42,12 @@ export function TeamHeading({
           priority
           className="logo-chip h-24 w-auto max-w-[8rem] shrink-0 rounded-2xl object-contain p-1.5 sm:h-32 sm:max-w-[15rem]"
         />
-      ) : null}
+      ) : (
+        <TeamInitials name={name} className="h-24 w-24 rounded-2xl text-4xl sm:h-32 sm:w-32 sm:text-5xl" />
+      )}
       <div className="min-w-0">
         <div className="eyebrow">{eyebrow}</div>
-        <h1
-          className={`display mt-1 break-words ${logoUrl ? 'text-[30px] sm:text-[44px]' : 'text-[34px]'}`}
-        >
-          {name}
-        </h1>
+        <h1 className="display mt-1 break-words text-[30px] sm:text-[44px]">{name}</h1>
         {showMascot && <p className="mt-1 text-lg font-semibold text-app-fg-muted">{mascot}</p>}
       </div>
     </div>

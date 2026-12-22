@@ -129,7 +129,7 @@ function TeamHero({ page }: { page: LeagueTeamResponse }) {
         {page.season ? ` · ${page.season}` : ''}
       </Text>
       <View className="flex-row items-center gap-3 mt-1">
-        <TeamLogo uri={page.team.logoUrl} size={48} testID="league-team-logo" enlargeLabel={page.team.name} />
+        <TeamLogo uri={page.team.logoUrl} size={48} testID="league-team-logo" name={page.team.name} enlargeLabel={page.team.name} />
         <Text className="flex-1 text-2xl font-bold text-white">{page.team.name}</Text>
       </View>
       <Text className="text-lg font-semibold text-white mt-1">

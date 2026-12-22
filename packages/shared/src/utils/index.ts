@@ -54,3 +54,4 @@ export * from './goal-progress';
 export * from './registration';
 export * from './game-import-refusal';
 export * from './plan-change';
+export * from './team-initials';

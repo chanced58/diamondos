@@ -34,5 +34,14 @@ describe('TeamsSection', () => {
     );
     expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
     expect(container.querySelector('img.logo-chip')).toBeTruthy();
+    expect(container.querySelector('[data-team-initials]')).toBeNull();
+  });
+
+  it('should show the initials of a team with no logo, leaving the link named after the team', () => {
+    const { container } = render(
+      <TeamsSection slug="metro" season="2027" teams={[team('a', 'North Hawks')]} divisions={[]} />,
+    );
+    expect(container.querySelector('[data-team-initials]')?.textContent).toBe('NH');
+    expect(screen.getByRole('link', { name: 'North Hawks' })).toBeTruthy();
   });
 });

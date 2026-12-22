@@ -119,7 +119,7 @@ function TeamsList({ teams, onTeam }: { teams: LeagueHomeResponse['teams']; onTe
             onPress={() => onTeam(team.id)}
             className="flex-row items-center bg-white border border-gray-200 rounded-lg px-3 py-2.5 mb-2"
           >
-            <TeamLogo uri={team.logoUrl} size={32} />
+            <TeamLogo uri={team.logoUrl} size={32} name={team.name} />
             <View className="flex-1 ml-3">
               <Text className="text-sm font-medium text-gray-900" numberOfLines={1}>
                 {team.name}
