@@ -88,4 +88,11 @@ describe('PromoSlideshow', () => {
       expect(screen.getByRole('button', { name }).className.split(' ')).toContain('shrink-0');
     }
   });
+
+  it('should fill the current dot with the text color, which stands out from the other dots in every theme', () => {
+    render(<PromoSlideshow label="Sponsors" slides={slides} />);
+    // bg-gray-700 and bg-gray-300 are one color in Dark and Dugout.
+    expect(screen.getByRole('button', { name: 'Show slide 1 of 3' }).className).toContain('bg-current text-gray-700');
+    expect(screen.getByRole('button', { name: 'Show slide 2 of 3' }).className).toContain('bg-gray-300');
+  });
 });

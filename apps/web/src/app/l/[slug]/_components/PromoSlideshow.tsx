@@ -85,7 +85,7 @@ export function PromoSlideshow({ label, slides }: { label: string; slides: React
                 aria-label={`Show slide ${i + 1} of ${count}`}
                 aria-current={i === current ? 'true' : undefined}
                 onClick={() => setIndex(i)}
-                className={`h-2.5 w-2.5 rounded-full ${i === current ? 'bg-gray-700' : 'bg-gray-300'}`}
+                className={`h-2.5 w-2.5 rounded-full ${i === current ? 'bg-current text-gray-700' : 'bg-gray-300'}`}
               />
             ))}
           </div>
