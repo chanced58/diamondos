@@ -15,6 +15,7 @@ export type TeamSummary = {
   name: string;
   organization: string | null;
   logo_url: string | null;
+  mascot: string | null;
   primary_color: string | null;
   secondary_color: string | null;
 };
@@ -29,7 +30,7 @@ type TeamMemberWithTeam = {
 export async function getTeamsForUser(client: TypedSupabaseClient, userId: string) {
   const { data, error } = await client
     .from('team_members')
-    .select('role, is_active, joined_at, teams(id, name, organization, logo_url, primary_color, secondary_color)')
+    .select('role, is_active, joined_at, teams(id, name, organization, logo_url, mascot, primary_color, secondary_color)')
     .eq('user_id', userId)
     .eq('is_active', true);
   if (error) throw error;

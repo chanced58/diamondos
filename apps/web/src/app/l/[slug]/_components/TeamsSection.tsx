@@ -1,5 +1,6 @@
 import type { LeagueTeam } from '@/lib/league-home/league-teams';
 import { teamHref } from '@/lib/league-home/team-href';
+import { TeamInitials } from '@/components/ui/TeamInitials';
 
 interface TeamGroup {
   key: string;
@@ -52,7 +53,9 @@ export function TeamsSection({
                       {team.logoUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={team.logoUrl} alt="" className="logo-chip h-8 w-8 shrink-0 rounded object-contain" />
-                      ) : null}
+                      ) : (
+                        <TeamInitials name={team.name} className="h-8 w-8 rounded text-xs" />
+                      )}
                       <span className="min-w-0 truncate">{team.name}</span>
                     </a>
                   </li>

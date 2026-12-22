@@ -115,5 +115,33 @@ describe('uploadTeamBrandingAction', () => {
     expect(mockStorage.upload).toHaveBeenCalledTimes(1);
     expect(teamWrites()).toHaveLength(2);
     expect(teamWrites()[1].payload).toMatchObject({ primary_color: '#112233', secondary_color: '#445566' });
+    // A form without the field leaves the saved mascot alone.
+    expect(teamWrites()[1].payload).not.toHaveProperty('mascot');
+  });
+
+  it('should save a tidied mascot without touching the colors', async () => {
+    teamResolves([Feature.CUSTOM_BRANDING]);
+
+    await expect(uploadTeamBrandingAction(form({ teamId: TEAM, mascot: '  Fighting   Huskies ' }))).resolves.toBeNull();
+
+    expect(teamWrites()).toHaveLength(1);
+    expect(teamWrites()[0].payload).toMatchObject({ mascot: 'Fighting Huskies' });
+    expect(teamWrites()[0].payload).not.toHaveProperty('primary_color');
+  });
+
+  it('should clear the mascot when it is blank', async () => {
+    teamResolves([Feature.CUSTOM_BRANDING]);
+
+    await expect(uploadTeamBrandingAction(form({ teamId: TEAM, mascot: ' ' }))).resolves.toBeNull();
+    expect(teamWrites()[0].payload).toMatchObject({ mascot: null });
+  });
+
+  it('should refuse a mascot that is too long before any write', async () => {
+    teamResolves([Feature.CUSTOM_BRANDING]);
+
+    await expect(uploadTeamBrandingAction(form({ teamId: TEAM, mascot: 'x'.repeat(41) }))).resolves.toEqual({
+      error: 'Keep the mascot to 40 characters or fewer.',
+    });
+    expect(teamWrites()).toHaveLength(0);
   });
 });
