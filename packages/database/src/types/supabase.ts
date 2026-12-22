@@ -8144,6 +8144,14 @@ export type Database = {
         Args: { p_changes: Json; p_field_id: string }
         Returns: Json
       }
+      use_league_plan: {
+        Args: {
+          p_expected_updated_at: string
+          p_subscription_id: string
+          p_team_id: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       ai_generation_feature:

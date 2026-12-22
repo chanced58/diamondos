@@ -1,134 +1,112 @@
-import { fakeDb, type FakeCall, type FakeResult, type FakeResultFor } from '../../__tests__/fake-db';
-import { applyLeaguePlan } from '../use-league-plan';
+import type { PlanChangeReviewData, HeldBackRecord } from '../preview-change';
+import { fakeDb, type FakeResult } from '../../__tests__/fake-db';
+import { REVIEW_CHANGED, applyLeaguePlan } from '../use-league-plan';
+
+const mockReview = jest.fn();
+jest.mock('../preview-change', () => ({ reviewPlanChange: (...args: unknown[]) => mockReview(...args) }));
 
 const TEAM_ID = '44444444-4444-4444-8444-444444444444';
-const LEAGUE_ID = '55555555-5555-4555-8555-555555555555';
-const RECORD_ID = '77777777-7777-4777-8777-777777777777';
+const RECORD: HeldBackRecord = { id: '77777777-7777-4777-8777-777777777777', updatedAt: '2026-12-01T10:00:00.123456+00:00' };
 const ACTOR = 'actor-1';
+const CODE = 'reviewed-code';
 
-type OwnRecord = { id: string; tier: string; status: string };
-
-interface Scenario {
-  /** The team's own open record, as each read of it answers in turn (the last repeats). */
-  records?: Array<OwnRecord | null>;
-  leagueTier?: string | null;
-  role?: string | null;
-  platformAdmin?: boolean;
-  write?: FakeResult;
-  results?: Record<string, FakeResult | FakeResult[] | FakeResultFor>;
+function reviewed(over: Partial<PlanChangeReviewData> = {}, heldBack: HeldBackRecord | null = RECORD) {
+  const review = { readOnly: false, kind: 'use_league_plan', unavailable: null, confirmation: CODE, ...over };
+  return { ok: true, data: { review, heldBack } };
 }
 
-const free: OwnRecord = { id: RECORD_ID, tier: 'free', status: 'active' };
-
-function teamDb({ records = [free], leagueTier = 'pro', role = 'head_coach', platformAdmin = false, write, results }: Scenario) {
-  let reads = 0;
-  return fakeDb({
-    'user_profiles.select': { data: { is_platform_admin: platformAdmin } },
-    'teams.select': { data: { id: TEAM_ID, name: 'Hawks' } },
-    'team_members.select': { data: role ? { role } : null },
-    'subscriptions.select': (call: FakeCall) => {
-      const record = records[Math.min(reads++, records.length - 1)];
-      const row = record ? { entity_type: 'team', team_id: TEAM_ID, ...record } : null;
-      const counts = row !== null && (call.filters.status as string[]).includes(row.status);
-      // loadBilling reads a list for a set of teams, the last check one row for this team.
-      const single = !Array.isArray(call.filters.team_id);
-      if (single) return { data: counts ? row : null };
-      return { data: counts ? [row] : [] };
-    },
-    'league_members.select': { data: leagueTier ? [{ league_id: LEAGUE_ID, leagues: { name: 'Valley Pro' } }] : [] },
-    'rpc.entity_plans': { data: leagueTier ? [{ entity_id: LEAGUE_ID, tier: leagueTier, status: 'active' }] : [] },
-    'rpc.entity_feature_covering_plans': { data: [] },
-    'player_team_memberships.select': { data: [] },
-    'rpc.set_subscription_plan': write ?? { data: RECORD_ID },
-    ...results,
-  });
+function db(write?: FakeResult) {
+  return fakeDb({ 'rpc.use_league_plan': write ?? { data: null } });
 }
 
-const writes = (fake: ReturnType<typeof fakeDb>) =>
-  fake.calls.filter((c) => c.table === 'rpc.set_subscription_plan' || c.op !== 'select');
+const writes = (fake: ReturnType<typeof fakeDb>) => fake.calls.filter((c) => c.table === 'rpc.use_league_plan');
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockReview.mockResolvedValue(reviewed());
+});
 
 describe('applyLeaguePlan', () => {
-  beforeEach(() => {
-    process.env.BILLING_PAGE_ENABLED = 'true';
-  });
-  afterAll(() => {
-    delete process.env.BILLING_PAGE_ENABLED;
-  });
-
-  it.each(['active', 'trial'])('should cancel its own Free record when that is %s and the league gives more', async (status) => {
-    const fake = teamDb({ records: [{ ...free, status }] });
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID })).toEqual({ ok: true, data: null });
-    expect(writes(fake).map((c) => [c.table, c.payload])).toEqual([
-      [
-        'rpc.set_subscription_plan',
-        {
-          p_entity_type: 'team',
-          p_entity_id: TEAM_ID,
-          p_tier: 'free',
-          p_status: 'cancelled',
-          p_subscription_id: RECORD_ID,
-        },
-      ],
+  it('should work the review out again and close the record it read, held to the time it read', async () => {
+    const fake = db();
+    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toEqual({ ok: true, data: null });
+    expect(mockReview).toHaveBeenCalledWith(fake.db, ACTOR, {
+      type: 'team',
+      id: TEAM_ID,
+      plan: 'free',
+      period: 'monthly',
+      players: false,
+    });
+    expect(writes(fake).map((c) => c.payload)).toEqual([
+      { p_team_id: TEAM_ID, p_subscription_id: RECORD.id, p_expected_updated_at: RECORD.updatedAt },
     ]);
-    const check = fake.calls.filter((c) => c.table === 'subscriptions').at(-1);
-    expect(check?.filters).toEqual({ entity_type: 'team', team_id: TEAM_ID, status: ['active', 'trial'] });
   });
 
-  it.each<[string, Scenario]>([
-    ['has a paid plan of its own under a better league', { records: [{ ...free, tier: 'starter' }] }],
-    ['had a paid plan when its state was read, though it is Free by now', { records: [{ ...free, tier: 'starter' }, free] }],
-    ['has the plan its league has', { records: [{ ...free, tier: 'pro' }] }],
-    ['has no record, so its league already covers it', { records: [null] }],
-    ['has a Free record and no league', { leagueTier: null }],
-    ['has a Free record in a Free league', { leagueTier: 'free' }],
-  ])('should refuse with no write when the team %s', async (_name, scenario) => {
-    const fake = teamDb(scenario);
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'conflict' });
+  it('should refuse with no write when what it does changed since the coach reviewed it', async () => {
+    const fake = db();
+    mockReview.mockResolvedValue(reviewed({ confirmation: 'another-code' }));
+    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: REVIEW_CHANGED,
+    });
     expect(writes(fake)).toEqual([]);
   });
 
-  it.each<[string, OwnRecord | null]>([
-    ['became paid', { ...free, tier: 'starter' }],
-    ['was closed', { ...free, status: 'cancelled' }],
-    ['is gone', null],
-  ])('should refuse with no write when the record %s after the page state was read', async (_name, now) => {
-    const fake = teamDb({ records: [free, now] });
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'conflict' });
+  it('should refuse when the record changed between the review and the write', async () => {
+    const fake = db({ error: { code: 'P0001', hint: 'plan_changed', message: 'The plan changed since it was reviewed.' } });
+    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toEqual({
+      ok: false,
+      code: 'conflict',
+      error: REVIEW_CHANGED,
+    });
+  });
+
+  it.each<[string, ReturnType<typeof reviewed> | { ok: false; code: string; error: string }]>([
+    ['is no longer held back', { ok: false, code: 'conflict', error: 'This is already the current plan.' }],
+    ['would be asked another change', reviewed({ kind: 'downgrade', confirmation: null })],
+    ['can no longer make it', reviewed({ unavailable: "Your team's Starter plan is managed by DiamondOS.", confirmation: null })],
+    ['has no Free record to close', reviewed({}, null)],
+  ])('should refuse with no write when the team %s', async (_name, result) => {
+    const fake = db();
+    mockReview.mockResolvedValue(result);
+    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      error: expect.stringContaining('Reload the page'),
+    });
     expect(writes(fake)).toEqual([]);
   });
 
   it('should refuse a platform admin who only reads the page', async () => {
-    const fake = teamDb({ platformAdmin: true, role: null });
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'forbidden' });
+    const fake = db();
+    mockReview.mockResolvedValue(reviewed({ readOnly: true }));
+    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toMatchObject({ ok: false, code: 'forbidden' });
     expect(writes(fake)).toEqual([]);
   });
 
-  it.each(['assistant_coach', 'parent', null])('should answer not_found to a %s', async (role) => {
-    const fake = teamDb({ role });
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'not_found' });
+  it.each(['not_found', 'failed'])('should pass on a review that answers %s', async (code) => {
+    const fake = db();
+    mockReview.mockResolvedValue({ ok: false, code, error: 'x' });
+    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toEqual({ ok: false, code, error: 'x' });
     expect(writes(fake)).toEqual([]);
   });
 
   it('should answer failed when the write fails, and conflict when it lost to another', async () => {
-    const broken = teamDb({ write: { error: { message: 'x' } } });
-    expect(await applyLeaguePlan(broken.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'failed' });
-    const raced = teamDb({ write: { error: { code: '40P01' } } });
-    expect(await applyLeaguePlan(raced.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'conflict' });
+    const broken = db({ error: { message: 'x' } });
+    expect(await applyLeaguePlan(broken.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toMatchObject({ ok: false, code: 'failed' });
+    const raced = db({ error: { code: '40P01' } });
+    expect(await applyLeaguePlan(raced.db, ACTOR, { teamId: TEAM_ID, confirmation: CODE })).toMatchObject({ ok: false, code: 'conflict' });
   });
 
-  it('should answer failed with no write when the last check cannot be read', async () => {
-    const fake = teamDb({
-      results: {
-        'subscriptions.select': [{ data: [{ entity_type: 'team', team_id: TEAM_ID, ...free }] }, { error: { message: 'x' } }],
-      },
-    });
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID })).toMatchObject({ ok: false, code: 'failed' });
-    expect(writes(fake)).toEqual([]);
-  });
-
-  it('should refuse an input with no team', async () => {
-    const fake = teamDb({});
-    expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: 'x' })).toMatchObject({ ok: false, code: 'invalid' });
+  it.each([
+    ['no team', { teamId: 'x', confirmation: CODE }],
+    ['no confirmation', { teamId: TEAM_ID }],
+    ['an empty confirmation', { teamId: TEAM_ID, confirmation: '' }],
+  ])('should refuse an input with %s before reading anything', async (_name, input) => {
+    const fake = db();
+    expect(await applyLeaguePlan(fake.db, ACTOR, input)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(mockReview).not.toHaveBeenCalled();
     expect(fake.calls).toEqual([]);
   });
 });

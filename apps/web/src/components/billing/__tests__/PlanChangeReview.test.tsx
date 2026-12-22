@@ -35,6 +35,7 @@ function review(over: Partial<PlanChangeReviewData> = {}): PlanChangeReviewData 
     bill: { lines: [{ label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
     leaguePlan: null,
     unavailable: null,
+    confirmation: null,
     ...over,
   };
 }
@@ -58,6 +59,7 @@ const leaguePlan: Partial<PlanChangeReviewData> = {
   affected: { names: [], total: 0, unaffected: 0 },
   bill: { lines: [], totalCents: 0 },
   leaguePlan: 'Valley League',
+  confirmation: 'reviewed-code',
 };
 
 const show = (over: Partial<PlanChangeReviewData> = {}) =>
@@ -70,7 +72,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe('PlanChangeReview', () => {
   it("should show the sections in the spec's order", () => {
-    show({ gains: [push], playersLosing: { count: 140, graceDays: 30 } });
+    show({ gains: [push], playersLosing: { timing: 'later', count: 140, graceDays: 30 } });
     expect(headings()).toEqual([
       'What changes, and when',
       'You gain',
@@ -110,7 +112,7 @@ describe('PlanChangeReview', () => {
 
   it.each([
     ['a loss', { losses: [push] }],
-    ['a player losing Player Pro', { playersLosing: { count: 1, graceDays: 30 } }],
+    ['a player losing Player Pro', { playersLosing: { timing: 'later' as const, count: 1, graceDays: 30 } }],
   ])('should require the tick for an upgrade with %s', (_name, over) => {
     show({ ...upgrade, ...over });
     expect((screen.getByRole('button', { name: 'Contact us to continue' }) as HTMLButtonElement).disabled).toBe(true);
@@ -219,13 +221,30 @@ describe('PlanChangeReview', () => {
   });
 
   it('should say how many players lose Player Pro, and for how long they keep it', () => {
-    const { unmount } = show({ losses: [], playersLosing: { count: 140, graceDays: 30 } });
+    const { unmount } = show({ losses: [], playersLosing: { timing: 'later', count: 140, graceDays: 30 } });
     expect(section('You lose')).toContain('140 players lose Player Pro. They keep it for 30 days after the change takes effect');
     expect(section('What happens to your data')).toContain('Profiles, highlights and photos are kept.');
     expect(screen.queryByText('Nothing changes for your features.')).toBeNull();
     unmount();
-    show({ losses: [], playersLosing: { count: 1, graceDays: 0 } });
+    show({ losses: [], playersLosing: { timing: 'later', count: 1, graceDays: 0 } });
     expect(section('You lose')).toContain('1 player loses Player Pro as soon as the change takes effect');
+  });
+
+  it.each<[string, Partial<PlanChangeReviewData['playersLosing']>, string]>([
+    ['all right away', { count: 2, rightAway: 2, graceUntil: null }, '2 players lose Player Pro right away, and their public profile pages stop showing.'],
+    [
+      'all with grace to one date',
+      { count: 1, rightAway: 0, graceUntil: { earliest: '2027-01-20T15:00:00+00:00', latest: '2027-01-20T18:00:00+00:00' } },
+      '1 player loses Player Pro. They keep it until January 20, 2027, then their public profile pages stop showing.',
+    ],
+    [
+      'some right away, the rest with grace to several dates',
+      { count: 3, rightAway: 1, graceUntil: { earliest: '2027-01-20T15:00:00+00:00', latest: '2027-02-02T15:00:00+00:00' } },
+      '3 players lose Player Pro: 1 right away, and 2 keep it until between January 20, 2027 and February 2, 2027. Then their public profile pages stop showing.',
+    ],
+  ])('should say who loses Player Pro right away in a change made now: %s', (_name, losing, text) => {
+    show({ ...leaguePlan, playersLosing: { timing: 'now', ...losing } as PlanChangeReviewData['playersLosing'] });
+    expect(section('You lose')).toContain(text);
   });
 
   it('should not call it "nothing" when the plan stops including player profiles but nobody loses Player Pro', () => {
@@ -327,7 +346,7 @@ describe('PlanChangeReview', () => {
       await act(async () => {
         fireEvent.click(use());
       });
-      expect(mockApply).toHaveBeenCalledWith('team-1');
+      expect(mockApply).toHaveBeenCalledWith('team-1', 'reviewed-code');
       expect(mockPush).toHaveBeenCalledWith('/billing');
       expect(mockRefresh).toHaveBeenCalled();
     });
@@ -349,7 +368,7 @@ describe('PlanChangeReview', () => {
     });
 
     it('should wait for the tick when something is lost', () => {
-      show({ ...leaguePlan, playersLosing: { count: 2, graceDays: 30 } });
+      show({ ...leaguePlan, playersLosing: { timing: 'later', count: 2, graceDays: 30 } });
       expect((use() as HTMLButtonElement).disabled).toBe(true);
       tick();
       expect((use() as HTMLButtonElement).disabled).toBe(false);

@@ -233,7 +233,7 @@ function Decision({
     setError(null);
     setIsPending(true);
     try {
-      const refused = await applyLeaguePlanAction(review.owner.id);
+      const refused = await applyLeaguePlanAction(review.owner.id, review.confirmation ?? '');
       if (refused === null) {
         router.push(billingHref);
         router.refresh();

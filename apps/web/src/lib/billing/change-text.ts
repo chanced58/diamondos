@@ -90,13 +90,33 @@ function cancelText({ fallback, onTrial }: Review): string {
 /** What happens to the players when player profiles end, or null when they don't. */
 export function playerProfilesLoss(review: Review): string | null {
   const { playersLosing, playerProfilesEnd } = review;
-  if (playersLosing) {
-    const { count, graceDays } = playersLosing;
-    const who = `${countOf(count, 'player')} ${count === 1 ? 'loses' : 'lose'} Player Pro`;
-    const gone = 'their public profile pages stop showing';
+  if (!playersLosing) return playerProfilesEnd ? 'Your plan stops including them. No player loses Player Pro.' : null;
+
+  const { count } = playersLosing;
+  const who = `${countOf(count, 'player')} ${count === 1 ? 'loses' : 'lose'} Player Pro`;
+  if (playersLosing.timing === 'later') {
+    const { graceDays } = playersLosing;
     return graceDays > 0
-      ? `${who}. They keep it for ${countOf(graceDays, 'day')} after the change takes effect, then ${gone}.`
-      : `${who} as soon as the change takes effect, and ${gone}.`;
+      ? `${who}. They keep it for ${countOf(graceDays, 'day')} after the change takes effect, then ${PROFILES_GONE}.`
+      : `${who} as soon as the change takes effect, and ${PROFILES_GONE}.`;
   }
-  return playerProfilesEnd ? 'Your plan stops including them. No player loses Player Pro.' : null;
+
+  // A change made now: grace is only what has already been recorded.
+  const { rightAway, graceUntil } = playersLosing;
+  if (graceUntil === null || rightAway >= count) return `${who} right away, and ${PROFILES_GONE}.`;
+  const until = graceUntilText(graceUntil);
+  if (rightAway === 0) return `${who}. They keep it ${until}, then ${PROFILES_GONE}.`;
+  const kept = count - rightAway;
+  return `${who}: ${rightAway} right away, and ${kept} ${kept === 1 ? 'keeps' : 'keep'} it ${until}. Then ${PROFILES_GONE}.`;
+}
+
+const PROFILES_GONE = 'their public profile pages stop showing';
+
+/** Grace ends are dated in UTC, as trial end dates are, so the server and the browser agree. */
+const GRACE_DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+
+function graceUntilText({ earliest, latest }: { earliest: string; latest: string }): string {
+  const first = GRACE_DATE.format(new Date(earliest));
+  const last = GRACE_DATE.format(new Date(latest));
+  return first === last ? `until ${first}` : `until between ${first} and ${last}`;
 }

@@ -294,8 +294,7 @@ Found while building part 1 and left out on purpose. Settle these in the part 2 
 
 **Before checkout opens**
 
-- `applyLeaguePlan` re-reads the team's record and then cancels it in a second call. `set_subscription_plan` should check the expected tier under its lock.
-- The review reads the current plan and the preview in two calls. The confirm action must compare them again and refuse a stale review.
+- The review reads the current plan and the preview in two calls. The checkout's confirm must compare them again and refuse a stale review, as the league plan switch does (fixed in PR 368 review: `use_league_plan` closes the record only while it is still the reviewed Free record, under its lock, and the switch refuses when its review's `confirmation` code changed).
 - `entity_feature_covering_plans` ignores `player_pro` overrides, so a team that has Player Pro only through an override is still offered it.
 - An organization preview holds the organization's row lock while the resolver runs twice. Measure it on real Postgres with hundreds of teams.
 - A past-due plan reads as plain Free until there is a payment-failed banner.

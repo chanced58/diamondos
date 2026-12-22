@@ -12,6 +12,7 @@ import { BillingPage } from '../BillingPage';
 const TEAM_ID = '44444444-4444-4444-8444-444444444444';
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const LEAGUE_ID = '55555555-5555-4555-8555-555555555555';
+const RECORD_ID = '77777777-7777-4777-8777-777777777777';
 
 interface Case {
   type: 'team' | 'organization';
@@ -70,10 +71,13 @@ function dbFor({ type, record, league, platformAdmin }: Case) {
       : { data: { organizations: { id: ORG_ID, name: 'Valley', slug: 'valley' } } },
     'organizations.select': { data: { id: ORG_ID, name: 'Valley', slug: 'valley', auto_created: false } },
     'leagues.select': { data: [] },
-    'subscriptions.select': (call: FakeCall) =>
-      record && call.filters.entity_type === type
-        ? { data: [{ entity_type: type, team_id: TEAM_ID, organization_id: ORG_ID, status: 'active', ...record }] }
-        : { data: [] },
+    'subscriptions.select': (call: FakeCall) => {
+      const row = { id: RECORD_ID, entity_type: type, team_id: TEAM_ID, organization_id: ORG_ID, status: 'active', updated_at: '2026-12-01T10:00:00+00:00', ...record };
+      const matches = record !== undefined && call.filters.entity_type === type;
+      // The league plan switch reads one row for this team; the billing page a list.
+      if (typeof call.filters.team_id === 'string') return { data: matches ? row : null };
+      return { data: matches ? [row] : [] };
+    },
     'league_members.select': { data: league ? [{ league_id: LEAGUE_ID, leagues: { name: 'North' } }] : [] },
     'rpc.entity_plans': {
       data: league ? [{ entity_id: LEAGUE_ID, tier: league.tier, source_entity_type: 'league', source_name: 'North' }] : [],
@@ -81,7 +85,19 @@ function dbFor({ type, record, league, platformAdmin }: Case) {
     'rpc.entity_feature_covering_plans': {
       data: league?.playerPro ? [{ owner_type: 'league', owner_name: 'North', by_tier: false, by_addon: true }] : [],
     },
-    'rpc.preview_plan_change': { data: { refusal: null, changes: [], kept: [], players_losing: 0 } },
+    'rpc.preview_plan_change': {
+      data: {
+        refusal: null,
+        changes: [],
+        kept: [],
+        players_losing: 0,
+        players_losing_now: 0,
+        players_in_grace: 0,
+        grace_until_earliest: null,
+        grace_until_latest: null,
+        players_billed: 0,
+      },
+    },
   }).db;
 }
 

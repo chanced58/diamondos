@@ -11,6 +11,8 @@ const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const LEAGUE_A = '55555555-5555-4555-8555-555555555555';
 const LEAGUE_B = '66666666-6666-4666-8666-666666666666';
 const ACTOR = 'actor-1';
+const RECORD_ID = '77777777-7777-4777-8777-777777777777';
+const RECORD_UPDATED_AT = '2026-12-01T10:00:00.123456+00:00';
 
 const CORE_LABELS = CORE_INCLUDED.map((item) => item.label);
 const labelOf = (feature: Feature) => FEATURE_CATALOG.find((entry) => entry.key === feature)?.label;
@@ -35,14 +37,27 @@ function change(type: Change['entity_type'], id: string, over: Partial<Change> =
 
 function preview(over: Record<string, unknown> = {}): FakeResult {
   return {
-    data: { refusal: null, changes: [], kept: [], players_before: 0, players_after: 0, players_losing: 0, ...over },
+    data: {
+      refusal: null,
+      changes: [],
+      kept: [],
+      players_before: 0,
+      players_after: 0,
+      players_losing: 0,
+      players_losing_now: 0,
+      players_in_grace: 0,
+      grace_until_earliest: null,
+      grace_until_latest: null,
+      players_billed: 0,
+      ...over,
+    },
   };
 }
 
 type Results = Record<string, FakeResult | FakeResult[] | FakeResultFor>;
 
 interface TeamScenario {
-  record?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
+  record?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number; updated_at?: string };
   /** `payer` is the organization whose plan the league has; the league pays without one. */
   league?: { name: string; tier: string; payer?: string; playerPro?: boolean; has?: string[] };
   /** The features the team has now. */
@@ -69,8 +84,10 @@ function teamDb(scenario: TeamScenario) {
     'team_members.select': (call: FakeCall) =>
       call.filters.user_id === ACTOR ? { data: scenario.platformAdmin ? null : { role: 'head_coach' } } : { data: [] },
     'subscriptions.select': (call: FakeCall) => {
-      const row = { entity_type: 'team', team_id: TEAM_ID, status: 'active', ...scenario.record };
+      const row = { id: RECORD_ID, entity_type: 'team', team_id: TEAM_ID, status: 'active', updated_at: RECORD_UPDATED_AT, ...scenario.record };
       const isRead = call.filters.entity_type === 'team' && (call.filters.status as string[]).includes(row.status);
+      // The billing page reads a list for a set of teams; the league plan switch one row for this team.
+      if (typeof call.filters.team_id === 'string') return { data: scenario.record && isRead ? row : null };
       return { data: scenario.record && isRead ? [row] : [] };
     },
     // The billing page reads every league, a page at a time; the menu's league is a single row.
@@ -426,7 +443,8 @@ describe('loadPlanChangeReview for a team', () => {
     });
     expect(onStarter.to.playerProfiles).toBe(false);
 
-    const pro = teamDb({ results: { 'player_team_memberships.select': { data: [{ players: { user_id: 'u1', is_active: true, is_guest_only: false } }] } } });
+    // The quote counts the players the plan would cover, as the preview works them out.
+    const pro = teamDb({ preview: preview({ players_billed: 1 }) });
     const onPro = await review(pro, teamInput({ plan: 'pro', period: 'yearly', players: true }));
     expect(previewCalls(pro)[0].payload).toMatchObject({ p_tier: 'pro', p_player_pro: true });
     expect(onPro.bill).toEqual({
@@ -457,7 +475,7 @@ describe('loadPlanChangeReview for a team', () => {
       }),
       teamInput({ plan: 'pro' }),
     );
-    expect(data.playersLosing).toEqual({ count: 8, graceDays: 45 });
+    expect(data.playersLosing).toEqual({ timing: 'later', count: 8, graceDays: 45 });
     expect(data.losses).toEqual([]);
     expect(data.kind).toBe('downgrade');
   });
@@ -511,6 +529,95 @@ describe('loadPlanChangeReview for a team', () => {
     ]);
     expect(data.bill).toEqual({ lines: [], totalCents: 0 });
     expect(previewCalls(fake)[0].payload).toEqual({ p_entity_type: 'team', p_entity_id: TEAM_ID, p_tier: 'free', p_player_pro: false });
+  });
+
+  describe('switching to the league plan', () => {
+    const heldBack = (over: Partial<TeamScenario> = {}) =>
+      teamDb({
+        record: { tier: 'free' },
+        league: { name: 'Valley Pro', tier: 'pro' },
+        preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: PRO_ONLY })] }),
+        ...over,
+      });
+    const codeOf = async (over: Partial<TeamScenario> = {}) => (await review(heldBack(over), teamInput({ plan: 'free' }))).confirmation;
+
+    it('should give a code for what is shown, the same each time it is worked out', async () => {
+      const code = await codeOf();
+      expect(code).toMatch(/^[0-9a-f]{64}$/);
+      expect(await codeOf()).toBe(code);
+    });
+
+    it.each<[string, Partial<TeamScenario>]>([
+      ['the record was edited', { record: { tier: 'free', updated_at: '2026-12-01T10:05:00+00:00' } }],
+      [
+        'a feature would be lost',
+        { preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: PRO_ONLY, lost: ['player_pro'] })] }) },
+      ],
+      [
+        'a player would lose Player Pro',
+        {
+          record: { tier: 'free', includes_player_pro: true },
+          preview: preview({
+            changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: PRO_ONLY })],
+            players_losing: 1,
+            players_losing_now: 1,
+          }),
+        },
+      ],
+    ])('should give another code when %s', async (_name, over) => {
+      expect(await codeOf(over)).not.toBe(await codeOf());
+    });
+
+    it('should keep the code when only the grace end dates move on', async () => {
+      const losing = (until: string) => ({
+        record: { tier: 'free', includes_player_pro: true },
+        preview: preview({ players_losing: 1, players_in_grace: 1, grace_until_earliest: until, grace_until_latest: until }),
+      });
+      expect(await codeOf(losing('2027-01-20T15:00:00+00:00'))).toBe(await codeOf(losing('2027-01-20T16:00:00+00:00')));
+    });
+
+    it('should tell who loses Player Pro right away and until when the others keep it, as it happens now', async () => {
+      const data = await review(
+        heldBack({
+          record: { tier: 'free', includes_player_pro: true },
+          preview: preview({
+            players_losing: 3,
+            players_losing_now: 1,
+            players_in_grace: 2,
+            grace_until_earliest: '2027-01-20T15:00:00+00:00',
+            grace_until_latest: '2027-02-02T15:00:00+00:00',
+          }),
+        }),
+        teamInput({ plan: 'free' }),
+      );
+      expect(data.playersLosing).toEqual({
+        timing: 'now',
+        count: 3,
+        rightAway: 1,
+        graceUntil: { earliest: '2027-01-20T15:00:00+00:00', latest: '2027-02-02T15:00:00+00:00' },
+      });
+    });
+
+    it('should give no code to any other change', async () => {
+      const data = await review(teamDb({ record: { tier: 'pro' } }), teamInput({ plan: 'starter' }));
+      expect(data.confirmation).toBeNull();
+    });
+  });
+
+  it('should quote player profiles for the players the plan would cover, not every login on the roster', async () => {
+    // One login on the roster, but an override keeps Player Pro off, so the plan would cover nobody.
+    const fake = teamDb({
+      results: { 'player_team_memberships.select': { data: [{ players: { user_id: 'u1', is_active: true, is_guest_only: false } }] } },
+      preview: preview({ players_billed: 0 }),
+    });
+    const data = await review(fake, teamInput({ plan: 'pro', players: true }));
+    expect(data.bill).toEqual({
+      lines: [
+        { label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 },
+        { label: 'Player profiles', quantity: 0, unitCents: 199, totalCents: 0 },
+      ],
+      totalCents: 799,
+    });
   });
 
   it.each([
@@ -970,9 +1077,9 @@ describe('loadPlanChangeReview for an organization', () => {
       leagueRecord: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 10 },
       preview: preview({ players_losing: 2 }),
     });
-    expect((await review(fake, orgInput({ plan: 'starter' }))).playersLosing).toEqual({ count: 2, graceDays: 10 });
+    expect((await review(fake, orgInput({ plan: 'starter' }))).playersLosing).toEqual({ timing: 'later', count: 2, graceDays: 10 });
     const several = orgDb({ record: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 60 }, leagueRecord: { tier: 'pro', includes_player_pro: true, player_pro_grace_days: 90 }, preview: preview({ players_losing: 2 }) });
-    expect((await review(several, orgInput({ plan: 'starter' }))).playersLosing).toEqual({ count: 2, graceDays: 60 });
+    expect((await review(several, orgInput({ plan: 'starter' }))).playersLosing).toEqual({ timing: 'later', count: 2, graceDays: 60 });
   });
 
   it.each([

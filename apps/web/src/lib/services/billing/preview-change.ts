@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
@@ -24,7 +25,13 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
 import type { BillingOwner } from './authorize';
 import { REVIEW_ERROR_AREA, hasOrganizationHomePage, loadChangeFacts, loadLeagueLinks } from './change-facts';
 import { NOT_TEAM_LEVEL, keptFeatures } from './kept-features';
-import { loadBilling, readOrganizationLeagueIds, type BillingPageData, type CoveringPlan } from './load-billing';
+import {
+  COUNTING_STATUSES,
+  loadBilling,
+  readOrganizationLeagueIds,
+  type BillingPageData,
+  type CoveringPlan,
+} from './load-billing';
 
 export interface ReviewLine {
   feature: Feature;
@@ -47,7 +54,7 @@ export interface PlanChangeReviewData {
   keeps: string[];
   /** An organization's leagues and teams that change (at most 10 named), and its teams on other plans that don't. */
   affected: { names: string[]; total: number; unaffected: number };
-  playersLosing: { count: number; graceDays: number } | null;
+  playersLosing: PlayersLosing | null;
   /** The customer's teams stop getting Player Pro, even when no player loses it today. */
   playerProfilesEnd: boolean;
   /** Whose plan, other than the team's own, gives its players Player Pro whatever it changes to. */
@@ -64,7 +71,29 @@ export interface PlanChangeReviewData {
   fallback: CoveringPlan | null;
   /** Why this change can't be made; the lists are then empty. */
   unavailable: string | null;
+  /**
+   * For switching to the league plan: what the coach is shown, as a code the
+   * switch must be sent back with. The switch works the review out again and
+   * refuses when the code differs, so it never does what wasn't shown.
+   */
+  confirmation: string | null;
 }
+
+/**
+ * Players who lose Player Pro. A change made later (at the end of the paid
+ * period, or by DiamondOS) leaves them their grace from then; one made now
+ * leaves each what the hourly stamp has recorded, so a player covered for
+ * less than an hour loses it right away.
+ */
+export type PlayersLosing =
+  | { timing: 'later'; count: number; graceDays: number }
+  | {
+      timing: 'now';
+      count: number;
+      rightAway: number;
+      /** When the grace of those who have some ends, earliest and latest; null when nobody has any. */
+      graceUntil: { earliest: string; latest: string } | null;
+    };
 
 const reviewInputSchema = z.object({
   type: z.enum(['team', 'organization']),
@@ -90,6 +119,12 @@ const previewSchema = z.object({
   ),
   kept: z.array(z.string()),
   players_losing: z.number(),
+  players_losing_now: z.number(),
+  players_in_grace: z.number(),
+  grace_until_earliest: z.string().nullable(),
+  grace_until_latest: z.string().nullable(),
+  /** The players the chosen plan itself would cover on the teams its bill counts. */
+  players_billed: z.number(),
 });
 
 type Preview = z.infer<typeof previewSchema>;
@@ -100,12 +135,28 @@ const MAX_NAMED = 10;
 
 const NOBODY = { names: [], total: 0, unaffected: 0 };
 
+/** The team's own Free record a switch to the league plan closes, as the review read it. */
+export interface HeldBackRecord {
+  id: string;
+  updatedAt: string;
+}
+
 /** What moving a team or organization to another plan does to it, with nothing changed. */
 export async function loadPlanChangeReview(
   db: SupabaseClient,
   actorUserId: string,
   input: unknown,
 ): Promise<ServiceResult<PlanChangeReviewData>> {
+  const result = await reviewPlanChange(db, actorUserId, input);
+  return result.ok ? serviceOk(result.data.review) : result;
+}
+
+/** The review, and for a switch to the league plan the record it would close. */
+export async function reviewPlanChange(
+  db: SupabaseClient,
+  actorUserId: string,
+  input: unknown,
+): Promise<ServiceResult<{ review: PlanChangeReviewData; heldBack: HeldBackRecord | null }>> {
   const parsed = reviewInputSchema.safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error);
   const { type, id, plan, period, players } = parsed.data;
@@ -134,36 +185,87 @@ export async function loadPlanChangeReview(
     isManaged: page.state.kind === 'managed',
     fallback: kind === 'cancel' ? fallbackPlan(page) : null,
   };
-  const unavailable = (reason: string): ServiceResult<PlanChangeReviewData> =>
+  const unavailable = (reason: string): ServiceResult<{ review: PlanChangeReviewData; heldBack: null }> =>
     serviceOk({
-      ...base,
-      gains: [],
-      losses: [],
-      keeps: [],
-      affected: NOBODY,
-      playersLosing: null,
-      playerProfilesEnd: false,
-      bill: null,
-      unavailable: reason,
+      review: {
+        ...base,
+        gains: [],
+        losses: [],
+        keeps: [],
+        affected: NOBODY,
+        playersLosing: null,
+        playerProfilesEnd: false,
+        bill: null,
+        unavailable: reason,
+        confirmation: null,
+      },
+      heldBack: null,
     });
 
   const blocked = kind === 'use_league_plan' ? null : blockedByLeague(page, to);
   if (blocked) return unavailable(blocked);
 
   try {
+    // Read before the preview, so a record changed after it shows as changed.
+    const heldBack = kind === 'use_league_plan' ? await readHeldBackRecord(db, page.owner.id) : null;
+    if (kind === 'use_league_plan' && heldBack === null) return unavailable(NO_FREE_RECORD);
     const preview = await readPreview(db, page.owner, to);
     if (preview.refusal) return unavailable(refusalSentence(preview.refusal));
+    const described = await describeChange(db, actorUserId, page, preview, timing);
     return serviceOk({
-      ...base,
-      ...(await describeChange(db, actorUserId, page, preview)),
-      // Prices set by hand vary, and so may the price of what replaces them.
-      bill: base.isManaged ? null : buildBill(to, page.teams.counted, page.players, page.prices),
-      unavailable: null,
+      review: {
+        ...base,
+        ...described,
+        // Prices set by hand vary, and so may the price of what replaces them.
+        bill: base.isManaged ? null : buildBill(to, page.teams.counted, preview.players_billed, page.prices),
+        unavailable: null,
+        confirmation: heldBack ? confirmationCode(heldBack, described) : null,
+      },
+      heldBack,
     });
   } catch (error) {
     reportError(REVIEW_ERROR_AREA, error, { userId: actorUserId, details: { type, id, plan, period, players } });
     return serviceError('failed', 'Something went wrong. Please try again.');
   }
+}
+
+const NO_FREE_RECORD = "There's no Free plan of your own holding your team back. Reload the page to see your plan.";
+
+/** The team's own open Free record, which holds it back from its league's plan; null when there is none. */
+async function readHeldBackRecord(db: SupabaseClient, teamId: string): Promise<HeldBackRecord | null> {
+  const { data, error } = await db
+    .from('subscriptions')
+    .select('id, tier, updated_at')
+    .eq('entity_type', 'team')
+    .eq('team_id', teamId)
+    .in('status', COUNTING_STATUSES)
+    .maybeSingle();
+  if (error) throw error;
+  const record = data as { id: string; tier: string; updated_at: string } | null;
+  return record?.tier === SubscriptionTier.FREE ? { id: record.id, updatedAt: record.updated_at } : null;
+}
+
+/**
+ * A code for what the coach is shown: the record and every effect listed.
+ * Grace end dates are left out, since the hourly stamp moves them on.
+ */
+function confirmationCode(
+  record: HeldBackRecord,
+  described: Pick<PlanChangeReviewData, 'gains' | 'losses' | 'keeps' | 'playersLosing' | 'playerProfilesEnd'>,
+): string {
+  const { playersLosing } = described;
+  const shown = {
+    record,
+    gains: described.gains.map((line) => line.feature),
+    losses: described.losses.map((line) => line.feature),
+    keeps: described.keeps,
+    playersLosing: playersLosing && {
+      count: playersLosing.count,
+      rightAway: playersLosing.timing === 'now' ? playersLosing.rightAway : null,
+    },
+    playerProfilesEnd: described.playerProfilesEnd,
+  };
+  return createHash('sha256').update(JSON.stringify(shown)).digest('hex');
 }
 
 /**
@@ -254,6 +356,7 @@ async function describeChange(
   actorUserId: string,
   page: BillingPageData,
   preview: Preview,
+  timing: PlanChangeReviewData['takesEffect'],
 ): Promise<
   Pick<PlanChangeReviewData, 'gains' | 'losses' | 'keeps' | 'affected' | 'playersLosing' | 'playerProfilesEnd'>
 > {
@@ -271,7 +374,7 @@ async function describeChange(
   const leagueLinks = needsLeagueLinks ? await loadLeagueLinks(db, owner.id) : undefined;
   const lossFacts: ChangeFacts = { ...counts, ...lost.facts, leagueLinks };
   const gainFacts: ChangeFacts = { ...gained.facts, leagueLinks };
-  const playersLosing = losingPlayers(page, preview.players_losing);
+  const playersLosing = losingPlayers(page, preview, timing);
 
   // Catalog order. League management is only its league's links to a team, so nothing to one in no league.
   const entriesOf = (features: ReadonlySet<string>): FeatureCatalogEntry[] =>
@@ -307,11 +410,25 @@ async function describeChange(
   };
 }
 
-/** Throws when the grace period isn't known: players must not be told a guess. */
-function losingPlayers({ playerProGraceDays }: BillingPageData, count: number): PlanChangeReviewData['playersLosing'] {
+/**
+ * Who loses Player Pro, and when. A change made now leaves each player what
+ * the stamp already recorded; one made later, the grace of the plan that ends.
+ * Throws when that grace isn't known: players must not be told a guess.
+ */
+function losingPlayers(
+  { playerProGraceDays }: BillingPageData,
+  preview: Preview,
+  timing: PlanChangeReviewData['takesEffect'],
+): PlanChangeReviewData['playersLosing'] {
+  const count = preview.players_losing;
   if (count === 0) return null;
+  if (timing === 'now') {
+    const { players_losing_now: rightAway, grace_until_earliest: earliest, grace_until_latest: latest } = preview;
+    const graceUntil = preview.players_in_grace > 0 && earliest && latest ? { earliest, latest } : null;
+    return { timing: 'now', count, rightAway, graceUntil };
+  }
   if (playerProGraceDays === null) throw new Error('No plan record gives a Player Pro grace period.');
-  return { count, graceDays: playerProGraceDays };
+  return { timing: 'later', count, graceDays: playerProGraceDays };
 }
 
 interface ChangedFeatures {
