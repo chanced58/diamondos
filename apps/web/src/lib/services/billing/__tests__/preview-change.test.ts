@@ -568,6 +568,17 @@ describe('loadPlanChangeReview for a team', () => {
       expect(await codeOf(over)).not.toBe(await codeOf());
     });
 
+    it('should give another code when only who loses Player Pro changes', async () => {
+      const until = '2027-01-20T15:00:00+00:00';
+      const losing = (over: Record<string, unknown>) => ({
+        record: { tier: 'free', includes_player_pro: true },
+        preview: preview({ grace_until_earliest: until, grace_until_latest: until, ...over }),
+      });
+      const oneInGrace = await codeOf(losing({ players_losing: 1, players_in_grace: 1 }));
+      const twoOneRightAway = await codeOf(losing({ players_losing: 2, players_in_grace: 1, players_losing_now: 1 }));
+      expect(twoOneRightAway).not.toBe(oneInGrace);
+    });
+
     it('should keep the code when only the grace end dates move on', async () => {
       const losing = (until: string) => ({
         record: { tier: 'free', includes_player_pro: true },
