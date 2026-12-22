@@ -41,8 +41,9 @@ describe('OrganizationOverviewClient billing link', () => {
     const title = '<h1 class="text-2xl font-bold text-gray-900">Boise</h1>';
     expect(headerOf(true)).toBe(title);
     expect(headerOf(false)).toBe(
-      `${title}<div class="flex gap-4 text-sm font-semibold">` +
+      `${title}<div class="flex flex-wrap gap-4 text-sm font-semibold">` +
         '<a class="text-brand-700 hover:underline" href="/organization/boise/home">Home page</a>' +
+        '<a class="text-brand-700 hover:underline" href="/organization/boise/home/announcements">Announcements &amp; sponsors</a>' +
         '<a href="/o/boise" class="text-brand-700 hover:underline">View public page →</a></div>',
     );
   });
