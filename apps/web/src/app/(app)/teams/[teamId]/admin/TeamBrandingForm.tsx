@@ -30,6 +30,10 @@ export function TeamBrandingForm({
   const [mascot, setMascot] = useState<string>(currentMascot ?? '');
   const [primaryColor, setPrimaryColor] = useState<string>(currentPrimaryColor ?? '#1e2d6b');
   const [secondaryColor, setSecondaryColor] = useState<string>(currentSecondaryColor ?? '#1e3a8a');
+  // The pickers need a value even when the team has no colors, so the colors are
+  // sent only once a swatch or a new logo's palette sets them. They go together:
+  // the action saves the pair, clearing one that is missing.
+  const [colorsChanged, setColorsChanged] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -61,6 +65,7 @@ export function TeamBrandingForm({
           const palette: number[][] = thief.getPalette(img, 2);
           if (palette?.[0]) setPrimaryColor(rgbToHex(palette[0]));
           if (palette?.[1]) setSecondaryColor(rgbToHex(palette[1]));
+          if (palette?.length) setColorsChanged(true);
         } catch {
           // Color extraction is best-effort; proceed without it
         }
@@ -77,8 +82,10 @@ export function TeamBrandingForm({
     formData.append('teamId', teamId);
     if (file) formData.append('logo', file);
     formData.append('mascot', mascot);
-    formData.append('primaryColor', primaryColor);
-    formData.append('secondaryColor', secondaryColor);
+    if (colorsChanged) {
+      formData.append('primaryColor', primaryColor);
+      formData.append('secondaryColor', secondaryColor);
+    }
 
     setIsPending(true);
     setError(null);
@@ -90,6 +97,7 @@ export function TeamBrandingForm({
     } else {
       setSuccess(true);
       setFile(null);
+      setColorsChanged(false);
     }
   }
 
@@ -160,7 +168,10 @@ export function TeamBrandingForm({
               <input
                 type="color"
                 value={primaryColor}
-                onChange={(e) => setPrimaryColor(e.target.value)}
+                onChange={(e) => {
+                  setPrimaryColor(e.target.value);
+                  setColorsChanged(true);
+                }}
                 className="w-10 h-8 rounded cursor-pointer border border-gray-200"
                 title="Primary color"
               />
@@ -178,7 +189,10 @@ export function TeamBrandingForm({
               <input
                 type="color"
                 value={secondaryColor}
-                onChange={(e) => setSecondaryColor(e.target.value)}
+                onChange={(e) => {
+                  setSecondaryColor(e.target.value);
+                  setColorsChanged(true);
+                }}
                 className="w-10 h-8 rounded cursor-pointer border border-gray-200"
                 title="Secondary color"
               />

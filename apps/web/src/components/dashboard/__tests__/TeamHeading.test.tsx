@@ -26,4 +26,13 @@ describe('TeamHeading', () => {
     rerender(<TeamHeading name="Northside Huskies" logoUrl={null} mascot="huskies" eyebrow="Team dashboard" />);
     expect(screen.queryByText('huskies')).toBeNull();
   });
+
+  it('should match the mascot against whole words of the name only', () => {
+    const { rerender } = render(<TeamHeading name="Ramsey High" logoUrl={null} mascot="Rams" eyebrow="Team dashboard" />);
+    expect(screen.getByText('Rams')).toBeTruthy();
+    rerender(<TeamHeading name="Ramsey High Rams" logoUrl={null} mascot="Rams" eyebrow="Team dashboard" />);
+    expect(screen.queryByText('Rams')).toBeNull();
+    rerender(<TeamHeading name="Central Red-Hawks (JV)" logoUrl={null} mascot="Red Hawks" eyebrow="Team dashboard" />);
+    expect(screen.queryByText('Red Hawks')).toBeNull();
+  });
 });

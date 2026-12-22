@@ -1,6 +1,16 @@
 import type { JSX } from 'react';
 import Image from 'next/image';
 
+/** Lowercase words separated and surrounded by single spaces. */
+function paddedWords(text: string): string {
+  return ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+}
+
+/** Whether `text` has `phrase` as whole words, ignoring case: "Ramsey High" doesn't have "Rams". */
+function containsPhrase(text: string, phrase: string): boolean {
+  return paddedWords(text).includes(paddedWords(phrase));
+}
+
 /**
  * The dashboard's heading: the team's uploaded logo, large, beside its name.
  * The logo keeps its own proportions up to a maximum width, so a wide wordmark
@@ -18,7 +28,7 @@ export function TeamHeading({
   mascot?: string | null;
   eyebrow: string;
 }): JSX.Element {
-  const showMascot = !!mascot && !name.toLowerCase().includes(mascot.toLowerCase());
+  const showMascot = !!mascot && !containsPhrase(name, mascot);
   return (
     <div className="flex min-w-0 items-center gap-4 sm:gap-6">
       {logoUrl ? (
