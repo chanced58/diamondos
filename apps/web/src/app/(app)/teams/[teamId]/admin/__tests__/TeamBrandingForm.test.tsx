@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { TeamBrandingForm } from '../TeamBrandingForm';
 
 const TEAM = '22222222-2222-4222-8222-222222222222';
@@ -41,5 +41,24 @@ describe('TeamBrandingForm', () => {
     renderForm({ primary: '#112233', secondary: '#445566' });
     fireEvent.change(screen.getByTitle('Primary color'), { target: { value: '#778899' } });
     expect(await save()).toMatchObject({ primaryColor: '#778899', secondaryColor: '#445566' });
+  });
+
+  it('should keep a color picked while a save is running for the next save', async () => {
+    let finish: (result: null) => void = () => {};
+    mockUpload.mockReturnValueOnce(new Promise<null>((resolve) => { finish = resolve; }));
+    renderForm({ primary: '#112233', secondary: '#445566' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Branding' }));
+    fireEvent.change(screen.getByTitle('Primary color'), { target: { value: '#778899' } });
+    await act(async () => finish(null));
+    expect(await save()).toMatchObject({ primaryColor: '#778899', secondaryColor: '#445566' });
+  });
+
+  it('should send the colors again after a failed save', async () => {
+    mockUpload.mockResolvedValueOnce({ error: 'Try again.' });
+    renderForm({ primary: '#112233', secondary: '#445566' });
+    fireEvent.change(screen.getByTitle('Primary color'), { target: { value: '#778899' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Branding' }));
+    await screen.findByText('Try again.');
+    expect(await save()).toMatchObject({ primaryColor: '#778899' });
   });
 });

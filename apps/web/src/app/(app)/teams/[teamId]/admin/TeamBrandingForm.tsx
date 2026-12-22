@@ -87,6 +87,8 @@ export function TeamBrandingForm({
       formData.append('secondaryColor', secondaryColor);
     }
 
+    // Cleared before saving, so a color picked while it saves still counts as changed.
+    setColorsChanged(false);
     setIsPending(true);
     setError(null);
     const result = await uploadTeamBrandingAction(formData);
@@ -94,10 +96,10 @@ export function TeamBrandingForm({
 
     if (result?.error) {
       setError(result.error);
+      if (colorsChanged) setColorsChanged(true);
     } else {
       setSuccess(true);
       setFile(null);
-      setColorsChanged(false);
     }
   }
 

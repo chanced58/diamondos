@@ -6,6 +6,7 @@
  */
 export function teamInitials(name: string): string {
   const words = name
+    .normalize('NFC')
     .split(/[\s\-/&]+/)
     .map((word) => word.match(/[\p{L}\p{N}]/gu) ?? [])
     .filter((letters) => letters.length > 0);

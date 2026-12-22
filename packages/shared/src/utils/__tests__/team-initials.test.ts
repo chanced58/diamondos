@@ -11,6 +11,7 @@ describe('teamInitials', () => {
     ['Boise & Meridian', 'BM'],
     ['  12U   Tigers ', '1T'],
     ['Élan Ñandú', 'ÉÑ'],
+    ['E\u0301lan N\u0303andu\u0301', '\u00c9\u00d1'],
     ['X', 'X'],
     ['--', ''],
   ])('should turn %s into %s', (name, initials) => {
