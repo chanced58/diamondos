@@ -71,6 +71,8 @@ export async function generatePracticeSummary(
   try {
     const ctx = await loadSummaryContext(db, practiceId, teamId);
     const result = await summarizePractice({
+      teamName: ctx.teamName,
+      mascot: ctx.mascot,
       scheduledAt: practice.scheduled_at,
       durationMinutes: practice.duration_minutes ?? null,
       focusSummary: practice.prep_focus_summary ?? null,
@@ -149,6 +151,8 @@ async function authorizeCoach(
 }
 
 interface SummaryContext {
+  teamName: string;
+  mascot: string | null;
   blocks: PracticeSummaryBlock[];
   players: PracticeSummaryPlayer[];
   attendedPlayerIds: string[];
@@ -159,7 +163,7 @@ interface SummaryContext {
 
 /** Everything the summarizer reads about the practice. */
 async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId: string): Promise<SummaryContext> {
-  const [blocksResult, drillsResult, attendanceList, playersResult, notesResult, playerNotesResult] = await Promise.all([
+  const [blocksResult, drillsResult, attendanceList, playersResult, notesResult, playerNotesResult, teamResult] = await Promise.all([
     db
       .from('practice_blocks')
       .select('title, block_type, planned_duration_minutes, actual_duration_minutes, drill_id, status, notes, position')
@@ -173,12 +177,14 @@ async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId
       .from('practice_player_notes')
       .select('player_id, pitching, hitting, fielding_catching, baserunning, athleticism, attitude, player_notes')
       .eq('practice_id', practiceId),
+    db.from('teams').select('name, mascot').eq('id', teamId).single(),
   ]);
   if (blocksResult.error) throw new Error(blocksResult.error.message);
   if (drillsResult.error) throw new Error(drillsResult.error.message);
   if (playersResult.error) throw new Error(playersResult.error.message);
   if (notesResult.error) throw new Error(notesResult.error.message);
   if (playerNotesResult.error) throw new Error(playerNotesResult.error.message);
+  if (teamResult.error) throw new Error(teamResult.error.message);
 
   const drillNameById = new Map<string, string>();
   for (const d of (drillsResult.data ?? []) as Array<{ id: string; name: string }>) drillNameById.set(d.id, d.name);
@@ -236,7 +242,10 @@ async function loadSummaryContext(db: SupabaseClient, practiceId: string, teamId
   }
 
   const notes = notesResult.data ?? null;
+  const team = teamResult.data as { name: string; mascot: string | null };
   return {
+    teamName: team.name,
+    mascot: team.mascot,
     blocks,
     players,
     attendedPlayerIds: attended.length > 0 ? attended : players.map((p) => p.id),

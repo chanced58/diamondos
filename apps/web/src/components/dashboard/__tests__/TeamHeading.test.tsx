@@ -19,4 +19,11 @@ describe('TeamHeading', () => {
     expect(screen.getByText('Metro League')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Huskies' })).toBeTruthy();
   });
+
+  it('should show the mascot under a name that does not already say it', () => {
+    const { rerender } = render(<TeamHeading name="Northside" logoUrl={null} mascot="Huskies" eyebrow="Team dashboard" />);
+    expect(screen.getByText('Huskies')).toBeTruthy();
+    rerender(<TeamHeading name="Northside Huskies" logoUrl={null} mascot="huskies" eyebrow="Team dashboard" />);
+    expect(screen.queryByText('huskies')).toBeNull();
+  });
 });

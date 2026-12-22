@@ -4,11 +4,13 @@ import NextImage from 'next/image';
 import type { JSX } from 'react';
 
 import { useRef, useState } from 'react';
+import { TEAM_MASCOT_MAX_LENGTH } from '@baseball/shared';
 import { uploadTeamBrandingAction } from './branding-actions';
 
 interface TeamBrandingFormProps {
   teamId: string;
   currentLogoUrl: string | null;
+  currentMascot: string | null;
   currentPrimaryColor: string | null;
   currentSecondaryColor: string | null;
 }
@@ -20,10 +22,12 @@ function rgbToHex([r, g, b]: number[]): string {
 export function TeamBrandingForm({
   teamId,
   currentLogoUrl,
+  currentMascot,
   currentPrimaryColor,
   currentSecondaryColor,
 }: TeamBrandingFormProps): JSX.Element | null {
   const [previewUrl, setPreviewUrl] = useState<string | null>(currentLogoUrl);
+  const [mascot, setMascot] = useState<string>(currentMascot ?? '');
   const [primaryColor, setPrimaryColor] = useState<string>(currentPrimaryColor ?? '#1e2d6b');
   const [secondaryColor, setSecondaryColor] = useState<string>(currentSecondaryColor ?? '#1e3a8a');
   const [file, setFile] = useState<File | null>(null);
@@ -72,6 +76,7 @@ export function TeamBrandingForm({
     const formData = new FormData();
     formData.append('teamId', teamId);
     if (file) formData.append('logo', file);
+    formData.append('mascot', mascot);
     formData.append('primaryColor', primaryColor);
     formData.append('secondaryColor', secondaryColor);
 
@@ -122,6 +127,25 @@ export function TeamBrandingForm({
             />
             <p className="text-xs text-gray-400 mt-1">PNG, JPG, SVG or WebP. Colors are extracted automatically.</p>
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="team-mascot" className="block text-sm font-medium text-gray-700 mb-1">
+            Mascot
+          </label>
+          <input
+            id="team-mascot"
+            type="text"
+            value={mascot}
+            maxLength={TEAM_MASCOT_MAX_LENGTH}
+            placeholder="e.g. Huskies"
+            onChange={(e) => {
+              setMascot(e.target.value);
+              setSuccess(false);
+            }}
+            className="w-full max-w-xs border border-gray-300 rounded-lg px-3 py-2 text-sm"
+          />
+          <p className="text-xs text-gray-500 mt-1">Shown on the team dashboard and used in AI practice summaries.</p>
         </div>
 
         {/* Color swatches */}

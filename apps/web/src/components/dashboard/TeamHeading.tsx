@@ -4,17 +4,21 @@ import Image from 'next/image';
 /**
  * The dashboard's heading: the team's uploaded logo, large, beside its name.
  * The logo keeps its own proportions up to a maximum width, so a wide wordmark
- * isn't shrunk into a square. A team with no logo gets the name alone.
+ * isn't shrunk into a square. A team with no logo gets the name alone. The
+ * mascot sits under the name unless the name already says it.
  */
 export function TeamHeading({
   name,
   logoUrl,
+  mascot,
   eyebrow,
 }: {
   name: string;
   logoUrl: string | null | undefined;
+  mascot?: string | null;
   eyebrow: string;
 }): JSX.Element {
+  const showMascot = !!mascot && !name.toLowerCase().includes(mascot.toLowerCase());
   return (
     <div className="flex min-w-0 items-center gap-4 sm:gap-6">
       {logoUrl ? (
@@ -35,6 +39,7 @@ export function TeamHeading({
         >
           {name}
         </h1>
+        {showMascot && <p className="mt-1 text-lg font-semibold text-app-fg-muted">{mascot}</p>}
       </div>
     </div>
   );

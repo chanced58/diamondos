@@ -200,6 +200,7 @@ export default async function DashboardPage({
         <TeamHeading
           name={activeTeam.name}
           logoUrl={activeTeam.logo_url}
+          mascot={activeTeam.mascot}
           eyebrow={isLeagueView && league ? league.name : 'Team dashboard'}
         />
         {league && (

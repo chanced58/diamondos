@@ -6773,6 +6773,7 @@ export type Database = {
           id: string
           level: string
           logo_url: string | null
+          mascot: string | null
           name: string
           organization: string | null
           practice_notification_lead_minutes: number
@@ -6788,6 +6789,7 @@ export type Database = {
           id?: string
           level?: string
           logo_url?: string | null
+          mascot?: string | null
           name: string
           organization?: string | null
           practice_notification_lead_minutes?: number
@@ -6803,6 +6805,7 @@ export type Database = {
           id?: string
           level?: string
           logo_url?: string | null
+          mascot?: string | null
           name?: string
           organization?: string | null
           practice_notification_lead_minutes?: number

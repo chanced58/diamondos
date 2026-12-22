@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(9);
+SELECT plan(12);
 
 -- A head coach of one team. Email-provider signups pass enforce_invite_only_signup.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -24,6 +24,9 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$UPDATE public.teams SET logo_url = 'https://example.test/x.png' WHERE id = 'fb200000-0000-4000-8000-000000000001'$$,
   'P0001', NULL, 'a coach cannot change the team logo directly');
+SELECT throws_ok(
+  $$UPDATE public.teams SET mascot = 'Huskies' WHERE id = 'fb200000-0000-4000-8000-000000000001'$$,
+  'P0001', NULL, 'a coach cannot change the team mascot directly');
 SELECT lives_ok(
   $$UPDATE public.teams SET name = 'Branding Guard Team Renamed' WHERE id = 'fb200000-0000-4000-8000-000000000001'$$,
   'a coach still edits other team columns');
@@ -47,6 +50,12 @@ SELECT lives_ok(
   $$UPDATE public.teams SET primary_color = '#445566', logo_url = 'https://example.test/logo.png'
     WHERE id = 'fb200000-0000-4000-8000-000000000001'$$,
   'the service role changes team branding');
+SELECT lives_ok(
+  $$UPDATE public.teams SET mascot = 'Huskies' WHERE id = 'fb200000-0000-4000-8000-000000000001'$$,
+  'the service role sets the mascot');
+SELECT throws_ok(
+  $$UPDATE public.teams SET mascot = repeat('x', 41) WHERE id = 'fb200000-0000-4000-8000-000000000001'$$,
+  '23514', NULL, 'a mascot over 40 characters is refused');
 RESET ROLE;
 
 SELECT is(

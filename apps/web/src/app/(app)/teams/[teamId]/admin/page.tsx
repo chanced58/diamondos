@@ -37,7 +37,7 @@ export default async function TeamAdminPage({
       .eq('user_id', user.id)
       .eq('is_active', true)
       .maybeSingle(),
-    db.from('teams').select('name, logo_url, primary_color, secondary_color, created_by').eq('id', params.teamId).single(),
+    db.from('teams').select('name, logo_url, mascot, primary_color, secondary_color, created_by').eq('id', params.teamId).single(),
     db.from('user_profiles').select('first_name, last_name, phone').eq('id', user.id).maybeSingle(),
     getTeamFeatures(params.teamId),
   ]);
@@ -168,6 +168,7 @@ export default async function TeamAdminPage({
           <TeamBrandingForm
             teamId={params.teamId}
             currentLogoUrl={team?.logo_url ?? null}
+            currentMascot={team?.mascot ?? null}
             currentPrimaryColor={team?.primary_color ?? null}
             currentSecondaryColor={team?.secondary_color ?? null}
           />

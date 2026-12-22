@@ -10,11 +10,12 @@ export interface ActiveTeam {
   name: string;
   organization?: string | null;
   logo_url?: string | null;
+  mascot?: string | null;
   primary_color?: string | null;
   secondary_color?: string | null;
 }
 
-const ACTIVE_TEAM_COLUMNS = 'id, name, organization, logo_url, primary_color, secondary_color';
+const ACTIVE_TEAM_COLUMNS = 'id, name, organization, logo_url, mascot, primary_color, secondary_color';
 
 /**
  * The user's active team and their role on it (null for a platform admin who

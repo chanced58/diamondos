@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
-import { Feature } from '@baseball/shared';
+import { Feature, teamMascotSchema } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { loadFeaturesWithTier } from '@/lib/features/effective-features';
 
@@ -19,6 +19,11 @@ export async function uploadTeamBrandingAction(
   const logoFile      = formData.get('logo') as File | null;
 
   if (!teamId) return { error: 'Missing required fields.' };
+
+  // Absent leaves the saved mascot alone; blank clears it.
+  const mascotField = formData.get('mascot');
+  const mascot = mascotField === null ? undefined : teamMascotSchema.safeParse(mascotField);
+  if (mascot && !mascot.success) return { error: mascot.error.issues[0].message };
 
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -77,18 +82,20 @@ export async function uploadTeamBrandingAction(
     if (logoError) return { error: `Failed to save logo: ${logoError.message}` };
   }
 
-  // Persist colors — always save when provided, even without a new logo
-  if (primaryColor || secondaryColor) {
-    const { error: colorError } = await db
+  // Persist colors and mascot — always save when provided, even without a new logo
+  if (primaryColor || secondaryColor || mascot) {
+    const { error: brandingError } = await db
       .from('teams')
       .update({
-        primary_color:   primaryColor   || null,
-        secondary_color: secondaryColor || null,
+        ...(primaryColor || secondaryColor
+          ? { primary_color: primaryColor || null, secondary_color: secondaryColor || null }
+          : {}),
+        ...(mascot ? { mascot: mascot.data } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq('id', teamId);
 
-    if (colorError) return { error: `Failed to save colors: ${colorError.message}` };
+    if (brandingError) return { error: `Failed to save branding: ${brandingError.message}` };
   }
 
   revalidatePath('/', 'layout');
