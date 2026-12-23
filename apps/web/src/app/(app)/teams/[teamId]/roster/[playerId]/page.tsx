@@ -14,7 +14,9 @@ import {
   formatDate,
   derivePitchingStats,
   filterResetAndReverted,
+  battersFacedTotal,
   formatInningsPitched,
+  pitchesThrown,
   formatAverage,
   deriveBattingStats,
   formatBattingRate,
@@ -41,6 +43,11 @@ const CATEGORIES = [
   { key: 'attitude',          label: 'Attitude' },
   { key: 'player_notes',      label: 'Player Self-Reflection' },
 ] as const;
+
+/** A pitch rate, or dashes when every game was imported and none is known. */
+function pitchPct(rate: number): string {
+  return isFinite(rate) ? `${(rate * 100).toFixed(1)}%` : '---';
+}
 
 type CategoryKey = typeof CATEGORIES[number]['key'];
 
@@ -389,11 +396,11 @@ export default async function PlayerPage({
           {/* Top-line stats grid */}
           <div className="grid grid-cols-4 gap-2 mb-4">
             {[
-              { label: 'BF',    value: pitchingStats.totalPAs.toString() },
+              { label: 'BF',    value: battersFacedTotal(pitchingStats)?.toString() ?? '---' },
               { label: 'IP',    value: formatInningsPitched(pitchingStats.inningsPitchedOuts) },
               { label: 'ERA',   value: isFinite(pitchingStats.era) ? pitchingStats.era.toFixed(2) : '---' },
               { label: 'WHIP',  value: isFinite(pitchingStats.whip) ? pitchingStats.whip.toFixed(2) : '---' },
-              { label: 'PC',    value: pitchingStats.totalPitches.toString() },
+              { label: 'PC',    value: pitchesThrown(pitchingStats).toString() },
               { label: 'K',     value: pitchingStats.strikeouts.toString() },
               { label: 'BB',    value: pitchingStats.walksAllowed.toString() },
               { label: 'H',     value: pitchingStats.hitsAllowed.toString() },
@@ -401,9 +408,9 @@ export default async function PlayerPage({
               { label: 'R',     value: pitchingStats.runsAllowed.toString() },
               { label: 'ER',    value: pitchingStats.earnedRunsAllowed.toString() },
               { label: 'WP',    value: pitchingStats.wildPitches.toString() },
-              { label: 'STR%',  value: `${(pitchingStats.strikePercentage * 100).toFixed(1)}%` },
-              { label: 'FPS%',  value: `${(pitchingStats.firstPitchStrikePercentage * 100).toFixed(1)}%` },
-              { label: '3B%',   value: `${(pitchingStats.threeBallCountPercentage * 100).toFixed(1)}%` },
+              { label: 'STR%',  value: pitchPct(pitchingStats.strikePercentage) },
+              { label: 'FPS%',  value: pitchPct(pitchingStats.firstPitchStrikePercentage) },
+              { label: '3B%',   value: pitchPct(pitchingStats.threeBallCountPercentage) },
             ].map(({ label, value }) => (
               <div key={label} className="bg-white border border-gray-200 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-gray-400 mb-0.5 uppercase tracking-wide">{label}</p>

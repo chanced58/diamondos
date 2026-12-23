@@ -13,8 +13,9 @@ import {
   applyPitchReverted,
   computeLineScore,
   hasPitchingAppearance,
+  knownBattersFaced,
 } from '@baseball/shared';
-import type { BattingStats, GameChangerPitchingLine, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
+import type { BattingStats, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { loadEventsForTeamGames } from '@/lib/league-games/paired-book';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import type { ImportedPitchingCounts } from './pitching-counts';
@@ -144,16 +145,6 @@ function lastNumbers(memberships: readonly MembershipNumber[]): Map<string, numb
     if (jersey_number !== null && !numbers.has(player_id)) numbers.set(player_id, jersey_number);
   }
   return numbers;
-}
-
-/**
- * Batters faced as the export gave it, undefined when it didn't. Imports made
- * before a missing value was kept as null stored it as 0, which a pitcher with
- * outs, hits, walks, strikeouts or hit batters can't have.
- */
-function knownBattersFaced({ battersFaced, outs, h, bb, so, hbp }: GameChangerPitchingLine): number | undefined {
-  if (battersFaced === null) return undefined;
-  return battersFaced === 0 && outs + h + bb + so + hbp > 0 ? undefined : battersFaced;
 }
 
 /** An imported GameChanger pitching line's pitches and batters faced, by player. */

@@ -5,10 +5,13 @@ import { useState, useMemo } from 'react';
 import type { PitchingStats, SeasonPitchingStatKey, StatFormat, StatTier } from '@baseball/shared';
 import {
   DEFAULT_STAT_INNINGS,
+  battersFacedTotal,
   formatAverage,
   formatSeasonStat,
   pitcherRestStatusAt,
+  pitchesThrown,
   pitchingTotals,
+  seasonPitchingValue,
   visiblePitchingColumns,
 } from '@baseball/shared';
 
@@ -54,7 +57,7 @@ function statColumns(tier: StatTier, advanced: boolean, statInnings: number): Co
       label: col.label,
       title: col.title,
       format: col.format,
-      fmt: (s: PitchingStats) => formatSeasonStat(s[col.key], col.format),
+      fmt: (s: PitchingStats) => formatSeasonStat(seasonPitchingValue(s, col.key), col.format),
     })),
   ];
 }
@@ -65,7 +68,7 @@ const COUNT_COLS = [0, 1, 2];
 
 function getValue(s: PitchingStats, key: SortKey): number | string {
   if (key === 'playerName') return s.playerName;
-  return s[key];
+  return seasonPitchingValue(s, key);
 }
 
 export function PitchingStatsTable({
@@ -102,6 +105,8 @@ export function PitchingStatsTable({
     }
     const an = av as number;
     const bn = bv as number;
+    // An unknown rate (every game imported) sorts last either way.
+    if (isNaN(an) || isNaN(bn)) return Number(isNaN(an)) - Number(isNaN(bn));
     const af = isFinite(an) ? an : 1e10;
     const bf = isFinite(bn) ? bn : 1e10;
     return sortAsc ? af - bf : bf - af;
@@ -292,11 +297,12 @@ function BaByCountGrid({ stats }: { stats: PitchingStats }) {
         </span>
         <span>
           <span className="font-semibold text-gray-800">Total PAs:</span>{' '}
-          {stats.totalPAs}
+          {battersFacedTotal(stats) ?? '—'}
         </span>
         <span>
           <span className="font-semibold text-gray-800">Pitches:</span>{' '}
-          {stats.strikes}S / {stats.balls}B / {stats.totalPitches} total
+          {stats.strikes}S / {stats.balls}B / {pitchesThrown(stats)} total
+          {stats.importedPitches ? ` (${stats.importedPitches} imported)` : ''}
         </span>
       </div>
     </div>

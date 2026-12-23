@@ -10,6 +10,7 @@ import {
 import { DEFAULT_STAT_INNINGS, OUTS_PER_INNING } from '../constants/baseball';
 import { inPlayOrder } from './event-filters';
 import type { CountStat, PitchingStats } from '../types/pitching';
+import type { GameChangerPitchingLine } from '../integrations/gamechanger/game-export';
 import {
   applyLinkedAdvance,
   applyDoublePlayToRunners,
@@ -152,10 +153,12 @@ export function perGameRate(count: number, outs: number, inningsPerGame: number 
 export function finalizePitchingRates(s: PitchingStats, inningsPerGame: number = DEFAULT_STAT_INNINGS): void {
   const ip = inningsPitched(s.inningsPitchedOuts);
 
-  s.strikePercentage = s.totalPitches > 0 ? s.strikes / s.totalPitches : 0;
-  s.firstPitchStrikePercentage = s.totalPAs > 0 ? s.firstPitchStrikes / s.totalPAs : 0;
-  s.threeBallCountPercentage = s.totalPAs > 0 ? s.threeBallCountPAs / s.totalPAs : 0;
-  s.threeZeroCountPercentage = s.totalPAs > 0 ? s.threeZeroCountPAs / s.totalPAs : 0;
+  // With only imported lines there are pitches but no detail: unknown, not 0%.
+  const noPitchRate = s.importedPitches === undefined ? 0 : NaN;
+  s.strikePercentage = s.totalPitches > 0 ? s.strikes / s.totalPitches : noPitchRate;
+  s.firstPitchStrikePercentage = s.totalPAs > 0 ? s.firstPitchStrikes / s.totalPAs : noPitchRate;
+  s.threeBallCountPercentage = s.totalPAs > 0 ? s.threeBallCountPAs / s.totalPAs : noPitchRate;
+  s.threeZeroCountPercentage = s.totalPAs > 0 ? s.threeZeroCountPAs / s.totalPAs : noPitchRate;
 
   if (ip > 0) {
     s.era = perGameRate(s.earnedRunsAllowed, s.inningsPitchedOuts, inningsPerGame);
@@ -184,6 +187,28 @@ export function hasPitchingAppearance(
   s: Pick<PitchingStats, 'totalPitches' | 'inningsPitchedOuts' | 'gamesAppeared'>,
 ): boolean {
   return s.totalPitches > 0 || s.inningsPitchedOuts > 0 || s.gamesAppeared > 0;
+}
+
+/** Every pitch thrown: those scored one by one plus imported totals. */
+export function pitchesThrown(s: Pick<PitchingStats, 'totalPitches' | 'importedPitches'>): number {
+  return s.totalPitches + (s.importedPitches ?? 0);
+}
+
+/** Batters faced in scored and imported games together, undefined when an import didn't say. */
+export function battersFacedTotal(s: Pick<PitchingStats, 'totalPAs' | 'importedBattersFaced'>): number | undefined {
+  return s.importedBattersFaced === null ? undefined : s.totalPAs + (s.importedBattersFaced ?? 0);
+}
+
+/**
+ * Batters faced as a GameChanger export gave it, undefined when it didn't.
+ * Imports made before a missing value was kept as null stored it as 0, which a
+ * pitcher with outs, hits, walks, strikeouts or hit batters can't have.
+ */
+export function knownBattersFaced(
+  { battersFaced, outs, h, bb, so, hbp }: Pick<GameChangerPitchingLine, 'battersFaced' | 'outs' | 'h' | 'bb' | 'so' | 'hbp'>,
+): number | undefined {
+  if (battersFaced === null) return undefined;
+  return battersFaced === 0 && outs + h + bb + so + hbp > 0 ? undefined : battersFaced;
 }
 
 /** Format innings pitched as the conventional "6.1" display string. */
@@ -441,6 +466,10 @@ export function derivePitchingStats(
         if (!line || typeof playerId !== 'string') continue;
         importedPitcherIds.add(playerId);
         const s = getStats(playerId);
+        s.importedPitches = (s.importedPitches ?? 0) + line.pitches;
+        const faced = knownBattersFaced(line);
+        s.importedBattersFaced =
+          faced === undefined || s.importedBattersFaced === null ? null : (s.importedBattersFaced ?? 0) + faced;
         s.inningsPitchedOuts += line.outs;
         s.hitsAllowed += line.h;
         s.runsAllowed += line.r;

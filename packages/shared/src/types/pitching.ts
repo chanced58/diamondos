@@ -17,7 +17,7 @@ export interface PitchingStats {
   totalPitches: number;
   strikes: number;
   balls: number;
-  /** strikes / totalPitches */
+  /** strikes / totalPitches; NaN when every pitch was imported, as the other pitch rates are */
   strikePercentage: number;
 
   /** Pitches that were strikes on the very first pitch of an at-bat */
@@ -37,6 +37,15 @@ export interface PitchingStats {
 
   /** Plate appearances finished against this pitcher. Absent when the source has no plays (imported or hand-entered lines). */
   battersFaced?: number;
+
+  /**
+   * Pitches from imported GameChanger lines, which say only how many. Kept
+   * apart from `totalPitches`, the denominator of the strike percentage; show
+   * `pitchesThrown`. Absent with no imported line.
+   */
+  importedPitches?: number;
+  /** Batters faced in imported lines, null when one didn't say. Show `battersFacedTotal`. */
+  importedBattersFaced?: number | null;
 
   hitsAllowed: number;
   runsAllowed: number;

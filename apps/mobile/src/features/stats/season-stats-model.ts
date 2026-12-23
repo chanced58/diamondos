@@ -4,6 +4,7 @@ import {
   formatSeasonStat,
   pitcherRestStatusAt,
   pitchingTotals,
+  seasonPitchingValue,
   visibleBattingColumns,
   visiblePitchingColumns,
   type CatcherInningsRow,
@@ -100,7 +101,7 @@ export function pitchingStatColumns(
 export function pitchingRowValue(row: SeasonPitchingRow, key: SeasonPitchingStatKey): number | null {
   if (key === 'strikeoutsPerSeven') return row.strikeoutsPerGame ?? row.strikeoutsPerSeven;
   if (key === 'walksPerSeven') return row.walksPerGame ?? row.walksPerSeven;
-  return row[key];
+  return seasonPitchingValue(row, key);
 }
 
 export function seasonPitchingColumns(
@@ -139,6 +140,7 @@ export function pitcherSortValue(row: SeasonPitcher, key: string, now: Date): nu
     return rest.eligible ? 0 : rest.daysRemaining;
   }
   if (key === 'pitches7d') return row.compliance?.pitches7d ?? null;
+  if (key === 'totalPitches') return pitchingRowValue(row, key);
   return statValue(row, key);
 }
 
