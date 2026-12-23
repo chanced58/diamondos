@@ -43,10 +43,10 @@ export default async function GameChangerImportPage({
   return (
     <div className="p-8 max-w-3xl">
       <Link
-        href={requested ? `/games/${requested}` : `/teams/${teamId}/admin/integrations`}
+        href={requested ? `/games/${requested}` : `/teams/${teamId}/admin/import-export`}
         className="text-sm text-brand-700 hover:underline"
       >
-        {requested ? '← Back to the game' : '← Back to Integrations'}
+        {requested ? '← Back to the game' : '← Back to Import & Export'}
       </Link>
       <div className="mt-4">
         <GameChangerImportClient

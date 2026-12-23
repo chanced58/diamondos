@@ -107,6 +107,14 @@ export default async function TeamAdminPage({
       icon: '📅',
     },
     {
+      href: `/teams/${params.teamId}/admin/import-export`,
+      title: 'Import & Export',
+      description: teamFeatures.has(Feature.MAXPREPS_EXPORT)
+        ? 'Import games from GameChanger and export stats to MaxPreps.'
+        : 'Import games from GameChanger.',
+      icon: '🔄',
+    },
+    {
       href: `/teams/${params.teamId}/admin/integrations`,
       title: 'Integrations',
       description: 'Calendar subscription URL and external-service links.',
