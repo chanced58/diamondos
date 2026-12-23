@@ -6,7 +6,7 @@ import { Feature } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getTeamFeatures } from '@/lib/features/effective-features';
-import { rosterServiceClient } from '@/lib/roster/roster-entry-pages';
+import { isUuid, rosterServiceClient } from '@/lib/roster/roster-entry-pages';
 
 export const metadata: Metadata = { title: 'Import & Export' };
 
@@ -19,17 +19,20 @@ export default async function ImportExportPage({
   const { teamId } = params;
   const { data: { user } } = await createServerClient().auth.getUser();
   if (!user) redirect('/login');
+  if (!isUuid(teamId)) notFound();
 
   const { isCoach } = await getUserAccess(teamId, user.id);
   if (!isCoach) notFound();
 
   const [teamResult, teamFeatures] = await Promise.all([
-    rosterServiceClient().from('teams').select('name').eq('id', teamId).single(),
+    rosterServiceClient().from('teams').select('name').eq('id', teamId).maybeSingle(),
     getTeamFeatures(teamId),
   ]);
   if (teamResult.error) {
     console.error(`[import-export] team read failed team=${teamId} user=${user.id}:`, teamResult.error);
+    throw new Error('Unable to load this team. Please try again.');
   }
+  if (!teamResult.data) notFound();
 
   return (
     <div className="p-8 max-w-3xl">
@@ -37,7 +40,7 @@ export default async function ImportExportPage({
         ← Back to Team Admin
       </Link>
       <h1 className="text-2xl font-bold text-gray-900 mt-4 mb-1">Import &amp; Export</h1>
-      <p className="text-gray-500 mb-8">{teamResult.data?.name ?? 'Your Team'}</p>
+      <p className="text-gray-500 mb-8">{teamResult.data.name as string}</p>
 
       <div className="space-y-6">
         <ToolCard
