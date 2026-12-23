@@ -33,8 +33,8 @@ export default async function MaxPrepsSeasonPage({
 
   return (
     <div className="p-8 max-w-3xl">
-      <Link href={`/teams/${teamId}/admin/integrations`} className="text-sm text-brand-700 hover:underline">
-        ← Back to Integrations
+      <Link href={`/teams/${teamId}/admin/import-export`} className="text-sm text-brand-700 hover:underline">
+        ← Back to Import &amp; Export
       </Link>
       <h1 className="text-2xl font-bold text-gray-900 mt-4 mb-1">Export to MaxPreps</h1>
       {result.ok ? <Season teamId={teamId} season={result.data} /> : <p className="text-gray-600 mt-4">{result.error}</p>}
