@@ -124,6 +124,7 @@ export default async function GameStatsPage({
           oppFielding={bundle.oppFielding}
           lineScore={lineScore}
           baserunning={bundle.baserunning}
+          importedPitching={bundle.importedPitching}
         />
       </div>
     </div>

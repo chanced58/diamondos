@@ -17,6 +17,7 @@ import {
 import type { BattingStats, GameChangerPitchingLine, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { loadEventsForTeamGames } from '@/lib/league-games/paired-book';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
+import type { ImportedPitchingCounts } from './pitching-counts';
 import {
   DB_TO_POSITION,
   computeFieldingStats,
@@ -70,7 +71,7 @@ export interface GameStatsBundle {
   lineScore: ReturnType<typeof computeLineScore>;
   baserunning: Record<string, { sb: number; cs: number }>;
   /** Pitches and batters faced from an imported GameChanger line; the reducers count pitches only from plays. */
-  importedPitching: Record<string, { pitches: number; battersFaced: number | undefined }>;
+  importedPitching: ImportedPitchingCounts;
   roster: RosterPlayer[];
 }
 
