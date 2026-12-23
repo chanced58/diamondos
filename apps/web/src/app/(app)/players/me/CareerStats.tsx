@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { formatInningsPitched, formatBattingRate, formatBattingPct, pitchesThrown } from '@baseball/shared';
+import { formatInningsPitched, formatBattingRate, formatBattingPct, formatPitchesThrown } from '@baseball/shared';
 import type { PitchingStats, BattingStats } from '@baseball/shared';
 import {
   getCareerEventsForUser,
@@ -145,7 +145,7 @@ function PitchingGrid({ stats }: { stats: PitchingStats }): JSX.Element {
         { label: 'K', value: stats.strikeouts.toString() },
         { label: 'BB', value: stats.walksAllowed.toString() },
         { label: 'H', value: stats.hitsAllowed.toString() },
-        { label: 'PC', value: pitchesThrown(stats).toString() },
+        { label: 'PC', value: formatPitchesThrown(stats) },
         { label: 'STR%', value: isFinite(stats.strikePercentage) ? `${(stats.strikePercentage * 100).toFixed(0)}%` : '—' },
       ].map(({ label, value }) => (
         <div key={label} className="bg-white border border-gray-200 rounded-lg p-2 text-center">

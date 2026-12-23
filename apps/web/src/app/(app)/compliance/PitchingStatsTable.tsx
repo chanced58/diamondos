@@ -7,9 +7,11 @@ import {
   DEFAULT_STAT_INNINGS,
   battersFacedTotal,
   formatAverage,
+  formatPitchesThrown,
+  formatPitchesThrownTotal,
   formatSeasonStat,
   pitcherRestStatusAt,
-  pitchesThrown,
+  pitchDetailScope,
   pitchingTotals,
   seasonPitchingValue,
   visiblePitchingColumns,
@@ -57,7 +59,8 @@ function statColumns(tier: StatTier, advanced: boolean, statInnings: number): Co
       label: col.label,
       title: col.title,
       format: col.format,
-      fmt: (s: PitchingStats) => formatSeasonStat(seasonPitchingValue(s, col.key), col.format),
+      fmt: (s: PitchingStats) =>
+        col.key === 'totalPitches' ? formatPitchesThrown(s) : formatSeasonStat(seasonPitchingValue(s, col.key), col.format),
     })),
   ];
 }
@@ -112,6 +115,11 @@ export function PitchingStatsTable({
     return sortAsc ? af - bf : bf - af;
   });
   const totals = pitchingTotals(sorted, statInnings);
+  function totalText(col: ColDef): string {
+    if (col.key === 'playerName' || !col.format) return 'Totals';
+    if (col.key === 'totalPitches') return formatPitchesThrownTotal(sorted);
+    return formatSeasonStat(totals[col.key], col.format);
+  }
 
   return (
     <div className="overflow-x-auto rounded-xl border border-gray-200">
@@ -194,7 +202,7 @@ export function PitchingStatsTable({
                   col.key === 'playerName' ? 'font-bold' : ''
                 }`}
               >
-                {col.key === 'playerName' || !col.format ? 'Totals' : formatSeasonStat(totals[col.key], col.format)}
+                {totalText(col)}
               </td>
             ))}
             {rest && <td className="px-3 py-3" />}
@@ -236,6 +244,15 @@ function ComplianceBadge({
       {rest.daysRemaining}d rest{weekly}
     </span>
   );
+}
+
+/** Strikes, balls and total pitches, saying which pitches the strikes and balls cover. */
+function pitchBreakdown(s: PitchingStats): string {
+  const total = `${formatPitchesThrown(s)} total`;
+  const scope = pitchDetailScope(s);
+  if (scope === 'none') return `${total} (strikes and balls not in the import)`;
+  const detail = `${s.strikes}S / ${s.balls}B`;
+  return scope === 'all' ? `${detail} / ${total}` : `${detail} in games scored here / ${total}`;
 }
 
 function BaByCountGrid({ stats }: { stats: PitchingStats }) {
@@ -301,8 +318,7 @@ function BaByCountGrid({ stats }: { stats: PitchingStats }) {
         </span>
         <span>
           <span className="font-semibold text-gray-800">Pitches:</span>{' '}
-          {stats.strikes}S / {stats.balls}B / {pitchesThrown(stats)} total
-          {stats.importedPitches ? ` (${stats.importedPitches} imported)` : ''}
+          {pitchBreakdown(stats)}
         </span>
       </div>
     </div>

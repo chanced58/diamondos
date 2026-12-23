@@ -2,7 +2,7 @@ import type { BattingStats } from '../types/batting';
 import type { PitchingStats } from '../types/pitching';
 import type { StatTier } from '../types/team';
 import { formatBattingPct, formatBattingRate } from './batting-stats';
-import { formatInningsPitched, pitchesThrown } from './pitching-stats';
+import { formatInningsPitched, formatPitchesThrown, pitchesThrown } from './pitching-stats';
 import { DEFAULT_STAT_INNINGS } from '../constants/baseball';
 import { utcToZonedDateTime } from './date';
 
@@ -271,6 +271,16 @@ export function pitchingTotals(
     hitBatters: t.hbp,
     wildPitches: t.wp,
   };
+}
+
+/** The totals row's PC, marked "+" when any row's is a minimum. */
+export function formatPitchesThrownTotal(
+  rows: Pick<PitchingStats, 'totalPitches' | 'importedPitches' | 'importedPitchesIncomplete'>[],
+): string {
+  return formatPitchesThrown({
+    totalPitches: rows.reduce((sum, s) => sum + pitchesThrown(s), 0),
+    importedPitchesIncomplete: rows.some((s) => s.importedPitchesIncomplete),
+  });
 }
 
 // ── Rest ────────────────────────────────────────────────────────────────────

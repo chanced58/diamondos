@@ -44,6 +44,8 @@ export interface PitchingStats {
    * `pitchesThrown`. Absent with no imported line.
    */
   importedPitches?: number;
+  /** An imported line had no pitch count, so the total is at least `pitchesThrown` (`formatPitchesThrown` marks it). */
+  importedPitchesIncomplete?: boolean;
   /** Batters faced in imported lines, null when one didn't say. Show `battersFacedTotal`. */
   importedBattersFaced?: number | null;
 

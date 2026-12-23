@@ -1,7 +1,7 @@
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Badge, ErrorState } from '@baseball/ui';
-import { battersFacedTotal, formatInningsPitched, formatSeasonStat, pitchesThrown, type SeasonPitcher } from '@baseball/shared';
+import { battersFacedTotal, formatInningsPitched, formatPitchesThrown, formatSeasonStat, pitchDetailScope, type SeasonPitcher } from '@baseball/shared';
 import { useRole } from '../../../../src/providers/RoleProvider';
 import { currentTime, useSeasonStats } from '../../../../src/features/stats/season-stats-api';
 import { formatPlanDate, restLabel } from '../../../../src/features/stats/season-stats-model';
@@ -50,13 +50,16 @@ export default function PitcherDetailScreen() {
 
       <View className="mt-3 flex-row flex-wrap rounded-xl border border-gray-200 bg-white p-2">
         <Stat label="IP" value={formatInningsPitched(pitcher.inningsPitchedOuts)} />
-        <Stat label="Pitches" value={String(pitchesThrown(pitcher))} />
+        <Stat label="Pitches" value={formatPitchesThrown(pitcher)} />
         <Stat label="ERA" value={formatSeasonStat(pitcher.era, 'dec')} />
         <Stat label="Strike %" value={formatSeasonStat(pitcher.strikePercentage, 'pct')} />
         <Stat label="First-pitch strike %" value={formatSeasonStat(pitcher.firstPitchStrikePercentage, 'pct')} />
         <Stat label="3-ball count %" value={formatSeasonStat(pitcher.threeBallCountPercentage, 'pct')} />
         <Stat label="Batters faced" value={String(battersFacedTotal(pitcher) ?? '—')} />
-        <Stat label="Strikes / balls" value={`${pitcher.strikes} / ${pitcher.balls}`} />
+        <Stat
+          label={pitchDetailScope(pitcher) === 'scored' ? 'Strikes / balls (games scored here)' : 'Strikes / balls'}
+          value={pitchDetailScope(pitcher) === 'none' ? '—' : `${pitcher.strikes} / ${pitcher.balls}`}
+        />
       </View>
 
       <Text className="text-xs font-semibold uppercase tracking-wide text-gray-500 mt-5 mb-2 px-1">

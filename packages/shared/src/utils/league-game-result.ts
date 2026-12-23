@@ -370,6 +370,7 @@ export function mergePitchingStats(a: PitchingStats, b: PitchingStats, inningsPe
   else merged.battersFaced = a.battersFaced + b.battersFaced;
   if (a.importedPitches !== undefined || b.importedPitches !== undefined) {
     merged.importedPitches = (a.importedPitches ?? 0) + (b.importedPitches ?? 0);
+    if (a.importedPitchesIncomplete || b.importedPitchesIncomplete) merged.importedPitchesIncomplete = true;
     merged.importedBattersFaced =
       a.importedBattersFaced === null || b.importedBattersFaced === null
         ? null

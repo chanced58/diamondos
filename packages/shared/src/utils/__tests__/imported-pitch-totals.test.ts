@@ -1,7 +1,7 @@
 import { EventType, PitchOutcome } from '../../types/game-event';
 import { mergePitchingStats } from '../league-game-result';
-import { battersFacedTotal, derivePitchingStats, pitchesThrown } from '../pitching-stats';
-import { pitchingTotals, seasonPitchingValue } from '../season-stat-columns';
+import { battersFacedTotal, derivePitchingStats, formatPitchesThrown, pitchDetailScope, pitchesThrown } from '../pitching-stats';
+import { formatPitchesThrownTotal, pitchingTotals, seasonPitchingValue } from '../season-stat-columns';
 
 const players = [{ id: 'ace', firstName: 'Ace', lastName: 'Adams' }];
 
@@ -63,5 +63,22 @@ describe('season pitch totals with imported games', () => {
     expect(pitchesThrown(mergePitchingStats(imported, imported))).toBe(176);
     expect(battersFacedTotal(mergePitchingStats(imported, derive([importedLine('g2', 5, null)])))).toBeUndefined();
     expect(mergePitchingStats(derive(scored), derive(scored))).not.toHaveProperty('importedPitches');
+  });
+
+  it('should mark a total as a minimum when an import had no pitch count', () => {
+    const partial = derive([...scored, importedLine('g1', 0, 24)]);
+    const complete = derive([importedLine('g2', 88, 24)]);
+    expect(formatPitchesThrown(partial)).toBe('2+');
+    expect(formatPitchesThrown(complete)).toBe('88');
+    expect(formatPitchesThrown(derive([importedLine('g1', 0, 24)]))).toBe('---');
+    expect(formatPitchesThrown(mergePitchingStats(complete, partial))).toBe('90+');
+    expect(formatPitchesThrownTotal([complete, partial])).toBe('90+');
+    expect(formatPitchesThrownTotal([complete, complete])).toBe('176');
+  });
+
+  it('should say which pitches the strike and ball counts cover', () => {
+    expect(pitchDetailScope(derive(scored))).toBe('all');
+    expect(pitchDetailScope(derive([...scored, importedLine('g1', 88, 24)]))).toBe('scored');
+    expect(pitchDetailScope(derive([importedLine('g1', 88, 24)]))).toBe('none');
   });
 });

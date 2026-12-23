@@ -194,6 +194,24 @@ export function pitchesThrown(s: Pick<PitchingStats, 'totalPitches' | 'importedP
   return s.totalPitches + (s.importedPitches ?? 0);
 }
 
+/**
+ * `pitchesThrown` for display: "40+" when an imported game had no pitch count,
+ * dashes when nothing was counted at all.
+ */
+export function formatPitchesThrown(
+  s: Pick<PitchingStats, 'totalPitches' | 'importedPitches' | 'importedPitchesIncomplete'>,
+): string {
+  const thrown = pitchesThrown(s);
+  if (!s.importedPitchesIncomplete) return String(thrown);
+  return thrown > 0 ? `${thrown}+` : '---';
+}
+
+/** Which pitches the strike and ball counts cover: all, only those scored one by one, or none (imports have no detail). */
+export function pitchDetailScope(s: Pick<PitchingStats, 'totalPitches' | 'importedPitches'>): 'all' | 'scored' | 'none' {
+  if (s.importedPitches === undefined) return 'all';
+  return s.totalPitches > 0 ? 'scored' : 'none';
+}
+
 /** Batters faced in scored and imported games together, undefined when an import didn't say. */
 export function battersFacedTotal(s: Pick<PitchingStats, 'totalPAs' | 'importedBattersFaced'>): number | undefined {
   return s.importedBattersFaced === null ? undefined : s.totalPAs + (s.importedBattersFaced ?? 0);
@@ -467,6 +485,8 @@ export function derivePitchingStats(
         importedPitcherIds.add(playerId);
         const s = getStats(playerId);
         s.importedPitches = (s.importedPitches ?? 0) + line.pitches;
+        // Zero pitches means the export had no count, not that none were thrown.
+        if (!line.pitches) s.importedPitchesIncomplete = true;
         const faced = knownBattersFaced(line);
         s.importedBattersFaced =
           faced === undefined || s.importedBattersFaced === null ? null : (s.importedBattersFaced ?? 0) + faced;
