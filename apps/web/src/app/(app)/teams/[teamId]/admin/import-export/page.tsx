@@ -27,6 +27,9 @@ export default async function ImportExportPage({
     rosterServiceClient().from('teams').select('name').eq('id', teamId).single(),
     getTeamFeatures(teamId),
   ]);
+  if (teamResult.error) {
+    console.error(`[import-export] team read failed team=${teamId} user=${user.id}:`, teamResult.error);
+  }
 
   return (
     <div className="p-8 max-w-3xl">
