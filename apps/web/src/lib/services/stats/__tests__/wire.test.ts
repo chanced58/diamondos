@@ -1,4 +1,4 @@
-import { derivePitchingStats, EventType, PitchOutcome, type GameEvent } from '@baseball/shared';
+import { derivePitchingStats, EventType, PitchOutcome, seasonPitchingRowSchema, type GameEvent } from '@baseball/shared';
 import { toPitchingRow } from '../wire';
 
 /** One inning: a walk and three strikeouts by p1. */
@@ -42,5 +42,14 @@ describe('toPitchingRow', () => {
     const line = { ...derivePitchingStats(oneInning(), players, 9).get('p1')!, inningsPitchedOuts: 0, era: Infinity };
     const row = toPitchingRow(line);
     expect(row.era).toBeNull();
+  });
+
+  it('should send imported pitches beside the scored ones, with unknown pitch rates as null', () => {
+    const imported = {
+      game_id: 'g2', sequence_number: 1, event_type: EventType.IMPORTED_PLAYER_LINE,
+      payload: { playerId: 'p1', pitching: { pitches: 88, battersFaced: null, outs: 18, h: 4, r: 2, er: 1, bb: 2, so: 7, hbp: 0, wp: 0 } },
+    } as unknown as GameEvent;
+    const row = seasonPitchingRowSchema.parse(toPitchingRow(derivePitchingStats([imported], players).get('p1')!));
+    expect(row).toMatchObject({ totalPitches: 0, importedPitches: 88, importedBattersFaced: null, strikePercentage: null });
   });
 });

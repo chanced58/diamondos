@@ -8,6 +8,7 @@ import {
   type HomeTeamPlayerExportRow,
 } from '@baseball/shared';
 import { loadGameStats, type GameStatsBundle } from '@/lib/game-stats/load-game-stats';
+import { pitchingCountsOf } from '@/lib/game-stats/pitching-counts';
 import { POSITION_PLACEHOLDER_PREFIX } from '@/lib/game-stats/derive';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from './authorize';
@@ -101,7 +102,13 @@ async function zipBundle(bundle: GameStatsBundle): Promise<GameExport> {
   }
 
   for (const b of bundle.ourBatting) ensureRow(b.playerId, b.playerName).batting = b;
-  for (const p of bundle.ourPitching) ensureRow(p.playerId, p.playerName).pitching = p;
+  for (const p of bundle.ourPitching) {
+    const { pitchByPitch, pitches } = pitchingCountsOf(p, bundle.importedPitching);
+    // An imported line has a pitch total but no strikes or balls: leave those blank, not 0.
+    ensureRow(p.playerId, p.playerName).pitching = pitchByPitch
+      ? p
+      : { ...p, totalPitches: pitches, strikes: undefined, balls: undefined };
+  }
   for (const f of bundle.ourFielding) {
     // Skip synthetic position placeholders — they aren't real players.
     if (f.playerId.startsWith(POSITION_PLACEHOLDER_PREFIX)) continue;

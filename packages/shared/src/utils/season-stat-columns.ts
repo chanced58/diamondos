@@ -2,7 +2,7 @@ import type { BattingStats } from '../types/batting';
 import type { PitchingStats } from '../types/pitching';
 import type { StatTier } from '../types/team';
 import { formatBattingPct, formatBattingRate } from './batting-stats';
-import { formatInningsPitched } from './pitching-stats';
+import { formatInningsPitched, formatPitchesThrown, pitchesThrown } from './pitching-stats';
 import { DEFAULT_STAT_INNINGS } from '../constants/baseball';
 import { utcToZonedDateTime } from './date';
 
@@ -223,7 +223,15 @@ export function visiblePitchingColumns(
   );
 }
 
-type PitchingCounts = Pick<PitchingStats,
+/** A pitching line's value for a column: PC counts imported pitches too, the rates only scored ones. */
+export function seasonPitchingValue<V extends number | null>(
+  s: Record<SeasonPitchingStatKey, V> & Pick<PitchingStats, 'totalPitches' | 'importedPitches'>,
+  key: SeasonPitchingStatKey,
+): number | V {
+  return key === 'totalPitches' ? pitchesThrown(s) : s[key];
+}
+
+type PitchingCounts = Pick<PitchingStats, 'importedPitches'> & Pick<PitchingStats,
   | 'inningsPitchedOuts' | 'totalPitches' | 'strikes' | 'firstPitchStrikes' | 'totalPAs' | 'threeBallCountPAs'
   | 'threeZeroCountPAs' | 'hitsAllowed' | 'earnedRunsAllowed' | 'walksAllowed' | 'strikeouts' | 'hitBatters' | 'wildPitches'
 >;
@@ -238,17 +246,17 @@ export function pitchingTotals(
 ): Record<SeasonPitchingStatKey, number> {
   const t = rows.reduce(
     (acc, s) => ({
-      ip: acc.ip + s.inningsPitchedOuts, pc: acc.pc + s.totalPitches, str: acc.str + s.strikes,
+      ip: acc.ip + s.inningsPitchedOuts, pc: acc.pc + s.totalPitches, thrown: acc.thrown + pitchesThrown(s), str: acc.str + s.strikes,
       fps: acc.fps + s.firstPitchStrikes, tpa: acc.tpa + s.totalPAs, tb3: acc.tb3 + s.threeBallCountPAs,
       t30: acc.t30 + s.threeZeroCountPAs, h: acc.h + s.hitsAllowed, er: acc.er + s.earnedRunsAllowed,
       bb: acc.bb + s.walksAllowed, k: acc.k + s.strikeouts, hbp: acc.hbp + s.hitBatters, wp: acc.wp + s.wildPitches,
     }),
-    { ip: 0, pc: 0, str: 0, fps: 0, tpa: 0, tb3: 0, t30: 0, h: 0, er: 0, bb: 0, k: 0, hbp: 0, wp: 0 },
+    { ip: 0, pc: 0, thrown: 0, str: 0, fps: 0, tpa: 0, tb3: 0, t30: 0, h: 0, er: 0, bb: 0, k: 0, hbp: 0, wp: 0 },
   );
   const innings = t.ip / 3;
   return {
     inningsPitchedOuts: t.ip,
-    totalPitches: t.pc,
+    totalPitches: t.thrown,
     strikePercentage: t.pc > 0 ? t.str / t.pc : NaN,
     firstPitchStrikePercentage: t.tpa > 0 ? t.fps / t.tpa : NaN,
     threeBallCountPercentage: t.tpa > 0 ? t.tb3 / t.tpa : NaN,
@@ -263,6 +271,16 @@ export function pitchingTotals(
     hitBatters: t.hbp,
     wildPitches: t.wp,
   };
+}
+
+/** The totals row's PC, marked "+" when any row's is a minimum. */
+export function formatPitchesThrownTotal(
+  rows: Pick<PitchingStats, 'totalPitches' | 'importedPitches' | 'importedPitchesIncomplete'>[],
+): string {
+  return formatPitchesThrown({
+    totalPitches: rows.reduce((sum, s) => sum + pitchesThrown(s), 0),
+    importedPitchesIncomplete: rows.some((s) => s.importedPitchesIncomplete),
+  });
 }
 
 // ── Rest ────────────────────────────────────────────────────────────────────

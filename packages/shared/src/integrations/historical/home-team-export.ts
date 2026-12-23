@@ -20,13 +20,18 @@ export interface HomeTeamFieldingLine {
   errors: number;
 }
 
+/** A pitching line; pitch counts are undefined (written blank) when the game's source didn't record them. */
+export type HomeTeamPitchingLine =
+  & Omit<PitchingStats, 'totalPitches' | 'strikes' | 'balls'>
+  & Partial<Pick<PitchingStats, 'totalPitches' | 'strikes' | 'balls'>>;
+
 export interface HomeTeamPlayerExportRow {
   playerId: string;
   firstName: string;
   lastName: string;
   jerseyNumber: number | null;
   batting?: BattingStats | null;
-  pitching?: PitchingStats | null;
+  pitching?: HomeTeamPitchingLine | null;
   fielding?: HomeTeamFieldingLine | null;
 }
 

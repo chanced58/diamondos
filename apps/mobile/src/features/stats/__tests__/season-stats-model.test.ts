@@ -12,6 +12,7 @@ import {
   seasonBattingColumns,
   seasonBattingTotals,
   seasonPitchingColumns,
+  seasonPitchingTotals,
   sortStatRows,
 } from '../season-stats-model';
 
@@ -131,6 +132,20 @@ describe('plan dates', () => {
 });
 
 describe('pitchingRowValue', () => {
+  it('should mark PC as a minimum in the row and the totals when an import had no pitch count', () => {
+    const row = pitcher('p1', { totalPitches: 40, importedPitches: 0, importedPitchesIncomplete: true });
+    const pc = seasonPitchingColumns('high_school', true, NOW).find((col) => col.key === 'totalPitches');
+    expect(pc?.value(row)).toBe('40+');
+    expect(seasonPitchingTotals([row], 'high_school', true).totalPitches).toBe('40+');
+  });
+
+  it('should show and sort imported pitches in PC without changing the strike rate', () => {
+    const row = pitcher('p1', { totalPitches: 40, strikePercentage: 0.6, importedPitches: 88 });
+    expect(pitchingRowValue(row, 'totalPitches')).toBe(128);
+    expect(pitcherSortValue(row, 'totalPitches', NOW)).toBe(128);
+    expect(pitchingRowValue(row, 'strikePercentage')).toBe(0.6);
+  });
+
   it('should show K/N and BB/N from the per-game fields the server sends', () => {
     const row = pitcher('p1', { strikeoutsPerSeven: 21, walksPerSeven: 7, strikeoutsPerGame: 27, walksPerGame: 9 });
     expect(pitchingRowValue(row, 'strikeoutsPerSeven')).toBe(27);

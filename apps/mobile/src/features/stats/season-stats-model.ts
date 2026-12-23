@@ -1,9 +1,12 @@
 import {
   DEFAULT_STAT_INNINGS,
   battingTotals,
+  formatPitchesThrown,
+  formatPitchesThrownTotal,
   formatSeasonStat,
   pitcherRestStatusAt,
   pitchingTotals,
+  seasonPitchingValue,
   visibleBattingColumns,
   visiblePitchingColumns,
   type CatcherInningsRow,
@@ -88,7 +91,9 @@ export function pitchingStatColumns(
   advanced: boolean,
   statInnings: number = DEFAULT_STAT_INNINGS,
 ): StatColumn<SeasonPitchingRow>[] {
-  return toStatColumns(visiblePitchingColumns(tier, advanced, statInnings), pitchingRowValue);
+  return toStatColumns(visiblePitchingColumns(tier, advanced, statInnings), pitchingRowValue).map((col) =>
+    col.key === 'totalPitches' ? { ...col, value: formatPitchesThrown } : col,
+  );
 }
 
 /**
@@ -100,7 +105,7 @@ export function pitchingStatColumns(
 export function pitchingRowValue(row: SeasonPitchingRow, key: SeasonPitchingStatKey): number | null {
   if (key === 'strikeoutsPerSeven') return row.strikeoutsPerGame ?? row.strikeoutsPerSeven;
   if (key === 'walksPerSeven') return row.walksPerGame ?? row.walksPerSeven;
-  return row[key];
+  return seasonPitchingValue(row, key);
 }
 
 export function seasonPitchingColumns(
@@ -128,7 +133,10 @@ export function seasonPitchingTotals(
   advanced: boolean,
   statInnings: number = DEFAULT_STAT_INNINGS,
 ): Totals {
-  return formatTotals(visiblePitchingColumns(tier, advanced, statInnings), pitchingTotals(rows, statInnings));
+  return {
+    ...formatTotals(visiblePitchingColumns(tier, advanced, statInnings), pitchingTotals(rows, statInnings)),
+    totalPitches: formatPitchesThrownTotal(rows),
+  };
 }
 
 /** What a pitching column sorts by, including the rest and 7-day columns. */
@@ -139,6 +147,7 @@ export function pitcherSortValue(row: SeasonPitcher, key: string, now: Date): nu
     return rest.eligible ? 0 : rest.daysRemaining;
   }
   if (key === 'pitches7d') return row.compliance?.pitches7d ?? null;
+  if (key === 'totalPitches') return pitchingRowValue(row, key);
   return statValue(row, key);
 }
 

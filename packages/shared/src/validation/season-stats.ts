@@ -87,6 +87,12 @@ export const seasonPitchingRowSchema = z.object({
   threeBallCountPAs: count,
   threeZeroCountPAs: count,
   totalPAs: count,
+  /** Pitches in imported games, not in `totalPitches` (`pitchesThrown` adds them); absent with none, or from an older server. */
+  importedPitches: count.optional(),
+  /** An imported game had no pitch count: the total is a minimum (`formatPitchesThrown`). */
+  importedPitchesIncomplete: z.boolean().optional(),
+  /** Batters faced in imported games, null when one didn't say (`battersFacedTotal`). */
+  importedBattersFaced: count.nullable().optional(),
   threeBallCountPercentage: rate,
   threeZeroCountPercentage: rate,
   hitsAllowed: count,
