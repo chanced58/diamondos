@@ -1,12 +1,9 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
-import { Feature } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
-import { getTeamFeatures } from '@/lib/features/effective-features';
 import { buildIcsFeedUrl } from '@/lib/ics-token';
 import { IcsFeedCard } from '@/components/integrations/IcsFeedCard';
 import {
@@ -53,7 +50,7 @@ export default async function IntegrationsPage({
       { onConflict: 'team_id,service', ignoreDuplicates: true },
     );
 
-  const [teamResult, integrationResult, externalIdsResult, teamFeatures] = await Promise.all([
+  const [teamResult, integrationResult, externalIdsResult] = await Promise.all([
     db.from('teams').select('name').eq('id', params.teamId).single(),
     db
       .from('team_integrations')
@@ -67,7 +64,6 @@ export default async function IntegrationsPage({
       .eq('players.team_id', params.teamId)
       .order('created_at', { ascending: false })
       .limit(200),
-    getTeamFeatures(params.teamId),
   ]);
 
   const teamName = teamResult.data?.name ?? 'Your Team';
@@ -114,35 +110,6 @@ export default async function IntegrationsPage({
         <IcsFeedCard teamId={params.teamId} feedUrl={feedUrl} rotatedAt={rotatedAt} />
 
         <PlayerExternalIdsTable rows={rows} />
-
-        <section className="bg-white border border-gray-200 rounded-xl p-5">
-          <h2 className="font-semibold text-gray-900 mb-1">GameChanger</h2>
-          <p className="text-sm text-gray-500 mb-4">
-            Bring a game your team scored in GameChanger into its game on your schedule: upload the
-            game&apos;s stats export and match each player to your roster.
-          </p>
-          <Link
-            href={`/teams/${params.teamId}/import/gamechanger`}
-            className="inline-block text-sm font-medium bg-brand-700 text-white px-4 py-2 rounded-lg hover:bg-brand-800 transition-colors"
-          >
-            Import a game from GameChanger
-          </Link>
-        </section>
-
-        {teamFeatures.has(Feature.MAXPREPS_EXPORT) && (
-          <section className="bg-white border border-gray-200 rounded-xl p-5">
-            <h2 className="font-semibold text-gray-900 mb-1">MaxPreps</h2>
-            <p className="text-sm text-gray-500 mb-4">
-              Download your finished games&apos; stats as files your high school team can upload to MaxPreps.
-            </p>
-            <Link
-              href={`/teams/${params.teamId}/export/maxpreps`}
-              className="inline-block text-sm font-medium bg-brand-700 text-white px-4 py-2 rounded-lg hover:bg-brand-800 transition-colors"
-            >
-              Export games to MaxPreps
-            </Link>
-          </section>
-        )}
 
         <section>
           <h2 className="text-lg font-semibold text-gray-900 mb-3">Available in a later release</h2>
