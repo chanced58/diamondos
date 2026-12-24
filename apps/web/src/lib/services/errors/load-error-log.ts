@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
-import { reportError, type ErrorSource } from '@/lib/errors/report-error';
+import type { ErrorSource } from '@/lib/errors/report-error';
+import { loadJobHealth, type JobHealth } from './load-job-health';
 
 const ROW_LIMIT = 200;
 const AREA_SCAN_LIMIT = 2000;
@@ -11,6 +12,8 @@ const errorLogInputSchema = z.object({
   source: z.enum(['web', 'web_client', 'mobile', 'edge', 'db']).optional(),
   area: z.string().max(64).optional(),
 });
+
+export type { JobHealth };
 
 export type ErrorLogRow = {
   id: string;
@@ -26,56 +29,12 @@ export type ErrorLogRow = {
   deviceId: string | null;
 };
 
-export type JobHealth = {
-  job: string;
-  enabled: boolean | null;
-  lastRunAt: string | null;
-  lastStatus: number | null;
-  lastOk: boolean | null;
-  lastSuccessAt: string | null;
-  calls24h: number;
-  failures24h: number;
-};
-
 export type ErrorLogData = {
   rows: ErrorLogRow[];
   countLast24h: number;
   areas: string[];
   jobs: JobHealth[];
 };
-
-type JobHealthDbRow = {
-  job: string;
-  enabled: boolean | null;
-  last_run_at: string | null;
-  last_status: number | null;
-  last_ok: boolean | null;
-  last_success_at: string | null;
-  calls_24h: number;
-  failures_24h: number;
-};
-
-function toJobHealth(row: JobHealthDbRow): JobHealth {
-  return {
-    job: row.job,
-    enabled: row.enabled,
-    lastRunAt: row.last_run_at,
-    lastStatus: row.last_status,
-    lastOk: row.last_ok,
-    lastSuccessAt: row.last_success_at,
-    calls24h: row.calls_24h,
-    failures24h: row.failures_24h,
-  };
-}
-
-async function loadJobs(db: SupabaseClient, actorUserId: string): Promise<JobHealth[]> {
-  const { data, error } = await db.rpc('admin_job_health');
-  if (error) {
-    reportError('admin.job-health', new Error(error.message), { userId: actorUserId });
-    return [];
-  }
-  return ((data ?? []) as JobHealthDbRow[]).map(toJobHealth);
-}
 
 type DbRow = {
   id: string;
@@ -146,7 +105,7 @@ export async function loadErrorLog(
     rowsQuery,
     db.from('app_error_log').select('id', { count: 'exact', head: true }).gte('occurred_at', dayAgo),
     db.from('app_error_log').select('area').gte('occurred_at', weekAgo).order('occurred_at', { ascending: false }).limit(AREA_SCAN_LIMIT),
-    loadJobs(db, actorUserId),
+    loadJobHealth(db, actorUserId),
   ]);
 
   if (rowsResult.error || countResult.error || areasResult.error) {
