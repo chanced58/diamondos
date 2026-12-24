@@ -115,7 +115,8 @@ expect(periodWindow('1h', now).resolutionSeconds).toBe(60); // 24h → 900, 7d �
 
 // memoryTile: highest instance wins; newest non-null point of each series
 // 79.9% → ok, 80% → warning, 89.9% → warning, 90% → critical
-// newest sample more than 15 minutes older than `now` (2 hours for a 3600-second series, told by the gap between its last two points) → unknown, value 'Unknown'
+// stale when the newest sample is older than the larger of 15 minutes and twice the gap between its last two points
+// (60 s → 15 min, 900 s → 30 min, 3600 s → 2 h) → unknown, value 'Unknown'; exactly at the limit is not stale
 // memory unit 'bytes' with limit unit 'GB' → unknown level, value is the memory alone, no '%'
 // limit 0 or missing, or no series → unknown
 // processMemoryTile: same 80/90 edges, detail 'This server process, JavaScript heap'
