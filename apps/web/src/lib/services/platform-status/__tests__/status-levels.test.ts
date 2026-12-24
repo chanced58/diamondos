@@ -80,6 +80,12 @@ describe('memoryTile', () => {
     expect(at(limitMs + 1)).toMatchObject({ level: 'unknown', value: 'Unknown' });
   });
 
+  it('does not let a hole in the series stretch the stale limit', () => {
+    const points = [80, 79, 20].map((age) => ({ at: ago(age * MINUTE), value: 500 }));
+    const memory = [{ label: 'a', unit: 'bytes', points }];
+    expect(memoryTile(memory, limit, now)).toMatchObject({ level: 'unknown', value: 'Unknown' });
+  });
+
   it('goes stale when only empty points are recent', () => {
     const memory = [series([500, ...Array<null>(20).fill(null)])];
     expect(memoryTile(memory, limit, now)).toMatchObject({ level: 'unknown', value: 'Unknown' });
@@ -200,11 +206,41 @@ describe('databaseTile', () => {
     expect(databaseTile({ ...healthy, connections })).toMatchObject({ level });
   });
 
-  it('judges the response time alone when connections are unknown', () => {
-    expect(databaseTile({ responseMs: 20, connections: null, maxConnections: null })).toEqual({
+  it.each([
+    ['connections', null, 60],
+    ['the connection limit', 14, null],
+  ])('is unknown when %s could not be read', (_name, connections, maxConnections) => {
+    expect(databaseTile({ responseMs: 20, connections, maxConnections })).toEqual({
+      level: 'unknown',
+      value: 'Answering',
+      detail: '20 ms, connections unknown',
+    });
+  });
+
+  it('still warns about a slow response when connections are unknown', () => {
+    const tile = databaseTile({ responseMs: 600, connections: null, maxConnections: null });
+    expect(tile).toEqual({
+      level: 'warning',
+      value: 'Slow',
+      detail: '600 ms, connections unknown',
+    });
+  });
+
+  it('gives the response time and the connections in the detail', () => {
+    expect(databaseTile(healthy)).toEqual({
       level: 'ok',
       value: 'Answering',
-      detail: '20 ms',
+      detail: '20 ms, 14 of 60 connections',
     });
+  });
+
+  it.each([
+    ['a slow response', 600, 14, 'warning', 'Slow'],
+    ['many connections', 20, 48, 'warning', 'Many connections'],
+    ['nearly full connections', 20, 54, 'critical', 'Connections nearly full'],
+    ['nearly full connections over slow', 600, 54, 'critical', 'Connections nearly full'],
+    ['slow over many connections', 600, 48, 'warning', 'Slow'],
+  ])('words %s', (_name, responseMs, connections, level, value) => {
+    expect(databaseTile({ ...healthy, responseMs, connections })).toMatchObject({ level, value });
   });
 });

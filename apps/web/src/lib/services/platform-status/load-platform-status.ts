@@ -8,11 +8,9 @@ import { serviceOk, type ServiceResult } from '../result';
 import { loadDatabaseSection, type DatabaseSection } from './load-database-status';
 import { loadRenderStatus, type RenderSection } from './load-render-status';
 import { parsePeriod, periodWindow } from './period';
+import { DAY_MS, errorMessage, READ_TIMEOUT_MS } from './shared';
 import { databaseTile, memoryTile, processMemoryTile, serverTile } from './status-levels';
 import type { StatusPeriod, StatusTile } from './types';
-
-const READ_TIMEOUT_MS = 5000;
-const DAY_MS = 24 * 60 * 60_000;
 
 export interface PlatformStatus {
   checkedAt: string;
@@ -44,8 +42,7 @@ async function countRecentErrors(
     if (count === null) throw new Error('No count returned');
     return count;
   } catch (error) {
-    const message = (error as { message?: unknown } | null)?.message;
-    reportError('admin.status', new Error(`Error count read failed: ${String(message)}`), {
+    reportError('admin.status', new Error(`Error count read failed: ${errorMessage(error)}`), {
       userId: actorUserId,
     });
     return null;
@@ -56,8 +53,7 @@ async function loadJobs(db: SupabaseClient, actorUserId: string): Promise<JobHea
   try {
     return await loadJobHealth(db, actorUserId, AbortSignal.timeout(READ_TIMEOUT_MS));
   } catch (error) {
-    const message = (error as { message?: unknown } | null)?.message;
-    reportError('admin.status', new Error(`Job health read failed: ${String(message)}`), {
+    reportError('admin.status', new Error(`Job health read failed: ${errorMessage(error)}`), {
       userId: actorUserId,
     });
     return [];

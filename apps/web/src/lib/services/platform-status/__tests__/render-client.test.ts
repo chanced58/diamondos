@@ -6,12 +6,15 @@ const ENV = { RENDER_API_KEY: KEY, RENDER_SERVICE_ID: 'srv-a' };
 const window = periodWindow('24h', new Date('2026-12-24T12:00:00.000Z'));
 
 function respond(body: unknown, status = 200) {
-  return jest.fn<Promise<Response>, Parameters<typeof fetch>>(async () =>
-    new Response(JSON.stringify(body), { status }),
+  return jest.fn<Promise<Response>, Parameters<typeof fetch>>(
+    async () => new Response(JSON.stringify(body), { status }),
   );
 }
 
-function clientWith(fetchFn: typeof fetch, env: Record<string, string | undefined> = ENV): RenderClient {
+function clientWith(
+  fetchFn: typeof fetch,
+  env: Record<string, string | undefined> = ENV,
+): RenderClient {
   const created = createRenderClient(env, fetchFn);
   if (!created.ok) throw new Error(`client not created: ${created.reason}`);
   return created.data;
@@ -22,7 +25,8 @@ function dataOf<T>(result: RenderResult<T>): T {
   return result.data;
 }
 
-const calledUrl = (fetchFn: ReturnType<typeof respond>) => new URL(String(fetchFn.mock.calls[0][0]));
+const calledUrl = (fetchFn: ReturnType<typeof respond>) =>
+  new URL(String(fetchFn.mock.calls[0][0]));
 
 describe('createRenderClient', () => {
   it.each([
@@ -32,7 +36,11 @@ describe('createRenderClient', () => {
   ])('is not connected when a variable is missing: %j', (env, missing) => {
     const fetchFn = respond({});
 
-    expect(createRenderClient(env, fetchFn)).toEqual({ ok: false, reason: 'not_connected', missing });
+    expect(createRenderClient(env, fetchFn)).toEqual({
+      ok: false,
+      reason: 'not_connected',
+      missing,
+    });
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
@@ -81,7 +89,11 @@ describe('service', () => {
 
 describe('metric', () => {
   const values = [{ timestamp: '2026-12-24T11:00:00Z', value: 0.25 }];
-  const instance = (id: string) => ({ labels: [{ field: 'instance', value: id }], values, unit: 'GB' });
+  const instance = (id: string) => ({
+    labels: [{ field: 'instance', value: id }],
+    values,
+    unit: 'GB',
+  });
 
   it('asks for requests by status code over the window', async () => {
     const fetchFn = respond([]);
@@ -99,14 +111,17 @@ describe('metric', () => {
     });
   });
 
-  it.each(['memory', 'memory-limit', 'cpu', 'cpu-limit'] as const)('does not group %s', async (name) => {
-    const fetchFn = respond([]);
+  it.each(['memory', 'memory-limit', 'cpu', 'cpu-limit'] as const)(
+    'does not group %s',
+    async (name) => {
+      const fetchFn = respond([]);
 
-    await clientWith(fetchFn).metric(name, window);
+      await clientWith(fetchFn).metric(name, window);
 
-    expect(calledUrl(fetchFn).pathname).toBe(`/v1/metrics/${name}`);
-    expect(calledUrl(fetchFn).searchParams.has('aggregateBy')).toBe(false);
-  });
+      expect(calledUrl(fetchFn).pathname).toBe(`/v1/metrics/${name}`);
+      expect(calledUrl(fetchFn).searchParams.has('aggregateBy')).toBe(false);
+    },
+  );
 
   it('labels one series per instance', async () => {
     const fetchFn = respond([instance('srv-a-1'), instance('srv-a-2')]);
@@ -119,7 +134,10 @@ describe('metric', () => {
 
   it('prefers the status label for requests, else the first label, else All', async () => {
     const labels = [
-      [{ field: 'resource', value: 'srv-a' }, { field: 'statusCode', value: '500' }],
+      [
+        { field: 'resource', value: 'srv-a' },
+        { field: 'statusCode', value: '500' },
+      ],
       [{ field: 'resource', value: 'srv-a' }],
       [],
     ];
@@ -128,6 +146,18 @@ describe('metric', () => {
     const series = dataOf(await clientWith(fetchFn).metric('http-requests', window));
 
     expect(series.map((one) => one.label)).toEqual(['500', 'srv-a', 'All']);
+  });
+
+  it('prefers the instance label over an earlier one', async () => {
+    const labels = [
+      { field: 'resource', value: 'srv-a' },
+      { field: 'instance', value: 'srv-a-1' },
+    ];
+    const fetchFn = respond([{ labels, values, unit: 'GB' }]);
+
+    const [series] = dataOf(await clientWith(fetchFn).metric('memory', window));
+
+    expect(series.label).toBe('srv-a-1');
   });
 
   it('gives no series for an empty answer', async () => {
@@ -206,7 +236,13 @@ describe('deploys', () => {
     const fetchFn = respond([deploy({ commit: { id: 'abc', message: 'Fix login\n\nLong body' } })]);
 
     expect(dataOf(await clientWith(fetchFn).deploys())).toEqual([
-      { id: 'dep-1', status: 'live', trigger: 'new_commit', commit: 'Fix login', at: '2026-12-24T10:05:00Z' },
+      {
+        id: 'dep-1',
+        status: 'live',
+        trigger: 'new_commit',
+        commit: 'Fix login',
+        at: '2026-12-24T10:05:00Z',
+      },
     ]);
   });
 
@@ -265,8 +301,34 @@ describe('events', () => {
     const { events } = await read([event('server_failed', details)]);
 
     expect(events).toEqual([
-      { id: 'evt-1', at: '2026-12-24T11:00:00Z', type: 'server_failed', label: 'Server failed', detail },
+      {
+        id: 'evt-1',
+        at: '2026-12-24T11:00:00Z',
+        type: 'server_failed',
+        label: 'Server failed',
+        detail,
+      },
     ]);
+  });
+
+  it('cuts a long reason to 120 characters', async () => {
+    const { events } = await read([event('server_failed', { reason: 'a'.repeat(200) })]);
+
+    expect(events[0].detail).toBe(`${'a'.repeat(119)}…`);
+  });
+
+  it.each([
+    ['deploy_started', 'Deploy started'],
+    ['deploy_ended', 'Deploy ended'],
+    ['build_ended', 'Build ended'],
+    ['server_failed', 'Server failed'],
+    ['server_restarted', 'Server restarted'],
+    ['server_available', 'Server available'],
+    ['server_hardware_failure', 'Server hardware failure'],
+  ])('names %s', async (type, label) => {
+    const { events } = await read([event(type)]);
+
+    expect(events[0].label).toBe(label);
   });
 
   it('shows an unknown type by its raw name', async () => {

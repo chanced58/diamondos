@@ -55,6 +55,15 @@ describe('buildDatabaseTrends', () => {
     expect(trends.busyMsPerDay).toEqual([{ at: '2026-12-20', value: null }]);
   });
 
+  it.each([
+    [{ transactions: 900 }, null, 300],
+    [{ activeMs: 400 }, 400, null],
+  ])('blanks only the series whose total went down: %j', (lower, transactions, busyMs) => {
+    const trends = buildDatabaseTrends([first, later('2026-12-21T00:05:00Z', lower)]);
+    expect(trends.transactionsPerDay).toEqual([{ at: '2026-12-20', value: transactions }]);
+    expect(trends.busyMsPerDay).toEqual([{ at: '2026-12-20', value: busyMs }]);
+  });
+
   it('has a size point but no daily values from one snapshot', () => {
     expect(buildDatabaseTrends([first])).toEqual({
       since: '2026-12-20',

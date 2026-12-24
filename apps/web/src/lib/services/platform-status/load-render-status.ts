@@ -23,11 +23,16 @@ export interface RenderStatus {
   requests: Section<MetricSeries[]>;
   deploys: Section<RenderDeploy[]>;
   events: Section<EventList>;
-  /** The newest `server_failed` of the last 24 hours, null when there was none. */
+  /**
+   * The newest `server_failed` of the last 24 hours, null when there was none. Render's event
+   * order is undocumented, so a list cut at 100 may not hold the newest failure.
+   */
   lastFailureAt: Section<string | null>;
 }
 
-export type RenderSection = { connected: true; status: RenderStatus } | { connected: false; message: string };
+export type RenderSection =
+  | { connected: true; status: RenderStatus }
+  | { connected: false; message: string };
 
 const FAILURE_MESSAGES: Record<RenderFailure, string> = {
   not_connected: "Render isn't connected.",
@@ -68,7 +73,10 @@ export async function loadRenderStatus(
 ): Promise<RenderSection> {
   if (!client.ok) {
     const variables = client.missing?.join(' and ');
-    return { connected: false, message: `Render isn't connected. Set ${variables} on the web service.` };
+    return {
+      connected: false,
+      message: `Render isn't connected. Set ${variables} on the web service.`,
+    };
   }
 
   const render = client.data;

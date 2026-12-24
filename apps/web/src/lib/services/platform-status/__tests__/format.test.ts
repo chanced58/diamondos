@@ -6,6 +6,7 @@ describe('formatBytes', () => {
     [1536, '1.5 KB'],
     [73_400_320, '70 MB'],
     [1_610_612_736, '1.5 GB'],
+    [1_048_575, '1 MB'],
   ])('shows %d bytes as %s', (bytes, text) => {
     expect(formatBytes(bytes)).toBe(text);
   });
@@ -18,6 +19,9 @@ describe('formatDuration', () => {
     [2300, '2.3 s'],
     [90_000, '1.5 min'],
     [5_400_000, '1.5 h'],
+    [999.6, '1 s'],
+    [59_999, '1 min'],
+    [3_599_999, '1 h'],
   ])('shows %d ms as %s', (ms, text) => {
     expect(formatDuration(ms)).toBe(text);
   });

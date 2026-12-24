@@ -34,12 +34,13 @@ export function newestValue(points: MetricPoint[]): { at: number; value: number 
   return newest;
 }
 
-/** 15 minutes, or twice the series' current spacing when that is longer. */
+/** 15 minutes, or twice the series' spacing when that is longer. The smallest gap, so a hole
+ * in the series doesn't count as its spacing. */
 function staleAfterMs(points: MetricPoint[]): number {
   const times = points.map((point) => Date.parse(point.at)).sort((a, b) => a - b);
-  const [previous, last] = times.slice(-2);
-  const gap = last === undefined ? 0 : last - previous;
-  return Math.max(MIN_STALE_MS, 2 * gap);
+  const gaps = times.slice(1).map((time, index) => time - times[index]);
+  const spacing = gaps.filter((gap) => gap > 0);
+  return Math.max(MIN_STALE_MS, spacing.length > 0 ? 2 * Math.min(...spacing) : 0);
 }
 
 interface MemoryReading {
@@ -143,11 +144,15 @@ export function databaseTile(input: {
 
   const time = formatDuration(responseMs);
   const known = connections !== null && maxConnections !== null && maxConnections > 0;
-  const detail = known ? `${time}, ${connections} of ${maxConnections} connections` : time;
-  const usage: StatusLevel = known ? percentLevel(percentOf(connections, maxConnections)) : 'ok';
+  const detail = known
+    ? `${time}, ${connections} of ${maxConnections} connections`
+    : `${time}, connections unknown`;
+  const usage: StatusLevel = known
+    ? percentLevel(percentOf(connections, maxConnections))
+    : 'unknown';
 
   if (usage === 'critical') return { level: usage, value: 'Connections nearly full', detail };
   if (responseMs > SLOW_RESPONSE_MS) return { level: 'warning', value: 'Slow', detail };
   if (usage === 'warning') return { level: usage, value: 'Many connections', detail };
-  return { level: 'ok', value: 'Answering', detail };
+  return { level: usage, value: 'Answering', detail };
 }

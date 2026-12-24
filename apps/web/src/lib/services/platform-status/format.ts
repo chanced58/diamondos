@@ -1,14 +1,19 @@
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
+function rounded(value: number, decimals: number): number {
+  return Number(value.toFixed(decimals));
+}
+
 /** At most `decimals` places, without trailing zeros. */
 function trimmed(value: number, decimals: number): string {
-  return String(Number(value.toFixed(decimals)));
+  return String(rounded(value, decimals));
 }
 
 export function formatBytes(bytes: number): string {
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+  // Judged after rounding, so 1023.999 KB reads as 1 MB, not 1024 KB.
+  while (rounded(value, 1) >= 1024 && unit < BYTE_UNITS.length - 1) {
     value /= 1024;
     unit += 1;
   }
@@ -17,9 +22,10 @@ export function formatBytes(bytes: number): string {
 
 export function formatDuration(ms: number): string {
   if (ms < 10) return `${trimmed(ms, 2)} ms`;
-  if (ms < 1000) return `${trimmed(ms, 0)} ms`;
-  if (ms < 60_000) return `${trimmed(ms / 1000, 1)} s`;
-  if (ms < 3_600_000) return `${trimmed(ms / 60_000, 1)} min`;
+  // Each unit is judged after rounding, so 999.6 ms reads as 1 s, not 1000 ms.
+  if (rounded(ms, 0) < 1000) return `${trimmed(ms, 0)} ms`;
+  if (rounded(ms / 1000, 1) < 60) return `${trimmed(ms / 1000, 1)} s`;
+  if (rounded(ms / 60_000, 1) < 60) return `${trimmed(ms / 60_000, 1)} min`;
   return `${trimmed(ms / 3_600_000, 1)} h`;
 }
 

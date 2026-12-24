@@ -9,7 +9,9 @@ import type { MetricSeries } from './types';
  */
 
 export type RenderFailure = 'not_connected' | 'refused' | 'rate_limited' | 'timeout' | 'failed';
-export type RenderResult<T> = { ok: true; data: T } | { ok: false; reason: RenderFailure; missing?: string[] };
+export type RenderResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; reason: RenderFailure; missing?: string[] };
 
 export type RenderMetric = 'memory' | 'memory-limit' | 'cpu' | 'cpu-limit' | 'http-requests';
 
@@ -40,14 +42,16 @@ export interface RenderClient {
   service(): Promise<RenderResult<RenderService>>;
   metric(name: RenderMetric, window: PeriodWindow): Promise<RenderResult<MetricSeries[]>>;
   deploys(): Promise<RenderResult<RenderDeploy[]>>;
-  events(window: PeriodWindow): Promise<RenderResult<{ events: RenderEvent[]; truncated: boolean }>>;
+  events(
+    window: PeriodWindow,
+  ): Promise<RenderResult<{ events: RenderEvent[]; truncated: boolean }>>;
 }
 
 const BASE_URL = 'https://api.render.com/v1';
 const TIMEOUT_MS = 5000;
 const DEPLOY_LIMIT = 10;
 const EVENT_LIMIT = 100;
-const COMMIT_LINE_LIMIT = 120;
+const TEXT_LIMIT = 120;
 
 const EVENT_LABELS: Record<string, string> = {
   deploy_started: 'Deploy started',
@@ -89,17 +93,26 @@ const deploysSchema = z.array(
 
 const eventsSchema = z.array(
   z.object({
-    event: z.object({ id: z.string(), timestamp: z.string(), type: z.string(), details: z.unknown() }),
+    event: z.object({
+      id: z.string(),
+      timestamp: z.string(),
+      type: z.string(),
+      details: z.unknown(),
+    }),
   }),
 );
 
 const exitSchema = z.object({ nonZeroExit: z.number().int() });
 const outOfMemorySchema = z.object({ oomKilled: z.object({ memoryLimit: z.string() }) });
 
+function capped(text: string): string {
+  return text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT - 1)}…` : text;
+}
+
 /** Render doesn't document the shape of `reason`, so anything unrecognized gives no detail. */
 function failureDetail(details: unknown): string | null {
   const reason = (details as { reason?: unknown } | null | undefined)?.reason;
-  if (typeof reason === 'string') return reason;
+  if (typeof reason === 'string') return capped(reason);
 
   const exit = exitSchema.safeParse(reason);
   if (exit.success) return `Exit status ${exit.data.nonZeroExit}`;
@@ -111,8 +124,7 @@ function failureDetail(details: unknown): string | null {
 
 function commitLine(message: string | null | undefined): string | null {
   const line = message?.split('\n')[0].trim();
-  if (!line) return null;
-  return line.length > COMMIT_LINE_LIMIT ? `${line.slice(0, COMMIT_LINE_LIMIT - 1)}…` : line;
+  return line ? capped(line) : null;
 }
 
 /** Label field names aren't documented, so they are matched loosely. */
@@ -207,7 +219,9 @@ export function createRenderClient(
     },
 
     async deploys() {
-      const result = await get(`${servicePath}/deploys`, deploysSchema, { limit: String(DEPLOY_LIMIT) });
+      const result = await get(`${servicePath}/deploys`, deploysSchema, {
+        limit: String(DEPLOY_LIMIT),
+      });
       if (!result.ok) return result;
 
       return {

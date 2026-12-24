@@ -3,11 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { reportError } from '@/lib/errors/report-error';
 import { buildDatabaseTrends } from './database-trends';
+import { DAY_MS, errorMessage, READ_TIMEOUT_MS } from './shared';
 import type { DatabaseSnapshot, DatabaseTrends, Section } from './types';
 
-const READ_TIMEOUT_MS = 5000;
 const TREND_DAYS = 90;
-const DAY_MS = 24 * 60 * 60_000;
 
 export interface DatabaseStatus {
   sizeBytes: number;
@@ -104,8 +103,7 @@ const snapshotsSchema = z.array(
 );
 
 function reportReadFailure(part: string, reason: unknown): void {
-  const message = (reason as { message?: unknown } | null)?.message;
-  reportError('admin.status', new Error(`Database ${part} read failed: ${String(message)}`));
+  reportError('admin.status', new Error(`Database ${part} read failed: ${errorMessage(reason)}`));
 }
 
 /** One read's parsed body. A returned error, a rejected request and a bad body all fail alike. */

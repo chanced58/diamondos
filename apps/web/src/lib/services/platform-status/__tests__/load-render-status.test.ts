@@ -83,11 +83,20 @@ describe('loadRenderStatus', () => {
     const status = await load(client);
 
     expect(status.cpu.ok).toBe(false);
-    for (const part of [status.service, status.memory, status.memoryLimit, status.cpuLimit, status.requests]) {
+    for (const part of [
+      status.service,
+      status.memory,
+      status.memoryLimit,
+      status.cpuLimit,
+      status.requests,
+    ]) {
       expect(part.ok).toBe(true);
     }
     expect(reportError).toHaveBeenCalledTimes(1);
-    expect(reportError).toHaveBeenCalledWith('admin.status', new Error('Render cpu read failed: timeout'));
+    expect(reportError).toHaveBeenCalledWith(
+      'admin.status',
+      new Error('Render cpu read failed: timeout'),
+    );
   });
 
   it('finds the newest server failure of the last 24 hours', async () => {
@@ -101,6 +110,14 @@ describe('loadRenderStatus', () => {
 
     expect(status.lastFailureAt).toEqual({ ok: true, data: '2026-12-24T09:00:00Z' });
     expect(events).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a failure older than 24 hours for the last one', async () => {
+    const events = eventsOf([event('2026-12-23T11:59:00Z')]);
+
+    const status = await load(fakeClient({ events }));
+
+    expect(status.lastFailureAt).toEqual({ ok: true, data: null });
   });
 
   it.each(['1h', '7d'] as const)('reads the last 24 hours separately for %s', async (period) => {
@@ -128,7 +145,10 @@ describe('loadRenderStatus', () => {
     const status = await load(fakeClient({ events }), '1h');
 
     expect(status.events.ok).toBe(true);
-    expect(status.lastFailureAt).toEqual({ ok: false, message: "This couldn't be read from Render." });
+    expect(status.lastFailureAt).toEqual({
+      ok: false,
+      message: "This couldn't be read from Render.",
+    });
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError).toHaveBeenCalledWith(
       'admin.status',
@@ -137,7 +157,9 @@ describe('loadRenderStatus', () => {
   });
 
   it('reports a failed events read once when it also answers the last failure', async () => {
-    const status = await load(fakeClient({ events: async () => ({ ok: false, reason: 'refused' }) }));
+    const status = await load(
+      fakeClient({ events: async () => ({ ok: false, reason: 'refused' }) }),
+    );
 
     expect(status.events.ok).toBe(false);
     expect(status.lastFailureAt).toEqual({ ok: false, message: 'Render refused the key.' });
