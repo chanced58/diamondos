@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(13);
+SELECT plan(15);
 
 -- 1. Clients cannot reach the status function or the snapshots.
 SET LOCAL ROLE authenticated;
@@ -16,8 +16,16 @@ SELECT ok(public.admin_database_status() ?& ARRAY['size_bytes','connections','ma
 SELECT ok(jsonb_array_length(public.admin_database_status()->'top_queries') > 0, 'the top queries are not empty');
 SELECT is((SELECT count(*) FROM jsonb_array_elements(public.admin_database_status()->'top_queries') AS t(q) WHERE q->>'query' !~* '^\s*(select|insert|update|delete|with)\M'), 0::bigint, 'no utility statement is returned');
 SELECT ok((SELECT coalesce(max(length(q->>'query')), 0) FROM jsonb_array_elements(public.admin_database_status()->'top_queries') AS t(q)) <= 300, 'query text is cut at 300 characters');
+SELECT is((SELECT count(*) FROM jsonb_array_elements(public.admin_database_status()->'top_queries') AS t(q) WHERE replace(q->>'query', '''…''', '') ~ '''([^'']|'''')*'''), 0::bigint, 'no quoted string other than the mask is returned');
 SELECT throws_ok($$ DELETE FROM public.database_status_snapshots $$, '42501', NULL, 'the service role only reads snapshots');
 RESET ROLE;
+
+SELECT is(
+  private.mask_quoted_strings($q$select 'a', 'it''s b', '', E'c\'d', name from t where id = $1 and note = 'two
+lines'$q$),
+  $q$select '…', '…', '…', '…', name from t where id = $1 and note = '…'$q$,
+  'whole strings are masked, with doubled and backslashed quotes and line breaks'
+);
 
 -- 3. The daily capture: one row a day, 400 days kept, the run recorded.
 DELETE FROM public.database_status_snapshots;

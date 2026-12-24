@@ -8,6 +8,27 @@ create extension if not exists pg_stat_statements with schema extensions;
 
 -- 1. Current numbers. -----------------------------------------------------------
 
+-- A whole string is matched at once: E'...' may escape a quote with a backslash,
+-- and any string may hold a doubled quote.
+create or replace function private.mask_quoted_strings(p_text text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select regexp_replace(
+    p_text,
+    '\m[eE]''(?:[^''\\]|''''|\\.)*''|''(?:[^'']|'''')*''',
+    '''…''',
+    'g'
+  );
+$$;
+
+comment on function private.mask_quoted_strings(text) is
+  'SQL text with every single-quoted string replaced by ''…''.';
+
+revoke execute on function private.mask_quoted_strings(text) from public;
+
 create or replace function public.admin_database_status()
 returns jsonb
 language sql
@@ -53,14 +74,28 @@ as $$
         and s.pid <> pg_backend_pid()
     ),
     'queries_since', (select i.stats_reset from extensions.pg_stat_statements_info i),
-    -- Only statements whose values pg_stat_statements replaces with $1: other
-    -- commands can hold literal secrets. One row per queryid, which the view repeats
-    -- for each role and for calls made inside functions.
+    -- Only statements whose values pg_stat_statements normally replaces with $1: other
+    -- commands can hold literal secrets. It can keep a statement's raw text when the
+    -- entry is evicted while the statement runs, so quoted strings are masked as well,
+    -- before the cut. A value outside single quotes, such as a bare number, could still
+    -- appear in rare cases. One row per queryid, which the view repeats for each role
+    -- and for calls made inside functions.
     'top_queries', (
-      select coalesce(jsonb_agg(to_jsonb(q) order by q.total_ms desc), '[]'::jsonb)
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'query', left(private.mask_quoted_strings(q.query), 300),
+            'calls', q.calls,
+            'mean_ms', q.mean_ms,
+            'total_ms', q.total_ms
+          )
+          order by q.total_ms desc
+        ),
+        '[]'::jsonb
+      )
       from (
         select
-          left(min(p.query), 300) as query,
+          min(p.query) as query,
           sum(p.calls)::bigint as calls,
           round(coalesce(sum(p.total_exec_time) / nullif(sum(p.calls), 0), 0)::numeric, 2) as mean_ms,
           round(sum(p.total_exec_time)::numeric, 2) as total_ms
