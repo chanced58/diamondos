@@ -16,7 +16,8 @@ export interface DatabaseStatus {
   longestActiveSeconds: number;
   lockWaiters: number;
   queriesSince: string | null;
-  topQueries: { query: string; calls: number; meanMs: number; totalMs: number }[];
+  /** `query` is null when its text may hold values. */
+  topQueries: { query: string | null; calls: number; meanMs: number; totalMs: number }[];
   largestTables: { name: string; sizeBytes: number; rowEstimate: number; deadRows: number }[];
 }
 
@@ -45,7 +46,12 @@ const statusSchema = z
     lock_waiters: numeric,
     queries_since: z.string().nullable(),
     top_queries: z.array(
-      z.object({ query: z.string(), calls: numeric, mean_ms: numeric, total_ms: numeric }),
+      z.object({
+        query: z.string().nullable(),
+        calls: numeric,
+        mean_ms: numeric,
+        total_ms: numeric,
+      }),
     ),
     largest_tables: z.array(
       z.object({

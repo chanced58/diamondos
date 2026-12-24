@@ -47,6 +47,13 @@ function staleAfterMs(points: MetricPoint[]): number {
   return Math.max(MIN_STALE_MS, spacing.length > 0 ? 2 * Math.min(...spacing) : 0);
 }
 
+/** The newest value, unless the series stopped reporting. */
+function freshValue(points: MetricPoint[], now: Date): number | null {
+  const newest = newestValue(points);
+  if (!newest || now.getTime() - newest.at > staleAfterMs(points)) return null;
+  return newest.value;
+}
+
 interface MemoryReading {
   used: number;
   unit: string;
@@ -54,12 +61,12 @@ interface MemoryReading {
   percent: number | null;
 }
 
-/** The limit with the same label when there is one, else the smallest. */
-function limitFor(label: string, limits: MetricSeries[]): MemoryReading['limit'] {
+/** The current limit with the same label when there is one, else the smallest. */
+function limitFor(label: string, limits: MetricSeries[], now: Date): MemoryReading['limit'] {
   const sameLabel = limits.filter((series) => series.label === label);
   const candidates = (sameLabel.length > 0 ? sameLabel : limits).flatMap((series) => {
-    const newest = newestValue(series.points);
-    return newest && newest.value > 0 ? [{ value: newest.value, unit: series.unit }] : [];
+    const value = freshValue(series.points, now);
+    return value !== null && value > 0 ? [{ value, unit: series.unit }] : [];
   });
   return candidates.sort((a, b) => a.value - b.value)[0] ?? null;
 }
@@ -71,37 +78,47 @@ function memoryReadings(
   now: Date,
 ): MemoryReading[] {
   return memory.flatMap((series) => {
-    const newest = newestValue(series.points);
-    if (!newest || now.getTime() - newest.at > staleAfterMs(series.points)) return [];
-    const limit = limitFor(series.label, limits);
+    const used = freshValue(series.points, now);
+    if (used === null) return [];
+    const limit = limitFor(series.label, limits, now);
     const comparable = limit && limit.unit.toLowerCase() === series.unit.toLowerCase();
     return [
       {
-        used: newest.value,
+        used,
         unit: series.unit,
         limit,
-        percent: comparable ? percentOf(newest.value, limit.value) : null,
+        percent: comparable ? percentOf(used, limit.value) : null,
       },
     ];
   });
 }
 
-export function memoryTile(memory: MetricSeries[], limit: MetricSeries[], now: Date): StatusTile {
-  const readings = memoryReadings(memory, limit, now);
-  const [highest] = readings.sort(
+/** The fullest instance; but one that can't be compared comes before instances that are fine,
+ * so it never hides behind them. */
+function readingToShow(readings: MemoryReading[]): MemoryReading | undefined {
+  const [highest, ...others] = [...readings].sort(
     (a, b) => (b.percent ?? -1) - (a.percent ?? -1) || b.used - a.used,
   );
-  if (!highest) return { level: 'unknown', value: 'Unknown', detail: 'No recent memory reading' };
+  if (!highest || highest.percent === null || percentLevel(highest.percent) !== 'ok')
+    return highest;
+  return others.find((reading) => reading.percent === null) ?? highest;
+}
 
-  const used = formatMetric(highest.used, highest.unit);
-  if (highest.percent === null || !highest.limit) {
-    const detail = highest.limit ? `Limit is in ${highest.limit.unit}` : 'No limit to compare with';
+export function memoryTile(memory: MetricSeries[], limit: MetricSeries[], now: Date): StatusTile {
+  const shown = readingToShow(memoryReadings(memory, limit, now));
+  if (!shown) return { level: 'unknown', value: 'Unknown', detail: 'No recent memory reading' };
+
+  const used = formatMetric(shown.used, shown.unit);
+  if (shown.percent === null || !shown.limit) {
+    const detail = shown.limit
+      ? `Limit is in ${shown.limit.unit}`
+      : 'No recent limit to compare with';
     return { level: 'unknown', value: used, detail };
   }
   return {
-    level: percentLevel(highest.percent),
-    value: percentText(highest.percent),
-    detail: `${used} of ${formatMetric(highest.limit.value, highest.limit.unit)}`,
+    level: percentLevel(shown.percent),
+    value: percentText(shown.percent),
+    detail: `${used} of ${formatMetric(shown.limit.value, shown.limit.unit)}`,
   };
 }
 

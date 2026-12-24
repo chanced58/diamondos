@@ -86,6 +86,36 @@ describe('memoryTile', () => {
     expect(memoryTile(memory, limit, now)).toMatchObject({ level: 'unknown', value: 'Unknown' });
   });
 
+  it('is unknown when one live instance has no usable limit and the others are fine', () => {
+    const memory = [series([100], { label: 'a' }), series([900], { label: 'b' })];
+    const limits = [series([1000], { label: 'a' }), series([null], { label: 'b' })];
+    expect(memoryTile(memory, limits, now)).toEqual({
+      level: 'unknown',
+      value: '900 B',
+      detail: 'No recent limit to compare with',
+    });
+  });
+
+  it.each([
+    [850, 'warning'],
+    [950, 'critical'],
+  ])('keeps %d of 1000 as %s beside an instance with no usable limit', (used, level) => {
+    const memory = [series([used], { label: 'a' }), series([900], { label: 'b' })];
+    const limits = [series([1000], { label: 'a' }), series([null], { label: 'b' })];
+    expect(memoryTile(memory, limits, now)).toMatchObject({ level });
+  });
+
+  it('does not compare with a stale limit', () => {
+    const at = (ageMs: number) =>
+      memoryTile([series([700])], [series([2000, 2000], { ageMs })], now);
+    expect(at(15 * MINUTE)).toMatchObject({ level: 'ok', value: '35% of limit' });
+    expect(at(45 * MINUTE)).toMatchObject({
+      level: 'unknown',
+      value: '700 B',
+      detail: 'No recent limit to compare with',
+    });
+  });
+
   it('goes stale when only empty points are recent', () => {
     const memory = [series([500, ...Array<null>(20).fill(null)])];
     expect(memoryTile(memory, limit, now)).toMatchObject({ level: 'unknown', value: 'Unknown' });

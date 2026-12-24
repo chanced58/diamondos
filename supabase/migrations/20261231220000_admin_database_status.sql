@@ -8,26 +8,23 @@ create extension if not exists pg_stat_statements with schema extensions;
 
 -- 1. Current numbers. -----------------------------------------------------------
 
--- A whole string is matched at once: E'...' may escape a quote with a backslash,
--- and any string may hold a doubled quote.
-create or replace function private.mask_quoted_strings(p_text text)
-returns text
+-- True unless the text plainly holds no value: a single quote, a dollar sign that isn't a
+-- $1 parameter, or a digit that isn't part of a name or a parameter. It judges the whole
+-- text instead of finding the values, because a quote inside a comment or a quoted name
+-- makes that unsafe; so it also refuses some harmless text.
+create or replace function private.may_hold_values(p_text text)
+returns boolean
 language sql
 immutable
 set search_path = ''
 as $$
-  select regexp_replace(
-    p_text,
-    '\m[eE]''(?:[^''\\]|''''|\\.)*''|''(?:[^'']|'''')*''',
-    '''…''',
-    'g'
-  );
+  select p_text ~ '''|\$(\D|$)|(^|[^[:alnum:]_$"])[0-9]';
 $$;
 
-comment on function private.mask_quoted_strings(text) is
-  'SQL text with every single-quoted string replaced by ''…''.';
+comment on function private.may_hold_values(text) is
+  'Whether SQL text may hold a literal value (a quoted string, dollar quoting or a number).';
 
-revoke execute on function private.mask_quoted_strings(text) from public;
+revoke execute on function private.may_hold_values(text) from public;
 
 create or replace function public.admin_database_status()
 returns jsonb
@@ -37,12 +34,12 @@ security definer
 set search_path = ''
 as $$
   with sessions as (
-    -- Client backends only: replication and autovacuum workers hold no
-    -- max_connections slot, and a replication stream is "active" for days.
-    select a.pid, a.state, a.wait_event_type, a.query_start
+    -- Every database's clients, since max_connections is for the whole server. Client
+    -- backends only: replication and autovacuum workers hold no max_connections slot,
+    -- and a replication stream is "active" for days.
+    select a.pid, a.datname, a.state, a.wait_event_type, a.query_start
     from pg_catalog.pg_stat_activity a
-    where a.datname = current_database()
-      and a.backend_type = 'client backend'
+    where a.backend_type = 'client backend'
   )
   select jsonb_build_object(
     'size_bytes', pg_database_size(current_database()),
@@ -65,26 +62,27 @@ as $$
       select coalesce(round(greatest(max(extract(epoch from now() - s.query_start)), 0), 1), 0)
       from sessions s
       where s.state = 'active'
+        and s.datname = current_database()
         and s.pid <> pg_backend_pid()
     ),
     'lock_waiters', (
       select count(*)
       from sessions s
       where s.wait_event_type = 'Lock'
+        and s.datname = current_database()
         and s.pid <> pg_backend_pid()
     ),
     'queries_since', (select i.stats_reset from extensions.pg_stat_statements_info i),
     -- Only statements whose values pg_stat_statements normally replaces with $1: other
     -- commands can hold literal secrets. It can keep a statement's raw text when the
-    -- entry is evicted while the statement runs, so quoted strings are masked as well,
-    -- before the cut. A value outside single quotes, such as a bare number, could still
-    -- appear in rare cases. One row per queryid, which the view repeats for each role
+    -- entry is evicted while the statement runs, so text that may hold a value is null
+    -- instead, with its figures kept. One row per queryid, which the view repeats for each role
     -- and for calls made inside functions.
     'top_queries', (
       select coalesce(
         jsonb_agg(
           jsonb_build_object(
-            'query', left(private.mask_quoted_strings(q.query), 300),
+            'query', left(q.query, 300),
             'calls', q.calls,
             'mean_ms', q.mean_ms,
             'total_ms', q.total_ms
@@ -95,7 +93,7 @@ as $$
       )
       from (
         select
-          min(p.query) as query,
+          min(p.query) filter (where not private.may_hold_values(p.query)) as query,
           sum(p.calls)::bigint as calls,
           round(coalesce(sum(p.total_exec_time) / nullif(sum(p.calls), 0), 0)::numeric, 2) as mean_ms,
           round(sum(p.total_exec_time)::numeric, 2) as total_ms

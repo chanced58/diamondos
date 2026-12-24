@@ -228,6 +228,16 @@ describe('StatusView', () => {
       expect(noTrends).toContain('14 of 60');
     });
 
+    it('should say when a query text is hidden and keep its figures', () => {
+      if (!database.status.ok) throw new Error('fixture');
+      const topQueries = [{ query: null, calls: 4321, meanMs: 2, totalMs: 8642 }];
+      const page = html({
+        database: { ...database, status: ok({ ...database.status.data, topQueries }) },
+      });
+      expect(page).toContain('Query text hidden: it may contain values.');
+      expect(page).toContain('4,321');
+    });
+
     it('should round the cache hit rate down to one decimal', () => {
       if (!database.status.ok) throw new Error('fixture');
       const status = ok({ ...database.status.data, cacheHitPct: 99.96 });

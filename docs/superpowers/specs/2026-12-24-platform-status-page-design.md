@@ -117,7 +117,9 @@ An empty series says "No data for this period", never a line at zero.
   count.
 - Units come from each response's `unit`; the docs don't define them for memory and CPU. An unknown
   unit is shown as sent, and no percentage is worked out from two different units.
-- Several instances give several series: one line each, and the tile uses the highest.
+- Several instances give several series: one line each, and the tile uses the highest. When the
+  highest is OK but another live instance has no limit to compare with, the tile is Unknown. A limit
+  goes stale as a reading does.
 - Responses are parsed with zod, unknown event types show by their raw name, and events are read up
   to 100. A full list says "Showing 100 events. There may be more.", since Render's order isn't
   documented.
@@ -137,14 +139,15 @@ Migration `20261231220000_admin_database_status.sql` adds
 execute for `service_role` only. The web call gives up after 5 seconds and shows the section as
 failed. It returns:
 
-- database size, connections by state, `max_connections`, cache hit rate, statistics start date;
-- the longest-running active query's duration and the number of sessions waiting on a lock;
+- database size, connections by state (every database's, since `max_connections` covers the whole
+  server), `max_connections`, cache hit rate, statistics start date;
+- this database's longest-running active query's duration and sessions waiting on a lock;
 - the ten statements with the most total time: calls, average, total, and the first 300 characters.
   Only `select`, `insert`, `update`, `delete` and `with` statements, whose values
   `pg_stat_statements` normally replaces with `$1`; other commands can hold literal secrets. It can
-  keep a statement's raw text when the entry is evicted while the statement runs, so single-quoted
-  strings are masked as `'…'` too, before the cut. A value outside single quotes, such as a bare
-  number, could still appear in rare cases;
+  keep a statement's raw text when the entry is evicted while the statement runs, so text
+  that may hold a value (a single quote, dollar quoting or a number) is left out whole and the page
+  says so. Finding just the values isn't safe: a quote in a comment or a quoted name misleads it;
 - the ten largest `public` tables: total size, estimated rows, dead rows.
 
 Query figures are totals since the date shown, not for the chosen period, and the page says so. The
@@ -212,7 +215,7 @@ change without the code knowing.
   two snapshots.
 - Page: not connected, partly failed, fully loaded.
 - pgTAP: only `service_role` can call the function; the result has every key; no utility statement
-  appears; quoted strings are masked; two captures in a day leave one row; old rows are pruned;
+  appears; text that may hold a value is left out; two captures in a day leave one row; old rows are pruned;
   `admin_job_health` lists the job.
 
 ## Rollout

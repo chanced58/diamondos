@@ -67,7 +67,13 @@ function QueriesTable({ status }: { status: DatabaseStatus }): JSX.Element {
         // The same text can appear twice, so the rank is the key.
         <tr key={index} className="border-b border-gray-100 align-top">
           <td className="px-4 py-2 font-mono text-xs text-gray-900">
-            <div className="min-w-[16rem] [overflow-wrap:anywhere]">{query.query}</div>
+            <div className="min-w-[16rem] [overflow-wrap:anywhere]">
+              {query.query ?? (
+                <span className="font-sans text-gray-500">
+                  Query text hidden: it may contain values.
+                </span>
+              )}
+            </div>
           </td>
           <td className={NUMBER_CELL}>{formatCount(query.calls)}</td>
           <td className={NUMBER_CELL}>{formatDuration(query.meanMs)}</td>

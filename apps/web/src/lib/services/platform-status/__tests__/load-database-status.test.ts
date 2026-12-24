@@ -34,6 +34,16 @@ describe('loadDatabaseSection', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 
+  it('keeps the figures of a query whose text is hidden', async () => {
+    const hidden = { query: null, calls: 10, mean_ms: 1.25, total_ms: 12.5 };
+    const section = await load(fakeDb({ status: { data: rpcBody({ top_queries: [hidden] }) } }).db);
+
+    expect(section.status).toMatchObject({
+      ok: true,
+      data: { topQueries: [{ query: null, calls: 10, meanMs: 1.25, totalMs: 12.5 }] },
+    });
+  });
+
   it('accepts bigints sent as strings, and nulls where the database has none', async () => {
     const { db } = fakeDb({
       status: { data: rpcBody({ size_bytes: '5000', cache_hit_pct: null, queries_since: null }) },
