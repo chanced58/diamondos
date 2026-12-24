@@ -172,7 +172,7 @@ export interface RenderService { name: string; suspended: boolean; plan: string 
 export interface RenderDeploy { id: string; status: string; trigger: string | null; commit: string | null; at: string }
 export interface RenderEvent { id: string; at: string; type: string; label: string; detail: string | null }
 
-export interface RenderStatus { service: Section<RenderService>; memory: Section<MetricSeries[]>; memoryLimit: Section<MetricSeries[]>; cpu: Section<MetricSeries[]>; cpuLimit: Section<MetricSeries[]>; requests: Section<MetricSeries[]>; deploys: Section<RenderDeploy[]>; events: Section<{ events: RenderEvent[]; truncated: boolean }>; lastFailureAt: string | null }
+export interface RenderStatus { service: Section<RenderService>; memory: Section<MetricSeries[]>; memoryLimit: Section<MetricSeries[]>; cpu: Section<MetricSeries[]>; cpuLimit: Section<MetricSeries[]>; requests: Section<MetricSeries[]>; deploys: Section<RenderDeploy[]>; events: Section<{ events: RenderEvent[]; truncated: boolean }>; lastFailureAt: Section<string | null> }
 export type RenderSection = { connected: true; status: RenderStatus } | { connected: false; message: string };
 export function loadRenderStatus(window: PeriodWindow, now: Date, client?: RenderResult<RenderClient>): Promise<RenderSection>;
 ```
@@ -190,7 +190,7 @@ export function loadRenderStatus(window: PeriodWindow, now: Date, client?: Rende
   - Events: `server_failed` → label `Server failed`; `reason` `{ nonZeroExit: 134 }` → detail `Exit status 134`; `{ oomKilled: { memoryLimit: '512Mi' } }` → `Out of memory (limit 512Mi)`; a string reason is shown as is; any other object → `null`. An unknown type `disk_moved` has label `disk_moved`. 100 events → `truncated: true`.
 - [ ] **Step 2: Run** `pnpm --filter web test -- render-client`. Expected: FAIL.
 - [ ] **Step 3: Implement the client.** Starts with `import 'server-only'`. Use `AbortSignal.timeout(5000)`. Labels for `deploy_started`, `deploy_ended`, `build_ended`, `server_failed`, `server_restarted`, `server_available`, `server_hardware_failure`; every other type shows its raw name. zod objects allow unknown keys.
-- [ ] **Step 4: Write the failing section tests.** Not connected → message `Render isn't connected. Set RENDER_API_KEY on the web service.` (naming whichever are missing). `refused` → `Render refused the key.` One metric failing leaves the others `ok: true`. `lastFailureAt` is the newest `server_failed` in the last 24 hours, found by a second events call when the period is `1h`, and null when that read fails.
+- [ ] **Step 4: Write the failing section tests.** Not connected → message `Render isn't connected. Set RENDER_API_KEY on the web service.` (naming whichever are missing). `refused` → `Render refused the key.` One metric failing leaves the others `ok: true`. `lastFailureAt` is the newest `server_failed` in the last 24 hours (`data: null` when there was none), found by a second events call when the period is `1h`; when that read fails it is `ok: false`, so an unread failure never looks like none.
 - [ ] **Step 5: Implement `loadRenderStatus`** with one `Promise.all`. Report each failed part once with `reportError('admin.status', new Error('Render <part> read failed: <reason>'))`; never report `not_connected`.
 - [ ] **Step 6: Run** `pnpm --filter web test -- platform-status`. Expected: PASS.
 - [ ] **Step 7: Commit** `feat(admin): read Render service status and metrics`.
@@ -228,7 +228,7 @@ export function loadPlatformStatus(db: SupabaseClient, actorUserId: string, inpu
 
 - [ ] **Step 1: Write the failing tests.**
   - Database: the RPC's snake_case maps to the shape above; an RPC error or a malformed body gives `status: { ok: false, message: 'Could not read the database status.' }` while `responseMs` and `trends` still load; a failed timing query gives `responseMs: null`; snapshots are read from 90 days before `now`, ordered by `captured_on`.
-  - Platform: a non-admin gets `forbidden`, and neither the RPC, the snapshot table nor `fetch` is touched; without a key the memory tile comes from `processMemoryTile` and the server tile says Unknown with this process's uptime; a failed errors count gives `count: null`; a failed Render section leaves the database and jobs loaded.
+  - Platform: a non-admin gets `forbidden`, and neither the RPC, the snapshot table nor `fetch` is touched; without a key the memory tile comes from `processMemoryTile` and the server tile says Unknown with this process's uptime; with the service read as not suspended but `lastFailureAt` failed, the server tile is Unknown (pass `suspended: null`), and a suspended service still reads Suspended; a failed errors count gives `count: null`; a failed Render section leaves the database and jobs loaded.
 - [ ] **Step 2: Run** `pnpm --filter web test -- platform-status`. Expected: FAIL.
 - [ ] **Step 3: Implement.** The timing query is `db.from('user_profiles').select('id').limit(1)`, timed alone before the other reads start, so they don't slow it. Every database read uses `.abortSignal(AbortSignal.timeout(5000))`. Process memory and uptime come from `readMemorySample()` (`lib/errors/memory-watch.ts`). Failures are reported as `admin.status`.
 - [ ] **Step 4: Run** `pnpm --filter web test -- platform-status errors`. Expected: PASS, including the unchanged `load-error-log` tests.
