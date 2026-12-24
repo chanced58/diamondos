@@ -1,6 +1,6 @@
 # Platform status page
 
-Status: draft for review, 2026-12-24.
+Status: design approved 2026-12-24 with database trends added (approach 2).
 
 ## Intent
 
@@ -13,7 +13,8 @@ seeing memory beside deploys and restarts should help find the cause.
 
 - Answer "is anything wrong right now?" in the first row, without reading a chart.
 - Show memory, CPU and traffic over time, with deploys and failures marked on the same time axis.
-- Show database size, connections, slow queries and largest tables.
+- Show database size, connections, slow queries and largest tables, and how size and activity change
+  from day to day.
 - Keep working when one source fails: each section loads, and fails, on its own.
 
 **Not goals**
@@ -34,12 +35,11 @@ seeing memory beside deploys and restarts should help find the cause.
 
 ## Approaches
 
-1. **Read everything live when the page opens (recommended).** Render already keeps its own history
+1. **Read everything live when the page opens (first proposal).** Render already keeps its own history
    (7 days on Hobby, 14 on Pro), so its charts work from day one. Nothing new is stored. The
    database section shows current values and totals only, with no trend.
-2. **Live, plus a scheduled snapshot of database numbers.** Adds database trend charts, for one more
-   table, a job and pruning. At 70 MB and 14 connections there is little to trend yet. It can be
-   added later without changing the page's other parts.
+2. **Live, plus a daily snapshot of database numbers (chosen by the owner).** Adds database trend
+   charts, for one more table, a job and pruning. The charts start empty and fill a day at a time.
 3. **Send metrics to an outside tool** (Grafana, Datadog). Better charts and alerts, but another
    account and possible cost, and the data isn't in the admin panel, which was the request.
 
@@ -69,6 +69,7 @@ DATABASE
  Size 70 MB   Connections 14 of 60   Cache hits 100%   Longest query 0 s
  Queries taking the most time: query, calls, average, total
  Largest tables: table, size, rows (estimate), dead rows
+ Last 90 days:  Size ___/~~   Transactions a day ▂▃▂▅   Busy time a day ▁▂▁▃
 
 BACKGROUND JOBS   the panel from /admin/errors
 ```
@@ -138,13 +139,40 @@ failed. It returns:
 Query figures are totals since the date shown, not for the chosen period, and the page says so. The
 text of running queries is never returned, since it holds real values.
 
+### Daily snapshots
+
+The same migration adds `public.database_status_snapshots` (RLS on, no policies, service role may
+only read): `captured_on` (UTC date, primary key), `captured_at`, `size_bytes`, and three running
+totals from `pg_stat_database`: `transactions` (committed and rolled back), `active_ms`
+(`active_time`, time spent running statements) and `stats_reset`.
+
+The job `capture-database-status` runs at 00:05 UTC, in SQL only, like `stamp-player-pro-coverage`:
+one row a day (a second run the same day changes nothing), rows older than 400 days removed, the run
+recorded in `job_runs`, a failure in the ErrorLog as `job.capture-database-status`. It joins
+`admin_job_health`. The migration takes the first snapshot itself.
+
+The page charts the last 90 days, whatever the period switch says:
+
+- **Size**, one point per snapshot.
+- **Transactions a day** and **busy time a day**, the difference between two snapshots, dated by the
+  earlier one. No value (a gap, never a zero or a negative) when the snapshots are not 20 to 28 hours
+  apart, when `stats_reset` differs, or when a total went down.
+
+With fewer than two points a chart says "Collecting since <date>. The first trend shows after two
+daily snapshots."
+
+Left out on purpose: connections, because one reading a day at midnight says nothing about the busy
+hours; the cache hit rate, which is already 100%; and totals from `pg_stat_statements`, which drops
+rarely used statements when it is full (eight times so far in production), so its sums can fall.
+
 The size tile shows the size alone. It doesn't compare it with a plan allowance, because the plan can
 change without the code knowing.
 
 ## Code
 
 - `lib/services/platform-status/`: `render-client.ts`, `load-render-status.ts`,
-  `load-database-status.ts`, `load-platform-status.ts` (authorizes with `authorizePlatformAdmin`
+  `load-database-status.ts`, `database-trends.ts` (pure: snapshots to daily values),
+  `load-platform-status.ts` (authorizes with `authorizePlatformAdmin`
   before any read, then loads the sections in parallel, each returning its own result) and
   `status-levels.ts` (pure: thresholds and tile wording).
 - `app/(app)/admin/status/page.tsx` and `components/admin/status/`. Charts are hand-drawn SVG, as
@@ -163,9 +191,11 @@ change without the code knowing.
 - Render client against fixtures: success, 401, 429, 500, timeout, a malformed body, no data, two
   instances, an unknown event type; the key never appears in an error.
 - Loader: a non-admin is refused before any read; one failing section leaves the others.
+- Database trends: a normal day, a missed day, a statistics reset, a total that went down, fewer than
+  two snapshots.
 - Page: not connected, partly failed, fully loaded.
 - pgTAP: only `service_role` can call the function; the result has every key; no utility statement
-  appears.
+  appears; two captures in a day leave one row; old rows are pruned; `admin_job_health` lists the job.
 
 ## Rollout
 
@@ -175,6 +205,8 @@ change without the code knowing.
 3. The owner creates the key and sets it in Render, which restarts the service.
 4. Open the page and compare memory, CPU and events with Render's own dashboard. Units, resolutions
    and the plan's limits are unconfirmed until then.
+5. Two days later, check that the Jobs panel shows `capture-database-status` succeeding and that the
+   trend charts have points.
 
 ## Left to the builder
 
