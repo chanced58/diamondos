@@ -155,3 +155,17 @@ it('should re-read league registrations and identities once on such a device too
   expect(mockPulled?.changes.league_players.updated).toHaveLength(0);
   expect(mockPulled?.changes.players.updated).toHaveLength(0);
 });
+
+it('should re-read the players of league-owned opponent teams once on such a device too', async () => {
+  // No team_id on the opponent team, so the team backfill never reaches it.
+  mockStorage.set('sync.knownTeamIds', JSON.stringify([TEAM]));
+  mockLastPulledAt = CHECKPOINT;
+  mockTables.opponent_teams = [{ id: 'league-opponent', team_id: null, league_id: 'league-a' }];
+  mockTables.opponent_players = [{ id: 'op1', opponent_team_id: 'league-opponent', updated_at: '2026-12-10T00:00:00Z' }];
+
+  await syncWithSupabase();
+  expect(mockPulled?.changes.opponent_players.updated.map((row) => row.id)).toEqual(['op1']);
+
+  await syncWithSupabase();
+  expect(mockPulled?.changes.opponent_players.updated).toHaveLength(0);
+});

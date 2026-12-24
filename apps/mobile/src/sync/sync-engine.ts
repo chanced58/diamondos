@@ -1030,8 +1030,9 @@ export async function syncWithSupabase(): Promise<void> {
       }
       const knownTeamIds = parseKnownTeamIds(storedKnownTeamIds);
       // With no register the device can't trust its checkpoint (see
-      // KNOWN_TEAMS_KEY). The team backfill doesn't cover the league tables,
-      // so read those from the beginning too.
+      // KNOWN_TEAMS_KEY). The team backfill doesn't cover the league tables
+      // or a league-owned opponent team's players (it has no team_id), so read
+      // those from the beginning too.
       const leagueSince = knownTeamIds == null ? epoch : since;
       const leaguePlayersSince = migratedTables.has('league_players') ? epoch : leagueSince;
       const playersSince = migratedColumnTables.has('players') ? epoch : since;
@@ -1040,7 +1041,7 @@ export async function syncWithSupabase(): Promise<void> {
       const oppPlayersSince =
         migratedTables.has('opponent_players') || migratedColumnTables.has('opponent_players')
           ? epoch
-          : since;
+          : leagueSince;
       // games gained opponent_team_id in schema v3; backfill it from epoch on
       // the first sync after that migration or existing rows keep a null
       // column and the opponent roster stays unreachable.
