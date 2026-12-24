@@ -1,0 +1,36 @@
+import { formatBytes, formatDuration, formatMetric } from '../format';
+
+describe('formatBytes', () => {
+  it.each([
+    [0, '0 B'],
+    [1536, '1.5 KB'],
+    [73_400_320, '70 MB'],
+    [1_610_612_736, '1.5 GB'],
+  ])('shows %d bytes as %s', (bytes, text) => {
+    expect(formatBytes(bytes)).toBe(text);
+  });
+});
+
+describe('formatDuration', () => {
+  it.each([
+    [0.04, '0.04 ms'],
+    [18, '18 ms'],
+    [2300, '2.3 s'],
+    [90_000, '1.5 min'],
+    [5_400_000, '1.5 h'],
+  ])('shows %d ms as %s', (ms, text) => {
+    expect(formatDuration(ms)).toBe(text);
+  });
+});
+
+describe('formatMetric', () => {
+  it('formats bytes as a size', () => {
+    expect(formatMetric(73_400_320, 'bytes')).toBe('70 MB');
+  });
+
+  it('shows an unknown unit as sent', () => {
+    expect(formatMetric(12.5, 'widgets')).toBe('12.5 widgets');
+    expect(formatMetric(0.123456, 'cpu')).toBe('0.123 cpu');
+    expect(formatMetric(3, '')).toBe('3');
+  });
+});
