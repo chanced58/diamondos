@@ -1,0 +1,182 @@
+# Platform status page
+
+Status: draft for review, 2026-12-24.
+
+## Intent
+
+A platform admin opens one page, `/admin/status`, and sees whether the web server and the database
+are healthy, what changed recently, and what is close to a limit. The first use is the web server:
+Render restarted it twice with exit status 134 (how Node ends when its heap passes the limit), and
+seeing memory beside deploys and restarts should help find the cause.
+
+**Goals**
+
+- Answer "is anything wrong right now?" in the first row, without reading a chart.
+- Show memory, CPU and traffic over time, with deploys and failures marked on the same time axis.
+- Show database size, connections, slow queries and largest tables.
+- Keep working when one source fails: each section loads, and fails, on its own.
+
+**Not goals**
+
+- Uptime alerts. The page runs on the server and database it reports on, so it can't load when
+  either is down. An outside monitor on `/api/health` is a separate job.
+- A public status page, a mobile screen, or any control (no restart, deploy, rollback or query kill).
+- Supabase's Management API (service health, advisors).
+
+## What was checked
+
+- Production, read-only, 2026-12-24: 70 MB database, 14 of 60 connections, `pg_stat_statements` on
+  (schema `extensions`, counting since 2026-02-20), readable in full by `postgres`, so a
+  `security definer` function owned by `postgres` can read it. Newest migration `20261231210000`.
+  The Supabase organization is on the Free plan.
+- Render's docs: the endpoints below, and that Render sets `RENDER_SERVICE_ID`, `RENDER_GIT_COMMIT`
+  and `RENDER_INSTANCE_ID` itself. No call has been made against the real account.
+
+## Approaches
+
+1. **Read everything live when the page opens (recommended).** Render already keeps its own history
+   (7 days on Hobby, 14 on Pro), so its charts work from day one. Nothing new is stored. The
+   database section shows current values and totals only, with no trend.
+2. **Live, plus a scheduled snapshot of database numbers.** Adds database trend charts, for one more
+   table, a job and pruning. At 70 MB and 14 connections there is little to trend yet. It can be
+   added later without changing the page's other parts.
+3. **Send metrics to an outside tool** (Grafana, Datadog). Better charts and alerts, but another
+   account and possible cost, and the data isn't in the admin panel, which was the request.
+
+## The page
+
+`/admin/status`, platform admins only, with a card on the `/admin` index. Rendered on the server at
+each load, with a Refresh button, "Checked <time>", and a period switch: 1 hour, 24 hours (default),
+7 days (`?period=1h|24h|7d`; anything else reads as 24h).
+
+```
+Status                                   Checked 14:02:10 UTC  [Refresh]
+[ 1 hour | 24 hours | 7 days ]
+
+ Web server        Memory           Database         Errors, 24h
+ Running           61% of limit     Answering        3
+ up 2d 4h          312 of 512 MB    18 ms            View errors ->
+
+WEB SERVER (Render)
+ Memory    ~~~~~~~/|~~~~~~    dashed line = limit
+ CPU       __/\____|__/\__
+ Requests  ▂▃▅▂▁▂▃|▅▂▁       5xx in red
+           ^deploy ^failed
+ Recent events: time, what happened, detail
+ Recent deploys: time, status, commit message, trigger
+
+DATABASE
+ Size 70 MB   Connections 14 of 60   Cache hits 100%   Longest query 0 s
+ Queries taking the most time: query, calls, average, total
+ Largest tables: table, size, rows (estimate), dead rows
+
+BACKGROUND JOBS   the panel from /admin/errors
+```
+
+(Numbers in the sketch, other than the database's, are examples.)
+
+**Top row.** Each tile has a word as well as a color.
+
+| Tile | Amber | Red |
+|---|---|---|
+| Web server | a `server_failed` event in the last 24 h | suspended |
+| Memory (newest Render sample; this process's own reading without a key) | 80% | 90% |
+| Database (time for one small query from the web server) | over 500 ms, or connections at 80% | the query fails, or connections at 90% |
+| Errors | never colored: a count and a link | |
+
+A value that couldn't be read says "Unknown", never green.
+
+**Missing or refused key.** Without `RENDER_API_KEY` or `RENDER_SERVICE_ID` (always so in local
+development) the Render section says "Render isn't connected" and names the missing variable; the
+rest of the page works. A 401 or 403 says the key was refused. A failed read says which part failed.
+An empty series says "No data for this period", never a line at zero.
+
+## Render
+
+`lib/services/platform-status/render-client.ts`, server only, GET only, base
+`https://api.render.com/v1`, `cache: 'no-store'`, a 5-second timeout per call.
+
+| Shown | Endpoint |
+|---|---|
+| Service state, plan, region | `/services/{id}` |
+| Memory and its limit | `/metrics/memory`, `/metrics/memory-limit` |
+| CPU and its limit | `/metrics/cpu`, `/metrics/cpu-limit` |
+| Requests by status code | `/metrics/http-requests?aggregateBy=statusCode` |
+| Deploys (newest 10) | `/services/{id}/deploys` |
+| Events in the period | `/services/{id}/events` |
+
+- Metrics take `resource`, `startTime`, `endTime` and `resolutionSeconds`: 60, 900 and 3600 for the
+  three periods. The docs give only a minimum of 30, so the first real call must confirm these.
+- Units come from each response's `unit`; the docs don't define them for memory and CPU. An unknown
+  unit is shown as sent, and no percentage is worked out from two different units.
+- Several instances give several series: one line each, and the tile uses the highest.
+- Responses are parsed with zod, unknown event types show by their raw name, and events are read up
+  to 100, saying so when there are more.
+- Response time is left out: Render's docs put it behind a Pro workspace. It is a small addition
+  if the workspace has it.
+
+**The key.** The owner creates it in Render and sets `RENDER_API_KEY` in the web service's
+environment; it is never pasted in chat or committed. It needs Read on services, deploys and
+monitoring only, not the blanket "Read only" preset, which covers every resource type in the
+workspace. `RENDER_SERVICE_ID` is set by Render. The key is optional: it is not in `REQUIRED_ENV` or
+`RECOMMENDED_ENV`. It never reaches the browser, an error message or the error log.
+
+## Database
+
+Migration `20261231220000_admin_database_status.sql` adds
+`public.admin_database_status() returns jsonb`: `stable`, `security definer`, `search_path = ''`,
+execute for `service_role` only. The web call gives up after 5 seconds and shows the section as
+failed. It returns:
+
+- database size, connections by state, `max_connections`, cache hit rate, statistics start date;
+- the longest-running active query's duration and the number of sessions waiting on a lock;
+- the ten statements with the most total time: calls, average, total, and the first 300 characters.
+  Only `select`, `insert`, `update`, `delete` and `with` statements, whose values
+  `pg_stat_statements` replaces with `$1`; other commands can hold literal secrets;
+- the ten largest `public` tables: total size, estimated rows, dead rows.
+
+Query figures are totals since the date shown, not for the chosen period, and the page says so. The
+text of running queries is never returned, since it holds real values.
+
+The size tile shows the size alone. It doesn't compare it with a plan allowance, because the plan can
+change without the code knowing.
+
+## Code
+
+- `lib/services/platform-status/`: `render-client.ts`, `load-render-status.ts`,
+  `load-database-status.ts`, `load-platform-status.ts` (authorizes with `authorizePlatformAdmin`
+  before any read, then loads the sections in parallel, each returning its own result) and
+  `status-levels.ts` (pure: thresholds and tile wording).
+- `app/(app)/admin/status/page.tsx` and `components/admin/status/`. Charts are hand-drawn SVG, as
+  the app's other charts are, in themed colors, so Light, Dark and Dugout all work. Each chart has a
+  text summary for screen readers (lowest, highest, newest).
+- The Jobs table moves out of `/admin/errors` into a shared component that both pages use, with no
+  visible change there.
+- A failed section is reported as ErrorLog area `admin.status`, without the key. A missing key is
+  not reported.
+- CLAUDE.md (glossary entry, environment variable, migration note, ErrorLog area),
+  `.env.example` and the production runbook are updated.
+
+## Tests
+
+- `status-levels`: every threshold edge, and unknown values.
+- Render client against fixtures: success, 401, 429, 500, timeout, a malformed body, no data, two
+  instances, an unknown event type; the key never appears in an error.
+- Loader: a non-admin is refused before any read; one failing section leaves the others.
+- Page: not connected, partly failed, fully loaded.
+- pgTAP: only `service_role` can call the function; the result has every key; no utility statement
+  appears.
+
+## Rollout
+
+1. Apply the migration to production, after confirming with the owner, before merging: merging to
+   `main` deploys.
+2. Merge. The page works without the key.
+3. The owner creates the key and sets it in Render, which restarts the service.
+4. Open the page and compare memory, CPU and events with Render's own dashboard. Units, resolutions
+   and the plan's limits are unconfirmed until then.
+
+## Left to the builder
+
+Chart sizes, exact wording outside this document, and how deploy markers behave when several fall
+close together.
