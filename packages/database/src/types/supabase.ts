@@ -250,6 +250,33 @@ export type Database = {
           },
         ]
       }
+      database_status_snapshots: {
+        Row: {
+          active_ms: number
+          captured_at: string
+          captured_on: string
+          size_bytes: number
+          stats_reset: string | null
+          transactions: number
+        }
+        Insert: {
+          active_ms: number
+          captured_at: string
+          captured_on: string
+          size_bytes: number
+          stats_reset?: string | null
+          transactions: number
+        }
+        Update: {
+          active_ms?: number
+          captured_at?: string
+          captured_on?: string
+          size_bytes?: number
+          stats_reset?: string | null
+          transactions?: number
+        }
+        Relationships: []
+      }
       drill_focus_catalog: {
         Row: {
           created_at: string
@@ -7343,6 +7370,7 @@ export type Database = {
         Args: { p_actor: string; p_players: Json; p_team_id: string }
         Returns: number
       }
+      admin_database_status: { Args: never; Returns: Json }
       admin_job_health: {
         Args: never
         Returns: {
