@@ -85,7 +85,9 @@ BACKGROUND JOBS   the panel from /admin/errors
 | Database (time for one small query from the web server) | over 500 ms, or connections at 80% | the query fails, or connections at 90% |
 | Errors | never colored: a count and a link | |
 
-A value that couldn't be read says "Unknown", never green.
+A value that couldn't be read says "Unknown", never green. When the test query answers but the
+connections couldn't be read, the database tile is Unknown, not OK: it still says "Answering", with
+"connections unknown" (a query over 500 ms is amber as usual).
 
 **Missing or refused key.** Without `RENDER_API_KEY` or `RENDER_SERVICE_ID` (always so in local
 development) the Render section says "Render isn't connected" and names the missing variable; the
@@ -172,12 +174,17 @@ change without the code knowing.
 
 - `lib/services/platform-status/`: `render-client.ts`, `load-render-status.ts`,
   `load-database-status.ts`, `database-trends.ts` (pure: snapshots to daily values),
-  `load-platform-status.ts` (authorizes with `authorizePlatformAdmin`
-  before any read, then loads the sections in parallel, each returning its own result) and
-  `status-levels.ts` (pure: thresholds and tile wording).
-- `app/(app)/admin/status/page.tsx` and `components/admin/status/`. Charts are hand-drawn SVG, as
-  the app's other charts are, in themed colors, so Light, Dark and Dugout all work. Each chart has a
-  text summary for screen readers (lowest, highest, newest).
+  `load-platform-status.ts` (authorizes with `authorizePlatformAdmin` before any read, then loads the
+  database section, then Render, job health and the error count in parallel, each failing on its
+  own), `status-levels.ts` (pure: thresholds and tile wording), `period.ts`, `format.ts`, `types.ts`
+  and `shared.ts`.
+- `app/(app)/admin/status/` (`page.tsx`, `RefreshButton.tsx`) and `components/admin/status/`
+  (`StatusView`, `StatusTiles`, `RenderPanel`, `DatabasePanel`, `StatusTable`, `StatusChart` with
+  `chart-geometry.ts` and `chart-series.ts`). Charts are hand-drawn SVG, as the app's other charts
+  are, in themed colors, so Light, Dark and Dugout all work. Each chart has a text summary for screen
+  readers (lowest, highest, newest).
+- Shared with `/admin/errors`: `components/admin/JobsTable.tsx`,
+  `lib/services/errors/load-job-health.ts` and `lib/format-utc-timestamp.ts`.
 - The Jobs table moves out of `/admin/errors` into a shared component that both pages use, with no
   visible change there.
 - A failed section is reported as ErrorLog area `admin.status`, without the key. A missing key is

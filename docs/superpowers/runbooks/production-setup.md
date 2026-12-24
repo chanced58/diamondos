@@ -95,6 +95,28 @@ Recommended:
 - [ ] `ICS_FEED_SECRET` — calendar subscription links cannot be signed.
 - [ ] `ICS_FEED_BASE_URL` — optional override; unset derives the feed URL from the Supabase URL.
 
+Optional, not checked at boot: `RENDER_API_KEY` (see **Platform status page**).
+
+## Platform status page
+
+`/admin/status`, platform admins only. It works without a Render key: the Web server section then
+says which variable is missing.
+
+- [ ] Apply `20261231220000_admin_database_status.sql` (and set its version) before the web code
+      that needs it is deployed (a merge to `main` deploys the web). Until it is applied, the
+      database section shows as failed.
+- [ ] Create an API key in Render with Read on services, deploys and monitoring (metrics and events)
+      only, not the blanket "Read only" preset, which covers every resource type in the workspace.
+- [ ] Set it as `RENDER_API_KEY` in the web service's Environment settings in Render, which restarts
+      the service. Never paste it in chat or commit it. Render sets `RENDER_SERVICE_ID` itself.
+- [ ] Open the page and compare it with Render's dashboard for the same period: service state, plan
+      and region, memory and CPU with their limits and units, requests by status code, recent events
+      (their order, and a failed server's detail) and deploys. Try all three periods (1 hour,
+      24 hours, 7 days): Render's units, resolutions, label names and event order are unconfirmed
+      until then.
+- [ ] Two days later, check that the Jobs panel shows `capture-database-status` succeeding and that
+      the charts under "Last 90 days" have points.
+
 ## Supabase Vault secrets
 
 Run once in the SQL editor. `private.job_config` reads them; a missing one logs a `job.config`
@@ -134,7 +156,7 @@ Platform admins only. The admin index shows the error count for the last 24 hour
 - [ ] The table lists the newest 200 rows from the last 7 days; filter by source (`web`,
       `web_client`, `mobile`, `edge`, `db`) and area (`league.refresh`, `league.snapshot`,
       `finalize.snapshot`, `finalize.pitch-counts`, `finalize.failed`, `push.send`, `cron.rebuild`, `service.failed`,
-      `admin.job-health`, `scoring.record`, `sync.failed`, `config`, `render`, `edge.push`,
+      `admin.job-health`, `admin.status`, `scoring.record`, `sync.failed`, `config`, `render`, `edge.push`,
       `edge.practice-dispatch`, `edge.pitch-count`, `job.config`, `job.<job name>`). Pitch-count
       trigger call failures are counted in the Jobs panel (`job_runs`), not written to the error log. Expand a row for its details (ids and
       context; sanitized, no tokens or emails).
@@ -152,9 +174,10 @@ Platform admins only. The admin index shows the error count for the last 24 hour
 ## Turning a job off
 
 - [ ] `select cron.unschedule('<name>');` with `rebuild-league-snapshots`,
-      `practice-notifications-dispatch`, `collect-job-runs` or `prune-logs`.
+      `practice-notifications-dispatch`, `collect-job-runs`, `prune-logs` or `capture-database-status`.
 - [ ] To bring it back, re-run its `cron.schedule` call from
-      `supabase/migrations/20261114000001_background_jobs.sql`.
+      `supabase/migrations/20261114000001_background_jobs.sql`
+      (`capture-database-status`: `20261231220000_admin_database_status.sql`).
 
 ## Raising the minimum app version
 
