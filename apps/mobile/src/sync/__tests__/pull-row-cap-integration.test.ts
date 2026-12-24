@@ -76,9 +76,10 @@ function mockQuery(source: Row[], table: string) {
 }
 jest.mock('../../lib/supabase', () => ({ getSupabaseClient: () => ({
   from: (table: string) => mockQuery(mockTables[table] ?? [], table),
-  rpc: (name: string) => (name === 'server_time'
+  // league_player_identities returns players updated since p_since.
+  rpc: (name: string, args?: { p_since: string }) => (name === 'server_time'
     ? Promise.resolve({ data: '2026-12-24T18:00:00Z', error: null })
-    : mockQuery(mockTables[name] ?? [], name)),
+    : mockQuery((mockTables[name] ?? []).filter((r) => String(r.updated_at) >= args!.p_since), name)),
   auth: { getUser: async () => ({ data: { user: { id: 'coach' } } }) },
 }) }));
 
@@ -107,7 +108,7 @@ it('should deliver every play on a new device\'s first sync, past the server\'s 
 });
 
 it('should deliver every league player identity past the row limit', async () => {
-  mockTables.league_player_identities = Array.from({ length: 1200 }, (_, i) => ({ id: `player-${String(i).padStart(5, '0')}` }));
+  mockTables.league_player_identities = Array.from({ length: 1200 }, (_, i) => ({ id: `player-${String(i).padStart(5, '0')}`, updated_at: '2026-12-10T00:00:00Z' }));
 
   await syncWithSupabase();
 
@@ -138,4 +139,19 @@ it('should re-read a team once on a device whose first sync was cut short by an 
 
   await syncWithSupabase();
   expect(mockPulled?.changes.game_events.updated).toHaveLength(0);
+});
+
+it('should re-read league registrations and identities once on such a device too', async () => {
+  mockStorage.set('sync.knownTeamIds', JSON.stringify([TEAM]));
+  mockLastPulledAt = CHECKPOINT;
+  mockTables.league_players = [{ league_id: 'league-a', player_id: 'p1', registered_at: '2026-12-10T00:00:00Z' }];
+  mockTables.league_player_identities = [{ id: 'p1', updated_at: '2026-12-10T00:00:00Z' }];
+
+  await syncWithSupabase();
+  expect(mockPulled?.changes.league_players.updated).toHaveLength(1);
+  expect(mockPulled?.changes.players.updated).toHaveLength(1);
+
+  await syncWithSupabase();
+  expect(mockPulled?.changes.league_players.updated).toHaveLength(0);
+  expect(mockPulled?.changes.players.updated).toHaveLength(0);
 });

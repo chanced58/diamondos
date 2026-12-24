@@ -1020,8 +1020,22 @@ export async function syncWithSupabase(): Promise<void> {
       const migratedTables = new Set(migration?.tables ?? []);
       const migratedColumnTables = new Set((migration?.columns ?? []).map((c) => c.table));
       const lineupsSince = migratedTables.has('game_lineups') ? epoch : since;
-      const leaguePlayersSince = migratedTables.has('league_players') ? epoch : since;
+      // localStorage.get JSON-parses the stored value, so a corrupt register
+      // throws here; treat it as unknown (re-read everything) instead.
+      let storedKnownTeamIds: string | null = null;
+      try {
+        storedKnownTeamIds = (await database.localStorage.get<string>(KNOWN_TEAMS_KEY)) ?? null;
+      } catch (err) {
+        console.warn(`sync: ${KNOWN_TEAMS_KEY} is unreadable; backfilling every team`, err);
+      }
+      const knownTeamIds = parseKnownTeamIds(storedKnownTeamIds);
+      // With no register the device can't trust its checkpoint (see
+      // KNOWN_TEAMS_KEY). The team backfill doesn't cover the league tables,
+      // so read those from the beginning too.
+      const leagueSince = knownTeamIds == null ? epoch : since;
+      const leaguePlayersSince = migratedTables.has('league_players') ? epoch : leagueSince;
       const playersSince = migratedColumnTables.has('players') ? epoch : since;
+      const leagueIdentitiesSince = migratedColumnTables.has('players') ? epoch : leagueSince;
       // opponent_players gained league roster links and placeholders in v6.
       const oppPlayersSince =
         migratedTables.has('opponent_players') || migratedColumnTables.has('opponent_players')
@@ -1057,7 +1071,7 @@ export async function syncWithSupabase(): Promise<void> {
           readAllRows('players', () => supabase.from('players').select('*').gte('updated_at', playersSince)),
           // PII-free identities of league-registered players (other teams'
           // rosters, guests, free agents) — feeds the offline guest picker.
-          readAllRows('league_player_identities', () => supabase.rpc('league_player_identities', { p_since: playersSince })),
+          readAllRows('league_player_identities', () => supabase.rpc('league_player_identities', { p_since: leagueIdentitiesSince })),
           readAllRows('channels', () => supabase
             .from('channels')
             .select('*, channel_members!inner(user_id, can_post)')
@@ -1095,16 +1109,8 @@ export async function syncWithSupabase(): Promise<void> {
         console.warn('sync: team membership lookup failed; skipping team backfill this cycle', membershipResult.error);
       } else {
         const currentTeamIds = [...new Set((membershipResult.data ?? []).map((row) => row.team_id))];
-        // localStorage.get JSON-parses the stored value, so a corrupt register
-        // throws here; treat it as unknown (backfill every team) instead.
-        let storedKnownTeamIds: string | null = null;
-        try {
-          storedKnownTeamIds = (await database.localStorage.get<string>(KNOWN_TEAMS_KEY)) ?? null;
-        } catch (err) {
-          console.warn(`sync: ${KNOWN_TEAMS_KEY} is unreadable; backfilling every team`, err);
-        }
         const { backfillTeamIds, membershipChanged } = planTeamBackfill({
-          knownTeamIds: parseKnownTeamIds(storedKnownTeamIds),
+          knownTeamIds,
           currentTeamIds,
           isFirstPull: !lastPulledAt,
         });
