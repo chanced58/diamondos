@@ -33,6 +33,7 @@ import { pushEventsIsolatingRefusedGames } from './refused-game-push';
 import { reportClientError } from '../lib/error-report';
 import {
   EMPTY_TEAM_BACKFILL,
+  fetchAllPages,
   fetchAllByParentIds,
   KNOWN_TEAMS_KEY,
   loadTeamBackfill,
@@ -41,6 +42,7 @@ import {
   parseKnownTeamIds,
   planTeamBackfill,
   type BackfillClient,
+  type BackfillQuery,
 } from './team-backfill';
 
 type GameEventInsert = RemoteDatabase['public']['Tables']['game_events']['Insert'];
@@ -963,6 +965,15 @@ async function reconcileSequenceNumbers(
 // lineup edit re-pulls them.
 const pendingSnapshotGames = new Set<string>();
 
+/** `fetchAllPages` with the row type of the Supabase query it pages through. */
+async function readAllRows<T extends Record<string, unknown>>(
+  label: string,
+  makeQuery: () => PromiseLike<{ data: T[] | null }>,
+  options?: Parameters<typeof fetchAllPages>[2],
+): Promise<T[]> {
+  return (await fetchAllPages(label, makeQuery as unknown as () => BackfillQuery, options)) as T[];
+}
+
 /**
  * Syncs the local WatermelonDB with Supabase.
  *
@@ -1009,13 +1020,28 @@ export async function syncWithSupabase(): Promise<void> {
       const migratedTables = new Set(migration?.tables ?? []);
       const migratedColumnTables = new Set((migration?.columns ?? []).map((c) => c.table));
       const lineupsSince = migratedTables.has('game_lineups') ? epoch : since;
-      const leaguePlayersSince = migratedTables.has('league_players') ? epoch : since;
+      // localStorage.get JSON-parses the stored value, so a corrupt register
+      // throws here; treat it as unknown (re-read everything) instead.
+      let storedKnownTeamIds: string | null = null;
+      try {
+        storedKnownTeamIds = (await database.localStorage.get<string>(KNOWN_TEAMS_KEY)) ?? null;
+      } catch (err) {
+        console.warn(`sync: ${KNOWN_TEAMS_KEY} is unreadable; backfilling every team`, err);
+      }
+      const knownTeamIds = parseKnownTeamIds(storedKnownTeamIds);
+      // With no register the device can't trust its checkpoint (see
+      // KNOWN_TEAMS_KEY). The team backfill doesn't cover the league tables
+      // or a league-owned opponent team's players (it has no team_id), so read
+      // those from the beginning too.
+      const leagueSince = knownTeamIds == null ? epoch : since;
+      const leaguePlayersSince = migratedTables.has('league_players') ? epoch : leagueSince;
       const playersSince = migratedColumnTables.has('players') ? epoch : since;
+      const leagueIdentitiesSince = migratedColumnTables.has('players') ? epoch : leagueSince;
       // opponent_players gained league roster links and placeholders in v6.
       const oppPlayersSince =
         migratedTables.has('opponent_players') || migratedColumnTables.has('opponent_players')
           ? epoch
-          : since;
+          : leagueSince;
       // games gained opponent_team_id in schema v3; backfill it from epoch on
       // the first sync after that migration or existing rows keep a null
       // column and the opponent roster stays unreachable.
@@ -1036,33 +1062,39 @@ export async function syncWithSupabase(): Promise<void> {
       if (serverTimeResult.error) throw serverTimeResult.error;
       const pullTimestamp = new Date(serverTimeResult.data as string).getTime();
 
-      const [gamesResult, eventsResult, playersResult, leagueIdentitiesResult, channelsResult, messagesResult, deletedMessagesResult, lineupsResult, leaguePlayersResult, oppPlayersResult, pulledDirtyState] =
+      // Every table is read in pages: PostgREST silently caps a response at
+      // 1000 rows, and the checkpoint then moves past the rows it left out,
+      // so a device would never receive them.
+      const [gameRows, eventRows, playerRows, leagueIdentityRows, channelRows, messageRows, deletedMessageRows, lineupRows, leaguePlayerRows, oppPlayerRows, pulledDirtyState] =
         await Promise.all([
-          supabase.from('games').select('*').gte('updated_at', gamesSince),
-          supabase.from('game_events').select('*').gte('synced_at', since),
-          supabase.from('players').select('*').gte('updated_at', playersSince),
+          readAllRows('games', () => supabase.from('games').select('*').gte('updated_at', gamesSince)),
+          readAllRows('game_events', () => supabase.from('game_events').select('*').gte('synced_at', since)),
+          readAllRows('players', () => supabase.from('players').select('*').gte('updated_at', playersSince)),
           // PII-free identities of league-registered players (other teams'
           // rosters, guests, free agents) — feeds the offline guest picker.
-          supabase.rpc('league_player_identities', { p_since: playersSince }),
-          supabase
+          readAllRows('league_player_identities', () => supabase.rpc('league_player_identities', { p_since: leagueIdentitiesSince })),
+          readAllRows('channels', () => supabase
             .from('channels')
             .select('*, channel_members!inner(user_id, can_post)')
             .eq('channel_members.user_id', userId)
-            .gte('updated_at', since),
-          supabase.from('messages').select('*, user_profiles!sender_id(first_name, last_name)').gte('created_at', since),
+            .gte('updated_at', since)),
+          readAllRows('messages', () => supabase
+            .from('messages')
+            .select('*, user_profiles!sender_id(first_name, last_name)')
+            .gte('created_at', since)),
           // Older messages deleted since the last pull: their rows predate the
           // created_at window, so only their ids come (see message-deletions.ts).
-          supabase.from('messages').select('id').gte('deleted_at', deletedMessagesSince(since)),
-          supabase.from('game_lineups').select('*').gte('updated_at', lineupsSince),
-          supabase.from('league_players').select('*').gte('registered_at', leaguePlayersSince),
-          supabase.from('opponent_players').select('*').gte('updated_at', oppPlayersSince),
+          readAllRows('deleted messages', () => supabase.from('messages').select('id').gte('deleted_at', deletedMessagesSince(since))),
+          readAllRows('game_lineups', () => supabase.from('game_lineups').select('*').gte('updated_at', lineupsSince)),
+          // No `id` column: its key is the (league, player) pair.
+          readAllRows(
+            'league_players',
+            () => supabase.from('league_players').select('*').gte('registered_at', leaguePlayersSince),
+            { key: ['league_id', 'player_id'] },
+          ),
+          readAllRows('opponent_players', () => supabase.from('opponent_players').select('*').gte('updated_at', oppPlayersSince)),
           getDirtyLineupState(database),
         ]);
-
-      const firstError = [gamesResult, eventsResult, playersResult, leagueIdentitiesResult, channelsResult, messagesResult, deletedMessagesResult, lineupsResult, leaguePlayersResult, oppPlayersResult]
-        .map((r) => r.error)
-        .find((e) => e != null);
-      if (firstError) throw firstError;
 
       // Rows of a team the user joined since the last pull predate the
       // timestamp window, so read those teams in full (see team-backfill.ts).
@@ -1078,16 +1110,8 @@ export async function syncWithSupabase(): Promise<void> {
         console.warn('sync: team membership lookup failed; skipping team backfill this cycle', membershipResult.error);
       } else {
         const currentTeamIds = [...new Set((membershipResult.data ?? []).map((row) => row.team_id))];
-        // localStorage.get JSON-parses the stored value, so a corrupt register
-        // throws here; treat it as unknown (backfill every team) instead.
-        let storedKnownTeamIds: string | null = null;
-        try {
-          storedKnownTeamIds = (await database.localStorage.get<string>(KNOWN_TEAMS_KEY)) ?? null;
-        } catch (err) {
-          console.warn(`sync: ${KNOWN_TEAMS_KEY} is unreadable; backfilling every team`, err);
-        }
         const { backfillTeamIds, membershipChanged } = planTeamBackfill({
-          knownTeamIds: parseKnownTeamIds(storedKnownTeamIds),
+          knownTeamIds,
           currentTeamIds,
           isFirstPull: !lastPulledAt,
         });
@@ -1101,13 +1125,13 @@ export async function syncWithSupabase(): Promise<void> {
         teamMembershipChanged = membershipChanged;
       }
 
-      const pulledGameRows = mergeRowsById(backfill.games, gamesResult.data);
-      const pulledEventRows = mergeRowsById(backfill.gameEvents, eventsResult.data);
-      const pulledPlayerRows = mergeRowsById(backfill.players, playersResult.data);
-      const pulledChannelRows = mergeRowsById(backfill.channels, channelsResult.data);
-      const pulledMessageRows = mergeRowsById(backfill.messages, messagesResult.data);
-      const pulledLineupRows = mergeRowsById(backfill.gameLineups, lineupsResult.data);
-      const pulledOppPlayerRows = mergeRowsById(backfill.opponentPlayers, oppPlayersResult.data);
+      const pulledGameRows = mergeRowsById(backfill.games, gameRows);
+      const pulledEventRows = mergeRowsById(backfill.gameEvents, eventRows);
+      const pulledPlayerRows = mergeRowsById(backfill.players, playerRows);
+      const pulledChannelRows = mergeRowsById(backfill.channels, channelRows);
+      const pulledMessageRows = mergeRowsById(backfill.messages, messageRows);
+      const pulledLineupRows = mergeRowsById(backfill.gameLineups, lineupRows);
+      const pulledOppPlayerRows = mergeRowsById(backfill.opponentPlayers, oppPlayerRows);
 
       const tournamentIds = [
         ...new Set(
@@ -1184,7 +1208,7 @@ export async function syncWithSupabase(): Promise<void> {
       // preferring the full table row when a player appears in both (the
       // coach's own roster is registered in the league too).
       const playerRowsById = new Map<string, Record<string, unknown>>();
-      for (const row of leagueIdentitiesResult.data ?? []) playerRowsById.set(row.id, row);
+      for (const row of leagueIdentityRows) playerRowsById.set(row.id, row);
       for (const row of pulledPlayerRows) playerRowsById.set(row.id as string, row);
 
       // Lineups are mutable, so the pull needs two extra steps:
@@ -1268,7 +1292,7 @@ export async function syncWithSupabase(): Promise<void> {
       // whether pulled with deleted_at set or deleted since the last pull.
       const messageChanges = splitDeletedMessages(
         pulledMessageRows,
-        (deletedMessagesResult.data ?? []).map((row) => row.id as string),
+        deletedMessageRows.map((row) => row.id as string),
         deletions.messages,
       );
 
@@ -1332,7 +1356,7 @@ export async function syncWithSupabase(): Promise<void> {
           },
           league_players: {
             created: [],
-            updated: (leaguePlayersResult.data ?? []).map(mapLeaguePlayer),
+            updated: leaguePlayerRows.map(mapLeaguePlayer),
             deleted: deletions.leaguePlayers,
           },
           opponent_players: {
