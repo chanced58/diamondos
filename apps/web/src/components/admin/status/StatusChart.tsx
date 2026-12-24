@@ -26,6 +26,8 @@ interface StatusChartProps {
   end: string;
   limit?: { value: number; label: string };
   markers?: ChartMarker[];
+  /** False when the page lists the same moments elsewhere. */
+  listMarkers?: boolean;
   format: (value: number) => string;
   emptyText?: string;
 }
@@ -61,7 +63,7 @@ const BAR_COLORS = [
 const OTHER_COLOR = { stroke: 'stroke-gray-400', fill: 'fill-gray-400' };
 const ERROR_COLOR = { stroke: 'stroke-red-600', fill: 'fill-red-600' };
 
-const MARKER_STYLE = {
+export const MARKER_STYLE = {
   deploy: { glyph: '▲', text: 'text-gray-600', stroke: 'stroke-gray-500' },
   failure: { glyph: '✕', text: 'text-red-700', stroke: 'stroke-red-600' },
 };
@@ -334,6 +336,7 @@ export function StatusChart({
   end,
   limit,
   markers = [],
+  listMarkers = true,
   format,
   emptyText = 'No data for this period',
 }: StatusChartProps): JSX.Element {
@@ -489,7 +492,7 @@ export function StatusChart({
       </div>
 
       {shown.length > 1 && <Legend series={drawn} kind={kind} format={format} />}
-      {placed.length > 0 && <MarkerList markers={placed} />}
+      {listMarkers && placed.length > 0 && <MarkerList markers={placed} />}
     </figure>
   );
 }

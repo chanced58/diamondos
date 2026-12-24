@@ -23,6 +23,13 @@ export function formatDuration(ms: number): string {
   return `${trimmed(ms / 3_600_000, 1)} h`;
 }
 
+const COUNT_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+
+/** A count, or half of one on a chart's axis: "1,234", "0.5". */
+export function formatCount(value: number): string {
+  return COUNT_FORMAT.format(value);
+}
+
 export function formatMetric(value: number, unit: string): string {
   if (unit.toLowerCase() === 'bytes') return formatBytes(value);
   return `${trimmed(value, 3)} ${unit}`.trim();

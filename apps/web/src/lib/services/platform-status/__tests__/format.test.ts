@@ -1,4 +1,4 @@
-import { formatBytes, formatDuration, formatMetric } from '../format';
+import { formatBytes, formatCount, formatDuration, formatMetric } from '../format';
 
 describe('formatBytes', () => {
   it.each([
@@ -32,5 +32,13 @@ describe('formatMetric', () => {
     expect(formatMetric(12.5, 'widgets')).toBe('12.5 widgets');
     expect(formatMetric(0.123456, 'cpu')).toBe('0.123 cpu');
     expect(formatMetric(3, '')).toBe('3');
+  });
+});
+
+describe('formatCount', () => {
+  it('separates thousands and keeps at most one decimal', () => {
+    expect(formatCount(1_234_567)).toBe('1,234,567');
+    expect(formatCount(0.5)).toBe('0.5');
+    expect(formatCount(12.34)).toBe('12.3');
   });
 });

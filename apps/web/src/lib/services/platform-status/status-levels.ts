@@ -23,7 +23,8 @@ function percentText(percent: number): string {
   return `${Math.floor(percent)}% of limit`;
 }
 
-function newestValue(points: MetricPoint[]): { at: number; value: number } | null {
+/** The latest point that has a value. */
+export function newestValue(points: MetricPoint[]): { at: number; value: number } | null {
   let newest: { at: number; value: number } | null = null;
   for (const point of points) {
     if (point.value === null) continue;

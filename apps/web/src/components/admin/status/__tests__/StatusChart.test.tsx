@@ -59,6 +59,16 @@ describe('StatusChart', () => {
     );
   });
 
+  it('should leave out the marker list when asked, keeping the marks', () => {
+    const markers = [
+      { at: '2026-12-24T02:00:00Z', label: 'Out of memory', kind: 'failure' as const },
+    ];
+    expect(visibleText(render({ markers }))).toContain('Out of memory');
+    const html = render({ markers, listMarkers: false });
+    expect(visibleText(html)).not.toContain('Out of memory');
+    expect(html).toContain('data-marker="failure"');
+  });
+
   it('should show a failure marker as text, not only as color', () => {
     const html = render({
       markers: [
