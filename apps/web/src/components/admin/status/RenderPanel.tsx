@@ -111,6 +111,14 @@ function MetricChart({
   );
 }
 
+/** Why the memory tile is Unknown, null when nothing failed or the chart already says it. */
+function memoryTileFailure(status: RenderStatus): string | null {
+  const { memory, memoryLimit, memoryNow, memoryLimitNow } = status;
+  if (memory.ok && !memoryNow.ok) return memoryNow.message;
+  if (memoryLimit.ok && !memoryLimitNow.ok) return memoryLimitNow.message;
+  return null;
+}
+
 /** What the charts' marks mean. Their times are in the events table, not under every chart. */
 function MarkerKey({ markers }: { markers: ChartMarker[] }): JSX.Element | null {
   const kinds = [
@@ -141,7 +149,7 @@ function EventsTable({ events }: { events: RenderStatus['events'] }): JSX.Elemen
   return (
     <StatusTable
       title={title}
-      note={events.data.truncated ? 'Showing the newest 100 events.' : undefined}
+      note={events.data.truncated ? 'Showing 100 events. There may be more.' : undefined}
       columns={['Time', 'Event', 'Detail']}
       emptyText={rows.length === 0 ? 'No events in this period.' : undefined}
     >
@@ -221,6 +229,7 @@ function LoadedStatus({
   range: PeriodWindow;
 }): JSX.Element {
   const markers = status.events.ok ? chartMarkers(status.events.data.events) : [];
+  const memoryFailure = memoryTileFailure(status);
   // The events row already shows its own failure; this one explains an Unknown server tile.
   const failureCheck = status.events.ok && !status.lastFailureAt.ok ? status.lastFailureAt : null;
 
@@ -254,6 +263,7 @@ function LoadedStatus({
         />
       </div>
       <div className="space-y-6">
+        {memoryFailure && <FailedPart title="Memory right now" message={memoryFailure} />}
         {failureCheck && (
           <FailedPart title="Failures in the last 24 hours" message={failureCheck.message} />
         )}

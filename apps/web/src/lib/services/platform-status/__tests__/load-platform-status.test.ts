@@ -2,6 +2,8 @@ import { reportError } from '@/lib/errors/report-error';
 import { readMemorySample } from '@/lib/errors/memory-watch';
 import { loadPlatformStatus } from '../load-platform-status';
 import { loadRenderStatus, type RenderSection, type RenderStatus } from '../load-render-status';
+import type { RenderClient } from '../render-client';
+import type { MetricSeries } from '../types';
 import { fakeDb } from './fake-db';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
@@ -29,6 +31,8 @@ function connected(overrides: Partial<RenderStatus> = {}): RenderSection {
       service: ok({ name: 'web', suspended: false, plan: null, region: null }),
       memory: ok(memorySeries(256 * MB)),
       memoryLimit: ok(memorySeries(512 * MB)),
+      memoryNow: ok(memorySeries(256 * MB)),
+      memoryLimitNow: ok(memorySeries(512 * MB)),
       cpu: ok([]),
       cpuLimit: ok([]),
       requests: ok([]),
@@ -148,14 +152,67 @@ describe('loadPlatformStatus', () => {
   });
 
   it.each([
-    ['memory', { memory: unread }],
-    ['both memory reads', { memory: unread, memoryLimit: unread }],
+    ['memory', { memoryNow: unread }],
+    ['both memory reads', { memoryNow: unread, memoryLimitNow: unread }],
   ])('leaves memory Unknown when Render is connected but %s failed', async (_name, failed) => {
     renderGives(connected(failed));
 
     const status = await load();
 
     expect(status.tiles.memory).toMatchObject({ level: 'unknown', value: 'Unknown' });
+  });
+
+  describe.each(['1h', '24h', '7d'])('memory right now, on the %s view', (period) => {
+    const MINUTE = 60_000;
+
+    /** Samples at the asked resolution, up to the instance's last one. */
+    function instance(
+      label: string,
+      percent: number,
+      stoppedMinutesAgo: number,
+      window: { start: string; resolutionSeconds: number },
+    ): MetricSeries {
+      const points: MetricSeries['points'] = [];
+      const last = NOW.getTime() - stoppedMinutesAgo * MINUTE;
+      for (let at = last; at >= Date.parse(window.start); at -= window.resolutionSeconds * 1000) {
+        points.unshift({ at: new Date(at).toISOString(), value: percent });
+      }
+      return { label, unit: 'bytes', points };
+    }
+
+    function renderHas(...instances: [label: string, percent: number, stopped: number][]) {
+      const client: RenderClient = {
+        service: async () => ok({ name: 'web', suspended: false, plan: null, region: null }),
+        metric: async (name, window) => {
+          if (name === 'memory') return ok(instances.map((one) => instance(...one, window)));
+          if (name !== 'memory-limit') return ok([]);
+          return ok(instances.map(([label, , stopped]) => instance(label, 100, stopped, window)));
+        },
+        deploys: async () => ok([]),
+        events: async () => ok({ events: [], truncated: false }),
+      };
+      const actual =
+        jest.requireActual<typeof import('../load-render-status')>('../load-render-status');
+      jest
+        .mocked(loadRenderStatus)
+        .mockImplementation((window, now) => actual.loadRenderStatus(window, now, ok(client)));
+    }
+
+    it('is Unknown for a server that stopped reporting 20 minutes ago', async () => {
+      renderHas(['i-1', 50, 20]);
+
+      const status = await load(fakeDb(), period);
+
+      expect(status.tiles.memory).toMatchObject({ level: 'unknown', value: 'Unknown' });
+    });
+
+    it('ignores an instance that died at 95% 20 minutes ago beside a live one', async () => {
+      renderHas(['dead', 95, 20], ['live', 30, 0]);
+
+      const status = await load(fakeDb(), period);
+
+      expect(status.tiles.memory).toMatchObject({ level: 'ok', value: '30% of limit' });
+    });
   });
 
   it.each([

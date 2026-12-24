@@ -96,6 +96,21 @@ describe('memoryTile', () => {
     expect(memoryTile(memory, limit, now)).toMatchObject({ level: 'ok', value: '50% of limit' });
   });
 
+  it('counts a sample with an unreadable time as stale', () => {
+    const at = (...times: string[]) => [
+      { label: 'a', unit: 'bytes', points: times.map((time) => ({ at: time, value: 500 })) },
+    ];
+    expect(memoryTile(at('not a date'), limit, now)).toMatchObject({
+      level: 'unknown',
+      value: 'Unknown',
+    });
+    expect(memoryTile(at('not a date', ago(HOUR)), limit, now)).toMatchObject({
+      level: 'unknown',
+      value: 'Unknown',
+    });
+    expect(memoryTile(at('not a date', ago(MINUTE)), limit, now)).toMatchObject({ level: 'ok' });
+  });
+
   it('gives no percentage for different units', () => {
     const tile = memoryTile([series([312 * MB])], [series([0.5], { unit: 'GB' })], now);
     expect(tile).toMatchObject({ level: 'unknown', value: '312 MB' });
@@ -175,6 +190,13 @@ describe('serverTile', () => {
       value: 'Failed recently',
     });
     expect(failed(24 * HOUR + MINUTE)).toMatchObject({ level: 'ok', value: 'Running' });
+  });
+
+  it('is unknown when the failure time cannot be read', () => {
+    expect(serverTile({ ...running, failedAt: 'not a date' })).toMatchObject({
+      level: 'unknown',
+      value: 'Unknown',
+    });
   });
 
   it('shows short uptimes in hours and minutes', () => {

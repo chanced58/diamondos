@@ -23,12 +23,13 @@ function percentText(percent: number): string {
   return `${Math.floor(percent)}% of limit`;
 }
 
-/** The latest point that has a value. */
+/** The latest point that has a value and a readable time. */
 export function newestValue(points: MetricPoint[]): { at: number; value: number } | null {
   let newest: { at: number; value: number } | null = null;
   for (const point of points) {
     if (point.value === null) continue;
     const at = Date.parse(point.at);
+    if (Number.isNaN(at)) continue;
     if (!newest || at > newest.at) newest = { at, value: point.value };
   }
   return newest;
@@ -37,7 +38,10 @@ export function newestValue(points: MetricPoint[]): { at: number; value: number 
 /** 15 minutes, or twice the series' spacing when that is longer. The smallest gap, so a hole
  * in the series doesn't count as its spacing. */
 function staleAfterMs(points: MetricPoint[]): number {
-  const times = points.map((point) => Date.parse(point.at)).sort((a, b) => a - b);
+  const times = points
+    .map((point) => Date.parse(point.at))
+    .filter((time) => !Number.isNaN(time))
+    .sort((a, b) => a - b);
   const gaps = times.slice(1).map((time, index) => time - times[index]);
   const spacing = gaps.filter((gap) => gap > 0);
   return Math.max(MIN_STALE_MS, spacing.length > 0 ? 2 * Math.min(...spacing) : 0);
@@ -126,8 +130,12 @@ export function serverTile(input: {
   const detail = uptimeText(input.uptimeSec);
   if (input.suspended === null) return { level: 'unknown', value: 'Unknown', detail };
   if (input.suspended) return { level: 'critical', value: 'Suspended', detail };
-  if (input.failedAt && input.now.getTime() - Date.parse(input.failedAt) <= RECENT_FAILURE_MS) {
-    return { level: 'warning', value: 'Failed recently', detail };
+  if (input.failedAt) {
+    const failedMs = Date.parse(input.failedAt);
+    if (Number.isNaN(failedMs)) return { level: 'unknown', value: 'Unknown', detail };
+    if (input.now.getTime() - failedMs <= RECENT_FAILURE_MS) {
+      return { level: 'warning', value: 'Failed recently', detail };
+    }
   }
   return { level: 'ok', value: 'Running', detail };
 }

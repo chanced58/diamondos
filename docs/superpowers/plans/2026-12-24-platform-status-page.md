@@ -184,7 +184,7 @@ export function loadRenderStatus(window: PeriodWindow, now: Date, client?: Rende
   - Key `' rnd_test\n'` sends exactly `Authorization: Bearer rnd_test`; the method is GET and `cache` is `'no-store'`.
   - `metric('http-requests', w)` calls `/metrics/http-requests` with `resource`, `startTime`, `endTime`, `resolutionSeconds` and `aggregateBy=statusCode`; the other metrics don't send `aggregateBy`.
   - Body `[{ labels: [{ field: 'instance', value: 'srv-a-1' }], values: [{ timestamp, value }], unit: 'GB' }]` becomes one series labelled `srv-a-1`; two instances give two series; `[]` gives `[]`.
-  - 401 and 403 → `refused`; 429 → `rate_limited`; 500 and a body of the wrong shape → `failed`; an aborted call → `timeout`.
+  - 401 and 403 → `refused`; 429 → `rate_limited`; 500 → `failed`; a body of the wrong shape or not JSON → `unexpected_answer`; an aborted call → `timeout`.
   - For every failure, `JSON.stringify(result)` and all `console` output don't contain `rnd_test`.
   - Deploys unwrap `{ deploy, cursor }`; a commit message `'Fix login\n\nLong body'` becomes `'Fix login'`, and a 200-character line is cut to 120 with `…`; no commit gives `null`; `at` is `finishedAt ?? startedAt ?? createdAt`.
   - Events: `server_failed` → label `Server failed`; `reason` `{ nonZeroExit: 134 }` → detail `Exit status 134`; `{ oomKilled: { memoryLimit: '512Mi' } }` → `Out of memory (limit 512Mi)`; a string reason is shown as is; any other object → `null`. An unknown type `disk_moved` has label `disk_moved`. 100 events → `truncated: true`.
@@ -285,7 +285,7 @@ export function StatusChart(props: {
   - Not connected: the message from Task 3 shows once, the database section still shows, and there are no empty charts.
   - Partly failed: a failed CPU read shows its message beside a drawn memory chart.
   - Each tile shows its level as a word (`OK`, `Warning`, `Critical`, `Unknown`); a null error count shows `Unknown`.
-  - Query figures are labelled `Totals since <date>`; with one snapshot the trends say `Collecting since <date>. The first trend shows after two daily snapshots.`; truncated events say `Showing the newest 100 events.`
+  - Query figures are labelled `Totals since <date>`; with one snapshot the trends say `Collecting since <date>. The first trend shows after two daily snapshots.`; truncated events say `Showing 100 events. There may be more.`
   - Query text containing `<b>` renders as text.
   - `JobsTable`: one row per job, and `Job health is unavailable.` for an empty list.
 - [ ] **Step 2: Run** `pnpm --filter web test -- components/admin`. Expected: FAIL.

@@ -162,11 +162,26 @@ describe('StatusView', () => {
     });
 
     it('should say when the events were cut short', () => {
-      expect(html()).not.toContain('Showing the newest 100 events.');
+      expect(html()).not.toContain('Showing 100 events. There may be more.');
       const events = renderStatus().events;
       if (!events.ok) throw new Error('fixture');
       const page = withRender({ events: ok({ ...events.data, truncated: true }) });
-      expect(page).toContain('Showing the newest 100 events.');
+      expect(page).toContain('Showing 100 events. There may be more.');
+    });
+
+    it.each(['memoryNow', 'memoryLimitNow'] as const)(
+      'should say once why the memory tile is unknown when only %s failed',
+      (part) => {
+        const page = withRender({ [part]: failed(UNREAD) });
+        expect(count(page, UNREAD)).toBe(1);
+        expect(page).toContain('Memory right now');
+        expect(page).toContain('aria-label="Memory. ');
+      },
+    );
+
+    it('should not repeat a memory failure the chart already shows', () => {
+      const page = withRender({ memory: failed(UNREAD), memoryNow: failed(UNREAD) });
+      expect(count(page, UNREAD)).toBe(1);
     });
 
     it('should say why the last failure is unknown when the events themselves loaded', () => {

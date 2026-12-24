@@ -8,7 +8,13 @@ import type { MetricSeries } from './types';
  * and the caught error stay here.
  */
 
-export type RenderFailure = 'not_connected' | 'refused' | 'rate_limited' | 'timeout' | 'failed';
+export type RenderFailure =
+  | 'not_connected'
+  | 'refused'
+  | 'rate_limited'
+  | 'timeout'
+  | 'unexpected_answer'
+  | 'failed';
 export type RenderResult<T> =
   | { ok: true; data: T }
   | { ok: false; reason: RenderFailure; missing?: string[] };
@@ -63,6 +69,16 @@ const EVENT_LABELS: Record<string, string> = {
   server_hardware_failure: 'Server hardware failure',
 };
 
+/** The date is checked first, because `Date.parse` also reads text like "2026" or "Foo 12". */
+const timestampSchema = z
+  .string()
+  .refine((text) => /^\d{4}-\d{2}-\d{2}/.test(text) && !Number.isNaN(Date.parse(text)));
+
+/** A time that may not have come yet: missing, null or empty. */
+const optionalTimestampSchema = z
+  .union([z.literal('').transform(() => null), timestampSchema])
+  .nullish();
+
 const serviceSchema = z.object({
   name: z.string(),
   suspended: z.enum(['suspended', 'not_suspended']),
@@ -72,7 +88,7 @@ const serviceSchema = z.object({
 const metricSchema = z.array(
   z.object({
     labels: z.array(z.object({ field: z.string(), value: z.string() })),
-    values: z.array(z.object({ timestamp: z.string(), value: z.number().nullable() })),
+    values: z.array(z.object({ timestamp: timestampSchema, value: z.number().nullable() })),
     unit: z.string(),
   }),
 );
@@ -84,9 +100,9 @@ const deploysSchema = z.array(
       status: z.string(),
       trigger: z.string().nullish(),
       commit: z.object({ message: z.string().nullish() }).nullish(),
-      createdAt: z.string(),
-      startedAt: z.string().nullish(),
-      finishedAt: z.string().nullish(),
+      createdAt: timestampSchema,
+      startedAt: optionalTimestampSchema,
+      finishedAt: optionalTimestampSchema,
     }),
   }),
 );
@@ -95,7 +111,7 @@ const eventsSchema = z.array(
   z.object({
     event: z.object({
       id: z.string(),
-      timestamp: z.string(),
+      timestamp: timestampSchema,
       type: z.string(),
       details: z.unknown(),
     }),
@@ -145,6 +161,15 @@ function isTimeout(error: unknown): boolean {
   return name === 'TimeoutError' || name === 'AbortError';
 }
 
+/** The answer's body, undefined (which no schema accepts) when it isn't JSON. */
+function parseJson(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
 export function createRenderClient(
   env: Record<string, string | undefined> = process.env,
   fetchFn: typeof fetch = fetch,
@@ -174,8 +199,10 @@ export function createRenderClient(
       });
       if (!response.ok) return { ok: false, reason: failureOfStatus(response.status) };
 
-      const parsed = schema.safeParse(await response.json());
-      return parsed.success ? { ok: true, data: parsed.data } : { ok: false, reason: 'failed' };
+      const parsed = schema.safeParse(parseJson(await response.text()));
+      return parsed.success
+        ? { ok: true, data: parsed.data }
+        : { ok: false, reason: 'unexpected_answer' };
     } catch (error) {
       return { ok: false, reason: isTimeout(error) ? 'timeout' : 'failed' };
     }

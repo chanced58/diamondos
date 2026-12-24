@@ -188,8 +188,12 @@ describe('failures', () => {
     ['a 403', respond({ message: KEY }, 403), 'refused'],
     ['a 429', respond({ message: KEY }, 429), 'rate_limited'],
     ['a 500', respond({ message: KEY }, 500), 'failed'],
-    ['a body of the wrong shape', respond({ unexpected: KEY }), 'failed'],
-    ['a body that is not JSON', jest.fn(async () => new Response(`<html>${KEY}`)), 'failed'],
+    ['a body of the wrong shape', respond({ unexpected: KEY }), 'unexpected_answer'],
+    [
+      'a body that is not JSON',
+      jest.fn(async () => new Response(`<html>${KEY}`)),
+      'unexpected_answer',
+    ],
     ['a transport error', rejecting('TypeError'), 'failed'],
     ['a timeout', rejecting('TimeoutError'), 'timeout'],
     ['an aborted call', rejecting('AbortError'), 'timeout'],
@@ -206,6 +210,47 @@ describe('failures', () => {
     for (const result of results) expect(result).toEqual({ ok: false, reason });
     expect(JSON.stringify(results)).not.toContain(KEY);
     expect(JSON.stringify(logged.map((spy) => spy.mock.calls))).not.toContain(KEY);
+  });
+});
+
+describe('timestamps', () => {
+  const unexpected = { ok: false, reason: 'unexpected_answer' };
+  const unreadable = ['1766585000', '2026', '', 'not a date', '2026-13-40T00:00:00Z'];
+
+  it.each(unreadable)('refuses a metric sample at %j', async (timestamp) => {
+    const values = [{ timestamp, value: 1 }];
+    const fetchFn = respond([{ labels: [], values, unit: 'GB' }]);
+
+    expect(await clientWith(fetchFn).metric('memory', window)).toEqual(unexpected);
+  });
+
+  it.each(unreadable)('refuses an event at %j', async (timestamp) => {
+    const fetchFn = respond([{ event: { id: 'evt-1', timestamp, type: 'server_failed' } }]);
+
+    expect(await clientWith(fetchFn).events(window)).toEqual(unexpected);
+  });
+
+  const deployAt = (times: Record<string, unknown>) =>
+    respond([
+      { deploy: { id: 'dep-1', status: 'live', createdAt: '2026-12-24T10:00:00Z', ...times } },
+    ]);
+
+  it.each(unreadable)('refuses a deploy created at %j', async (createdAt) => {
+    expect(await clientWith(deployAt({ createdAt })).deploys()).toEqual(unexpected);
+  });
+
+  it.each(['startedAt', 'finishedAt'])('refuses a deploy with an unreadable %s', async (field) => {
+    const fetchFn = deployAt({ [field]: 'not a date' });
+
+    expect(await clientWith(fetchFn).deploys()).toEqual(unexpected);
+  });
+
+  it('reads an empty start or finish as none', async () => {
+    const started = deployAt({ startedAt: '2026-12-24T10:01:00Z', finishedAt: '' });
+    const created = deployAt({ startedAt: '', finishedAt: '' });
+
+    expect(dataOf(await clientWith(started).deploys())[0].at).toBe('2026-12-24T10:01:00Z');
+    expect(dataOf(await clientWith(created).deploys())[0].at).toBe('2026-12-24T10:00:00Z');
   });
 });
 

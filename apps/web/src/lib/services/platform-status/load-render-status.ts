@@ -18,6 +18,9 @@ export interface RenderStatus {
   service: Section<RenderService>;
   memory: Section<MetricSeries[]>;
   memoryLimit: Section<MetricSeries[]>;
+  /** The last hour by the minute, whatever the period: what the memory tile reads. */
+  memoryNow: Section<MetricSeries[]>;
+  memoryLimitNow: Section<MetricSeries[]>;
   cpu: Section<MetricSeries[]>;
   cpuLimit: Section<MetricSeries[]>;
   requests: Section<MetricSeries[]>;
@@ -39,13 +42,29 @@ const FAILURE_MESSAGES: Record<RenderFailure, string> = {
   refused: 'Render refused the key.',
   rate_limited: 'Render is limiting requests. Wait a minute, then refresh.',
   timeout: 'Render took too long to answer.',
+  unexpected_answer: "Render's answer wasn't in the expected form.",
   failed: "This couldn't be read from Render.",
 };
 
-function toSection<T>(part: string, result: RenderResult<T>): Section<T> {
-  if (result.ok) return result;
-  reportError('admin.status', new Error(`Render ${part} read failed: ${result.reason}`));
-  return { ok: false, message: FAILURE_MESSAGES[result.reason] };
+/** Turns reads into sections, collecting the failures so that one cause is reported once. */
+function sectionReader() {
+  const partsByReason = new Map<RenderFailure, string[]>();
+
+  return {
+    section<T>(part: string, result: RenderResult<T>): Section<T> {
+      if (result.ok) return result;
+      partsByReason.set(result.reason, [...(partsByReason.get(result.reason) ?? []), part]);
+      return { ok: false, message: FAILURE_MESSAGES[result.reason] };
+    },
+    reportFailures(): void {
+      for (const [reason, parts] of partsByReason) {
+        reportError(
+          'admin.status',
+          new Error(`Render read failed: ${reason} (${parts.join(', ')})`),
+        );
+      }
+    },
+  };
 }
 
 /** A list that was cut short and shows no failure can't say there was none. */
@@ -81,36 +100,67 @@ export async function loadRenderStatus(
 
   const render = client.data;
   const lastDay = periodWindow('24h', now);
+  const lastHour = periodWindow('1h', now);
   // A shorter period misses failures, and a longer one can be cut short by older events.
   const needsLastDay = window.start !== lastDay.start;
+  // A longer period's samples are too far apart to say what is happening now.
+  const needsLastHour = window.start !== lastHour.start;
 
-  const [service, memory, memoryLimit, cpu, cpuLimit, requests, deploys, events, lastDayEvents] =
-    await Promise.all([
-      render.service(),
-      render.metric('memory', window),
-      render.metric('memory-limit', window),
-      render.metric('cpu', window),
-      render.metric('cpu-limit', window),
-      render.metric('http-requests', window),
-      render.deploys(),
-      render.events(window),
-      needsLastDay ? render.events(lastDay) : null,
-    ]);
+  const [
+    service,
+    memory,
+    memoryLimit,
+    hourMemory,
+    hourMemoryLimit,
+    cpu,
+    cpuLimit,
+    requests,
+    deploys,
+    events,
+    lastDayEvents,
+  ] = await Promise.all([
+    render.service(),
+    render.metric('memory', window),
+    render.metric('memory-limit', window),
+    needsLastHour ? render.metric('memory', lastHour) : null,
+    needsLastHour ? render.metric('memory-limit', lastHour) : null,
+    render.metric('cpu', window),
+    render.metric('cpu-limit', window),
+    render.metric('http-requests', window),
+    render.deploys(),
+    render.events(window),
+    needsLastDay ? render.events(lastDay) : null,
+  ]);
 
-  const eventSection = toSection('events', events);
-  const failureSource = lastDayEvents ? toSection('last failure', lastDayEvents) : eventSection;
+  const { section, reportFailures } = sectionReader();
+  const serviceSection = section('service', service);
+  const memorySection = section('memory', memory);
+  const memoryLimitSection = section('memory-limit', memoryLimit);
+  const memoryNow = hourMemory ? section('current memory', hourMemory) : memorySection;
+  const memoryLimitNow = hourMemoryLimit
+    ? section('current memory-limit', hourMemoryLimit)
+    : memoryLimitSection;
+  const cpuSection = section('cpu', cpu);
+  const cpuLimitSection = section('cpu-limit', cpuLimit);
+  const requestsSection = section('requests', requests);
+  const deploysSection = section('deploys', deploys);
+  const eventsSection = section('events', events);
+  const failureSource = lastDayEvents ? section('last failure', lastDayEvents) : eventsSection;
+  reportFailures();
 
   return {
     connected: true,
     status: {
-      service: toSection('service', service),
-      memory: toSection('memory', memory),
-      memoryLimit: toSection('memory-limit', memoryLimit),
-      cpu: toSection('cpu', cpu),
-      cpuLimit: toSection('cpu-limit', cpuLimit),
-      requests: toSection('requests', requests),
-      deploys: toSection('deploys', deploys),
-      events: eventSection,
+      service: serviceSection,
+      memory: memorySection,
+      memoryLimit: memoryLimitSection,
+      memoryNow,
+      memoryLimitNow,
+      cpu: cpuSection,
+      cpuLimit: cpuLimitSection,
+      requests: requestsSection,
+      deploys: deploysSection,
+      events: eventsSection,
       lastFailureAt: lastFailure(failureSource, lastDay.start),
     },
   };

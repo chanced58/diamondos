@@ -113,7 +113,9 @@ says which variable is missing.
       and region, memory and CPU with their limits and units, requests by status code, recent events
       (their order, and a failed server's detail) and deploys. Try all three periods (1 hour,
       24 hours, 7 days): Render's units, resolutions, label names and event order are unconfirmed
-      until then.
+      until then. "Render's answer wasn't in the expected form." means Render's API differs from its
+      documentation: `/admin/errors` (area `admin.status`, `unexpected_answer`) names the parts, never
+      the answer.
 - [ ] Two days later, check that the Jobs panel shows `capture-database-status` succeeding and that
       the charts under "Last 90 days" have points.
 

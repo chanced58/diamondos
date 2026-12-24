@@ -81,7 +81,7 @@ BACKGROUND JOBS   the panel from /admin/errors
 | Tile | Amber | Red |
 |---|---|---|
 | Web server | a `server_failed` event in the last 24 h | suspended |
-| Memory (newest Render sample; this process's own reading without a key) | 80% | 90% |
+| Memory (newest Render sample of the last hour, whatever the period; this process's own reading without a key) | 80% | 90% |
 | Database (time for one small query from the web server) | over 500 ms, or connections at 80% | the query fails, or connections at 90% |
 | Errors | never colored: a count and a link | |
 
@@ -92,6 +92,8 @@ connections couldn't be read, the database tile is Unknown, not OK: it still say
 **Missing or refused key.** Without `RENDER_API_KEY` or `RENDER_SERVICE_ID` (always so in local
 development) the Render section says "Render isn't connected" and names the missing variable; the
 rest of the page works. A 401 or 403 says the key was refused. A failed read says which part failed.
+An answer that isn't in the expected form (not JSON, a missing field, a time that can't be read) is a
+failed read with its own message, "Render's answer wasn't in the expected form."
 An empty series says "No data for this period", never a line at zero.
 
 ## Render
@@ -110,11 +112,15 @@ An empty series says "No data for this period", never a line at zero.
 
 - Metrics take `resource`, `startTime`, `endTime` and `resolutionSeconds`: 60, 900 and 3600 for the
   three periods. The docs give only a minimum of 30, so the first real call must confirm these.
+- The memory tile answers "right now", so memory and its limit are also read for the last hour at
+  60 seconds when another period is shown. An instance with no sample in the last 15 minutes doesn't
+  count.
 - Units come from each response's `unit`; the docs don't define them for memory and CPU. An unknown
   unit is shown as sent, and no percentage is worked out from two different units.
 - Several instances give several series: one line each, and the tile uses the highest.
 - Responses are parsed with zod, unknown event types show by their raw name, and events are read up
-  to 100, saying so when there are more.
+  to 100. A full list says "Showing 100 events. There may be more.", since Render's order isn't
+  documented.
 - Response time is left out: Render's docs put it behind a Pro workspace. It is a small addition
   if the workspace has it.
 
@@ -135,7 +141,10 @@ failed. It returns:
 - the longest-running active query's duration and the number of sessions waiting on a lock;
 - the ten statements with the most total time: calls, average, total, and the first 300 characters.
   Only `select`, `insert`, `update`, `delete` and `with` statements, whose values
-  `pg_stat_statements` replaces with `$1`; other commands can hold literal secrets;
+  `pg_stat_statements` normally replaces with `$1`; other commands can hold literal secrets. It can
+  keep a statement's raw text when the entry is evicted while the statement runs, so single-quoted
+  strings are masked as `'…'` too, before the cut. A value outside single quotes, such as a bare
+  number, could still appear in rare cases;
 - the ten largest `public` tables: total size, estimated rows, dead rows.
 
 Query figures are totals since the date shown, not for the chosen period, and the page says so. The
@@ -187,8 +196,9 @@ change without the code knowing.
   `lib/services/errors/load-job-health.ts` and `lib/format-utc-timestamp.ts`.
 - The Jobs table moves out of `/admin/errors` into a shared component that both pages use, with no
   visible change there.
-- A failed section is reported as ErrorLog area `admin.status`, without the key. A missing key is
-  not reported.
+- A failed section is reported as ErrorLog area `admin.status`, without the key or any of Render's
+  answer. Render parts that fail for the same reason in one load are one report naming them all. A
+  missing key is not reported.
 - CLAUDE.md (glossary entry, environment variable, migration note, ErrorLog area),
   `.env.example` and the production runbook are updated.
 
@@ -196,13 +206,14 @@ change without the code knowing.
 
 - `status-levels`: every threshold edge, and unknown values.
 - Render client against fixtures: success, 401, 429, 500, timeout, a malformed body, no data, two
-  instances, an unknown event type; the key never appears in an error.
+  instances, an unknown event type, unreadable times; the key never appears in an error.
 - Loader: a non-admin is refused before any read; one failing section leaves the others.
 - Database trends: a normal day, a missed day, a statistics reset, a total that went down, fewer than
   two snapshots.
 - Page: not connected, partly failed, fully loaded.
 - pgTAP: only `service_role` can call the function; the result has every key; no utility statement
-  appears; two captures in a day leave one row; old rows are pruned; `admin_job_health` lists the job.
+  appears; quoted strings are masked; two captures in a day leave one row; old rows are pruned;
+  `admin_job_health` lists the job.
 
 ## Rollout
 

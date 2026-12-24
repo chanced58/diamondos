@@ -81,8 +81,12 @@ function serverStatusTile(render: RenderSection, uptimeSec: number, now: Date): 
 /** This process's own heap stands in only when Render isn't connected. */
 function memoryStatusTile(render: RenderSection, sample: MemorySample, now: Date): StatusTile {
   if (!render.connected) return processMemoryTile(sample);
-  const { memory, memoryLimit } = render.status;
-  return memoryTile(memory.ok ? memory.data : [], memoryLimit.ok ? memoryLimit.data : [], now);
+  const { memoryNow, memoryLimitNow } = render.status;
+  return memoryTile(
+    memoryNow.ok ? memoryNow.data : [],
+    memoryLimitNow.ok ? memoryLimitNow.data : [],
+    now,
+  );
 }
 
 export async function loadPlatformStatus(

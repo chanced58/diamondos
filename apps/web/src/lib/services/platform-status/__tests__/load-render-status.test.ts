@@ -69,6 +69,7 @@ describe('loadRenderStatus', () => {
     ['rate_limited', 'Render is limiting requests. Wait a minute, then refresh.'],
     ['timeout', 'Render took too long to answer.'],
     ['failed', "This couldn't be read from Render."],
+    ['unexpected_answer', "Render's answer wasn't in the expected form."],
   ] as const)('says what happened when a read is %s', async (reason, message) => {
     const status = await load(fakeClient({ deploys: async () => ({ ok: false, reason }) }));
 
@@ -95,8 +96,78 @@ describe('loadRenderStatus', () => {
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError).toHaveBeenCalledWith(
       'admin.status',
-      new Error('Render cpu read failed: timeout'),
+      new Error('Render read failed: timeout (cpu)'),
     );
+  });
+
+  it('reports one cause once, naming every part it stopped', async () => {
+    const refused = async () => ({ ok: false as const, reason: 'refused' as const });
+    const client = { service: refused, metric: refused, deploys: refused, events: refused };
+
+    const status = await load(client, '7d');
+
+    const parts = Object.values(status);
+    expect(parts.map((part) => (part.ok ? null : part.message))).toEqual(
+      parts.map(() => 'Render refused the key.'),
+    );
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError).toHaveBeenCalledWith(
+      'admin.status',
+      new Error(
+        'Render read failed: refused (service, memory, memory-limit, current memory, ' +
+          'current memory-limit, cpu, cpu-limit, requests, deploys, events, last failure)',
+      ),
+    );
+  });
+
+  it('reports different causes separately', async () => {
+    await load(
+      fakeClient({
+        service: async () => ({ ok: false, reason: 'timeout' }),
+        metric: async (name) =>
+          name.startsWith('cpu') ? { ok: false, reason: 'rate_limited' } : ok([]),
+      }),
+    );
+
+    expect(jest.mocked(reportError).mock.calls).toEqual([
+      ['admin.status', new Error('Render read failed: timeout (service)')],
+      ['admin.status', new Error('Render read failed: rate_limited (cpu, cpu-limit)')],
+    ]);
+  });
+
+  it.each(['24h', '7d'] as const)('reads the last hour of memory apart for %s', async (period) => {
+    const metric = jest.fn<ReturnType<RenderClient['metric']>, Parameters<RenderClient['metric']>>(
+      async (name, { resolutionSeconds }) =>
+        ok([{ label: `${name} ${resolutionSeconds}`, unit: 'bytes', points: [] }]),
+    );
+
+    const status = await load(fakeClient({ metric }), period);
+
+    const lastHour = periodWindow('1h', NOW);
+    const hourly = metric.mock.calls.filter(([, window]) => window.start === lastHour.start);
+    expect(hourly).toEqual([
+      ['memory', lastHour],
+      ['memory-limit', lastHour],
+    ]);
+    expect(status.memoryNow).toMatchObject({ data: [{ label: 'memory 60' }] });
+    expect(status.memoryLimitNow).toMatchObject({ data: [{ label: 'memory-limit 60' }] });
+    const { resolutionSeconds } = periodWindow(period, NOW);
+    expect(status.memory).toMatchObject({ data: [{ label: `memory ${resolutionSeconds}` }] });
+  });
+
+  it('reuses the memory reads of the 1 hour view, and reports them once', async () => {
+    const metric = jest.fn<ReturnType<RenderClient['metric']>, Parameters<RenderClient['metric']>>(
+      async (name) => (name === 'memory' ? { ok: false, reason: 'timeout' } : ok([])),
+    );
+
+    const status = await load(fakeClient({ metric }), '1h');
+
+    expect(metric).toHaveBeenCalledTimes(5);
+    expect(status.memoryNow).toEqual(status.memory);
+    expect(status.memoryLimitNow).toEqual(status.memoryLimit);
+    expect(jest.mocked(reportError).mock.calls).toEqual([
+      ['admin.status', new Error('Render read failed: timeout (memory)')],
+    ]);
   });
 
   it('finds the newest server failure of the last 24 hours', async () => {
@@ -152,7 +223,7 @@ describe('loadRenderStatus', () => {
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError).toHaveBeenCalledWith(
       'admin.status',
-      new Error('Render last failure read failed: failed'),
+      new Error('Render read failed: failed (last failure)'),
     );
   });
 

@@ -45,6 +45,8 @@ export function renderStatus(overrides: Partial<RenderStatus> = {}): RenderStatu
       daySeries('srv-1-abcde', 'bytes', (index) => (250 + 60 * Math.sin(index / 9)) * MB),
     ]),
     memoryLimit: ok([daySeries('srv-1-abcde', 'bytes', () => 512 * MB)]),
+    memoryNow: ok([daySeries('srv-1-abcde', 'bytes', () => 312 * MB)]),
+    memoryLimitNow: ok([daySeries('srv-1-abcde', 'bytes', () => 512 * MB)]),
     cpu: ok([daySeries('srv-1-abcde', 'cpu', (index) => 0.2 + 0.1 * Math.sin(index / 5))]),
     cpuLimit: ok([daySeries('srv-1-abcde', 'cpu', () => 0.5)]),
     requests: ok([
