@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router';
 import { utcToZonedDateTime } from '@baseball/shared';
-import { matchupLabel } from '../games/game-detail-view';
+import { matchupLabel, statusBadge } from '../games/game-detail-view';
+import { RUN_STATUS_LABELS } from '../practices/practice-format';
 
 /**
  * Pure merge/normalise logic for the Schedule tab, extracted out of
@@ -77,6 +78,8 @@ export interface ScheduleEventRow {
   location: string | null;
 }
 
+const PRACTICE_STATUS_LABELS: Record<string, string> = { not_started: 'Not started', ...RUN_STATUS_LABELS };
+
 export function mapGameToScheduleItem(game: ScheduleGameRow): ScheduleItem {
   return {
     id: `game:${game.remoteId}`,
@@ -84,7 +87,7 @@ export function mapGameToScheduleItem(game: ScheduleGameRow): ScheduleItem {
     startsAt: new Date(game.scheduledAt).toISOString(),
     timeZone: game.timeZone ?? null,
     title: `Game ${matchupLabel(game.opponentName, game.locationType, game.neutralHomeTeam)}`,
-    detail: game.status,
+    detail: statusBadge(game.status as Parameters<typeof statusBadge>[0])?.label ?? game.status,
     tag: game.tournamentId ? 'Tournament' : null,
     // Every game opens its detail screen, as in the Games list.
     href: { pathname: '/(tabs)/schedule/games/[gameId]', params: { gameId: game.remoteId } } as const,
@@ -98,7 +101,7 @@ export function mapPracticeToScheduleItem(practice: SchedulePracticeRow, isCoach
     kind: 'practice',
     startsAt: practice.scheduled_at,
     title: 'Practice',
-    detail: practice.location ?? practice.run_status,
+    detail: practice.location ?? PRACTICE_STATUS_LABELS[practice.run_status] ?? practice.run_status,
     href: {
       pathname: isCoach ? '/(tabs)/more/practices/[practiceId]/attendance' : '/(tabs)/more/practices/[practiceId]/card',
       params: { practiceId: practice.id },
