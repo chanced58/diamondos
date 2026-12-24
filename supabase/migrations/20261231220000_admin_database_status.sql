@@ -4,6 +4,8 @@
 -- 2. database_status_snapshots: one row a day, for the trend charts.
 -- 3. The capture-database-status job (SQL only), listed by admin_job_health.
 
+create extension if not exists pg_stat_statements with schema extensions;
+
 -- 1. Current numbers. -----------------------------------------------------------
 
 create or replace function public.admin_database_status()
@@ -52,19 +54,22 @@ as $$
     ),
     'queries_since', (select i.stats_reset from extensions.pg_stat_statements_info i),
     -- Only statements whose values pg_stat_statements replaces with $1: other
-    -- commands can hold literal secrets.
+    -- commands can hold literal secrets. One row per queryid, which the view repeats
+    -- for each role and for calls made inside functions.
     'top_queries', (
       select coalesce(jsonb_agg(to_jsonb(q) order by q.total_ms desc), '[]'::jsonb)
       from (
         select
-          left(p.query, 300) as query,
-          p.calls,
-          round(p.mean_exec_time::numeric, 2) as mean_ms,
-          round(p.total_exec_time::numeric, 2) as total_ms
+          left(min(p.query), 300) as query,
+          sum(p.calls)::bigint as calls,
+          round(coalesce(sum(p.total_exec_time) / nullif(sum(p.calls), 0), 0)::numeric, 2) as mean_ms,
+          round(sum(p.total_exec_time)::numeric, 2) as total_ms
         from extensions.pg_stat_statements p
         where p.dbid = (select d.oid from pg_catalog.pg_database d where d.datname = current_database())
+          and p.queryid is not null
           and p.query ~* '^\s*(select|insert|update|delete|with)\M'
-        order by p.total_exec_time desc
+        group by p.queryid
+        order by sum(p.total_exec_time) desc
         limit 10
       ) q
     ),
