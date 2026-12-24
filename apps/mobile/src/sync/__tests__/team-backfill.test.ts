@@ -1,6 +1,7 @@
 import {
   EMPTY_TEAM_BACKFILL,
   fetchAllByParentIds,
+  fetchAllPages,
   fetchTeamBackfill,
   loadTeamBackfill,
   mergeRowsById,
@@ -255,5 +256,21 @@ describe('team membership change notifications', () => {
     unsubscribeFailing();
     unsubscribeHealthy();
     warn.mockRestore();
+  });
+});
+
+describe('fetchAllPages', () => {
+  it('reads past the page size until the server has nothing left, keeping the caller\'s filter', async () => {
+    const client = fakeClient({ game_events: Array.from({ length: 7 }, (_, i) => ({ id: `e${i}`, kind: i === 3 ? 'other' : 'wanted' })) });
+
+    const rows = await fetchAllPages('game_events', () => client.from('game_events').select('*').eq('kind', 'wanted'), { pageSize: 2 });
+
+    expect(rows.map((r) => r.id)).toEqual(['e0', 'e1', 'e2', 'e4', 'e5', 'e6']);
+  });
+
+  it('throws when a page fails, so a partial read is never taken for the whole', async () => {
+    const client = fakeClient({}, 'game_events');
+
+    await expect(fetchAllPages('game_events', () => client.from('game_events').select('*'))).rejects.toThrow('boom');
   });
 });

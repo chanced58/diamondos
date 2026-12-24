@@ -15,15 +15,21 @@
  * so the next cycle retries that team.
  */
 
-export const KNOWN_TEAMS_KEY = 'sync.knownTeamIds';
+import { describeSyncError } from './sync-error';
+
+// v2: earlier versions read a device's first pull in one capped request and
+// then recorded its teams as synced, leaving holes no later pull would fill.
+// They wrote 'sync.knownTeamIds'; a new name makes every device re-read its
+// teams once.
+export const KNOWN_TEAMS_KEY = 'sync.knownTeamIds.v2';
 
 // PostgREST caps responses (1000 rows by default), so a whole team history
 // must be read in keyset pages rather than one request.
-const BACKFILL_PAGE_SIZE = 1000;
+const PAGE_SIZE = 1000;
 // Keeps `in.(...)` filters on parent ids well inside URL length limits.
 const ID_CHUNK_SIZE = 100;
 // A page that never comes back empty would otherwise loop forever.
-const MAX_BACKFILL_PAGES = 1000;
+const MAX_PAGES = 1000;
 
 type Row = Record<string, unknown>;
 
@@ -32,10 +38,11 @@ interface PostgrestResult {
   error: { message: string } | null;
 }
 
-interface BackfillQuery extends PromiseLike<PostgrestResult> {
+export interface BackfillQuery extends PromiseLike<PostgrestResult> {
   in(column: string, values: readonly string[]): BackfillQuery;
   eq(column: string, value: string): BackfillQuery;
   gt(column: string, value: string): BackfillQuery;
+  or(filters: string): BackfillQuery;
   order(column: string, options?: { ascending?: boolean }): BackfillQuery;
   limit(count: number): BackfillQuery;
 }
@@ -128,7 +135,7 @@ export async function fetchTeamBackfill(
   client: BackfillClient,
   teamIds: readonly string[],
   userId: string,
-  { pageSize = BACKFILL_PAGE_SIZE }: { pageSize?: number } = {},
+  { pageSize = PAGE_SIZE }: { pageSize?: number } = {},
 ): Promise<TeamBackfill> {
   if (teamIds.length === 0) return EMPTY_TEAM_BACKFILL;
 
@@ -202,7 +209,7 @@ export async function fetchAllByParentIds(
     select,
     parentColumn,
     parentIds,
-    pageSize = BACKFILL_PAGE_SIZE,
+    pageSize = PAGE_SIZE,
     refine = (query) => query,
   }: {
     table: string;
@@ -216,22 +223,48 @@ export async function fetchAllByParentIds(
   const rows: Row[] = [];
   for (let start = 0; start < parentIds.length; start += ID_CHUNK_SIZE) {
     const chunk = parentIds.slice(start, start + ID_CHUNK_SIZE);
-    let cursor: string | null = null;
-    for (let page = 0; ; page++) {
-      if (page >= MAX_BACKFILL_PAGES) {
-        throw new Error(`sync: ${table} backfill exceeded ${MAX_BACKFILL_PAGES} pages`);
-      }
-      let query = refine(client.from(table).select(select).in(parentColumn, chunk));
-      if (cursor != null) query = query.gt('id', cursor);
-      const { data, error } = await query.order('id', { ascending: true }).limit(pageSize);
-      if (error) throw new Error(`sync: ${table} backfill failed: ${error.message}`);
-      if (!Array.isArray(data)) throw new Error(`sync: ${table} backfill returned no rows array`);
-      if (data.length === 0) break;
-      rows.push(...data);
-      cursor = String(data[data.length - 1].id);
-    }
+    const makeQuery = () => refine(client.from(table).select(select).in(parentColumn, chunk));
+    for (const row of await fetchAllPages(table, makeQuery, { pageSize })) rows.push(row);
   }
   return rows;
+}
+
+/** The columns that identify a row, in sort order. Values must be UUIDs. */
+type RowKey = readonly [string] | readonly [string, string];
+
+/** Narrows a query to the rows sorting after `last` by `key`. */
+function rowsAfter(query: BackfillQuery, [first, second]: RowKey, last: Row): BackfillQuery {
+  if (second == null) return query.gt(first, String(last[first]));
+  return query.or(`${first}.gt.${last[first]},and(${first}.eq.${last[first]},${second}.gt.${last[second]})`);
+}
+
+/**
+ * Reads every row a query matches, keyset-paged by `key` (`id` unless the
+ * table has none). PostgREST caps a response without saying so, so a single
+ * request silently loses the rest. Reads until an empty page, not a short
+ * one: the server's cap may be lower than `pageSize`. `makeQuery` returns a
+ * fresh query (select and filters) for each page, and its rows must include
+ * the key columns. Throws on any failed page.
+ */
+export async function fetchAllPages(
+  label: string,
+  makeQuery: () => BackfillQuery,
+  { pageSize = PAGE_SIZE, key = ['id'] }: { pageSize?: number; key?: RowKey } = {},
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  let last: Row | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    let query = makeQuery();
+    if (last != null) query = rowsAfter(query, key, last);
+    for (const column of key) query = query.order(column, { ascending: true });
+    const { data, error } = await query.limit(pageSize);
+    if (error) throw new Error(`sync: ${label} read failed: ${describeSyncError(error)}`);
+    if (!Array.isArray(data)) throw new Error(`sync: ${label} read returned no rows array`);
+    if (data.length === 0) return rows;
+    for (const row of data) rows.push(row);
+    last = data[data.length - 1];
+  }
+  throw new Error(`sync: ${label} read exceeded ${MAX_PAGES} pages`);
 }
 
 // ─── membership change notifications ─────────────────────────────────────────
