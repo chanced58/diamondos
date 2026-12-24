@@ -11,6 +11,7 @@ import {
   summarize,
   type ChartScale,
 } from './chart-geometry';
+import { barSeries, lineSeries, type DrawnSeries } from './chart-series';
 
 export interface ChartMarker {
   at: string;
@@ -32,36 +33,12 @@ interface StatusChartProps {
   emptyText?: string;
 }
 
-interface DrawnSeries extends MetricSeries {
-  stroke: string;
-  fill: string;
-  dash?: string;
-  isError?: boolean;
-}
-
 // The drawing stretches to its container, so WIDTH is only a unit; HEIGHT is real pixels.
 // Strokes keep their width (non-scaling-stroke) and all text is HTML, so neither distorts.
 const WIDTH = 600;
 const HEIGHT = 140;
 const MIN_ERROR_HEIGHT = 2;
 const LONG_WINDOW_MS = 48 * 3_600_000;
-
-// Four colors and five dashes repeat together only after 20 lines. Red is kept for errors.
-const LINE_COLORS = [
-  { stroke: 'stroke-blue-600', fill: 'fill-blue-600' },
-  { stroke: 'stroke-amber-600', fill: 'fill-amber-600' },
-  { stroke: 'stroke-purple-600', fill: 'fill-purple-600' },
-  { stroke: 'stroke-emerald-600', fill: 'fill-emerald-600' },
-];
-const LINE_DASHES = [undefined, '9 3', '2 3', '9 3 2 3', '16 5'];
-
-const BAR_COLORS = [
-  { stroke: 'stroke-blue-600', fill: 'fill-blue-600' },
-  { stroke: 'stroke-emerald-600', fill: 'fill-emerald-600' },
-  { stroke: 'stroke-purple-600', fill: 'fill-purple-600' },
-];
-const OTHER_COLOR = { stroke: 'stroke-gray-400', fill: 'fill-gray-400' };
-const ERROR_COLOR = { stroke: 'stroke-red-600', fill: 'fill-red-600' };
 
 export const MARKER_STYLE = {
   deploy: { glyph: '▲', text: 'text-gray-600', stroke: 'stroke-gray-500' },
@@ -88,51 +65,16 @@ function formatMoment(time: number): string {
   return `${formatDay(time)}, ${CLOCK_FORMAT.format(time)} UTC`;
 }
 
-function isErrorStatus(label: string): boolean {
-  return /^[5-9]\d\d\b/.test(label.trim());
-}
-
-/** Several series drawn as one; a lone series keeps its own name. */
-function foldSeries(series: MetricSeries[], prefix: string): MetricSeries {
-  if (series.length === 1) return series[0];
-  const names = series.map((one) => one.label).join(', ');
-  return stackSeries(series, prefix ? `${prefix} (${names})` : names);
-}
-
-function seriesTotal(series: MetricSeries): number {
-  return series.points.reduce((sum, point) => sum + (point.value ?? 0), 0);
-}
-
-/** Errors first, so they sit on the baseline; the smallest series past the colors become Other. */
-function barSeries(series: MetricSeries[]): DrawnSeries[] {
-  const errors = series.filter((one) => isErrorStatus(one.label));
-  const rest = series.filter((one) => !isErrorStatus(one.label));
-  const largest = [...rest]
-    .sort((a, b) => seriesTotal(b) - seriesTotal(a))
-    .slice(0, BAR_COLORS.length);
-  const kept = rest.filter((one) => largest.includes(one));
-  const folded = rest.filter((one) => !largest.includes(one));
-
-  const drawn: DrawnSeries[] = kept.map((one, index) => ({ ...one, ...BAR_COLORS[index] }));
-  if (folded.length > 0) drawn.push({ ...foldSeries(folded, 'Other'), ...OTHER_COLOR });
-  if (errors.length > 0) {
-    drawn.unshift({ ...foldSeries(errors, ''), ...ERROR_COLOR, isError: true });
-  }
-  return drawn;
-}
-
-function lineSeries(series: MetricSeries[]): DrawnSeries[] {
-  return series.map((one, index) => ({
-    ...one,
-    ...LINE_COLORS[index % LINE_COLORS.length],
-    dash: LINE_DASHES[index % LINE_DASHES.length],
-  }));
-}
-
-function valuesByTime(series: MetricSeries, scale: ChartScale): Map<number, number> {
+/** Points sharing a time add up in a bar; a line shows the newer one. */
+function valuesByTime(
+  series: MetricSeries,
+  scale: ChartScale,
+  kind: 'line' | 'bar',
+): Map<number, number> {
   const values = new Map<number, number>();
   for (const { time, value } of pointsInWindow(series.points, scale)) {
-    if (value !== null) values.set(time, (values.get(time) ?? 0) + value);
+    if (value === null) continue;
+    values.set(time, kind === 'bar' ? (values.get(time) ?? 0) + value : value);
   }
   return values;
 }
@@ -177,7 +119,7 @@ function Bars({
   times: number[];
 }): JSX.Element {
   const slots = barSlots(times.map(scale.x), WIDTH);
-  const values = series.map((one) => valuesByTime(one, scale));
+  const values = series.map((one) => valuesByTime(one, scale, 'bar'));
   return (
     <>
       {times.map((time, timeIndex) => {
@@ -217,14 +159,16 @@ function HoverColumns({
   series,
   scale,
   times,
+  kind,
   format,
 }: {
+  kind: 'line' | 'bar';
   series: MetricSeries[];
   scale: ChartScale;
   times: number[];
   format: (value: number) => string;
 }): JSX.Element {
-  const values = series.map((one) => valuesByTime(one, scale));
+  const values = series.map((one) => valuesByTime(one, scale, kind));
   const centers = times.map(scale.x);
   // Daily points carry dates only: a clock time of 00:00 would mean nothing.
   const daily = series.every((one) => one.points.every((point) => !point.at.includes('T')));
@@ -324,7 +268,7 @@ function limitText(
   format: (value: number) => string,
 ): string {
   const value = format(limit.value);
-  return limit.label.includes(value) ? limit.label : `${limit.label} ${value}`;
+  return limit.label.endsWith(value) ? limit.label : `${limit.label} ${value}`;
 }
 
 /** A line or stacked bar chart drawn on the server. Times are UTC. */
@@ -340,16 +284,18 @@ export function StatusChart({
   format,
   emptyText = 'No data for this period',
 }: StatusChartProps): JSX.Element {
-  const window = { start: Date.parse(start), end: Date.parse(end) };
+  const range = { start: Date.parse(start), end: Date.parse(end) };
+  // NaN or Infinity would break the scale.
+  const usableLimit = limit && Number.isFinite(limit.value) ? limit : undefined;
   const shown = series
     .map((one) => ({
       ...one,
       // Everything below, summaries included, covers only the window, in time order.
       points: one.points
-        .filter((point) => pointsInWindow([point], window).length > 0)
+        .filter((point) => pointsInWindow([point], range).length > 0)
         .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
     }))
-    .filter((one) => sampleTimes([one], window).length > 0);
+    .filter((one) => sampleTimes([one], range).length > 0);
 
   if (shown.length === 0) {
     return (
@@ -364,7 +310,7 @@ export function StatusChart({
   const total = isBar ? stackSeries(shown, 'Total') : null;
   const scale = chartScale({
     series: total ? [total] : shown,
-    limit: limit?.value,
+    limit: usableLimit?.value,
     start,
     end,
     width: WIDTH,
@@ -381,7 +327,9 @@ export function StatusChart({
   const totalSummary = summarize((total ?? shown[0]).points, format);
   const summaries = shown.length === 1 ? [totalSummary] : parts;
   if (total && shown.length > 1) summaries.unshift(`Total: ${totalSummary}`);
-  const name = [title, ...summaries, ...(limit ? [limitText(limit, format)] : [])].join('. ');
+  const name = [title, ...summaries, ...(usableLimit ? [limitText(usableLimit, format)] : [])].join(
+    '. ',
+  );
 
   const axisTime = scale.end - scale.start > LONG_WINDOW_MS ? formatDay : formatMoment;
   const percent = (time: number) => `${(scale.x(time) / WIDTH) * 100}%`;
@@ -399,7 +347,7 @@ export function StatusChart({
       )}
 
       <div
-        className={`mt-1 flex gap-2 text-xs tabular-nums text-gray-500 ${limit ? 'pt-5' : 'pt-2'}`}
+        className={`mt-1 flex gap-2 text-xs tabular-nums text-gray-500 ${usableLimit ? 'pt-5' : 'pt-2'}`}
       >
         <div
           aria-hidden="true"
@@ -444,24 +392,30 @@ export function StatusChart({
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
-              {limit && (
+              {usableLimit && (
                 <path
                   data-limit
                   className="stroke-gray-700"
-                  d={`M0 ${scale.y(limit.value)}H${WIDTH}`}
+                  d={`M0 ${scale.y(usableLimit.value)}H${WIDTH}`}
                   strokeWidth="1.5"
                   strokeDasharray="5 5"
                   vectorEffect="non-scaling-stroke"
                 />
               )}
-              <HoverColumns series={shown} scale={scale} times={times} format={format} />
+              <HoverColumns
+                series={shown}
+                scale={scale}
+                times={times}
+                kind={kind}
+                format={format}
+              />
             </svg>
-            {limit && (
+            {usableLimit && (
               <span
-                className="pointer-events-none absolute right-0 -translate-y-full pb-0.5 leading-none text-gray-700"
-                style={{ top: scale.y(limit.value) }}
+                className="pointer-events-none absolute right-0 -translate-y-full bg-white px-1 pb-0.5 leading-none text-gray-700"
+                style={{ top: scale.y(usableLimit.value) }}
               >
-                {limitText(limit, format)}
+                {limitText(usableLimit, format)}
               </span>
             )}
           </div>

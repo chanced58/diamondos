@@ -36,14 +36,14 @@ function niceCeiling(value: number, unit: string): number {
 /** The points inside the window in time order, with unreadable times dropped. */
 export function pointsInWindow(
   points: MetricPoint[],
-  window: { start: number; end: number },
+  range: { start: number; end: number },
 ): TimedPoint[] {
   return points
     .map((point) => ({
       time: Date.parse(point.at),
       value: point.value !== null && Number.isFinite(point.value) ? point.value : null,
     }))
-    .filter((point) => point.time >= window.start && point.time <= window.end)
+    .filter((point) => point.time >= range.start && point.time <= range.end)
     .sort((a, b) => a.time - b.time);
 }
 
@@ -114,10 +114,10 @@ export function isolatedPoints(points: TimedPoint[]): { time: number; value: num
 /** Every time at which some series has a value, once each, in order. */
 export function sampleTimes(
   series: MetricSeries[],
-  window: { start: number; end: number },
+  range: { start: number; end: number },
 ): number[] {
   const times = series.flatMap((one) =>
-    pointsInWindow(one.points, window)
+    pointsInWindow(one.points, range)
       .filter((point) => point.value !== null)
       .map((point) => point.time),
   );
@@ -126,10 +126,10 @@ export function sampleTimes(
 
 /** Several series added up by time. A time with no value in any of them has no point. */
 export function stackSeries(series: MetricSeries[], label: string): MetricSeries {
-  const window = { start: -Infinity, end: Infinity };
+  const range = { start: -Infinity, end: Infinity };
   const totals = new Map<number, number>();
   for (const one of series) {
-    for (const { time, value } of pointsInWindow(one.points, window)) {
+    for (const { time, value } of pointsInWindow(one.points, range)) {
       if (value !== null) totals.set(time, (totals.get(time) ?? 0) + value);
     }
   }

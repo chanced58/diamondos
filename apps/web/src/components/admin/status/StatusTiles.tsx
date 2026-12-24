@@ -25,7 +25,7 @@ function Tile({
   return (
     <div data-tile className="min-w-0 rounded-xl border border-gray-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <h2 className="text-sm text-gray-500">{label}</h2>
+        <p className="text-sm text-gray-500">{label}</p>
         {level && (
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${LEVELS[level].className}`}

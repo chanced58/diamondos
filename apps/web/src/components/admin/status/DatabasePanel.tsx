@@ -17,6 +17,11 @@ function utcDate(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
 }
 
+/** Rounded down, so 99.96 doesn't read as 100%. Rounds off float noise first. */
+function oneDecimalDown(percent: number): number {
+  return Math.floor(Math.round(percent * 100) / 10) / 10;
+}
+
 function Figures({ status }: { status: DatabaseStatus }): JSX.Element {
   const { connections } = status;
   const figures = [
@@ -28,7 +33,10 @@ function Figures({ status }: { status: DatabaseStatus }): JSX.Element {
     },
     {
       label: 'Cache hits',
-      value: status.cacheHitPct === null ? 'Unknown' : `${formatCount(status.cacheHitPct)}%`,
+      value:
+        status.cacheHitPct === null
+          ? 'Unknown'
+          : `${formatCount(oneDecimalDown(status.cacheHitPct))}%`,
     },
     { label: 'Longest query now', value: formatDuration(status.longestActiveSeconds * 1000) },
     { label: 'Waiting on a lock', value: formatCount(status.lockWaiters) },

@@ -25,6 +25,19 @@ function render(props: Partial<Props> = {}): string {
   );
 }
 
+function attribute(tag: string, name: string): number {
+  return Number(tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1]);
+}
+
+/** Each bar's color, top and height, in drawing order: the stack grows upwards. */
+function barBoxes(html: string) {
+  return (html.match(/<rect data-bar[^>]*>/g) ?? []).map((tag) => ({
+    fill: tag.match(/fill-\w+-\d+/)?.[0],
+    y: attribute(tag, 'y'),
+    height: attribute(tag, 'height'),
+  }));
+}
+
 /** Text a reader sees: no tags, no svg contents. */
 function visibleText(html: string): string {
   return html.replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<[^>]+>/g, ' ');
@@ -161,6 +174,86 @@ describe('StatusChart', () => {
     expect(visibleText(html)).toContain('Other (304, 404)');
     expect(html.match(/fill-red-600"/g)?.length).toBeGreaterThan(0);
     expect(html).toContain('404: 96 u');
+  });
+
+  it('should stack each segment on the one below, with a 1 pixel gap', () => {
+    const html = render({
+      kind: 'bar',
+      series: [
+        { label: '200', unit: '', points: [at(1, 100)] },
+        { label: '404', unit: '', points: [at(1, 50)] },
+      ],
+    });
+    const [lower, upper] = barBoxes(html);
+    // The axis tops out at 150, so 100 and 50 take two thirds and one third of 140 pixels.
+    expect(lower.y).toBeCloseTo(140 - 280 / 3 + 1);
+    expect(lower.height).toBeCloseTo(280 / 3 - 1);
+    expect(upper.y).toBeCloseTo(1);
+    expect(upper.height).toBeCloseTo(140 / 3 - 1);
+  });
+
+  it('should draw a tiny error count at least 2 pixels high', () => {
+    const html = render({
+      kind: 'bar',
+      series: [
+        { label: '200', unit: '', points: [at(1, 10000)] },
+        { label: '500', unit: '', points: [at(1, 1)] },
+      ],
+    });
+    const [error] = barBoxes(html);
+    expect(error).toEqual({ fill: 'fill-red-600', y: 138, height: 2 });
+  });
+
+  it('should place a marker by its time', () => {
+    const html = render({ markers: [{ at: at(2, 0).at, label: 'Deploy', kind: 'deploy' }] });
+    // Hour 2 of 10: a fifth of the 600-unit drawing, and of the row under it.
+    expect(html).toContain('d="M120 0V140"');
+    expect(html).toContain('left:20%');
+  });
+
+  it.each([NaN, Infinity])('should ignore a limit of %s', (value) => {
+    const html = render({ limit: { value, label: 'Limit' } });
+    expect(html).toBe(render());
+  });
+
+  it('should give a line the newer value when two points share a time', () => {
+    const html = render({ series: [{ label: 'a', unit: '', points: [at(1, 2), at(1, 7)] }] });
+    expect(html).toContain('<title>Dec 24, 01:00 UTC: 7 u</title>');
+  });
+
+  it('should add up bars that share a time', () => {
+    const html = render({
+      kind: 'bar',
+      series: [{ label: 'a', unit: '', points: [at(1, 2), at(1, 7)] }],
+    });
+    expect(html).toContain('<title>Dec 24, 01:00 UTC: 9 u</title>');
+  });
+
+  it('should add the limit value to a label that only mentions it', () => {
+    const html = render({ limit: { value: 20, label: 'Above 20 u is over' } });
+    expect(visibleText(html)).toContain('Above 20 u is over 20 u');
+  });
+
+  it('should not repeat a value the limit label ends with', () => {
+    const html = render({ limit: { value: 20, label: 'Limit 20 u' } });
+    expect(visibleText(html)).not.toContain('20 u 20 u');
+  });
+
+  it('should back the limit label so it reads over the data', () => {
+    const html = render({ limit: { value: 20, label: 'Limit' } });
+    expect(html).toMatch(/<span class="[^"]*\bbg-white\b[^"]*"[^>]*>Limit 20 u/);
+  });
+
+  it('should draw the Other series in gray-500', () => {
+    const html = render({
+      kind: 'bar',
+      series: ['200', '301', '302', '304'].map((label, i) => ({
+        label,
+        unit: '',
+        points: [at(1, 100 - i)],
+      })),
+    });
+    expect(barBoxes(html).map((bar) => bar.fill)).toContain('fill-gray-500');
   });
 
   it('should accept daily dates', () => {

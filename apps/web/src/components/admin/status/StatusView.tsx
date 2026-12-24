@@ -47,7 +47,7 @@ export function StatusView({ status }: { status: PlatformStatus }): JSX.Element 
       </div>
       <RenderPanel
         render={status.render}
-        window={periodWindow(status.period, new Date(status.checkedAt))}
+        range={periodWindow(status.period, new Date(status.checkedAt))}
       />
       <DatabasePanel database={status.database} checkedAt={status.checkedAt} />
       <section>

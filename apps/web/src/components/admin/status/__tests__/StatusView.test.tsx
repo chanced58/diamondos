@@ -43,9 +43,8 @@ describe('StatusView', () => {
 
     it('should show the four tiles and the three sections', () => {
       expect(count(page, 'data-tile')).toBe(4);
-      for (const heading of ['Web server', 'Database', 'Jobs']) {
-        expect(page).toMatch(new RegExp(`<h2[^>]*>${heading}</h2>`));
-      }
+      const headings = [...page.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((match) => match[1]);
+      expect(headings).toEqual(['Web server', 'Database', 'Jobs']);
       expect(page).toMatch(/<a[^>]*href="\/admin\/errors"[^>]*>View errors/);
     });
 
@@ -152,6 +151,16 @@ describe('StatusView', () => {
       expect(withRender({ cpuLimit: failed(UNREAD) })).toContain(`Limit: ${UNREAD}`);
     });
 
+    it.each([
+      ['no series', []],
+      ['only empty points', [daySeries('a', 'cpu', () => null)]],
+      ['only zeros', [daySeries('a', 'cpu', () => 0)]],
+    ])('should call a limit with %s unknown', (_name, limits) => {
+      const page = withRender({ cpuLimit: ok(limits) });
+      expect(count(page, 'Limit: unknown')).toBe(1);
+      expect(count(page, 'data-limit')).toBe(1);
+    });
+
     it('should say when the events were cut short', () => {
       expect(html()).not.toContain('Showing the newest 100 events.');
       const events = renderStatus().events;
@@ -202,6 +211,13 @@ describe('StatusView', () => {
       const noTrends = html({ database: { ...database, trends: failed('No trends.') } });
       expect(noTrends).toContain('No trends.');
       expect(noTrends).toContain('14 of 60');
+    });
+
+    it('should round the cache hit rate down to one decimal', () => {
+      if (!database.status.ok) throw new Error('fixture');
+      const status = ok({ ...database.status.data, cacheHitPct: 99.96 });
+      const page = html({ database: { ...database, status } });
+      expect(page).toMatch(/Cache hits<\/dt><dd[^>]*>99\.9%/);
     });
 
     it('should show unknown figures as Unknown', () => {

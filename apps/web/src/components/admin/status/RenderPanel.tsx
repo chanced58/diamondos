@@ -72,28 +72,29 @@ function MetricChart({
   kind,
   metric,
   limits,
-  window,
+  range,
   markers,
 }: {
   title: string;
   kind: 'line' | 'bar';
   metric: Section<MetricSeries[]>;
   limits?: Section<MetricSeries[]>;
-  window: PeriodWindow;
+  range: PeriodWindow;
   markers: ChartMarker[];
 }): JSX.Element {
   if (!metric.ok) return <FailedPart title={title} message={metric.message} />;
 
   const unit = metric.data[0]?.unit ?? '';
-  const limit = limits?.ok && metric.data.length > 0 ? smallestLimit(limits.data, unit) : null;
+  const reading = limits?.ok ? smallestLimit(limits.data, unit) : null;
+  const limit = metric.data.length > 0 ? reading : null;
   return (
     <div className="min-w-0">
       <StatusChart
         title={title}
         kind={kind}
         series={metric.data}
-        start={window.start}
-        end={window.end}
+        start={range.start}
+        end={range.end}
         limit={limit?.comparable ? { value: limit.value, label: 'Limit' } : undefined}
         markers={markers}
         listMarkers={false}
@@ -102,6 +103,7 @@ function MetricChart({
       {limit && !limit.comparable && (
         <p className="mt-1 text-xs text-gray-600">Limit: {formatMetric(limit.value, limit.unit)}</p>
       )}
+      {limits?.ok && !reading && <p className="mt-1 text-xs text-gray-600">Limit: unknown</p>}
       {limits && !limits.ok && (
         <p className="mt-1 text-xs text-red-700">{`Limit: ${limits.message}`}</p>
       )}
@@ -213,10 +215,10 @@ function ServiceLine({ service }: { service: RenderStatus['service'] }): JSX.Ele
 
 function LoadedStatus({
   status,
-  window,
+  range,
 }: {
   status: RenderStatus;
-  window: PeriodWindow;
+  range: PeriodWindow;
 }): JSX.Element {
   const markers = status.events.ok ? chartMarkers(status.events.data.events) : [];
   // The events row already shows its own failure; this one explains an Unknown server tile.
@@ -232,7 +234,7 @@ function LoadedStatus({
           kind="line"
           metric={status.memory}
           limits={status.memoryLimit}
-          window={window}
+          range={range}
           markers={markers}
         />
         <MetricChart
@@ -240,14 +242,14 @@ function LoadedStatus({
           kind="line"
           metric={status.cpu}
           limits={status.cpuLimit}
-          window={window}
+          range={range}
           markers={markers}
         />
         <MetricChart
           title="Requests"
           kind="bar"
           metric={status.requests}
-          window={window}
+          range={range}
           markers={markers}
         />
       </div>
@@ -265,10 +267,10 @@ function LoadedStatus({
 /** The web server, as Render reports it. */
 export function RenderPanel({
   render,
-  window,
+  range,
 }: {
   render: RenderSection;
-  window: PeriodWindow;
+  range: PeriodWindow;
 }): JSX.Element {
   const refusal = render.connected ? sharedFailure(render.status) : null;
   return (
@@ -278,7 +280,7 @@ export function RenderPanel({
       </h2>
       {!render.connected && <p className="break-words text-gray-500">{render.message}</p>}
       {refusal && <p className="text-red-700">{refusal}</p>}
-      {render.connected && !refusal && <LoadedStatus status={render.status} window={window} />}
+      {render.connected && !refusal && <LoadedStatus status={render.status} range={range} />}
     </section>
   );
 }
