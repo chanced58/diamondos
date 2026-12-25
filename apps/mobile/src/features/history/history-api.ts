@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { useQuery } from '@tanstack/react-query';
 import { gameHistoryResponseSchema, type GameHistoryResponse } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
+import { liveRefetchInterval } from '../../lib/live-polling';
 import type { Replacement } from './history-model';
 
 /**
@@ -41,6 +42,9 @@ export function useGameHistory(gameId: string) {
     queryFn: () => fetchGameHistory(gameId),
     enabled: gameId.length > 0,
     // A live game keeps growing; refresh while the screen is open.
-    refetchInterval: (query) => (query.state.data?.status === 'in_progress' ? LIVE_REFRESH_MS : false),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return liveRefetchInterval(query, data?.status === 'in_progress' ? String(data.events.length) : null, LIVE_REFRESH_MS);
+    },
   });
 }

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../lib/supabase';
 import { unregisterPushToken } from '../lib/notifications';
@@ -41,6 +42,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => subscription.unsubscribe();
+  }, []);
+
+  // The client starts its own token refresh timer; keep it to the foreground.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      const { auth } = getSupabaseClient();
+      void (state === 'active' ? auth.startAutoRefresh() : auth.stopAutoRefresh());
+    });
+    return () => subscription.remove();
   }, []);
 
   // Device cleanup runs first, while the session can still authorize the

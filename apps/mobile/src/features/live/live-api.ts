@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { liveGameResponseSchema, type LiveGameResponse } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
+import { liveRefetchInterval } from '../../lib/live-polling';
 import { getSupabaseClient } from '../../lib/supabase';
 import { mergeEvent, type GameEventRow } from './live-model';
 
@@ -27,7 +28,10 @@ export function useLiveGame(gameId: string) {
     queryKey: liveGameQueryKey(gameId),
     queryFn: () => fetchLiveGame(gameId),
     enabled: gameId.length > 0,
-    refetchInterval: (q) => (q.state.data?.game.status === 'in_progress' ? LIVE_REFRESH_MS : false),
+    refetchInterval: (q) => {
+      const data = q.state.data;
+      return liveRefetchInterval(q, data?.game.status === 'in_progress' ? String(data.events.length) : null, LIVE_REFRESH_MS);
+    },
   });
   const isLive = query.data?.game.status === 'in_progress';
 

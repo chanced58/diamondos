@@ -1,11 +1,11 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import { Q } from '@nozbe/watermelondb';
 import { syncWithSupabase, getTournamentSyncRejections, getClockHeldEvents, getImportHeldGames, type ImportHeldGame } from '../sync/sync-engine';
 import type { ClockHeldEvent } from '../sync/clock-hold';
 import type { TournamentSyncRejection } from '../sync/tournament-event-sync';
 import { describeSyncError, toSyncError } from '../sync/sync-error';
+import { nextSyncDelay, unsyncedEventsClause, IDLE_SYNC_MS } from '../sync/sync-schedule';
 import { getSupabaseClient } from '../lib/supabase';
 import { flushClientErrors, reportClientError } from '../lib/error-report';
 import { database } from '../db';
@@ -64,10 +64,14 @@ export function useSyncContext() {
  * Provides background sync orchestration.
  * - Triggers an initial sync on mount when online (bootstrap — fresh
  *   installs / new devices hydrate immediately instead of waiting for the
- *   30-second interval)
- * - Triggers sync when the app returns to the foreground
+ *   periodic sync)
+ * - Triggers one sync when the app returns to the foreground
  * - Triggers sync when network becomes available (was offline → online)
- * - Triggers sync every 30 seconds when online and a game is in progress
+ * - Syncs periodically, only while the app is in the foreground and online:
+ *   every 30 seconds while this device has unsynced events or a play from the
+ *   last 2 hours, else every 5 minutes. Failed syncs back off (30 s, 1, 2,
+ *   then 5 minutes) until one succeeds, the network returns or a sync is
+ *   asked for. See sync-schedule.ts.
  * - Exposes a manual triggerSync() for use in the scoring screen after each event
  * - Surfaces sync failures and pending-event counts so the UI can alert the
  *   scorer when events have not yet reached Supabase.
@@ -84,18 +88,66 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [importHeldGames, setImportHeldGames] = useState<ImportHeldGame[]>([]);
   const wasOfflineRef = useRef(false);
   const syncLockRef = useRef(false);
+  const failuresRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Bumped by every (re)schedule and cancel, so a wait still being worked out
+  // when a newer one starts is dropped instead of adding a second timer.
+  const scheduleIdRef = useRef(0);
 
+  const cancelNextSync = () => {
+    scheduleIdRef.current += 1;
+    clearTimeout(timerRef.current);
+  };
+
+  /** Restarts the wait for the periodic sync; no timer runs outside the foreground. */
+  const scheduleNextSync = async () => {
+    cancelNextSync();
+    if (AppState.currentState !== 'active') return;
+    const scheduleId = scheduleIdRef.current;
+    let delay = IDLE_SYNC_MS;
+    try {
+      delay = await nextSyncDelay(database, failuresRef.current);
+    } catch (error) {
+      console.warn('Could not read local events to pace the sync:', error);
+    }
+    if (scheduleId !== scheduleIdRef.current) return;
+    timerRef.current = setTimeout(() => void syncIfOnline(), delay);
+  };
+
+  /** Syncs when online and still in the foreground, else only keeps the timer going. */
+  const syncIfOnline = async () => {
+    const state = await NetInfo.fetch().catch((error) => {
+      console.warn('Could not check the connection before a sync:', error);
+      return null;
+    });
+    if (AppState.currentState !== 'active') return;
+    if (state?.isConnected && state.isInternetReachable) await runSync();
+    else await scheduleNextSync();
+  };
+
+  /** A sync someone asked for (a scored play, a screen, a reconnect): backoff starts over. */
   const triggerSync = async () => {
+    failuresRef.current = 0;
+    await runSync();
+  };
+
+  const runSync = async () => {
     if (syncLockRef.current) return;
     syncLockRef.current = true;
     setIsSyncing(true);
 
     try {
       const supabase = getSupabaseClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (!user) {
+        // getUser returns a server or network failure instead of throwing it,
+        // so it has to be told apart from simply being signed out.
+        if (userError && userError.name !== 'AuthSessionMissingError') failuresRef.current += 1;
+        return;
+      }
 
       await syncWithSupabase();
+      failuresRef.current = 0;
       setLastSyncedAt(Date.now());
       setLastSyncError(null);
       setIsOffline(false);
@@ -103,6 +155,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       // so the sync state above never waits on it; it never rejects.
       void flushClientErrors();
     } catch (error) {
+      failuresRef.current += 1;
       // Ask the device before reading the message. The message alone is a
       // poor classifier in both directions: a server-side statement timeout
       // says "timeout" while the device is perfectly online, and a
@@ -138,6 +191,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setImportHeldGames(await getImportHeldGames());
       setIsSyncing(false);
       syncLockRef.current = false;
+      void scheduleNextSync();
     }
   };
 
@@ -176,7 +230,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const collection = database.get<GameEvent>('game_events');
     const subscription = collection
-      .query(Q.unsafeSqlExpr(`_status != 'synced'`))
+      .query(unsyncedEventsClause())
       .observeCount()
       .subscribe(setPendingEventsCount);
     return () => subscription.unsubscribe();
@@ -184,8 +238,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   // Bootstrap sync on mount — a cold start that is already online never
   // fires the offline→online listener (wasOfflineRef starts false), so a
-  // fresh install / new device would otherwise show empty data for up to
-  // 30 seconds. triggerSync itself no-ops when not authenticated.
+  // fresh install / new device would otherwise show empty data until the
+  // first periodic sync. triggerSync itself no-ops when not authenticated.
   useEffect(() => {
     NetInfo.fetch().then((state) => {
       if (state.isConnected && state.isInternetReachable) {
@@ -210,18 +264,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Sync when the app returns to the foreground — locking the phone
-  // mid-game stops the interval; this catches up as soon as the scorer
-  // comes back.
+  // Leaving the foreground stops the periodic sync. Coming back catches up
+  // with one sync at once, and the wait for the next starts when it ends.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState !== 'active') return;
+      if (nextState !== 'active') {
+        cancelNextSync();
+        return;
+      }
       void flushClientErrors();
-      NetInfo.fetch().then((state) => {
-        if (state.isConnected && state.isInternetReachable) {
-          triggerSync();
-        }
-      });
+      void syncIfOnline();
     });
     return () => subscription.remove();
   }, []);
@@ -250,18 +302,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
-  // Periodic sync every 30 seconds when app is active
+  // Start the periodic sync, and start its wait over when events begin to
+  // queue, so a play recorded during an idle wait isn't left for 5 minutes.
+  const hasPendingEvents = pendingEventsCount > 0;
   useEffect(() => {
-    const interval = setInterval(() => {
-      NetInfo.fetch().then((state) => {
-        if (state.isConnected && state.isInternetReachable) {
-          triggerSync();
-        }
-      });
-    }, 30_000);
-
-    return () => clearInterval(interval);
-  }, []);
+    void scheduleNextSync();
+  }, [hasPendingEvents]);
+  useEffect(() => cancelNextSync, []);
 
   return (
     <SyncContext.Provider
