@@ -151,6 +151,20 @@ describe('periodic sync and the app state', () => {
   });
 });
 
+describe('unmounting mid-sync', () => {
+  it('should not restart the timer when a sync finishes after unmount', async () => {
+    mockEnv.unsynced = 1;
+    const { unmount } = await mount();
+    let finish = () => {};
+    sync.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await advance(30 * SECOND);
+    unmount();
+    await act(async () => finish());
+    await advance(60 * MINUTE);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('periodic sync pace', () => {
   it('should sync every 30 seconds after a recent play', async () => {
     mockEnv.recentPlays = 3;

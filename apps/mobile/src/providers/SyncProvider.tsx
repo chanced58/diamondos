@@ -89,10 +89,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const wasOfflineRef = useRef(false);
   const syncLockRef = useRef(false);
   const failuresRef = useRef(0);
+  const mountedRef = useRef(true);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Bumped by every (re)schedule and cancel, so a wait still being worked out
   // when a newer one starts is dropped instead of adding a second timer.
   const scheduleIdRef = useRef(0);
+
+  /** The periodic sync runs only while mounted and in the foreground. */
+  const mayRunPeriodicSync = () => mountedRef.current && AppState.currentState === 'active';
 
   const cancelNextSync = () => {
     scheduleIdRef.current += 1;
@@ -102,7 +106,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   /** Restarts the wait for the periodic sync; no timer runs outside the foreground. */
   const scheduleNextSync = async () => {
     cancelNextSync();
-    if (AppState.currentState !== 'active') return;
+    if (!mayRunPeriodicSync()) return;
     const scheduleId = scheduleIdRef.current;
     let delay = IDLE_SYNC_MS;
     try {
@@ -120,7 +124,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       console.warn('Could not check the connection before a sync:', error);
       return null;
     });
-    if (AppState.currentState !== 'active') return;
+    if (!mayRunPeriodicSync()) return;
     if (state?.isConnected && state.isInternetReachable) await runSync();
     else await scheduleNextSync();
   };
@@ -302,13 +306,20 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelNextSync();
+    };
+  }, []);
+
   // Start the periodic sync, and start its wait over when events begin to
   // queue, so a play recorded during an idle wait isn't left for 5 minutes.
   const hasPendingEvents = pendingEventsCount > 0;
   useEffect(() => {
     void scheduleNextSync();
   }, [hasPendingEvents]);
-  useEffect(() => cancelNextSync, []);
 
   return (
     <SyncContext.Provider
