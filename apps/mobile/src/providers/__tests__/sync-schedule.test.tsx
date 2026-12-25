@@ -220,6 +220,64 @@ describe('periodic sync pace', () => {
   });
 });
 
+describe('a request during a running sync', () => {
+  /** Mounts, then leaves a sync running until the returned function is called. */
+  async function mountMidSync() {
+    const view = await mount();
+    let finish = () => {};
+    sync.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await act(async () => { void view.result.current.triggerSync(); });
+    await advance(0);
+    expect(sync).toHaveBeenCalledTimes(1);
+    return { ...view, finish: () => act(async () => finish()) };
+  }
+
+  it('should run one follow-up sync for every request made meanwhile, and wait for it', async () => {
+    const { result, finish } = await mountMidSync();
+    const settled = jest.fn();
+    await act(async () => {
+      void result.current.triggerSync().then(settled);
+      void result.current.triggerSync().then(settled);
+    });
+    expect(sync).toHaveBeenCalledTimes(1);
+    let finishFollowUp = () => {};
+    sync.mockReturnValueOnce(new Promise<void>((resolve) => { finishFollowUp = resolve; }));
+    await finish();
+    await advance(0);
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(settled).not.toHaveBeenCalled();
+    await act(async () => finishFollowUp());
+    await advance(0);
+    expect(settled).toHaveBeenCalledTimes(2);
+    // Back to the idle pace, with nothing left queued.
+    await advance(5 * MINUTE - SECOND);
+    expect(sync).toHaveBeenCalledTimes(2);
+  });
+
+  it('should not run the follow-up after unmount', async () => {
+    const { result, unmount, finish } = await mountMidSync();
+    await act(async () => { void result.current.triggerSync(); });
+    unmount();
+    await finish();
+    await advance(MINUTE);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not add a second sync when the app returns and the network reconnects together', async () => {
+    await mount();
+    await setNet(OFFLINE);
+    await setAppState('background');
+    let finish = () => {};
+    sync.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    mockEnv.net = ONLINE;
+    await setAppState('active');
+    await setNet(ONLINE);
+    await act(async () => finish());
+    await advance(MINUTE);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a failed connectivity check', () => {
   it('should not end the periodic sync', async () => {
     mockEnv.unsynced = 1;

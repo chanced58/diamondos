@@ -35,6 +35,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setLoading(false);
+      // The client starts its refresh timer as it finishes initializing, which
+      // can be after the app left the foreground (or it started outside it).
+      if (AppState.currentState !== 'active') void supabase.auth.stopAutoRefresh();
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {

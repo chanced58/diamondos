@@ -74,6 +74,8 @@ describe('AuthProvider token refresh', () => {
     const { result, unmount } = renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
+    // Only the changes count here; auth-refresh-race.test.tsx covers startup.
+    mockStopAutoRefresh.mockClear();
     onChange('inactive');
     onChange('background');
     expect(mockStopAutoRefresh).toHaveBeenCalledTimes(2);

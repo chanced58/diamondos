@@ -60,6 +60,7 @@ describe('dashboard polling', () => {
   it.each([
     ['score', { theirScore: 1 }],
     ['inning', { inning: 2 }],
+    ['outs', { outs: 1 }],
   ])('should poll fast again when a stale game changes its %s', async (_what, change) => {
     let game = liveGame();
     mockGet.mockImplementation(async () => dashboard(game));
@@ -96,6 +97,13 @@ describe('other live polling', () => {
     expect(await requestsDuring(5 * MINUTE)).toBe(20);
     await advance(25 * MINUTE);
     expect(await requestsDuring(60 * MINUTE)).toBe(12);
+  });
+
+  it('should retry a practice that failed to load at the normal pace', async () => {
+    mockGet.mockRejectedValue(new Error('server'));
+    renderHook(() => usePracticeRun('p1'), { wrapper });
+    await advance(0);
+    expect(await requestsDuring(MINUTE)).toBe(4);
   });
 
   it('should keep the practice runner in step through a long block, then slow down after 2 hours', async () => {

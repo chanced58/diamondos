@@ -35,7 +35,8 @@ export function liveRefetchInterval(
   }
   let last = lastChanges.get(query);
   if (last?.progress !== progress) {
-    last = { progress, changedAt: query.state.dataUpdatedAt };
+    // Nothing has loaded yet at 0, so the wait counts from this first look.
+    last = { progress, changedAt: query.state.dataUpdatedAt || Date.now() };
     lastChanges.set(query, last);
   }
   return Date.now() - last.changedAt >= staleAfterMs ? STALE_REFRESH_MS : liveMs;

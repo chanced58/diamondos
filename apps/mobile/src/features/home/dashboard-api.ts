@@ -21,13 +21,13 @@ export function fetchDashboard(teamId: string, view: DashboardView, client: ApiC
   return client.get(`/teams/${encodeURIComponent(teamId)}/dashboard${query}`, dashboardResponseSchema);
 }
 
-/** Each live game's score and inning; null with no live game. */
+/** Everything Home shows of each live game that moves; null with no live game. */
 function liveProgress(dashboard: DashboardResponse | undefined): string | null {
   if (!dashboard || dashboard.liveGames.length === 0) return null;
-  return JSON.stringify(dashboard.liveGames.map((g) => [g.id, g.ourScore, g.theirScore, g.inning, g.isTopOfInning]));
+  return JSON.stringify(dashboard.liveGames.map((g) => [g.id, g.ourScore, g.theirScore, g.inning, g.isTopOfInning, g.outs]));
 }
 
-/** The active team's dashboard, refreshed every 30 s while a live game's score or inning moves. */
+/** The active team's dashboard, refreshed every 30 s while a live game moves. */
 export function useDashboard(teamId: string | undefined, view: DashboardView) {
   return useQuery({
     queryKey: dashboardQueryKey(teamId ?? '', view),

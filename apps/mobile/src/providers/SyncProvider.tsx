@@ -87,7 +87,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [clockHeldEvents, setClockHeldEvents] = useState<ClockHeldEvent[]>([]);
   const [importHeldGames, setImportHeldGames] = useState<ImportHeldGame[]>([]);
   const wasOfflineRef = useRef(false);
-  const syncLockRef = useRef(false);
+  const runningSyncRef = useRef<Promise<void> | null>(null);
+  const followUpRef = useRef<Promise<void> | null>(null);
   const failuresRef = useRef(0);
   const mountedRef = useRef(true);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -129,15 +130,37 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     else await scheduleNextSync();
   };
 
-  /** A sync someone asked for (a scored play, a screen, a reconnect): backoff starts over. */
-  const triggerSync = async () => {
+  /** A sync at once with backoff starting over; dropped if one is already running. */
+  const syncNow = async () => {
     failuresRef.current = 0;
     await runSync();
   };
 
+  /**
+   * A sync someone asked for: a scored play, or a screen that changed something
+   * on the server. A running sync may already have read past that change, so a
+   * request made meanwhile waits for one follow-up, shared by all of them.
+   */
+  const triggerSync = async () => {
+    if (!runningSyncRef.current) return syncNow();
+    followUpRef.current ??= runningSyncRef.current.catch(() => {}).then(() => {
+      followUpRef.current = null;
+      return mountedRef.current ? syncNow() : undefined;
+    });
+    return followUpRef.current;
+  };
+
+  /** Runs one sync at a time. */
   const runSync = async () => {
-    if (syncLockRef.current) return;
-    syncLockRef.current = true;
+    if (runningSyncRef.current) return;
+    runningSyncRef.current = performSync().finally(() => {
+      runningSyncRef.current = null;
+      void scheduleNextSync();
+    });
+    await runningSyncRef.current;
+  };
+
+  const performSync = async () => {
     setIsSyncing(true);
 
     try {
@@ -194,8 +217,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setClockHeldEvents(await getClockHeldEvents());
       setImportHeldGames(await getImportHeldGames());
       setIsSyncing(false);
-      syncLockRef.current = false;
-      void scheduleNextSync();
     }
   };
 
@@ -243,11 +264,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   // Bootstrap sync on mount — a cold start that is already online never
   // fires the offline→online listener (wasOfflineRef starts false), so a
   // fresh install / new device would otherwise show empty data until the
-  // first periodic sync. triggerSync itself no-ops when not authenticated.
+  // first periodic sync. syncNow itself no-ops when not authenticated.
   useEffect(() => {
     NetInfo.fetch().then((state) => {
       if (state.isConnected && state.isInternetReachable) {
-        triggerSync();
+        syncNow();
       }
     });
   }, []);
@@ -261,7 +282,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (event !== 'SIGNED_IN') return;
       NetInfo.fetch().then((state) => {
         if (state.isConnected && state.isInternetReachable) {
-          triggerSync();
+          syncNow();
         }
       });
     });
@@ -297,7 +318,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       // the scorer with no indicator and no retry.
       if (wasOfflineRef.current && isConnected) {
         setLastSyncError(null);
-        triggerSync();
+        syncNow();
       }
 
       wasOfflineRef.current = !isConnected;
