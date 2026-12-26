@@ -107,6 +107,10 @@ export function FieldLocationModal({
     setFieldPlay((current) => pressFielder(current, position, play ? 'throws' : 'first_fielder'));
   }
 
+  function changeKind(next: PlayKind) {
+    if (!recorded) setKind(next);
+  }
+
   function changeSequence(next: number[]) {
     if (recorded) return;
     setFieldPlay((current) => ({ ...current, sequence: next }));
@@ -174,7 +178,7 @@ export function FieldLocationModal({
                   onSequenceChange={changeSequence}
                   lockFirstFielder
                   showFielderGrid={false}
-                  outKind={play === 'out' ? { selected: kind, onSelect: setKind } : null}
+                  outKind={play === 'out' ? { selected: kind, onSelect: changeKind } : null}
                   hardHit={hardHitAsked}
                   suggestions={suggestionsForPlay(play, firstFielder, kind)}
                   labelKind={labelKindForPlay(play, kind)}

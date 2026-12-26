@@ -113,7 +113,9 @@ export function FielderMarker({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: inPlay }}
-      accessibilityActions={[{ name: 'activate' }]}
+      // A screen reader's double-tap: iOS sends the tap, Android only the action.
+      onAccessibilityTap={onPress}
+      accessibilityActions={[{ name: 'activate', label: 'Select fielder' }]}
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === 'activate') onPress();
       }}
@@ -140,7 +142,12 @@ export function FielderMarker({
         borderColor: isFirstFielder ? '#ef4444' : inPlay ? '#1e3a8a' : '#475569',
       }}
     >
-      <Text className="text-score-12px" style={{ fontWeight: '700', color: inPlay ? '#ffffff' : '#0f172a' }}>
+      {/* The circle can't grow with the system's text size, so its letters don't. */}
+      <Text
+        allowFontScaling={false}
+        className="text-score-12px"
+        style={{ fontWeight: '700', color: inPlay ? '#ffffff' : '#0f172a' }}
+      >
         {label}
       </Text>
     </View>

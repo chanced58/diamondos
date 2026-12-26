@@ -279,13 +279,23 @@ describe('FieldDiagram dragging', () => {
     expect(onDragActiveChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  it('should press a circle through its accessibility action', () => {
+  // iOS sends a double-tap as accessibilityTap, Android as the activate action.
+  it.each([
+    ['accessibilityTap', undefined],
+    ['accessibilityAction', { nativeEvent: { actionName: 'activate' } }],
+  ])('should press a circle once on a screen reader double-tap (%s)', (event, data) => {
     const { onPressFielder } = renderDiagram();
     layOut();
     expect(screen.getByRole('button', { name: 'SS' })).toBe(marker(6));
-    expect(marker(6).props.accessibilityActions).toEqual([{ name: 'activate' }]);
-    fireEvent(marker(6), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
-    expect(onPressFielder).toHaveBeenCalledWith(6);
+    expect(marker(6).props.accessibilityActions).toEqual([{ name: 'activate', label: 'Select fielder' }]);
+    fireEvent(marker(6), event, data);
+    expect(onPressFielder.mock.calls).toEqual([[6]]);
+  });
+
+  it('should keep the letters inside the circle at the largest text sizes', () => {
+    renderDiagram();
+    layOut();
+    expect(screen.getByText('SS').props.allowFontScaling).toBe(false);
   });
 });
 
@@ -574,6 +584,8 @@ describe('FieldLocationModal dragging', () => {
     dragFielder(5, 10, 10);
     tapField(120, 47);
     expect(readout()).toBe('6');
+    press(screen.getByTestId('out-kind-popout'));
+    expect(screen.getByTestId('out-kind-popout').props.accessibilityState).toMatchObject({ selected: false });
     expect(onRecordPlay).toHaveBeenCalledTimes(1);
   });
 
