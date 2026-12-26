@@ -93,7 +93,8 @@ async function main(argv) {
   const badCommit = commitProblem({
     channel: options.channel,
     dirty: git(PROJECT_ROOT, 'status', '--porcelain') !== '',
-    releasedBranches: findReleasedBranches(PROJECT_ROOT),
+    // Only production needs origin; a preview can be published without reaching it.
+    releasedBranches: options.channel === 'production' ? findReleasedBranches(PROJECT_ROOT) : [],
   });
   if (badCommit) throw new Error(badCommit);
 
