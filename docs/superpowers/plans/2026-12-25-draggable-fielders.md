@@ -20,7 +20,7 @@
 - No migration, no new native module, no change to games already scored. The only payload addition: web singles, doubles and triples save `fieldingSequence: [firstFielder]`.
 - Every phone modal goes through `AppModal`; scorer scrollables set `indicatorStyle="black"`.
 - Work in `.claude/worktrees/draggable-fielders` on `feature/draggable-fielders`. Conventional Commits.
-- Order: Task 1, then Hard Hit Ball (its own plan, `feature/hard-hit-ball-buttons`), then Tasks 2–6 on top of it. Find code by name: line numbers move with each merge.
+- Order: the `main` merge and Hard Hit Ball (another session, `feature/hard-hit-ball-buttons`), then Tasks 1–6 on top. Find code by name: line numbers move with each merge.
 
 ## Review Focus
 
@@ -32,20 +32,14 @@
 
 ---
 
-### Task 1: Merge `main` into suggested plays
+### Task 1: Take in the merged base
 
-**Files:** conflicts expected in `CLAUDE.md`, `apps/mobile/app/(tabs)/schedule/games/[gameId]/score.tsx`, `apps/mobile/src/features/scoring/PitchInput.tsx`, `apps/web/src/lib/game-stats/derive.ts`, `packages/shared/src/utils/{fielding-stats,format-event,line-score}.ts`
+The Hard Hit Ball session merges `main` into `feature/suggested-plays`, then builds Hard Hit Ball on `feature/hard-hit-ball-buttons`. Do not merge `main` here.
 
-- [ ] **Step 1:** Confirm with the Hard Hit Ball session that it has not merged `main` already. If it has, merge its branch here and go to Step 4.
-- [ ] **Step 2:** `git fetch origin && git merge origin/main`, on `feature/draggable-fielders`.
-- [ ] **Step 3:** Resolve, keeping both sides' behavior:
-  - `main`'s runner outcomes on sacrifices, sub pickers and opponent-pitcher changes all stay.
-  - Batted outs are entered through `FieldLocationModal` / `PlaySequenceSheet`, not `ThrowSequenceModal`. Where `main` runs a step after its throw step, run it after the play is recorded in the sheet.
-  - Errors on runner advances are charged once, through `advanceErrorBy`.
-  - Delete `ThrowSequenceModal` and `requiresThrowStep` only if nothing uses them afterwards.
-- [ ] **Step 4:** `pnpm install && pnpm test && pnpm type-check && pnpm lint`. Expected: PASS, with no test from either side deleted. A test may be edited only where it drove the old throw step; list each in the commit body.
-- [ ] **Step 5:** Commit the merge. Fast-forward `feature/suggested-plays` to it, then tell the Hard Hit Ball session it is ready.
-- [ ] **Step 6:** When Hard Hit Ball is finished, merge `feature/hard-hit-ball-buttons` here and run Step 4 again.
+- [ ] **Step 1:** Wait for that session to report both finished.
+- [ ] **Step 2:** `git merge feature/hard-hit-ball-buttons`, on `feature/draggable-fielders`. Check that `git merge-base --is-ancestor origin/main HEAD` succeeds, or note which newer `main` commits are missing.
+- [ ] **Step 3:** Review the `main` merge: sacrifice runner outcomes still run after a batted out entered in the pop-up, and errors on runner advances are charged once.
+- [ ] **Step 4:** `pnpm install && pnpm test && pnpm type-check && pnpm lint`. Expected: PASS. Report failures to that session before building on them.
 
 ### Task 2: Shared circle positions
 
