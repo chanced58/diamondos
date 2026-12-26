@@ -1417,7 +1417,8 @@ function ScoringBoardContent({
 
     if (outcome === 'in_play') {
       // A play whose save failed leaves its answer behind; a new one starts blank.
-      setHardHit(null);
+      // A stashed out is resumed past the row, so it keeps the answer it was given.
+      if (stashedOutResult === null) setHardHit(null);
       setInPlayPending(true);
       return;
     }
