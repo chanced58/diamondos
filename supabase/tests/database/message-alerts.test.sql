@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(17);
+SELECT plan(18);
 
 -- Users: 1 coach (sender), 2 player (reader), 3 player no longer on the team.
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
@@ -58,6 +58,9 @@ SELECT is((SELECT count(*) FROM public.job_runs WHERE job = 'message-notificatio
   'a direct message calls the function');
 INSERT INTO public.messages (channel_id, sender_id, body, created_at, deleted_at) VALUES
   ('a3000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', '', now() - interval '10 minutes', now());
+
+-- A message written offline keeps both times: when it was written, and when it arrived.
+SELECT col_is_null('public', 'messages', 'composed_at', 'messages.composed_at is optional');
 
 -- 3. Counts, as the player.
 SET LOCAL ROLE authenticated;

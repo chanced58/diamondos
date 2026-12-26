@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { Q } from '@nozbe/watermelondb';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { database } from '../../db';
+import type { Channel } from '../../db/models/Channel';
 import { getSupabaseClient } from '../../lib/supabase';
 import { useAuth } from '../../providers/AuthProvider';
 import { useRole } from '../../providers/RoleProvider';
+import { useSyncContext } from '../../providers/SyncProvider';
 import { getOpenChannel, setOpenChannel } from './open-channel';
 import { summarizeUnread, type UnreadRow, type UnreadSummary } from './unread';
 
@@ -50,30 +54,60 @@ export function useUnread(): UnreadSummary {
   return useMemo(() => summarizeUnread(data ?? [], memberships), [data, memberships]);
 }
 
+/**
+ * The channel list comes from the offline mirror, so a conversation someone
+ * just started would be counted with nothing to open until the next sync.
+ * Asks for one, once per channel: it may be slow to arrive, or never.
+ */
+function useSyncMissingChannels(): void {
+  const { channelIds } = useUnread();
+  const { triggerSync } = useSyncContext();
+  const triggerRef = useRef(triggerSync);
+  triggerRef.current = triggerSync;
+  const checkedRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    const unchecked = [...channelIds].filter((id) => !checkedRef.current.has(id));
+    if (unchecked.length === 0) return;
+    unchecked.forEach((id) => checkedRef.current.add(id));
+    void database
+      .get<Channel>('channels')
+      .query(Q.where('remote_id', Q.oneOf(unchecked)))
+      .fetch()
+      .then((channels) => {
+        const onPhone = new Set(channels.map((channel) => channel.remoteId));
+        if (unchecked.some((id) => !onPhone.has(id))) return triggerRef.current();
+      })
+      .catch((error) => console.warn('Could not check for channels missing from the phone:', error));
+  }, [channelIds]);
+}
+
 /** Keeps the counts current while the app is open. Mounted once, by the tab layout. */
 export function useUnreadRealtime(): void {
   const { user } = useAuth();
   const userId = user?.id;
   const queryClient = useQueryClient();
+  useSyncMissingChannels();
 
   useEffect(() => {
     if (!userId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let markOpenChannel = false;
+    let seenChannelId: string | null = null;
 
     const refresh = async () => {
       timer = undefined;
-      const channelId = markOpenChannel ? getOpenChannel() : null;
-      markOpenChannel = false;
+      const channelId = seenChannelId;
+      seenChannelId = null;
       if (channelId) await markChannelRead(channelId);
       await queryClient.invalidateQueries({ queryKey: unreadQueryKey });
     };
     const scheduleRefresh = () => {
       timer ??= setTimeout(() => void refresh(), REFRESH_DELAY_MS);
     };
-    // Whatever arrived in the conversation on screen has been seen.
+    // Whatever arrived in the conversation on screen has been seen, even if it
+    // is left before the count is asked for.
     const onNewMessages = () => {
-      markOpenChannel = true;
+      seenChannelId = getOpenChannel() ?? seenChannelId;
       scheduleRefresh();
     };
 

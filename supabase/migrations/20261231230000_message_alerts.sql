@@ -1,11 +1,18 @@
 -- Message alerts: a push for each new announcement and direct message, and the
 -- unread counts behind the app's Messages badges.
 --
+-- 0. messages.composed_at: when a message queued on a phone was written. The server
+--    stamps created_at when it arrives, so only this tells an old one.
 -- 1. messages_notify calls the message-notifications edge function through pg_net
 --    for every saved message, whichever client saved it. It never blocks a message.
 -- 2. unread_channel_counts / mark_channel_read, over channel_members.last_read_at.
 -- 3. Existing messages start as read.
 -- 4. admin_job_health lists the job.
+
+-- 0. When it was written ----------------------------------------------------------
+set lock_timeout = '5s';
+alter table public.messages add column if not exists composed_at timestamptz;
+reset lock_timeout;
 
 -- 1. Notify ----------------------------------------------------------------------
 create or replace function private.notify_message()

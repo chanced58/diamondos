@@ -108,9 +108,10 @@ export async function updateGame(
     Date.parse(scheduledAt) !== Date.parse(game.scheduled_at as string) ||
     (input.venue?.name ?? null) !== (game.venue_name ?? null) ||
     (input.venue?.address ?? null) !== (game.address ?? null);
-  if (input.notifyTeam && moved && game.status === 'scheduled' && !input.opponentTbd) {
+  if (input.notifyTeam && moved && game.status === 'scheduled') {
     const venue = input.venue ? `, ${input.venue.name}` : '';
-    const msg = `📅 Game vs. ${input.opponentName} has changed: ${formatDate(scheduledAt, timeZone)} at ${formatTime(scheduledAt, timeZone)}${venue}`;
+    const matchup = input.opponentTbd ? 'Game (opponent TBD)' : `Game vs. ${input.opponentName}`;
+    const msg = `📅 ${matchup} has changed: ${formatDate(scheduledAt, timeZone)} at ${formatTime(scheduledAt, timeZone)}${venue}`;
     await postEventAlert(db, teamId, actorUserId, msg);
   }
 

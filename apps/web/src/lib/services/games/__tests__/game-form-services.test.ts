@@ -254,12 +254,16 @@ describe('updateGame', () => {
       expect(posted()[1]).toMatch(/6:00.PM[^,]*$/);
     });
 
+    it('should post a moved game whose opponent is not known yet', async () => {
+      await edit({ time: '19:30', opponentName: null, opponentTbd: true });
+      expect(posted()[0]).toMatch(/^📅 Game \(opponent TBD\) has changed: .* at 7:30.PM.*, Field 2$/);
+    });
+
     it.each([
       ['only the notes changed', { notes: 'Bring water' }, {}],
       ['the coach did not ask', { time: '19:30', notifyTeam: false }, {}],
       ['an older app sends no choice', { time: '19:30', notifyTeam: undefined }, {}],
       ['the game has started', { time: '19:30' }, { status: 'in_progress' }],
-      ['the opponent is not known', { time: '19:30', opponentName: null, opponentTbd: true }, {}],
     ])('should post nothing when %s', async (_name, changes, row) => {
       expect(await edit(changes, row)).toMatchObject({ ok: true });
       expect(mockPostEventAlert).not.toHaveBeenCalled();

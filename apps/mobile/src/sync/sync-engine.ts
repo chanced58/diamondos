@@ -140,6 +140,7 @@ import {
   computeTableDeletion,
   orphanedWriteGameIds,
 } from './reconcile-deletions';
+import { offlineMessageRow } from './message-push';
 import { findDeletedGames, findGamesMissingOnServer } from './missing-games';
 import { dropRowsBeingDeleted } from './pull-changes-filter';
 
@@ -1680,13 +1681,7 @@ export async function syncWithSupabase(): Promise<void> {
       if (createdMessages.length > 0) {
         const { data: { user } } = await supabase.auth.getUser();
         const { error } = await supabase.from('messages').upsert(
-          createdMessages.map((m) => ({
-            id: m.remote_id as string,
-            channel_id: m.channel_remote_id as string,
-            sender_id: user?.id ?? '',
-            body: m.body as string,
-            parent_id: m.parent_id as string | undefined,
-          })),
+          createdMessages.map((m) => offlineMessageRow(m, user?.id ?? '')),
           { onConflict: 'id', ignoreDuplicates: true },
         );
         if (error) throw error;

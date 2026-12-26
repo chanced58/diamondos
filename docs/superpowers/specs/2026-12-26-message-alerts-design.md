@@ -17,7 +17,7 @@ A coach scheduled a game and messaged a player. The player's phone holds a push 
 
 - Recipients are channel members who are also active members of the channel's team.
 - Push needs `push_notifications` plus `announcement_channels` or `direct_messages` on the team's plan. Badges ignore channels the plan hides.
-- A message created more than 6 hours ago (a phone's offline queue) sends no push.
+- A message written more than 6 hours ago (a phone's offline queue) sends no push. The phone sends when it was written as `messages.composed_at`, since the server stamps `created_at` on arrival.
 - **Call:** an announcement push is titled with the team name and reads "Sender: text"; a direct message is titled with the sender's name. Text is cut at 150 characters.
 - **Call:** no banner for the conversation already on screen.
 - **Call:** the tab count covers all the user's teams, and a team switcher chip shows a dot when that team has unread messages, so a count is never unexplained.

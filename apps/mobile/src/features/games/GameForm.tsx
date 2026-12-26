@@ -151,7 +151,8 @@ export function GameForm({
         <Switch
           accessibilityLabel="Notify team"
           value={values.notifyTeam}
-          disabled={values.opponentMode === 'tbd'}
+          // A new game against nobody yet isn't news; one that moved is.
+          disabled={mode === 'create' && values.opponentMode === 'tbd'}
           onValueChange={(notifyTeam) => set({ notifyTeam })}
         />
       </View>

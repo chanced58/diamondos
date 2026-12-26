@@ -13,6 +13,13 @@ jest.mock('../../../providers/AuthProvider', () => ({ useAuth: () => ({ user: mo
 const mockMemberships = [{ teamId: 't1', features: ['announcement_channels', 'direct_messages', 'topic_channels'] }];
 jest.mock('../../../providers/RoleProvider', () => ({ useRole: () => ({ memberships: mockMemberships }) }));
 
+const mockTriggerSync = jest.fn(async () => {});
+jest.mock('../../../providers/SyncProvider', () => ({ useSyncContext: () => ({ triggerSync: mockTriggerSync }) }));
+let mockLocalChannels: string[] = [];
+jest.mock('../../../db', () => ({
+  database: { get: () => ({ query: () => ({ fetch: async () => mockLocalChannels.map((remoteId) => ({ remoteId })) }) }) },
+}));
+
 const mockRpc = jest.fn();
 const mockListeners: Record<string, () => void> = {};
 let mockOnStatus: (status: string) => void = () => {};
@@ -50,6 +57,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUser = { id: 'u1' };
   setOpenChannel(null);
+  mockLocalChannels = ['a'];
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   answer = { data: [{ channel_id: 'a', team_id: 't1', channel_type: 'announcement', unread: 2 }], error: null };
   mockRpc.mockImplementation(async (name: string) => (name === 'unread_channel_counts' ? answer : { data: null, error: null }));
@@ -144,4 +152,31 @@ it('should keep the newly opened channel when the one before it is left afterwar
   renderHook(() => useChannelOpen('b'), { wrapper });
   first.unmount();
   expect(getOpenChannel()).toBe('b');
+});
+
+it('should mark a message read when the conversation is left right after it arrives', async () => {
+  const { result } = live();
+  await waitFor(() => expect(result.current.badge).toBe(2));
+  setOpenChannel('a');
+
+  act(() => mockListeners.messages());
+  setOpenChannel(null);
+
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('mark_channel_read', { p_channel_id: 'a' }), { timeout: 3000 });
+});
+
+it('should bring in a conversation the phone does not have yet, once', async () => {
+  const { result } = live();
+  await waitFor(() => expect(result.current.badge).toBe(2));
+  expect(mockTriggerSync).not.toHaveBeenCalled();
+
+  answer = { data: [{ channel_id: 'new-dm', team_id: 't1', channel_type: 'direct', unread: 1 }], error: null };
+  act(() => mockListeners.messages());
+  await waitFor(() => expect(mockTriggerSync).toHaveBeenCalledTimes(1), { timeout: 3000 });
+
+  // Another message in it, before the sync has brought it in.
+  answer = { data: [{ channel_id: 'new-dm', team_id: 't1', channel_type: 'direct', unread: 2 }], error: null };
+  act(() => mockListeners.messages());
+  await waitFor(() => expect(result.current.badge).toBe(2), { timeout: 3000 });
+  expect(mockTriggerSync).toHaveBeenCalledTimes(1);
 });

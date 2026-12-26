@@ -3115,6 +3115,7 @@ export type Database = {
         Row: {
           body: string
           channel_id: string
+          composed_at: string | null
           created_at: string
           deleted_at: string | null
           edited_at: string | null
@@ -3126,6 +3127,7 @@ export type Database = {
         Insert: {
           body: string
           channel_id: string
+          composed_at?: string | null
           created_at?: string
           deleted_at?: string | null
           edited_at?: string | null
@@ -3137,6 +3139,7 @@ export type Database = {
         Update: {
           body?: string
           channel_id?: string
+          composed_at?: string | null
           created_at?: string
           deleted_at?: string | null
           edited_at?: string | null

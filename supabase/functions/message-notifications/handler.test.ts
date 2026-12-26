@@ -9,6 +9,7 @@ interface Setup {
   channelType?: string;
   body?: string;
   createdAt?: string;
+  composedAt?: string | null;
   deletedAt?: string | null;
   features?: string[];
   channelMembers?: string[];
@@ -29,6 +30,7 @@ function setup(options: Setup = {}) {
       sender_id: 'coach',
       body: options.body ?? 'Practice moved',
       created_at: options.createdAt ?? '2027-04-10T19:59:00Z',
+      composed_at: options.composedAt ?? null,
       deleted_at: options.deletedAt ?? null,
       channels: { id: 'c1', team_id: 't1', channel_type: options.channelType ?? 'announcement', teams: { name: 'Huskies' } },
     },
@@ -105,6 +107,8 @@ const silent: [string, Setup][] = [
   ['a topic channel', { channelType: 'topic' }],
   ['a deleted message', { deletedAt: '2027-04-10T19:59:30Z' }],
   ['a message sent 7 hours ago', { createdAt: '2027-04-10T13:00:00Z' }],
+  // Saved just now, when the phone came back online.
+  ['a message written 7 hours ago with no signal', { composedAt: '2027-04-10T13:00:00Z' }],
   ['a message that no longer exists', { missing: true }],
   ['a plan without push notifications', { features: ['announcement_channels'] }],
   ['a plan without team announcements', { features: ['push_notifications', 'direct_messages'] }],
@@ -133,4 +137,8 @@ for (const table of ['messages', 'channel_members', 'team_members']) {
 Deno.test('should report a push that fails', async () => {
   const { reported, result } = await call({ pushError: { message: 'down' } });
   assertEquals([result.status, reported.length], [500, 1]);
+});
+
+Deno.test('should push a message that waited a few minutes for signal', async () => {
+  assertEquals((await call({ composedAt: '2027-04-10T19:50:00Z' })).pushes.length, 1);
 });

@@ -51,6 +51,8 @@ interface MessageRow {
   sender_id: string;
   body: string;
   created_at: string;
+  /** When a message queued offline was written; null when it was sent at once. */
+  composed_at: string | null;
   deleted_at: string | null;
   channels: { id: string; team_id: string; channel_type: string; teams: { name: string } | null };
 }
@@ -70,7 +72,7 @@ export async function handleMessageCall(body: unknown, deps: MessageDeps): Promi
 
   const { data, error } = await db
     .from('messages')
-    .select('sender_id, body, created_at, deleted_at, channels(id, team_id, channel_type, teams(name))')
+    .select('sender_id, body, created_at, composed_at, deleted_at, channels(id, team_id, channel_type, teams(name))')
     .eq('id', messageId)
     .maybeSingle();
   if (error) return failed(error, 'fetch_message');
@@ -80,7 +82,7 @@ export async function handleMessageCall(body: unknown, deps: MessageDeps): Promi
   const channel = message.channels;
   const channelFeature = CHANNEL_FEATURES[channel.channel_type];
   if (!channelFeature) return skipped('channel_type');
-  if (deps.nowMs - Date.parse(message.created_at) > MAX_MESSAGE_AGE_MS) return skipped('old');
+  if (deps.nowMs - Date.parse(message.composed_at ?? message.created_at) > MAX_MESSAGE_AGE_MS) return skipped('old');
 
   for (const feature of ['push_notifications', channelFeature]) {
     const enabled = await teamHasFeature(db as unknown as FeatureClient, channel.team_id, feature, (featureError) =>
