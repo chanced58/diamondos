@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import {
+  FIELDER_SPRAY_POSITIONS,
   FIELDING_POSITION_NUMBERS,
   SPRAY_FIELD,
   fieldPointFromSpray,
@@ -153,12 +154,21 @@ export function HitLocationPicker({
     // A screen reader clicks a circle without any pointer events.
     const fielder = (e.target as Element).closest('[data-position]');
     if (fielder) {
-      onPressFielder(Number(fielder.getAttribute('data-position')));
+      activateFielder(Number(fielder.getAttribute('data-position')));
       return;
     }
     const { left, top } = e.currentTarget.getBoundingClientRect();
     const { x, y } = toDrawing(e.clientX - left, e.clientY - top);
     onPlaceBall(sprayFromFieldPoint(x, y));
+  }
+
+  /**
+   * A circle activated with no pointer: a screen reader's click or a key. It
+   * can't be dragged that way, so with no ball yet the play starts at his spot.
+   */
+  function activateFielder(position: number) {
+    if (location) onPressFielder(position);
+    else onDropFielder(position, FIELDER_SPRAY_POSITIONS[position]);
   }
 
   function handleDrop(position: number, { x, y }: FieldPoint) {
@@ -250,15 +260,16 @@ export function HitLocationPicker({
         )}
 
         {points &&
-          FIELDING_POSITION_NUMBERS.map(({ number }) => (
+          FIELDING_POSITION_NUMBERS.map(({ number, label }) => (
             <FielderMarker
               key={number}
               position={number}
+              name={label}
               {...markerLook(number)}
               center={points[number]}
               heldAt={held?.position === number ? held.at : null}
               locked={locked}
-              onPress={() => onPressFielder(number)}
+              onActivate={() => activateFielder(number)}
             />
           ))}
 
@@ -277,27 +288,32 @@ export function HitLocationPicker({
 /** One fielder's circle. Its pointer events are handled by the field around it. */
 function FielderMarker({
   position,
+  name,
   label,
   center,
   heldAt,
   inPlay,
   isFirstFielder,
   locked,
-  onPress,
+  onActivate,
 }: {
   position: number;
+  /** The full position name, for screen readers. */
+  name: string;
+  /** The letters drawn in the circle. */
   label: string;
   center: FieldPoint;
   heldAt: FieldPoint | null;
   inPlay: boolean;
   isFirstFielder: boolean;
   locked: boolean;
-  onPress: () => void;
+  /** Activated from the keyboard. */
+  onActivate: () => void;
 }) {
   function handleKeyDown(e: KeyboardEvent<SVGGElement>) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault(); // Space would scroll the page.
-    if (!locked) onPress();
+    if (!locked) onActivate();
   }
 
   const { x, y } = heldAt ?? center;
@@ -306,7 +322,7 @@ function FielderMarker({
     <g
       role="button"
       tabIndex={0}
-      aria-label={label}
+      aria-label={name}
       aria-pressed={inPlay}
       aria-disabled={locked}
       data-position={position}

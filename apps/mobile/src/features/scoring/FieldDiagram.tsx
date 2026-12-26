@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Rect } from 'react-native-svg';
 import {
+  FIELDER_SPRAY_POSITIONS,
   FIELDING_POSITION_NUMBERS,
   SPRAY_FIELD,
   fieldPointFromSpray,
@@ -74,6 +75,12 @@ export function FieldDiagram({
     if (point) onDropFielder(position, point);
   }
 
+  /** A circle that can't be dragged: with no ball yet, the play starts at his spot. */
+  function handleActivate(position: number) {
+    if (location) onPressFielder(position);
+    else onDropFielder(position, FIELDER_SPRAY_POSITIONS[position]);
+  }
+
   const ball = location ? fieldPointFromSpray(location.sprayX, location.sprayY) : null;
   const markerPoints =
     showFielders && measured
@@ -122,10 +129,11 @@ export function FieldDiagram({
       </Pressable>
 
       {markerPoints &&
-        FIELDING_POSITION_NUMBERS.map(({ number, abbr }) => (
+        FIELDING_POSITION_NUMBERS.map(({ number, label, abbr }) => (
           <FielderMarker
             key={number}
             position={number}
+            name={label}
             label={abbr}
             center={{
               x: (markerPoints[number].x / SPRAY_FIELD.width) * size.width,
@@ -134,6 +142,7 @@ export function FieldDiagram({
             inPlay={playFielders.includes(number)}
             isFirstFielder={firstFielder === number}
             onPress={() => onPressFielder(number)}
+            onActivate={() => handleActivate(number)}
             onDrop={(center) => handleDrop(number, center)}
             onDragActiveChange={onDragActiveChange}
           />

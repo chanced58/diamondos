@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { StyleSheet } from 'react-native';
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
-import { fielderMarkerPoints } from '@baseball/shared';
+import { FIELDER_SPRAY_POSITIONS, fielderMarkerPoints } from '@baseball/shared';
 import { FieldDiagram } from '../FieldDiagram';
 import { FieldLocationModal } from '../FieldLocationModal';
 
@@ -84,6 +84,12 @@ function tapFielder(position: number) {
 }
 
 const markerStyle = (position: number) => StyleSheet.flatten(marker(position).props.style);
+
+// iOS sends a double-tap as accessibilityTap, Android as the activate action.
+const SCREEN_READER_TAPS: [string, unknown][] = [
+  ['accessibilityTap', undefined],
+  ['accessibilityAction', { nativeEvent: { actionName: 'activate' } }],
+];
 
 /** The centre of a circle as drawn on the 240×200 layout. */
 function markerCenter(position: number) {
@@ -279,17 +285,29 @@ describe('FieldDiagram dragging', () => {
     expect(onDragActiveChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  // iOS sends a double-tap as accessibilityTap, Android as the activate action.
-  it.each([
-    ['accessibilityTap', undefined],
-    ['accessibilityAction', { nativeEvent: { actionName: 'activate' } }],
-  ])('should press a circle once on a screen reader double-tap (%s)', (event, data) => {
-    const { onPressFielder } = renderDiagram();
+  it('should name each circle by the full position', () => {
+    renderDiagram();
     layOut();
-    expect(screen.getByRole('button', { name: 'SS' })).toBe(marker(6));
+    expect(screen.getByRole('button', { name: 'Shortstop' })).toBe(marker(6));
+    expect(screen.getByRole('button', { name: 'First Base' })).toBe(marker(3));
+    expect(screen.getByText('SS')).toBeTruthy();
+  });
+
+  it.each(SCREEN_READER_TAPS)('should press a circle once on a screen reader double-tap (%s)', (event, data) => {
+    const { onPressFielder, onDropFielder } = renderDiagram({ location: { sprayX: 0.5, sprayY: 0.5 } });
+    layOut();
     expect(marker(6).props.accessibilityActions).toEqual([{ name: 'activate', label: 'Select fielder' }]);
     fireEvent(marker(6), event, data);
     expect(onPressFielder.mock.calls).toEqual([[6]]);
+    expect(onDropFielder).not.toHaveBeenCalled();
+  });
+
+  it.each(SCREEN_READER_TAPS)('should start the play at the fielder\'s own spot with no ball (%s)', (event, data) => {
+    const { onPressFielder, onDropFielder } = renderDiagram();
+    layOut();
+    fireEvent(marker(6), event, data);
+    expect(onDropFielder.mock.calls).toEqual([[6, FIELDER_SPRAY_POSITIONS[6]]]);
+    expect(onPressFielder).not.toHaveBeenCalled();
   });
 
   it('should keep the letters inside the circle at the largest text sizes', () => {
@@ -566,6 +584,18 @@ describe('FieldLocationModal dragging', () => {
     expect(screen.queryByTestId('play-record')).toBeNull();
     if (!play) press(screen.getByText('Next'));
     expect(onNext).not.toHaveBeenCalled();
+  });
+
+  it('should start an out from a circle a screen reader activates', () => {
+    const { onRecordPlay } = renderModal({ play: 'out' });
+    fireEvent(marker(6), 'accessibilityTap');
+    expect(readout()).toBe('6');
+    press(screen.getByTestId('play-record'));
+    expect(onRecordPlay).toHaveBeenCalledWith({
+      battedBall: { ...FIELDER_SPRAY_POSITIONS[6], firstFielder: 6 },
+      sequence: [6],
+      outKind: 'groundout',
+    });
   });
 
   it('should show no numbered fielders for an out', () => {

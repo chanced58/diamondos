@@ -27,20 +27,27 @@ interface Hold {
  */
 export function FielderMarker({
   position,
+  name,
   label,
   center,
   inPlay,
   isFirstFielder,
   onPress,
+  onActivate,
   onDrop,
   onDragActiveChange,
 }: {
   position: number;
+  /** The full position name, for screen readers. */
+  name: string;
+  /** The letters drawn in the circle. */
   label: string;
   center: FieldPoint;
   inPlay: boolean;
   isFirstFielder: boolean;
   onPress: () => void;
+  /** Activated by a screen reader, which can't drag the circle. */
+  onActivate: () => void;
   onDrop: (point: FieldPoint) => void;
   onDragActiveChange: (active: boolean) => void;
 }) {
@@ -111,13 +118,13 @@ export function FielderMarker({
       testID={`fielder-marker-${position}`}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={name}
       accessibilityState={{ selected: inPlay }}
       // A screen reader's double-tap: iOS sends the tap, Android only the action.
-      onAccessibilityTap={onPress}
+      onAccessibilityTap={onActivate}
       accessibilityActions={[{ name: 'activate', label: 'Select fielder' }]}
       onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === 'activate') onPress();
+        if (nativeEvent.actionName === 'activate') onActivate();
       }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={grant}
