@@ -1,6 +1,6 @@
 # Hard Hit Ball: Yes / No in the scorers — design
 
-Date: 2026-12-25. Status: awaiting approval. Size: small change.
+Date: 2026-12-25. Status: approved. Size: small change.
 Scope: web scorer and corrections (`apps/web`), mobile scorer (`apps/mobile`),
 batting stats (`@baseball/shared`).
 
