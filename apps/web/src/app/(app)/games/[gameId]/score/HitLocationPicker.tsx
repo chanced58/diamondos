@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import {
   FIELDING_POSITION_NUMBERS,
   SPRAY_FIELD,
@@ -15,8 +15,27 @@ const MARKER_SIZE = 28;
 /** A pointer that never got this many screen px from where it went down was a tap. */
 const DRAG_DISTANCE = 8;
 const HELD_SCALE = 1.25;
+/** A browser fires a press's click within this many ms of its end. */
+const CLICK_FOLLOWS_WITHIN = 1000;
 
 type FieldLocation = NonNullable<FieldPlayState['location']>;
+
+/** The one circle being held. Points are its centre. */
+interface Hold {
+  position: number;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  /** Where the circle was drawn when the pointer took hold of it. */
+  from: FieldPoint;
+  to: FieldPoint;
+  farthest: number;
+}
+
+/** A screen reader's click, made without a pointer. */
+function isVirtualClick(e: MouseEvent): boolean {
+  return e.detail === 0 && !(e.nativeEvent as { pointerType?: string }).pointerType;
+}
 
 /**
  * The field on a ball in play: tap it, or drag a fielder, to mark where the
@@ -44,12 +63,19 @@ export function HitLocationPicker({
   onClear: (() => void) | null;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  // A press on a circle is handled by its pointer events; the click that
-  // follows must not also place the ball, whichever element it lands on.
-  const pressedOnFielder = useRef(false);
+  const hold = useRef<Hold | null>(null);
   const [held, setHeld] = useState<{ position: number; at: FieldPoint } | null>(null);
+  // A press on a circle, or by a second finger during a hold, is not a tap on
+  // the field: the click that may follow it is ignored.
+  const ignoresClick = useRef(false);
+  const pressEndedAt = useRef(0);
+
   // The play moved on under a held circle: put it back.
-  if (held && (locked || !showFielders)) setHeld(null);
+  useEffect(() => {
+    if (!locked && showFielders) return;
+    hold.current = null;
+    setHeld(null);
+  }, [locked, showFielders]);
 
   const { location, firstFielder, sequence } = play;
   const ball = location ? fieldPointFromSpray(location.sprayX, location.sprayY) : null;
@@ -71,13 +97,59 @@ export function HitLocationPicker({
   }
 
   function handlePointerDown(e: PointerEvent<SVGSVGElement>) {
-    pressedOnFielder.current = (e.target as Element).closest('[role="button"]') !== null;
+    const circle = (e.target as Element).closest('[data-position]');
+    ignoresClick.current = circle !== null || hold.current !== null;
+    e.currentTarget.querySelector<SVGGElement>('[data-position]:focus')?.blur();
+    if (!circle || !points || locked || hold.current || e.button !== 0) return;
+    // Moves keep coming here even when the pointer leaves the circle.
+    circle.setPointerCapture(e.pointerId);
+    const position = Number(circle.getAttribute('data-position'));
+    const from = points[position];
+    hold.current = {
+      position,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      from,
+      to: from,
+      farthest: 0,
+    };
+    setHeld({ position, at: from });
+  }
+
+  function handlePointerMove(e: PointerEvent<SVGSVGElement>) {
+    const current = hold.current;
+    if (current?.pointerId !== e.pointerId) return;
+    const dx = e.clientX - current.startX;
+    const dy = e.clientY - current.startY;
+    const moved = toDrawing(dx, dy);
+    current.to = { x: current.from.x + moved.x, y: current.from.y + moved.y };
+    current.farthest = Math.max(current.farthest, Math.hypot(dx, dy));
+    setHeld({ position: current.position, at: current.to });
+  }
+
+  /** Ends the pointer's hold and returns it, or null when it held nothing. */
+  function letGo(e: PointerEvent<SVGSVGElement>): Hold | null {
+    pressEndedAt.current = e.timeStamp;
+    const current = hold.current;
+    if (current?.pointerId !== e.pointerId) return null;
+    hold.current = null;
+    setHeld(null);
+    return current;
+  }
+
+  function handlePointerUp(e: PointerEvent<SVGSVGElement>) {
+    handlePointerMove(e);
+    const released = letGo(e);
+    if (!released) return;
+    if (released.farthest < DRAG_DISTANCE) onPressFielder(released.position);
+    else handleDrop(released.position, released.to);
   }
 
   function handleClick(e: MouseEvent<SVGSVGElement>) {
-    const alreadyHandled = pressedOnFielder.current;
-    pressedOnFielder.current = false;
-    if (alreadyHandled || locked) return;
+    const followsPress =
+      ignoresClick.current && !isVirtualClick(e) && e.timeStamp - pressEndedAt.current < CLICK_FOLLOWS_WITHIN;
+    if (locked || hold.current || followsPress) return;
     // A screen reader clicks a circle without any pointer events.
     const fielder = (e.target as Element).closest('[data-position]');
     if (fielder) {
@@ -95,7 +167,7 @@ export function HitLocationPicker({
   }
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-lg">
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Ball location</p>
         {location && onClear && (
@@ -109,6 +181,9 @@ export function HitLocationPicker({
         viewBox={`0 0 ${SPRAY_FIELD.width} ${SPRAY_FIELD.height}`}
         className={`w-full rounded-lg border border-gray-200 select-none ${locked ? '' : 'cursor-crosshair'}`}
         onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={letGo}
         onClick={handleClick}
       >
         {/* Sky/background */}
@@ -183,10 +258,7 @@ export function HitLocationPicker({
               center={points[number]}
               heldAt={held?.position === number ? held.at : null}
               locked={locked}
-              toDrawing={toDrawing}
-              onHold={(at) => setHeld(at && { position: number, at })}
               onPress={() => onPressFielder(number)}
-              onDrop={(at) => handleDrop(number, at)}
             />
           ))}
 
@@ -202,17 +274,7 @@ export function HitLocationPicker({
   );
 }
 
-interface Hold {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  /** Where the circle was drawn when the pointer took hold of it. */
-  from: FieldPoint;
-  to: FieldPoint;
-  farthest: number;
-}
-
-/** One fielder's circle: tap it, or drag it to the ball. Points are its centre. */
+/** One fielder's circle. Its pointer events are handled by the field around it. */
 function FielderMarker({
   position,
   label,
@@ -221,10 +283,7 @@ function FielderMarker({
   inPlay,
   isFirstFielder,
   locked,
-  toDrawing,
-  onHold,
   onPress,
-  onDrop,
 }: {
   position: number;
   label: string;
@@ -233,55 +292,8 @@ function FielderMarker({
   inPlay: boolean;
   isFirstFielder: boolean;
   locked: boolean;
-  toDrawing: (dx: number, dy: number) => FieldPoint;
-  onHold: (at: FieldPoint | null) => void;
   onPress: () => void;
-  onDrop: (point: FieldPoint) => void;
 }) {
-  const hold = useRef<Hold | null>(null);
-
-  function take(e: PointerEvent<SVGGElement>) {
-    if (locked || hold.current || e.button !== 0) return;
-    // Moves keep coming here even when the pointer leaves the circle.
-    e.currentTarget.setPointerCapture(e.pointerId);
-    hold.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      from: center,
-      to: center,
-      farthest: 0,
-    };
-    onHold(center);
-  }
-
-  function follow(e: PointerEvent<SVGGElement>) {
-    const held = hold.current;
-    if (locked || !held || held.pointerId !== e.pointerId) return;
-    const dx = e.clientX - held.startX;
-    const dy = e.clientY - held.startY;
-    const moved = toDrawing(dx, dy);
-    held.to = { x: held.from.x + moved.x, y: held.from.y + moved.y };
-    held.farthest = Math.max(held.farthest, Math.hypot(dx, dy));
-    onHold(held.to);
-  }
-
-  function letGo(e: PointerEvent<SVGGElement>) {
-    if (hold.current?.pointerId !== e.pointerId) return;
-    hold.current = null;
-    onHold(null);
-  }
-
-  function release(e: PointerEvent<SVGGElement>) {
-    follow(e);
-    const held = hold.current;
-    if (!held || held.pointerId !== e.pointerId) return;
-    letGo(e);
-    if (locked) return;
-    if (held.farthest < DRAG_DISTANCE) onPress();
-    else onDrop(held.to);
-  }
-
   function handleKeyDown(e: KeyboardEvent<SVGGElement>) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault(); // Space would scroll the page.
@@ -300,15 +312,21 @@ function FielderMarker({
       data-position={position}
       transform={`translate(${x} ${y})`}
       opacity={heldAt ? 0 : 1}
-      className={locked ? undefined : heldAt ? 'cursor-grabbing' : 'cursor-grab'}
+      className={`group outline-none ${locked ? '' : heldAt ? 'cursor-grabbing' : 'cursor-grab'}`}
       // Only a finger on a circle is a drag; anywhere else it scrolls the page.
       style={{ touchAction: locked ? undefined : 'none' }}
-      onPointerDown={take}
-      onPointerMove={follow}
-      onPointerUp={release}
-      onPointerCancel={letGo}
+      // A pointer gives no focus: Chrome would show it as keyboard focus.
+      onMouseDown={(e) => e.preventDefault()}
       onKeyDown={handleKeyDown}
     >
+      <circle
+        r={MARKER_SIZE / 2 + 2.5}
+        fill="none"
+        stroke="#0f172a"
+        strokeWidth="2"
+        pointerEvents="none"
+        className="opacity-0 group-focus-visible:opacity-100"
+      />
       <MarkerFace label={label} inPlay={inPlay} isFirstFielder={isFirstFielder} />
     </g>
   );

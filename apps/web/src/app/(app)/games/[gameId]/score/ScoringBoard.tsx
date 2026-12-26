@@ -57,7 +57,13 @@ import { endGameAction } from '../actions';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { BattingOrderPanel, type BattingOrderPlayer } from './BattingOrderPanel';
 import { HitLocationPicker } from './HitLocationPicker';
-import { battedBallExtra, keepsHardHitAnswer, undoFielding, withThrowsFrom } from './batted-ball-extra';
+import {
+  battedBallExtra,
+  fieldControls,
+  keepsHardHitAnswer,
+  undoFielding,
+  withThrowsFrom,
+} from './batted-ball-extra';
 import { canRecordPlay } from './can-record';
 import { HardHitRow } from '@/components/game/HardHitRow';
 import {
@@ -1309,6 +1315,12 @@ function ScoringBoardContent({
     setFieldPlay(withThrowsFrom(recordedFieldPlay, throws));
   }
 
+  // Turning the spray chart off takes the field away, and what was put on it.
+  function clearFieldPlay() {
+    setFieldPlay(EMPTY_FIELD_PLAY);
+    setStashedSacFieldingSequence([]);
+  }
+
   // "Skip" records no fielders, so the first fielder isn't credited either.
   function skipThrows() {
     setFieldPlay((play) => ({ ...play, sequence: [] }));
@@ -1325,10 +1337,9 @@ function ScoringBoardContent({
       // A play whose save failed leaves its answer and throws behind. A failed
       // plain out resumes past the Hard Hit Ball row and keeps them; any other
       // is back at the result buttons with only the ball and its first fielder.
-      if (!keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending })) {
-        setHardHit(null);
-        startThrows();
-      }
+      const resumesPastResult = keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending });
+      if (!resumesPastResult) setHardHit(null);
+      startThrows(resumesPastResult ? fieldingSequence : []);
       setInPlayPending(true);
       return;
     }
@@ -1988,8 +1999,9 @@ function ScoringBoardContent({
   // spray-chart capture is on (a phone game can turn hit location off).
   const sprayPointMissing = trackingConfig.sprayChart && !fieldPlay.location;
 
-  const onResultStep =
-    pendingResult === null && !fieldingSequencePending && !errorPending && !sacChoicePending && !fcRunnerOutPending;
+  const field = fieldControls({
+    pendingResult, fieldingSequencePending, errorPending, sacChoicePending, fcRunnerOutPending,
+  });
   const errorFielder = FIELDING_POSITION_NUMBERS.find(({ number }) => number === fieldPlay.firstFielder);
   const undoneSequence = undoFielding(fieldingSequence, trackingConfig.sprayChart);
 
@@ -2084,7 +2096,10 @@ function ScoringBoardContent({
               <ConfigToggle
                 id="cfg-spray-chart"
                 checked={trackingConfig.sprayChart}
-                onChange={(v) => setLocalConfig((c) => ({ ...c, sprayChart: v }))}
+                onChange={(v) => {
+                  setLocalConfig((c) => ({ ...c, sprayChart: v }));
+                  if (!v) clearFieldPlay();
+                }}
                 label="Batter spray chart"
               />
             )}
@@ -2457,20 +2472,15 @@ function ScoringBoardContent({
                   <HitLocationPicker
                     play={fieldPlay}
                     showFielders={pendingResult !== 'home_run'}
-                    locked={fcRunnerOutPending || sacChoicePending}
-                    onPlaceBall={(point) => setFieldPlay(placeBall(point, pendingResult !== 'home_run'))}
+                    locked={field.locked}
+                    onPlaceBall={(point) => setFieldPlay(placeBall(point, true))}
                     onDropFielder={(position, point) => setFieldPlay(dropFielder(position, point))}
                     onPressFielder={(position) =>
                       setFieldPlay((play) =>
-                        pressFielder(
-                          play,
-                          position,
-                          fieldingSequencePending ? 'throws' : 'first_fielder',
-                          MAX_FIELDING_PLAY_ORDER,
-                        ),
+                        pressFielder(play, position, field.taps, MAX_FIELDING_PLAY_ORDER),
                       )
                     }
-                    onClear={onResultStep ? () => setFieldPlay(EMPTY_FIELD_PLAY) : null}
+                    onClear={field.canClear ? () => setFieldPlay(EMPTY_FIELD_PLAY) : null}
                   />
                 )}
 
@@ -2826,20 +2836,18 @@ function ScoringBoardContent({
                       </button>
                       <button
                         onClick={() => {
+                          skipThrows();
                           if (stashedOutResult === 'double_play' || stashedOutResult === 'triple_play') {
                             const numOuts = stashedOutResult === 'triple_play' ? 3 : 2;
-                            skipThrows();
                             setOutAssignments(new Array(numOuts).fill(null));
                             setOutAssignmentPending(true);
                             setFieldingSequencePending(false);
                           } else if (stashedOutResult === 'field_choice') {
-                            skipThrows();
                             setFcOutRunnerId(null);
                             setFcRunnerOutPending(true);
                             setFieldingSequencePending(false);
                           } else if (stashedOutResult === 'out' && anySacEligible) {
                             // No fielding sequence captured — still ask the sac question.
-                            skipThrows();
                             setStashedSacFieldingSequence([]);
                             setFieldingSequencePending(false);
                             setSacChoicePending(true);

@@ -1,6 +1,7 @@
 import { EMPTY_FIELD_PLAY, dropFielder } from '@baseball/shared';
 import {
   battedBallExtra,
+  fieldControls,
   keepsHardHitAnswer,
   undoFielding,
   withThrowsFrom,
@@ -76,6 +77,44 @@ describe('withThrowsFrom', () => {
 
   it('should keep the throws already entered', () => {
     expect(withThrowsFrom(shortstop, [6, 4, 3])).toEqual({ ...shortstop, sequence: [6, 4, 3] });
+  });
+});
+
+describe('fieldControls', () => {
+  const resultStep = {
+    pendingResult: null,
+    fieldingSequencePending: false,
+    errorPending: false,
+    sacChoicePending: false,
+    fcRunnerOutPending: false,
+  };
+
+  it('should pick the first fielder and offer Clear on the result step', () => {
+    expect(fieldControls(resultStep)).toEqual({ taps: 'first_fielder', locked: false, canClear: true });
+  });
+
+  it.each([
+    ['trajectory', { pendingResult: 'single' }],
+    ['error', { errorPending: true }],
+  ])('should pick the first fielder without Clear on the %s step', (_step, pending) => {
+    expect(fieldControls({ ...resultStep, ...pending })).toEqual({
+      taps: 'first_fielder', locked: false, canClear: false,
+    });
+  });
+
+  it('should add throws on the fielding play order', () => {
+    expect(fieldControls({ ...resultStep, fieldingSequencePending: true })).toEqual({
+      taps: 'throws', locked: false, canClear: false,
+    });
+  });
+
+  it.each([
+    ['sacrifice', { sacChoicePending: true }],
+    ['fielder\'s choice runner', { fcRunnerOutPending: true }],
+  ])('should lock the field on the %s question', (_step, pending) => {
+    const controls = fieldControls({ ...resultStep, ...pending });
+    expect(controls.locked).toBe(true);
+    expect(controls.canClear).toBe(false);
   });
 });
 

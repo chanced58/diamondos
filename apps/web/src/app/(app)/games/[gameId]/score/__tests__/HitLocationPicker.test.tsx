@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import type { ComponentProps } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import {
   EMPTY_FIELD_PLAY,
   dropFielder,
@@ -63,6 +63,13 @@ function drag(target: Element, ...points: Array<{ clientX: number; clientY: numb
   for (const point of points.slice(1)) fireEvent.pointerMove(target, point);
   fireEvent.pointerUp(target, last);
   fireEvent.click(target, { ...last, detail: 1 });
+}
+
+/** A touch drag: the browser fires no click after it. */
+function dragWithoutClick() {
+  fireEvent.pointerDown(fielder('SS'), at(SHORTSTOP.x, SHORTSTOP.y));
+  fireEvent.pointerMove(fielder('SS'), at(60, 50));
+  fireEvent.pointerUp(fielder('SS'), at(60, 50));
 }
 
 function expectNothingCalled(handlers: ReturnType<typeof setup>) {
@@ -140,6 +147,36 @@ describe('HitLocationPicker', () => {
     expect(handlers.onPressFielder.mock.calls).toEqual([[6]]);
   });
 
+  it('should hold one circle at a time', () => {
+    const handlers = setup();
+    fireEvent.pointerDown(fielder('SS'), { ...at(SHORTSTOP.x, SHORTSTOP.y), pointerId: 1 });
+    fireEvent.pointerDown(fielder('2B'), { ...at(144, 92), pointerId: 2 });
+    fireEvent.pointerMove(fielder('2B'), { ...at(200, 60), pointerId: 2 });
+    fireEvent.pointerUp(fielder('2B'), { ...at(200, 60), pointerId: 2 });
+    expectNothingCalled(handlers);
+    fireEvent.pointerMove(fielder('SS'), { ...at(60, 50), pointerId: 1 });
+    fireEvent.pointerUp(fielder('SS'), { ...at(60, 50), pointerId: 1 });
+    expect(handlers.onDropFielder).toHaveBeenCalledTimes(1);
+    expect(handlers.onDropFielder.mock.calls[0][0]).toBe(6);
+  });
+
+  it.each(['during', 'after'])(
+    'should not place the ball for a finger put down during a hold and lifted %s it',
+    (lifted) => {
+      const handlers = setup();
+      const letGo = () => {
+        fireEvent.pointerCancel(fielder('SS'), { ...at(60, 50), pointerId: 1 });
+      };
+      fireEvent.pointerDown(fielder('SS'), { ...at(SHORTSTOP.x, SHORTSTOP.y), pointerId: 1 });
+      fireEvent.pointerDown(handlers.field, { ...at(120, 60), pointerId: 2 });
+      if (lifted === 'after') letGo();
+      fireEvent.pointerUp(handlers.field, { ...at(120, 60), pointerId: 2 });
+      fireEvent.click(handlers.field, { ...at(120, 60), detail: 1 });
+      if (lifted === 'during') letGo();
+      expectNothingCalled(handlers);
+    },
+  );
+
   it('should ignore the right mouse button', () => {
     const handlers = setup();
     fireEvent.pointerDown(fielder('SS'), { ...at(SHORTSTOP.x, SHORTSTOP.y), button: 2 });
@@ -167,6 +204,31 @@ describe('HitLocationPicker', () => {
     fireEvent.click(fielder('2B'));
     expect(handlers.onPressFielder.mock.calls).toEqual([[4]]);
     expect(handlers.onPlaceBall).not.toHaveBeenCalled();
+  });
+
+  it('should press a fielder clicked by a screen reader right after a touch drag that ended without a click', () => {
+    const handlers = setup();
+    dragWithoutClick();
+    fireEvent.click(fielder('2B'));
+    expect(handlers.onPressFielder.mock.calls).toEqual([[4]]);
+  });
+
+  it('should press a fielder for a screen reader whose clicks look like a mouse, once the drag is over', () => {
+    const handlers = setup();
+    dragWithoutClick();
+    const click = createEvent.click(fielder('2B'), { detail: 1 });
+    Object.defineProperty(click, 'timeStamp', { value: click.timeStamp + 5000 });
+    fireEvent(fielder('2B'), click);
+    expect(handlers.onPressFielder.mock.calls).toEqual([[4]]);
+  });
+
+  it('should take no focus from a pointer, and give up the focus a keyboard left', () => {
+    setup();
+    expect(fireEvent.mouseDown(fielder('SS'))).toBe(false);
+    fielder('2B').focus();
+    expect(document.activeElement).toBe(fielder('2B'));
+    fireEvent.pointerDown(fielder('2B'), at(144, 92));
+    expect(document.activeElement).not.toBe(fielder('2B'));
   });
 
   it('should report nothing while locked', () => {

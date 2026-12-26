@@ -33,6 +33,27 @@ export function withThrowsFrom(play: FieldPlayState, throws: readonly number[]):
   return { ...play, sequence: play.firstFielder === null ? [] : [play.firstFielder] };
 }
 
+/**
+ * What the field does on each step of a ball in play: taps pick the first
+ * fielder until the fielding play order, where they add throws. It is locked
+ * on the questions asked after the throws, and cleared only on the first step.
+ */
+export function fieldControls(steps: {
+  pendingResult: string | null;
+  fieldingSequencePending: boolean;
+  errorPending: boolean;
+  sacChoicePending: boolean;
+  fcRunnerOutPending: boolean;
+}): { taps: 'first_fielder' | 'throws'; locked: boolean; canClear: boolean } {
+  const { pendingResult, fieldingSequencePending, errorPending, sacChoicePending, fcRunnerOutPending } = steps;
+  const locked = sacChoicePending || fcRunnerOutPending;
+  return {
+    taps: fieldingSequencePending ? 'throws' : 'first_fielder',
+    locked,
+    canClear: pendingResult === null && !fieldingSequencePending && !errorPending && !locked,
+  };
+}
+
 /** Undo in the fielding play order. On the field the first fielder stays; on the grid anyone goes. */
 export function undoFielding(sequence: readonly number[], fieldShowing: boolean): number[] {
   return fieldShowing ? undoThrow(sequence) : sequence.slice(0, -1);
