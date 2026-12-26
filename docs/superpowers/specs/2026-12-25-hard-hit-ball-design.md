@@ -7,8 +7,12 @@ batting stats (`@baseball/shared`).
 ## Why
 
 HHB, HHB% and part of QAB are guessed today (`isHardHit`): line drives, deep fly
-balls and home runs. The phone records no trajectory on a hit, so a hard single,
-double or triple scored there never counts. The scorer saw the ball; let them say.
+balls and home runs. A hard ground ball
+never counts and a soft line drive always does. The scorer saw the ball; let them say.
+
+**Updated after merging `main`:** the phone now asks "How was it hit?" (Ground ball /
+Line drive / Fly ball) on every hit, which this design had missed. On hits the row
+goes there, beside those options, instead of on the field pop-up.
 
 ## Goals
 
@@ -24,10 +28,10 @@ Anti-goals: an extra required tap; any change to the stats of games already scor
 
 1. **On the In play / result sheet**, beside 1B / 2B / HR. Rejected by Chance: it
    belongs with the ground ball / fly ball options.
-2. **Only where those options already show.** On the phone that is outs only, so
-   hard hits there still wouldn't count.
-3. **With those options, plus the phone's field pop-up for hits and errors.**
-   Picked by Chance.
+2. **Only where those options already show.** Leaves out errors, fielder's choices
+   and double plays on the phone.
+3. **With those options, plus the phone's field pop-up for plays that never show
+   them.** Picked by Chance.
 
 ## Design
 
@@ -44,10 +48,12 @@ hit?" steps. Otherwise re-entering a play would silently lose the answer.
 **Phone**
 - Outs: directly under Ground · Fly · Line · Pop · Other, in the field pop-up
   (`FieldLocationModal`) and in the sheet used with no location (`PlaySequenceSheet`).
-- Hits, errors, fielder's choice, sac fly, double and triple plays: in the field
-  pop-up, under the diagram. Skip keeps an answer already given.
-- With hit location off there is no pop-up on a hit or error, so those aren't
-  asked. Outs still are.
+- Hits: on "How was it hit?", above Ground ball / Line drive / Fly ball, because
+  tapping one of those moves on. Asked whether or not hit location is on.
+- Errors, fielder's choice, sac fly, double and triple plays: in the field pop-up,
+  under the diagram. Skip keeps an answer already given.
+- With hit location off there is no pop-up on an error or fielder's choice, so those
+  aren't asked. Hits and outs still are.
 
 **Not shown** for a home run (always hard hit), a sacrifice bunt, or, as today,
 hit by pitch and catcher's interference.
@@ -63,7 +69,7 @@ batted ball (and as hard hit on Yes), an unanswered one stays as it is.
 ## Builder's calls (not discussed)
 
 The corrections screens, the home run and sac bunt exclusions, the double/triple
-play rule, and leaving hits unasked when hit location is off.
+play rule, and leaving errors and fielder's choices unasked when hit location is off.
 
 ## Tests
 

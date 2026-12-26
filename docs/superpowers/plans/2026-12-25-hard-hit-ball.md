@@ -22,7 +22,7 @@
 ## Review Focus
 
 - Answer Yes, abandon the play, start another: the new play carries no answer (Task 3).
-- Answer, then Skip the field: the answer is still recorded (Task 3).
+- Answer on an error, then Skip the field: the answer is still recorded (Task 3).
 - Answer on a hit with runners on, then go through the runner prompt: still recorded (Task 3).
 - Tap Yes twice: back to blank, and no key is written (Tasks 1, 3).
 - Answer Yes on an Out, then call it a sac bunt: a bunt never counts as hard hit (Task 1).
@@ -105,7 +105,7 @@ Expected: PASS, no existing test edited
 
 - [ ] **Step 1: Write the failing tests** (testIDs `hard-hit-yes`, `hard-hit-no`)
   - Panel: "should show the hard hit row after the kinds of out"; pressing Yes with `value: null` calls `onChange(true)`, with `value: true` calls `onChange(null)`; the selected button has `accessibilityState.selected` true; no row without the prop; Record stays enabled with `value: null`.
-  - Field pop-up: row present for a hit before and after the ball is placed; exactly one row for `play="out"` before and after placing; none when `fielderApplies={false}` or `play="sac_bunt"`, even with the prop.
+  - Field pop-up: with the prop, row present when no `play` is given (errors, fielder's choice) before and after the ball is placed; exactly one row for `play="out"` before and after placing; none when `fielderApplies={false}` or `play="sac_bunt"`, even with the prop.
   - Sheet: row shown when `hardHit` is passed, absent otherwise (runner putouts).
 
 - [ ] **Step 2: Run and see them fail**
@@ -138,15 +138,20 @@ expect(battedBallPayloadFields(null, undefined, null)).toEqual({});
 ```
 
   In `pitch-input-hit-location.test.tsx`, asserting on `onBattedBall`:
-  - 1B, Yes, place, Next: `objectContaining({ hardHit: true })`
-  - 1B, Yes, Skip: `{ hardHit: true }`
-  - 1B, Yes, Yes, Skip: `{}`
+  - 1B: no row on the field pop-up; Skip; the row shows on "How was it hit?"; Yes, Ground ball: `{ hardHit: true }`
+  - 1B, Skip, Yes, Yes, Ground ball: `{}`
+  - 1B, place, Next, No, Line drive: `objectContaining({ hardHit: false })`
+  - HR: no row on the field pop-up or on "How was it hit?"
+  - 1B with a runner on, Skip, Yes, Ground ball, confirm the runner prompt: `objectContaining({ hardHit: true })`
+  - 1B with a runner on, Skip, Yes, Ground ball, cancel the runner prompt, then In play, 1B, Skip, Ground ball, confirm: last call has no `hardHit`
+  - 1B, Skip, Yes, Cancel on "How was it hit?", then In play, Error, Skip, pick a fielder: no `hardHit`
+  - Error, Yes, Skip, pick a fielder: `{ hardHit: true }`
   - Out, No, place, suggestion 6-3: `objectContaining({ hardHit: false, fieldingSequence: [6, 3] })`
   - Out, Yes, Skip, then Ground and Record in the sheet: `objectContaining({ hardHit: true })`
-  - 1B with a runner on, Yes, place, Next, confirm the runner prompt: `objectContaining({ hardHit: true })`
-  - 1B, Yes, Next, cancel the runner prompt, then In play, 1B, Skip: last call has no `hardHit`
+  - Sac Fly with a runner on and runner outcomes supported, Yes, Skip, Record, Confirm Sac Fly: `objectContaining({ hardHit: true })`
+  - Sac Bunt: no row on the pop-up or the sheet
   - Two plays in a row, Yes only on the first: the second has no `hardHit`
-  - Hit location off: Out shows the row in the sheet; 1B records `{}`
+  - Hit location off: Out shows the row in the sheet; 1B shows it on "How was it hit?"
 
 - [ ] **Step 2: Run and see them fail**
 
@@ -154,7 +159,7 @@ Run: `pnpm --filter mobile test -- batted-ball-fields pitch-input-hit-location`
 
 - [ ] **Step 3: Implement**
 
-Hold the answer in `PitchInput` as state (for display) **and** a ref, set together by one function. `commitInPlay` must read the ref: the `proceed` / `finish` callbacks are created before the scorer answers, so state read there is stale. Clear both in `openInPlay`, `commitInPlay` and `discardBattedBall`. Pass the control to `FieldLocationModal` and to the batted-out `PlaySequenceSheet` (not for `sac_bunt`), never to the putout sheet.
+Hold the answer in `PitchInput` as state (for display) **and** a ref, set together by one function. `commitInPlay` must read the ref: the `proceed` / `finish` callbacks are created before the scorer answers, so state read there is stale. Clear both in `openInPlay`, `commitInPlay` and `discardBattedBall`. Render `HardHitRow` in the "How was it hit?" modal above its three buttons, unless the hit is a home run. Pass the control to `FieldLocationModal` for every play except a hit (the field request must say so), and to the batted-out `PlaySequenceSheet` except for `sac_bunt`; never to the putout sheet.
 
 - [ ] **Step 4: Run** `pnpm --filter mobile test && pnpm --filter mobile type-check`. Expected: PASS
 - [ ] **Step 5: Commit** — `feat(mobile): record whether a ball was hard hit`
