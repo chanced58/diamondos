@@ -63,6 +63,7 @@ import {
   keepsHardHitAnswer,
   undoFielding,
   withThrowsFrom,
+  withoutField,
 } from './batted-ball-extra';
 import { canRecordPlay } from './can-record';
 import { HardHitRow } from '@/components/game/HardHitRow';
@@ -631,7 +632,7 @@ function ScoringBoardContent({
   const recordedZoneLocation = planTracking.pitchTypeLocation ? zoneLocation : null;
   const recordedFieldPlay = planTracking.sprayCharts
     ? fieldPlay
-    : { ...EMPTY_FIELD_PLAY, sequence: fieldPlay.sequence };
+    : withoutField(fieldPlay);
   // End game form error
   const [endGameError, endGameFormAction] = useFormState(endGameAction, null);
   // Shown when a game event fails to persist to Supabase
@@ -1310,15 +1311,9 @@ function ScoringBoardContent({
 
   // ── Ball in play ──────────────────────────────────────────────────────────
 
-  /** The throws so far, or a fresh start from the first fielder. */
-  function startThrows(throws: readonly number[] = []) {
+  /** The throws the scorer left (none after a Skip), or a fresh start from the first fielder. */
+  function startThrows(throws?: readonly number[]) {
     setFieldPlay(withThrowsFrom(recordedFieldPlay, throws));
-  }
-
-  // Turning the spray chart off takes the field away, and what was put on it.
-  function clearFieldPlay() {
-    setFieldPlay(EMPTY_FIELD_PLAY);
-    setStashedSacFieldingSequence([]);
   }
 
   // "Skip" records no fielders, so the first fielder isn't credited either.
@@ -1339,7 +1334,7 @@ function ScoringBoardContent({
       // is back at the result buttons with only the ball and its first fielder.
       const resumesPastResult = keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending });
       if (!resumesPastResult) setHardHit(null);
-      startThrows(resumesPastResult ? fieldingSequence : []);
+      startThrows(resumesPastResult ? fieldingSequence : undefined);
       setInPlayPending(true);
       return;
     }
@@ -2098,7 +2093,8 @@ function ScoringBoardContent({
                 checked={trackingConfig.sprayChart}
                 onChange={(v) => {
                   setLocalConfig((c) => ({ ...c, sprayChart: v }));
-                  if (!v) clearFieldPlay();
+                  // The ball and its first fielder go with the field; the throws stay.
+                  if (!v) setFieldPlay(withoutField);
                 }}
                 label="Batter spray chart"
               />

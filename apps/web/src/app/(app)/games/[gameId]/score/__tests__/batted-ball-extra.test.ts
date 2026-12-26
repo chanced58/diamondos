@@ -4,6 +4,7 @@ import {
   fieldControls,
   keepsHardHitAnswer,
   undoFielding,
+  withoutField,
   withThrowsFrom,
 } from '../batted-ball-extra';
 
@@ -68,15 +69,27 @@ describe('battedBallExtra on a ball someone fielded', () => {
 
 describe('withThrowsFrom', () => {
   it('should start the throws from the first fielder', () => {
-    expect(withThrowsFrom({ ...shortstop, sequence: [6, 4] }, [])).toEqual(shortstop);
+    expect(withThrowsFrom({ ...shortstop, sequence: [6, 4] })).toEqual(shortstop);
   });
 
   it('should start with no throws when nobody is first', () => {
-    expect(withThrowsFrom({ ...noFielder, sequence: [4] }, [])).toEqual(noFielder);
+    expect(withThrowsFrom({ ...noFielder, sequence: [4] })).toEqual(noFielder);
   });
 
   it('should keep the throws already entered', () => {
     expect(withThrowsFrom(shortstop, [6, 4, 3])).toEqual({ ...shortstop, sequence: [6, 4, 3] });
+  });
+
+  it('should keep a skipped sequence empty', () => {
+    expect(withThrowsFrom(shortstop, [])).toEqual({ ...shortstop, sequence: [] });
+  });
+});
+
+describe('withoutField', () => {
+  it('should forget the ball and its first fielder but keep the throws', () => {
+    expect(withoutField({ ...shortstop, sequence: [6, 4, 3] })).toEqual({
+      location: null, firstFielder: null, sequence: [6, 4, 3],
+    });
   });
 });
 

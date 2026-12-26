@@ -1,4 +1,4 @@
-import { hardHitField, undoThrow, type FieldPlayState, type HardHitAnswer } from '@baseball/shared';
+import { EMPTY_FIELD_PLAY, hardHitField, undoThrow, type FieldPlayState, type HardHitAnswer } from '@baseball/shared';
 
 /** Results that store no hard-hit answer: a home run always counts as hard hit, a sacrifice bunt never does. */
 const RESULTS_WITHOUT_HARD_HIT_ANSWER: ReadonlySet<string> = new Set(['home_run', 'sacrifice_bunt']);
@@ -27,10 +27,18 @@ export function battedBallExtra(input: {
   };
 }
 
-/** The play with these throws or, when there are none, starting over from the first fielder. */
-export function withThrowsFrom(play: FieldPlayState, throws: readonly number[]): FieldPlayState {
-  if (throws.length > 0) return { ...play, sequence: [...throws] };
+/**
+ * The play starting over from the first fielder or, given the throws the
+ * scorer left, with exactly those: none after a Skip, so nobody is credited.
+ */
+export function withThrowsFrom(play: FieldPlayState, throws?: readonly number[]): FieldPlayState {
+  if (throws) return { ...play, sequence: [...throws] };
   return { ...play, sequence: play.firstFielder === null ? [] : [play.firstFielder] };
+}
+
+/** The play with no field to show it on: only the throws are left. */
+export function withoutField(play: FieldPlayState): FieldPlayState {
+  return { ...EMPTY_FIELD_PLAY, sequence: play.sequence };
 }
 
 /**
