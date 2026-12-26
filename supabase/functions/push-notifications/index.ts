@@ -16,6 +16,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { requireInternal } from '../_shared/require-internal.ts';
 import { reportEdgeError } from '../_shared/report-error.ts';
+import { readExpoTickets } from '../_shared/expo-tickets.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
@@ -94,7 +95,8 @@ Deno.serve(async (req: Request) => {
 
   // Send in chunks of 100 (Expo API limit)
   const CHUNK_SIZE = 100;
-  let sent = 0;
+  const sentTokens: string[] = [];
+  const unregisteredTokens: string[] = [];
   for (let i = 0; i < messages.length; i += CHUNK_SIZE) {
     const chunk = messages.slice(i, i + CHUNK_SIZE);
     const response = await fetch(EXPO_PUSH_URL, {
@@ -120,18 +122,47 @@ Deno.serve(async (req: Request) => {
         chunkSize: chunk.length,
       });
     } else {
-      sent += chunk.length;
+      const tickets = readExpoTickets(chunk.map((m) => m.to), await response.json().catch(() => null));
+      sentTokens.push(...tickets.sent);
+      unregisteredTokens.push(...tickets.unregistered);
+
+      const codes = Object.keys(tickets.errorCounts);
+      if (codes.length > 0) {
+        const summary = `Expo refused some pushes: ${codes.join(', ')}`;
+        console.error(summary);
+        await reportEdgeError(supabase, 'edge.push', summary, {
+          step: 'expo_tickets',
+          errorCounts: tickets.errorCounts,
+          chunkSize: chunk.length,
+        });
+      }
     }
   }
 
   // Update last_used_at for sent tokens
-  const sentTokens = messages.map((m) => m.to);
-  await supabase
-    .from('push_tokens')
-    .update({ last_used_at: new Date().toISOString() })
-    .in('token', sentTokens);
+  if (sentTokens.length > 0) {
+    await supabase
+      .from('push_tokens')
+      .update({ last_used_at: new Date().toISOString() })
+      .in('token', sentTokens);
+  }
 
-  return new Response(JSON.stringify({ sent }), {
+  // The app is gone from these devices; signing in there again registers a new token.
+  if (unregisteredTokens.length > 0) {
+    const { error: deleteError } = await supabase
+      .from('push_tokens')
+      .delete()
+      .in('token', unregisteredTokens);
+    if (deleteError) {
+      console.error('Error deleting unregistered push tokens:', deleteError);
+      await reportEdgeError(supabase, 'edge.push', deleteError, {
+        step: 'delete_unregistered',
+        count: unregisteredTokens.length,
+      });
+    }
+  }
+
+  return new Response(JSON.stringify({ sent: sentTokens.length }), {
     status: 200,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
