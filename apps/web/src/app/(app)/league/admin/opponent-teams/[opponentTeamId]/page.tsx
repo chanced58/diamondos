@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { canAddOpponentPlayers } from '@/lib/roster/roster-entry-pages';
+import { TeamSponsorsCard } from '@/components/promotions/TeamSponsorsCard';
 import { OpponentTeamRosterClient } from './OpponentTeamRosterClient';
 
 export const metadata: Metadata = { title: 'Manage Opponent Team' };
@@ -92,6 +93,11 @@ export default async function OpponentTeamPage({
         }}
         players={players}
       />
+
+      {/* Sponsors only for a team the league owns: not a linked app team or a historical one. */}
+      {!team.linked_team_id && !team.is_historical ? (
+        <TeamSponsorsCard db={db} userId={user.id} owner={{ kind: 'opponent_team', id: team.id }} />
+      ) : null}
     </div>
   );
 }

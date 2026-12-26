@@ -6,6 +6,11 @@
 export const PLAN_TIERS = ['free', 'starter', 'pro', 'enterprise'] as const;
 export type PlanTier = (typeof PLAN_TIERS)[number];
 
+/** Where a tier stands in `PLAN_TIERS`, free first. */
+export function tierRank(tier: PlanTier): number {
+  return PLAN_TIERS.indexOf(tier);
+}
+
 export const PLAN_STATUSES = ['active', 'trial', 'past_due', 'cancelled', 'expired'] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
@@ -36,7 +41,7 @@ export function isPaidPlan(record: PlanRecord | null | undefined): boolean {
 }
 
 export function higherTier(a: PlanTier, b: PlanTier): PlanTier {
-  return PLAN_TIERS.indexOf(a) >= PLAN_TIERS.indexOf(b) ? a : b;
+  return tierRank(a) >= tierRank(b) ? a : b;
 }
 
 /** The plan a league gets: the highest of its own and its organization's records that count. */

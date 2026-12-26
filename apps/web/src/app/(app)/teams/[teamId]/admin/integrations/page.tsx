@@ -126,10 +126,6 @@ export default async function IntegrationsPage({
               name="HitTrax"
               description="Import cage-session exports from HitTrax."
             />
-            <ComingSoonCard
-              name="GameChanger"
-              description="Import box-score CSV exports from a coach's GameChanger account."
-            />
           </div>
         </section>
       </div>

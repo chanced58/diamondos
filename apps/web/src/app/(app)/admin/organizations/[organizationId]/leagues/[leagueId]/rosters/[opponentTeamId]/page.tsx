@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
+import { TeamSponsorsCard } from '@/components/promotions/TeamSponsorsCard';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadLeagueRoster } from '@/lib/services/platform-admin/platform-admin-tree';
 import {
@@ -64,6 +65,7 @@ export default async function PlatformAdminLeagueRosterPage({
           </table>
         </div>
       )}
+      <TeamSponsorsCard db={db} userId={userId} owner={{ kind: 'opponent_team', id: team.id }} />
     </div>
   );
 }

@@ -17,6 +17,10 @@ jest.mock('@/lib/league-admin/resolve-admin-league', () => ({
 }));
 jest.mock('../OpponentTeamRosterClient', () => ({ OpponentTeamRosterClient: () => null }));
 
+jest.mock('@/components/promotions/TeamSponsorsCard', () => ({
+  TeamSponsorsCard: ({ owner }: { owner: { kind: string; id: string } }) => <div data-testid="sponsors-card">{owner.kind}:{owner.id}</div>,
+}));
+
 const team = { id: OPPONENT, name: 'Hawks', league_id: LEAGUE, team_id: null, linked_team_id: null, is_historical: false };
 async function open(data: unknown) {
   mockFake.current = fakeDb({ 'opponent_teams.select': { data }, 'opponent_players.select': { data: [] } });
@@ -34,3 +38,13 @@ it.each([{ linked_team_id: OPPONENT }, { team_id: OPPONENT }, { is_historical: t
     expect(await open({ ...team, ...change })).toBeNull();
   },
 );
+
+it('should show the sponsors card only for a league-owned team', async () => {
+  await open(team);
+  expect(screen.getByTestId('sponsors-card').textContent).toBe(`opponent_team:${OPPONENT}`);
+});
+
+it.each([{ linked_team_id: OPPONENT }, { is_historical: true }])('should omit the sponsors card for (%j)', async (change) => {
+  await open({ ...team, ...change });
+  expect(screen.queryByTestId('sponsors-card')).toBeNull();
+});

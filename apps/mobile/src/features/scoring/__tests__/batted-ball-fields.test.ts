@@ -58,3 +58,21 @@ describe('battedBallPayloadFields without a location', () => {
     expect(battedBallPayloadFields(null, [])).toEqual({});
   });
 });
+
+describe('battedBallPayloadFields with a hard-hit answer', () => {
+  it('should write the answer with or without a location', () => {
+    expect(battedBallPayloadFields(null, undefined, true)).toEqual({ hardHit: true });
+    expect(battedBallPayloadFields(null, [6, 3], false)).toEqual({ fieldingSequence: [6, 3], hardHit: false });
+    expect(battedBallPayloadFields({ sprayX: 0.5, sprayY: 0.9, firstFielder: 8 }, undefined, false)).toEqual({
+      sprayX: 0.5,
+      sprayY: 0.9,
+      fieldingSequence: [8],
+      hardHit: false,
+    });
+  });
+
+  it('should write no key when the scorer did not answer', () => {
+    expect(battedBallPayloadFields(null, undefined, null)).toEqual({});
+    expect(battedBallPayloadFields(null, undefined, null)).not.toHaveProperty('hardHit');
+  });
+});

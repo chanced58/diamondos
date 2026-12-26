@@ -225,6 +225,17 @@ function expectFairDoubleheaders(weeksByTeam: Map<string, string[]>) {
   }
 }
 
+/**
+ * Guard against a runaway search, not a benchmark: about 200 ms locally. CPU time, not clock time,
+ * since a CI runner sharing its cores with the other suites has taken over 5 seconds of clock.
+ */
+const MAX_SEARCH_CPU_MS = 5000;
+
+function cpuMsSince(start: NodeJS.CpuUsage): number {
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / 1000;
+}
+
 describe('generateLeagueSchedule', () => {
   it('should place a six-team double round robin on two fields with balanced homes and spaced rematches', () => {
     const teams = makeTeams(6);
@@ -396,8 +407,6 @@ describe('generateLeagueSchedule', () => {
     },
   );
 
-  // Wall-clock guard against a runaway search, not a benchmark: about 150 ms locally, but a
-  // loaded CI runner has taken over a second, so the bound is generous.
   it('should place thirty teams that need doubleheaders without a runaway search', () => {
     const teams = makeTeams(30);
     // Twelve weekends: 24 play days for 29 rounds, so some teams must double up.
@@ -408,7 +417,7 @@ describe('generateLeagueSchedule', () => {
       closes: '21:00',
       matchups: { mode: 'balanced', gamesPerOpponent: 1 },
     });
-    const startedAt = Date.now();
+    const cpuAtStart = process.cpuUsage();
     const result = generateLeagueSchedule({
       teams,
       fields: FIELDS,
@@ -416,7 +425,7 @@ describe('generateLeagueSchedule', () => {
       booked: [],
       seed: 30,
     });
-    expect(Date.now() - startedAt).toBeLessThan(5000);
+    expect(cpuMsSince(cpuAtStart)).toBeLessThan(MAX_SEARCH_CPU_MS);
 
     expect(result.unplaced).toEqual([]);
     expectHardRules(result, settings);
@@ -596,7 +605,7 @@ describe('generateLeagueSchedule', () => {
       matchups: { mode: 'balanced', gamesPerOpponent: 1 },
       allowDoubleheaders: false,
     });
-    const startedAt = Date.now();
+    const cpuAtStart = process.cpuUsage();
     const result = generateLeagueSchedule({
       teams,
       fields: FIELDS,
@@ -604,7 +613,7 @@ describe('generateLeagueSchedule', () => {
       booked: [],
       seed: 30,
     });
-    expect(Date.now() - startedAt).toBeLessThan(5000);
+    expect(cpuMsSince(cpuAtStart)).toBeLessThan(MAX_SEARCH_CPU_MS);
 
     expect(result.unplaced).toEqual([]);
     expect(result.games).toHaveLength(435);

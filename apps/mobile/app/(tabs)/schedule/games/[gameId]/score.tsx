@@ -14,6 +14,7 @@ import {
 import { AppModal } from '../../../../../src/navigation/AppModal';
 import { useLocalSearchParams, useRouter, Stack, type ErrorBoundaryProps } from 'expo-router';
 import { ErrorFallback } from '../../../../../src/features/errors/ErrorFallback';
+import { addBatterCandidates } from '../../../../../src/features/scoring/add-batter-candidates';
 import { useGameIdentity } from '../../../../../src/features/scoring/use-game-identity';
 import { useGameState } from '../../../../../src/features/scoring/use-game-state';
 import { useRecordEvent } from '../../../../../src/features/scoring/use-record-event';
@@ -35,9 +36,9 @@ import { makeInPlayPitchWrapper, wrapInPlayHandlers } from '../../../../../src/f
 import { createBattedBallSlot } from '../../../../../src/features/scoring/batted-ball-fields';
 import { LoadingSpinner } from '@baseball/ui';
 import { Q } from '@nozbe/watermelondb';
-import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes, suggestFieldingSequences } from '@baseball/shared';
-import type { PitchThrownPayload, HitPayload, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
-import { Feature, SubstitutionType, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
+import { EventType, PitchOutcome, HitType, AdvanceReason, type PitchType, getMaxBattingOrder, getLineupSlotCap, isMidGameExtensionAllowed, isDroppedThirdStrikeAllowed, evaluateGameEnd, shouldEndHalfForRunCap, ghostRunnerBaseForHalf, battingOrderHistory, deriveActiveBattingOrder, deriveDueBatter, isBetweenPlateAppearances, validateLineupContraction, defaultLeagueScoringSettings, attributePlayersForHalf, OUTS_PER_INNING, getPitchComplianceStatus, sacrificeEligibility, multipleOutEligibility, doublePlayRunnerFields, evaluateHitRunnerOutcomes, evaluatePlayRunnerOutcomes, suggestFieldingSequences } from '@baseball/shared';
+import type { PitchThrownPayload, HitPayload, HitTrajectory, OutPayload, DroppedThirdStrikePayload, DroppedThirdStrikeOutcome, BaserunnerMovePayload, PickoffPayload, ScorePayload, EventVoidedPayload, SubstitutionPayload, PitchingChangePayload, BattingSlot, HalfAttribution, DueBatterResolution } from '@baseball/shared';
+import { Feature, SubstitutionType, isCoachRole, isValidTimeZone, utcToZonedDateTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
 import { useLeagueContext } from '../../../../../src/lib/league-settings';
 import { useGameScoringSettings } from '../../../../../src/lib/game-scoring-settings';
@@ -47,14 +48,24 @@ import { ThemeScope } from '../../../../../src/theme/ThemeScope';
 import type { GameEvent as WdbGameEvent } from '../../../../../src/db/models/GameEvent';
 import type { Player } from '../../../../../src/db/models/Player';
 import type { BattedOutType, DoublePlayPick, RosterPlayer, RunnerOutcome } from '../../../../../src/features/scoring/PitchInput';
+import { sacrificeOutcomeOrder } from '../../../../../src/features/scoring/linked-outcome-order';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
 import { isFinalizeConfigured, getFinalizeFailureCount } from '../../../../../src/sync/sync-engine';
 import { describeFinalizeStatus } from '../../../../../src/sync/finalize-status';
 import { describeClockHold } from '../../../../../src/sync/clock-hold';
+import { HeldPlaysNotice } from '../../../../../src/features/scoring/HeldPlaysNotice';
+import { describeImportHold } from '../../../../../src/sync/import-hold';
 import { addLineupRow, createLocalGuest, prepareLineupRow } from '../../../../../src/features/lineup/local-guest';
 import { withLineupChangeLock } from '../../../../../src/features/lineup/lineup-change-lock';
 import { useGameLineups } from '../../../../../src/features/lineup/use-game-lineups';
 import { currentOpponentPitcherId } from '../../../../../src/features/scoring/opponent-pitcher';
+import {
+  describeAddPitcherError,
+  isOpponentPitcherChoiceComplete,
+  resolveOpponentStartingPitcher,
+  type OpponentPitcherChoice,
+} from '../../../../../src/features/scoring/opponent-starting-pitcher';
+import { addOpponentStartingPitcher } from '../../../../../src/features/opponents/opponent-lineup-api';
 import { addPlayerSheetCopy, theirPitcherStripLabel } from '../../../../../src/features/scoring/scorer-copy';
 import { PhoneBookPane } from '../../../../../src/features/scoring/PhoneBookPane';
 import { PitchCountStrip } from '../../../../../src/features/scoring/PitchCountStrip';
@@ -129,9 +140,12 @@ function ScoringScreenContent() {
 
   const { gameState, lineScore, events, rawEvents, loading } = useGameState(gameId, teamId);
   const { recordEvent } = useRecordEvent(gameId);
-  const { isSyncing, lastSyncError, isOffline, pendingEventsCount, tournamentRejections = [], tournamentRejectionsLoaded, clockHeldEvents = [], triggerSync } = useSyncContext();
+  const { isSyncing, lastSyncError, isOffline, pendingEventsCount, tournamentRejections = [], tournamentRejectionsLoaded, clockHeldEvents = [], importHeldGames = [], triggerSync } = useSyncContext();
   const rejectedChange = tournamentRejections.find((rejection) => rejection.gameId === gameId);
   const clockHold = describeClockHold(clockHeldEvents.filter((held) => held.gameId === gameId).length);
+  const importHold = describeImportHold(
+    importHeldGames.filter((held) => held.gameId === gameId).reduce((sum, held) => sum + held.eventCount, 0),
+  );
   // Recomputed on every render, which — via `isSyncing` above, which flips
   // true→false on every ~30s sync cycle — includes right after each cycle
   // that may have changed the finalize failure count read below. Cheap pure
@@ -342,10 +356,11 @@ function ScoringScreenContent() {
   });
   const dueBatter = ourResolution.kind === 'due' ? ourResolution : null;
   const betweenPlateAppearances = isBetweenPlateAppearances(events);
-  const maxRecordedOrder = getLineupExtensionHistory(
+  const lineupExtensionHistory = getLineupExtensionHistory(
     observedLineupRows.filter((row) => row.battingOrder != null).map((row) => ({ playerId: row.playerRemoteId, battingOrder: row.battingOrder! })),
     rawEvents,
-  ).maxRecordedPosition;
+  );
+  const maxRecordedOrder = lineupExtensionHistory.maxRecordedPosition;
   const canExtendLineup =
     lineupLoaded &&
     midGameExtensionAllowed &&
@@ -385,6 +400,20 @@ function ScoringScreenContent() {
     game?.opponentTeamId,
     game?.leagueGameId,
   );
+  // The Start Game wizard's "Their starting pitcher" step: who they may pick,
+  // and the pitcher their saved lineup already names (preselected).
+  const startWizardOpponentRoster = useMemo(
+    () => opponentRoster.map((player) => ({ id: player.remoteId, name: opponentDisplayName(player) })),
+    [opponentRoster],
+  );
+  const initialOpponentPitcherId = useMemo(() => {
+    const fromLineup = currentOpponentPitcherId(
+      opponentSlots.map((slot) => ({ opponentPlayerRemoteId: slot.playerId, startingPosition: slot.startingPosition ?? null })),
+      [],
+      isHome,
+    );
+    return fromLineup && startWizardOpponentRoster.some((player) => player.id === fromLineup) ? fromLineup : null;
+  }, [opponentSlots, isHome, startWizardOpponentRoster]);
   // Their completed PAs are the other half's — the mirror of ourTeamPAs.
   const opponentPAs = gameState
     ? (isHome ? gameState.completedTopHalfPAs : gameState.completedBottomHalfPAs)
@@ -653,8 +682,9 @@ function ScoringScreenContent() {
         startingPosition: slot.startingPosition ?? null,
       })),
       events,
+      isHome,
     ),
-    [opponentSlots, events],
+    [opponentSlots, events, isHome],
   );
 
   // Every platform player id we can safely attribute events to: our roster
@@ -725,6 +755,7 @@ function ScoringScreenContent() {
       wrapInPlayHandlers(withInPlayPitch, {
         onRecordHit: handleHit,
         onRecordHitWithRunnerOutcomes: handleHitWithRunnerOutcomes,
+        onRecordSacrificeWithRunnerOutcomes: handleSacrificeWithRunnerOutcomes,
         onRecordOut: handleOut,
         onRecordError: handleError,
         onRecordSacFly: handleSacrificeFly,
@@ -1021,12 +1052,13 @@ function ScoringScreenContent() {
     }
   }
 
-  async function handleHit(hitType: HitType) {
+  async function handleHit(hitType: HitType, trajectory: HitTrajectory) {
     if (!gameState) return;
     const payload: HitPayload = {
       ...halfAttribution,
       ...battedBallSlot.take(),
       hitType,
+      trajectory,
     };
     await recordEvent(EventType.HIT, gameState.inning, gameState.isTopOfInning, payload);
   }
@@ -1038,7 +1070,11 @@ function ScoringScreenContent() {
    * shows e.g. "Double (Runner thrown out at 3B)". A thrown-out runner's
    * putout order rides on its BASERUNNER_OUT when the scorer entered one.
    */
-  async function handleHitWithRunnerOutcomes(hitType: HitType, outcomes: RunnerOutcome[]) {
+  async function handleHitWithRunnerOutcomes(
+    hitType: HitType,
+    outcomes: RunnerOutcome[],
+    trajectory: HitTrajectory,
+  ) {
     if (!gameState) return;
     // The prompt refuses to confirm an impossible combination, so this is a
     // second line of defence rather than the gate.
@@ -1060,6 +1096,7 @@ function ScoringScreenContent() {
       ...halfAttribution,
       ...battedBallSlot.take(),
       hitType,
+      trajectory,
       ...(anyAdvancedHome ? { rbis: evaluation.rbis } : {}),
     };
     const hitId = await recordEvent(
@@ -1068,6 +1105,18 @@ function ScoringScreenContent() {
       gameState.isTopOfInning,
       payload,
     );
+    await recordLinkedRunnerOutcomes(hitId, outcomes);
+  }
+
+  /**
+   * Records each runner's linked outcome on a play (hit or sacrifice), with
+   * `relatedEventId` → the play: BASERUNNER_OUT (with the putout order when
+   * entered) for a thrown-out runner, BASERUNNER_ADVANCE for a hold or an
+   * extra base, and a SCORE (0 RBI — the play carries the RBI) for an advance
+   * home. The standard outcome ('auto') needs no event.
+   */
+  async function recordLinkedRunnerOutcomes(playId: string, outcomes: RunnerOutcome[]) {
+    if (!gameState) return;
     for (const outcome of outcomes) {
       if (outcome.kind === 'auto') continue;
       if (outcome.kind === 'thrown_out') {
@@ -1075,34 +1124,87 @@ function ScoringScreenContent() {
           runnerId: outcome.runnerId,
           fromBase: outcome.fromBase,
           ...pitcherAttribution,
-          relatedEventId: hitId,
+          relatedEventId: playId,
           reason: AdvanceReason.ON_PLAY,
+          // The base he was put out at, when the scorer said (a sac bunt).
+          ...(outcome.atBase ? { toBase: outcome.atBase } : {}),
           ...(outcome.fieldingSequence?.length ? { fieldingSequence: outcome.fieldingSequence } : {}),
         });
       } else {
         // 'held' stops short of the default advance; 'advanced' goes beyond
         // it. Both are a linked BASERUNNER_ADVANCE to the runner's real base.
+        const crossedAfterThirdOut = outcome.kind === 'advanced' && outcome.afterThirdOut === true;
         await recordEvent(EventType.BASERUNNER_ADVANCE, gameState.inning, gameState.isTopOfInning, {
           runnerId: outcome.runnerId,
           fromBase: outcome.fromBase,
           toBase: outcome.toBase,
           reason: AdvanceReason.ON_PLAY,
-          relatedEventId: hitId,
+          relatedEventId: playId,
+          ...(crossedAfterThirdOut ? { afterThirdOut: true } : {}),
         });
+        // A run that crossed after the third out of a time play counts
+        // nowhere: no SCORE (OBR 5.08(a)).
+        if (crossedAfterThirdOut) continue;
         // An advance to home clears the base but never credits the run — the
-        // SCORE does, same as a stolen base of home. RBI already rode on the
-        // HIT above, so this carries none. Linked to the hit so voiding the
-        // hit also voids the run (void-event.ts).
+        // SCORE does, same as a stolen base of home. RBI rides on the play
+        // itself, so this carries none. Linked to the play so voiding the
+        // play also voids the run (void-event.ts).
         if (outcome.kind === 'advanced' && outcome.toBase === 4) {
           const scorePayload: ScorePayload = {
             scoringPlayerId: outcome.runnerId,
             rbis: 0,
-            relatedEventId: hitId,
+            relatedEventId: playId,
           };
           await recordEvent(EventType.SCORE, gameState.inning, gameState.isTopOfInning, scorePayload);
         }
       }
     }
+  }
+
+  /**
+   * A sac fly or sac bunt with per-runner outcomes (OBR 9.08 checked again
+   * here, and on a time play the scorer's answer per run on whether it beat
+   * the third out, OBR 5.08(a); the prompt already refuses an invalid set). RBI rides on
+   * the sacrifice explicitly when any runner has a linked outcome — derivation
+   * from the default would miss a runner who tagged home, or credit one who
+   * held — and is left to derivation otherwise; on a time play it counts only
+   * the runs that beat the third out. Those are written before the runner
+   * outs, and a run that came after it as an advance home with no SCORE
+   * (sacrificeOutcomeOrder), so every replay agrees.
+   */
+  async function handleSacrificeWithRunnerOutcomes(
+    kind: 'sac_fly' | 'sac_bunt',
+    outcomes: RunnerOutcome[],
+    outType: BattedOutType | null,
+    scoredBeforeThirdOut: Partial<Record<1 | 2 | 3, boolean>> | undefined,
+  ) {
+    if (!gameState) return;
+    const evaluation = evaluatePlayRunnerOutcomes(
+      { kind },
+      outcomes.map(({ fromBase, runnerId: _runnerId, ...choice }) => ({ fromBase, choice })),
+      { outsBefore: gameState.outs, scoredBeforeThirdOut },
+    );
+    if (evaluation.error) {
+      console.warn(`handleSacrificeWithRunnerOutcomes: refused game=${gameId}: ${evaluation.error}`);
+      return;
+    }
+    const trajectory = outType ? trajectoryForOutType(outType) : undefined;
+    const anyLinked = outcomes.some((o) => o.kind !== 'auto');
+    const sacId = await recordEvent(
+      kind === 'sac_fly' ? EventType.SACRIFICE_FLY : EventType.SACRIFICE_BUNT,
+      gameState.inning,
+      gameState.isTopOfInning,
+      {
+        ...halfAttribution,
+        ...battedBallSlot.take(),
+        ...(trajectory ? { trajectory } : {}),
+        ...(anyLinked ? { rbis: evaluation.rbis } : {}),
+      },
+    );
+    await recordLinkedRunnerOutcomes(
+      sacId,
+      sacrificeOutcomeOrder(outcomes, evaluation.timePlayRunners ? scoredBeforeThirdOut : undefined),
+    );
   }
 
   async function handleOut(outType: BattedOutType) {
@@ -1339,17 +1441,25 @@ function ScoringScreenContent() {
   // lands while the first start is still writing cannot slip past the
   // persisted-GAME_START check below (both would read "not started").
   const startingGameRef = useRef(false);
+  // A new opponent pitcher saved by a start attempt that was then refused:
+  // a retry with the same entry reuses them instead of saving a second
+  // player. Cleared whenever the wizard closes.
+  const savedOpponentStarterRef = useRef<{ key: string; opponentPlayerId: string } | null>(null);
+  useEffect(() => {
+    if (!showLineupModal) savedOpponentStarterRef.current = null;
+  }, [showLineupModal]);
 
   async function handleStartGame(
     pitcherId: string,
     battingOrder: string[],
     tracking: { pitchType: boolean; pitchLocation: boolean; hitLocation: boolean },
+    opponentPitcher: OpponentPitcherChoice,
   ) {
     if (!gameState) return;
     if (startingGameRef.current) return;
     startingGameRef.current = true;
     try {
-      await startGameOnce(pitcherId, battingOrder, tracking);
+      await startGameOnce(pitcherId, battingOrder, tracking, opponentPitcher);
     } finally {
       startingGameRef.current = false;
     }
@@ -1359,6 +1469,7 @@ function ScoringScreenContent() {
     pitcherId: string,
     battingOrder: string[],
     tracking: { pitchType: boolean; pitchLocation: boolean; hitLocation: boolean },
+    opponentPitcher: OpponentPitcherChoice,
   ) {
     if (!gameState) return;
     // A game starts once. A second GAME_START is not a lineup edit — it
@@ -1460,7 +1571,43 @@ function ScoringScreenContent() {
       return;
     }
 
-    const payload = buildGameStartPayload({ isHome, pitcherId, battingOrder: payloadOrder, tracking, plan: planTracking });
+    // Their starting pitcher is required: without it their first half's
+    // pitches are attributed to nobody. Resolved last, after every check that
+    // can refuse the start, because a new pitcher is saved to their roster
+    // here (and a game with no opponent team gets one, online).
+    const newStarterKey = opponentPitcher.kind === 'new' ? JSON.stringify(opponentPitcher) : null;
+    const reusedStarter =
+      newStarterKey !== null && savedOpponentStarterRef.current?.key === newStarterKey
+        ? savedOpponentStarterRef.current.opponentPlayerId
+        : null;
+    const opponentStarter = reusedStarter
+      ? ({ ok: true, opponentPlayerId: reusedStarter } as const)
+      : await resolveOpponentStartingPitcher(opponentPitcher, {
+          opponentTeamId: game.opponentTeamId ?? null,
+          leagueGameId: game.leagueGameId ?? null,
+          canWriteOpponentRoster: gameTeamMembership ? isCoachRole(gameTeamMembership.role) : false,
+          addLocalPitcher: addNewOpponentPitcher,
+          addServerPitcher: async (fields) => (await addOpponentStartingPitcher(gameId, fields)).opponentPlayerId,
+          describeServerError: describeAddPitcherError,
+        });
+    if (!opponentStarter.ok) {
+      Alert.alert("Their starting pitcher wasn't saved", opponentStarter.message);
+      return;
+    }
+    if (newStarterKey !== null) {
+      savedOpponentStarterRef.current = { key: newStarterKey, opponentPlayerId: opponentStarter.opponentPlayerId };
+    }
+    // A pitcher (or team) added on the server reaches the device on the next
+    // pull, which the start's own lineup and event writes trigger.
+
+    const payload = buildGameStartPayload({
+      isHome,
+      pitcherId,
+      opponentPitcherId: opponentStarter.opponentPlayerId,
+      battingOrder: payloadOrder,
+      tracking,
+      plan: planTracking,
+    });
     if (!gameScoringSettings.isTournament) {
     try {
       await recordEvent(EventType.GAME_START, gameState.inning, gameState.isTopOfInning, payload);
@@ -2251,6 +2398,12 @@ function ScoringScreenContent() {
           self-healing, and that never produces a false *positive* — only a
           brief false silence in the failure case.
         */}
+        {(clockHold || importHold) && (
+          <View className="items-center mt-2">
+            <HeldPlaysNotice hold={clockHold} />
+            <HeldPlaysNotice hold={importHold} />
+          </View>
+        )}
         {gameState.isFinal && game?.status !== 'completed' && (
           <View className="mx-4 mt-2 p-3 bg-amber-50 border border-amber-300 rounded-lg">
             <Text className="text-score-sm font-semibold text-amber-900">{finalizeStatus.bannerTitle}</Text>
@@ -2405,13 +2558,8 @@ function ScoringScreenContent() {
           <Text className="text-score-xs text-slate-500">
             Offline{pendingEventsCount > 0 ? ` · ${pendingEventsCount} saved` : ' · saved on device'}
           </Text>
-        ) : clockHold ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => Alert.alert('Plays waiting to upload', clockHold.explanation)}
-          >
-            <Text className="text-score-xs text-red-600">{clockHold.label}</Text>
-          </TouchableOpacity>
+        ) : clockHold || importHold ? (
+          <HeldPlaysNotice hold={clockHold ?? importHold} />
         ) : lastSyncError ? (
           <Text className="text-score-xs text-red-600">⚠ Sync failed</Text>
         ) : pendingEventsCount > 0 ? (
@@ -2457,6 +2605,10 @@ function ScoringScreenContent() {
         // the batting-order step.
         initialBattingOrder={initialBattingOrder}
         initialPitcherId={initialPitcherId}
+        opponentName={opponentName}
+        opponentRoster={startWizardOpponentRoster}
+        initialOpponentPitcherId={initialOpponentPitcherId}
+        allowUnknownOpponentPitcher={!!game?.leagueGameId}
         startAtTracking={lineupModalFromSaved}
         planTracking={planTracking}
         onCancel={() => setShowLineupModal(false)}
@@ -2755,8 +2907,11 @@ function ScoringScreenContent() {
             : null
         }
         rosterLabel="ON YOUR ROSTER"
-        roster={roster
-          .filter((p) => !battingSlots.some((slot) => slot.playerId === p.id))
+        roster={addBatterCandidates(roster, {
+          battingOrderIds: battingSlots.map((slot) => slot.playerId),
+          droppedIds: activeTeamOrder.droppedPlayerIds,
+          historyIds: lineupExtensionHistory.playerIds,
+        })
           .map((p) => ({
             id: p.id,
             name: p.jerseyNumber != null ? `#${p.jerseyNumber} ${p.name}` : p.name,
@@ -2952,6 +3107,7 @@ function ScoringScreenContent() {
         sacBuntEligible={sacEligibility.sacBunt}
         doublePlayEligible={multipleOut.doublePlay}
         triplePlayEligible={multipleOut.triplePlay}
+        outs={gameState?.outs}
         sacEligibilityForTrajectory={(trajectory) =>
           gameState
             ? sacrificeEligibility(
@@ -2969,9 +3125,9 @@ function ScoringScreenContent() {
         onRecordDefensiveSub={handleDefensiveSub}
         onRecordPositionChange={handlePositionChange}
         onRecordAddBatter={canExtendLineup ? handleAddBatter : undefined}
-        activeBattingOrderPlayerIds={lineupRows
-          .filter((l) => l.batting_order != null)
-          .map((l) => l.player_id)}
+        activeBattingOrderPlayerIds={battingSlots.map((slot) => slot.playerId)}
+        droppedBatterIds={activeTeamOrder.droppedPlayerIds}
+        lineupExtensionHistoryIds={[...lineupExtensionHistory.playerIds]}
         defensiveLineup={defensiveLineup}
         roster={roster}
         pitcherBadges={pitcherBadges}
@@ -3922,6 +4078,10 @@ function LineupSetupModal({
   maxBatters,
   initialPitcherId = null,
   initialBattingOrder = [],
+  opponentName,
+  opponentRoster,
+  initialOpponentPitcherId = null,
+  allowUnknownOpponentPitcher = false,
   startAtTracking = false,
   planTracking,
   onCancel,
@@ -3935,7 +4095,16 @@ function LineupSetupModal({
   /** Prefill from the saved lineup (position = pitcher / saved order). */
   initialPitcherId?: string | null;
   initialBattingOrder?: string[];
-  /** Open on the tracking step: the saved lineup is complete. */
+  /** The other team, for the required "Their starting pitcher" step. */
+  opponentName: string;
+  /** Their players this game may pick (visibleOpponentRoster), named. */
+  opponentRoster: Array<{ id: string; name: string }>;
+  /** Their saved lineup's pitcher, preselected. */
+  initialOpponentPitcherId?: string | null;
+  /** League games: their pitcher may be added as an unknown player. */
+  allowUnknownOpponentPitcher?: boolean;
+  /** Open on the tracking step (or their pitcher, when it isn't known yet):
+   *  the saved lineup is complete. */
   startAtTracking?: boolean;
   /** Toggles the team's plan allows; the others are hidden and recorded off. */
   planTracking: PlanTracking;
@@ -3944,6 +4113,7 @@ function LineupSetupModal({
     pitcherId: string,
     battingOrder: string[],
     tracking: { pitchType: boolean; pitchLocation: boolean; hitLocation: boolean },
+    opponentPitcher: OpponentPitcherChoice,
   ) => void;
 }) {
   const [pitcherId, setPitcherId] = useState<string | null>(null);
@@ -3951,7 +4121,12 @@ function LineupSetupModal({
   // their slot number; tapping a selected player removes them. Slot 1 is
   // the leadoff batter — see buildGameStartPayload / deriveLeadoffFromOrder.
   const [battingOrder, setBattingOrder] = useState<string[]>([]);
-  const [step, setStep] = useState<'pitcher' | 'batter' | 'tracking'>('pitcher');
+  const [step, setStep] = useState<'pitcher' | 'batter' | 'theirPitcher' | 'tracking'>('pitcher');
+  // Their starting pitcher: a roster pick, or someone typed in ('new').
+  const [chosenTheirPick, setTheirPick] = useState<{ kind: 'roster'; id: string } | { kind: 'new' } | null>(null);
+  const [theirFirstName, setTheirFirstName] = useState('');
+  const [theirLastName, setTheirLastName] = useState('');
+  const [theirJersey, setTheirJersey] = useState('');
   const [trackPitchType, setTrackPitchType] = useState(true);
   const [trackPitchLocation, setTrackPitchLocation] = useState(false);
   // On by default: the coach asked for hit location, and Skip keeps a play
@@ -3968,27 +4143,63 @@ function LineupSetupModal({
     if (visible && !wasVisibleRef.current) {
       setPitcherId(initialPitcherId);
       setBattingOrder(initialBattingOrder);
-      setStep(startAtTracking ? 'tracking' : 'pitcher');
+      // Left unset: the default is derived from the latest roster below, so
+      // a roster that loads after the wizard opens still shows (and its P is
+      // still preselected).
+      setTheirPick(null);
+      setTheirFirstName('');
+      setTheirLastName('');
+      setTheirJersey('');
+      setStep(startAtTracking ? (initialOpponentPitcherId ? 'tracking' : 'theirPitcher') : 'pitcher');
       setTrackPitchType(true);
       setTrackPitchLocation(false);
       setTrackHitLocation(true);
     }
     wasVisibleRef.current = visible;
-  }, [visible, initialPitcherId, initialBattingOrder, startAtTracking]);
+  }, [visible, initialPitcherId, initialBattingOrder, initialOpponentPitcherId, startAtTracking]);
 
   const onPitcherStep = step === 'pitcher';
   const onBatterStep = step === 'batter';
+  const onTheirPitcherStep = step === 'theirPitcher';
   const onTrackingStep = step === 'tracking';
-  // The tracking step is always satisfiable — tracking nothing is a valid choice.
+  // Until the scorer picks: their lineup's P, else (no roster to pick from)
+  // the typed-in entry. Never a blank unknown player on a league game, which
+  // the scorer must choose on purpose.
+  const theirPick =
+    chosenTheirPick ??
+    (initialOpponentPitcherId && opponentRoster.some((p) => p.id === initialOpponentPitcherId)
+      ? ({ kind: 'roster', id: initialOpponentPitcherId } as const)
+      : opponentRoster.length === 0 && !allowUnknownOpponentPitcher
+        ? ({ kind: 'new' } as const)
+        : null);
+  const opponentPitcherChoice: OpponentPitcherChoice | null =
+    theirPick?.kind === 'roster'
+      ? { kind: 'roster', opponentPlayerId: theirPick.id }
+      : theirPick?.kind === 'new'
+        ? { kind: 'new', firstName: theirFirstName, lastName: theirLastName, jerseyNumber: theirJersey }
+        : null;
+  const theirPitcherChosen = isOpponentPitcherChoiceComplete(opponentPitcherChoice, allowUnknownOpponentPitcher);
+  // The tracking step is satisfiable on its own — tracking nothing is a valid
+  // choice — but Start Game still needs every earlier answer.
   const canAdvance = onTrackingStep
-    ? true
+    ? pitcherId !== null && battingOrder.length > 0 && theirPitcherChosen
     : onPitcherStep
       ? pitcherId !== null
-      : battingOrder.length > 0;
-  const stepNumber = onPitcherStep ? 1 : onBatterStep ? 2 : 3;
+      : onBatterStep
+        ? battingOrder.length > 0
+        : theirPitcherChosen;
+  const stepNumber = onPitcherStep ? 1 : onBatterStep ? 2 : onTheirPitcherStep ? 3 : 4;
   const label = (p: RosterPlayer) =>
     `${p.jerseyNumber !== undefined ? `#${p.jerseyNumber} ` : ''}${p.name}`;
   const pitcher = roster.find((p) => p.id === pitcherId);
+  const theirPitcherLabel =
+    theirPick?.kind === 'roster'
+      ? opponentRoster.find((p) => p.id === theirPick.id)?.name ?? null
+      : theirPick?.kind === 'new' && theirPitcherChosen
+        ? [theirJersey.trim() ? `#${theirJersey.trim()}` : '', theirFirstName.trim(), theirLastName.trim()]
+            .filter(Boolean)
+            .join(' ') || 'Unknown player'
+        : null;
 
   return (
     <AppModal
@@ -3997,20 +4208,32 @@ function LineupSetupModal({
       animationType="slide"
       onRequestClose={onCancel}
     >
-      <View className="flex-1 justify-end bg-black/50">
+      {/* Keeps the sheet above the keyboard while their pitcher's name is
+          typed (as AddBatterModal does); AppModal handles Android. */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        className="flex-1 justify-end bg-black/50"
+      >
         <View className="bg-white rounded-t-2xl" style={{ maxHeight: '85%' }}>
           {/* Header — fixed height */}
           <View className="px-5 pt-5 pb-3">
             <Text className="text-score-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">
-              Step {stepNumber} of 3
+              Step {stepNumber} of 4
             </Text>
             <Text className="text-score-xl font-bold text-gray-900">
               {onPitcherStep
                 ? "Who's pitching?"
                 : onBatterStep
                   ? 'Set your batting order'
-                  : 'What do you want to track?'}
+                  : onTheirPitcherStep
+                    ? `Who's pitching for ${opponentName}?`
+                    : 'What do you want to track?'}
             </Text>
+            {onTheirPitcherStep ? (
+              <Text className="text-score-sm text-gray-500 mt-1">
+                Their starting pitcher is required, so every pitch they throw is counted.
+              </Text>
+            ) : null}
             {onBatterStep ? (
               <Text className="text-score-sm text-gray-500 mt-1">
                 Tap a name to add them to the order, tap again to remove. Up
@@ -4022,12 +4245,92 @@ function LineupSetupModal({
                 Pitcher: {label(pitcher)}
               </Text>
             ) : null}
+            {onTrackingStep && theirPitcherLabel ? (
+              <Text className="text-score-sm text-gray-500 mt-1">
+                {opponentName} pitcher: {theirPitcherLabel}
+              </Text>
+            ) : null}
           </View>
 
           {/* Roster — the only part that scrolls. flexShrink:1 is required:
               React Native defaults flexShrink to 0, so without it this grows
               past the sheet's maxHeight and pushes the footer off-screen. */}
-          {onTrackingStep ? (
+          {onTheirPitcherStep ? (
+            <ScrollView
+              indicatorStyle="black"
+              className="px-5"
+              style={{ flexShrink: 1 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View className="gap-2 pb-2">
+                {opponentRoster.length > 0 && (
+                  <Text className="text-score-xs font-semibold text-gray-500">ON THEIR ROSTER</Text>
+                )}
+                {opponentRoster.map((p) => {
+                  const isSelected = theirPick?.kind === 'roster' && theirPick.id === p.id;
+                  return (
+                    <TouchableOpacity
+                      key={p.id}
+                      className={`flex-row items-center justify-between rounded-xl px-4 py-3 border ${
+                        isSelected ? 'bg-blue-600 border-blue-700' : 'bg-white border-gray-300'
+                      }`}
+                      onPress={() => setTheirPick({ kind: 'roster', id: p.id })}
+                    >
+                      <Text className={isSelected ? 'text-white font-semibold' : 'text-gray-900 font-semibold'}>
+                        {p.name}
+                      </Text>
+                      {isSelected ? <Text className="text-white font-bold">✓</Text> : null}
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: theirPick?.kind === 'new' }}
+                  className={`rounded-xl px-4 py-3 border ${
+                    theirPick?.kind === 'new' ? 'bg-blue-50 border-blue-600' : 'bg-white border-gray-300'
+                  } ${opponentRoster.length > 0 ? 'mt-2' : ''}`}
+                  onPress={() => setTheirPick({ kind: 'new' })}
+                >
+                  <Text className="text-gray-900 font-semibold">
+                    {opponentRoster.length > 0 ? 'Someone not on their roster' : 'Add their pitcher'}
+                  </Text>
+                  <Text className="text-gray-500 text-score-xs mt-0.5">
+                    {allowUnknownOpponentPitcher
+                      ? 'A jersey number is enough. Leave it all blank to add an unknown player and match them after the game.'
+                      : 'A jersey number on its own is enough — you can add the name later.'}
+                  </Text>
+                </TouchableOpacity>
+                {theirPick?.kind === 'new' && (
+                  <View className="flex-row gap-2">
+                    <TextInput
+                      keyboardAppearance="light"
+                      value={theirJersey}
+                      onChangeText={setTheirJersey}
+                      placeholder="##"
+                      keyboardType="number-pad"
+                      className="w-16 rounded-xl border border-gray-300 px-3 py-3 text-score-base text-gray-900"
+                    />
+                    <TextInput
+                      keyboardAppearance="light"
+                      value={theirFirstName}
+                      onChangeText={setTheirFirstName}
+                      placeholder="First"
+                      autoCapitalize="words"
+                      className="flex-1 rounded-xl border border-gray-300 px-3 py-3 text-score-base text-gray-900"
+                    />
+                    <TextInput
+                      keyboardAppearance="light"
+                      value={theirLastName}
+                      onChangeText={setTheirLastName}
+                      placeholder="Last"
+                      autoCapitalize="words"
+                      className="flex-1 rounded-xl border border-gray-300 px-3 py-3 text-score-base text-gray-900"
+                    />
+                  </View>
+                )}
+              </View>
+            </ScrollView>
+          ) : onTrackingStep ? (
             <ScrollView indicatorStyle="black" className="px-5" style={{ flexShrink: 1 }}>
               <Text className="text-score-sm text-gray-500 mb-4">
                 Anything you turn off is hidden while scoring, so the buttons
@@ -4150,7 +4453,8 @@ function LineupSetupModal({
               onPress={() => {
                 if (onPitcherStep) onCancel();
                 else if (onBatterStep) setStep('pitcher');
-                else setStep('batter');
+                else if (onTheirPitcherStep) setStep('batter');
+                else setStep('theirPitcher');
               }}
             >
               <Text className="text-gray-700 font-semibold">
@@ -4167,13 +4471,20 @@ function LineupSetupModal({
                 if (onPitcherStep) {
                   setStep('batter');
                 } else if (onBatterStep) {
+                  setStep('theirPitcher');
+                } else if (onTheirPitcherStep) {
                   setStep('tracking');
-                } else if (pitcherId && battingOrder.length > 0) {
-                  onSubmit(pitcherId, battingOrder, {
-                    pitchType: planTracking.pitchTypeLocation && trackPitchType,
-                    pitchLocation: planTracking.pitchTypeLocation && trackPitchLocation,
-                    hitLocation: planTracking.sprayCharts && trackHitLocation,
-                  });
+                } else if (pitcherId && battingOrder.length > 0 && opponentPitcherChoice && theirPitcherChosen) {
+                  onSubmit(
+                    pitcherId,
+                    battingOrder,
+                    {
+                      pitchType: planTracking.pitchTypeLocation && trackPitchType,
+                      pitchLocation: planTracking.pitchTypeLocation && trackPitchLocation,
+                      hitLocation: planTracking.sprayCharts && trackHitLocation,
+                    },
+                    opponentPitcherChoice,
+                  );
                 }
               }}
             >
@@ -4183,7 +4494,7 @@ function LineupSetupModal({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </AppModal>
   );
 }

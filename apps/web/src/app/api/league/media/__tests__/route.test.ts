@@ -4,6 +4,7 @@ const mockGetUser = jest.fn();
 const mockAuthorize = jest.fn();
 const mockUpload = jest.fn();
 const mockAuthorizeOrganization = jest.fn();
+const mockAuthorizeTeam = jest.fn();
 
 jest.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ auth: { getUser: () => mockGetUser() } }),
@@ -27,6 +28,16 @@ jest.mock('@/lib/services/organizations/organization-promotions', () => ({
   authorizeOrganizationPromotionWrite: (...args: unknown[]) => mockAuthorizeOrganization(...args),
 }));
 
+jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
+
+jest.mock('@/lib/services/teams/team-sponsors', () => ({
+  authorizeTeamSponsorWrite: (...args: unknown[]) => mockAuthorizeTeam(...args),
+}));
+
+const { reportError } = jest.requireMock('@/lib/errors/report-error') as { reportError: jest.Mock };
+
+const TEAM_ID = '33333333-3333-4333-8333-333333333333';
+const OPPONENT_TEAM_ID = '44444444-4444-4444-8444-444444444444';
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
 
@@ -58,6 +69,7 @@ beforeEach(() => {
   mockAuthorize.mockResolvedValue({ ok: true, data: {} });
   mockUpload.mockResolvedValue({ data: {}, error: null });
   mockAuthorizeOrganization.mockResolvedValue({ ok: true, data: {} });
+  mockAuthorizeTeam.mockResolvedValue({ ok: true, data: {} });
 });
 
 describe('POST /api/league/media', () => {
@@ -174,5 +186,66 @@ describe('POST /api/league/media', () => {
     const response = await POST(form(image('image/png'), { kind: 'sponsorAds' }) as never);
     expect(response.status).toBe(400);
     expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("should upload a team's sponsor photo under its teams folder", async () => {
+    const response = await POST(form(image('image/png'), { teamId: TEAM_ID, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.path).toMatch(new RegExp(`^teams/${TEAM_ID}/ads/[0-9a-f-]{36}\\.png$`));
+    expect(mockAuthorizeTeam).toHaveBeenCalledWith(expect.anything(), 'admin-1', { kind: 'team', id: TEAM_ID });
+    expect(mockAuthorize).not.toHaveBeenCalled();
+    expect(mockAuthorizeOrganization).not.toHaveBeenCalled();
+  });
+
+  it("should upload a league-owned team's sponsor photo under its opponent-teams folder", async () => {
+    const response = await POST(form(image('image/jpeg'), { opponentTeamId: OPPONENT_TEAM_ID, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.path).toMatch(new RegExp(`^opponent-teams/${OPPONENT_TEAM_ID}/ads/[0-9a-f-]{36}\\.jpg$`));
+    expect(mockAuthorizeTeam).toHaveBeenCalledWith(expect.anything(), 'admin-1', { kind: 'opponent_team', id: OPPONENT_TEAM_ID });
+  });
+
+  it('should refuse announcements for a team', async () => {
+    const response = await POST(form(image('image/png'), { teamId: TEAM_ID, kind: 'announcements' }) as never);
+    expect(response.status).toBe(400);
+    expect(mockAuthorizeTeam).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should refuse announcements for a league-owned team', async () => {
+    const response = await POST(form(image('image/png'), { opponentTeamId: OPPONENT_TEAM_ID, kind: 'announcements' }) as never);
+    expect(response.status).toBe(400);
+    expect(mockAuthorizeTeam).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should refuse a team together with a league', async () => {
+    const response = await POST(form(image('image/png'), { teamId: TEAM_ID, leagueId: LEAGUE_ID, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(400);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('should refuse a team the actor cannot write sponsors for', async () => {
+    mockAuthorizeTeam.mockResolvedValue({ ok: false, code: 'forbidden', error: "This team's plan doesn't include sponsors." });
+    const response = await POST(form(image('image/png'), { teamId: TEAM_ID, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(403);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['league', { leagueId: LEAGUE_ID }, 'league.promotions'],
+    ['organization', { organizationId: ORG_ID }, 'organization.promotions'],
+    ['team', { teamId: TEAM_ID }, 'team.sponsors'],
+    ['league-owned team', { opponentTeamId: OPPONENT_TEAM_ID }, 'team.sponsors'],
+  ])('should report a failed %s upload with its own id', async (_name, ids, area) => {
+    mockUpload.mockResolvedValue({ data: null, error: { message: 'storage down' } });
+    const response = await POST(form(image('image/png'), { ...ids, kind: 'sponsorAds' }) as never);
+    expect(response.status).toBe(500);
+    expect(reportError).toHaveBeenCalledWith(
+      area,
+      expect.anything(),
+      expect.objectContaining({ details: { ...ids, kind: 'sponsorAds', step: 'upload' } }),
+    );
   });
 });

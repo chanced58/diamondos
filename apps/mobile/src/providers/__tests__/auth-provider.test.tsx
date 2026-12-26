@@ -1,9 +1,12 @@
 import React from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { AuthProvider, useAuth } from '../AuthProvider';
 import { unregisterPushToken } from '../../lib/notifications';
 import { clearCachedMe } from '../../features/teams/me';
 
+const mockStartAutoRefresh = jest.fn(async () => {});
+const mockStopAutoRefresh = jest.fn(async () => {});
 const mockSignOut = jest.fn(async () => ({ error: null }));
 
 jest.mock('../../lib/supabase', () => ({
@@ -12,6 +15,8 @@ jest.mock('../../lib/supabase', () => ({
       getSession: async () => ({ data: { session: null } }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: jest.fn() } } }),
       signOut: () => mockSignOut(),
+      startAutoRefresh: () => mockStartAutoRefresh(),
+      stopAutoRefresh: () => mockStopAutoRefresh(),
     },
   }),
 }));
@@ -53,5 +58,33 @@ describe('AuthProvider signOut', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('AuthProvider token refresh', () => {
+  it('should refresh tokens only while the app is active', async () => {
+    jest.clearAllMocks();
+    let onChange: (state: AppStateStatus) => void = () => {};
+    const remove = jest.fn();
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: typeof onChange) => {
+      onChange = listener;
+      return { remove };
+    }) as unknown as typeof AppState.addEventListener);
+
+    const { result, unmount } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    // Only the changes count here; auth-refresh-race.test.tsx covers startup.
+    mockStopAutoRefresh.mockClear();
+    onChange('inactive');
+    onChange('background');
+    expect(mockStopAutoRefresh).toHaveBeenCalledTimes(2);
+    expect(mockStartAutoRefresh).not.toHaveBeenCalled();
+    onChange('active');
+    expect(mockStartAutoRefresh).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(remove).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

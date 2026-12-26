@@ -40,14 +40,17 @@ interface Call { table: string; op: Op; filters: Record<string, unknown>; payloa
 type Result = { data?: unknown; error?: unknown; count?: number };
 
 /** A Supabase client fake: results are keyed `table.op`, every call is recorded. */
-function fakeDb(results: Record<string, Result>, rpcResult: Result = { error: null }) {
+function fakeDb(results: Record<string, Result | ((call: Call) => Result)>, rpcResult: Result = { error: null }) {
   const calls: Call[] = [];
   const rpcCalls: [string, unknown][] = [];
   const db = {
     from(table: string) {
       const call: Call = { table, op: 'select', filters: {} };
       calls.push(call);
-      const resolve = () => Promise.resolve({ data: null, error: null, ...results[`${table}.${call.op}`] });
+      const resolve = () => {
+        const entry = results[`${table}.${call.op}`];
+        return Promise.resolve({ data: null, error: null, ...(typeof entry === 'function' ? entry(call) : entry) });
+      };
       const builder: Record<string, unknown> = {
         select: () => builder,
         insert: (payload: unknown) => { call.op = 'insert'; call.payload = payload; return builder; },
@@ -309,15 +312,53 @@ describe('resetGame', () => {
     }
   });
 
+  // The import's markers are read with an event_type filter; the last event without one.
+  const eventsRead = (markers: Record<string, unknown>[] | Result, last: Result = { data: { sequence_number: 4 } }) =>
+    (call: Call): Result =>
+      call.filters.event_type ? (Array.isArray(markers) ? { data: markers } : markers) : last;
+
+  it('should refuse an imported game, which only removing the import resets', async () => {
+    const { db, calls } = fakeDb({
+      'game_events.select': eventsRead([
+        { game_id: GAME_ID, event_type: 'imported_game_summary', sequence_number: 2, payload: { source: 'gamechanger' } },
+      ]),
+    });
+    expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'web')).toEqual({
+      ok: false, code: 'conflict', error: 'This game was imported from GameChanger. Remove the import instead.',
+    });
+    expect(calls.find((c) => c.table === 'game_events' && c.op === 'select')?.filters).toMatchObject({
+      game_id: GAME_ID, event_type: ['game_reset', 'imported_game_summary'],
+    });
+    expect(calls.filter((c) => c.op !== 'select')).toHaveLength(0);
+  });
+
+  it('should reset a game whose import a later reset took out', async () => {
+    const { db, calls } = fakeDb({
+      'game_events.select': eventsRead([
+        { game_id: GAME_ID, event_type: 'imported_game_summary', sequence_number: 2, payload: {} },
+        { game_id: GAME_ID, event_type: 'game_reset', sequence_number: 5, payload: {} },
+      ]),
+    });
+    expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'web')).toMatchObject({ ok: true });
+    expect(calls.some((c) => c.table === 'game_events' && c.op === 'insert')).toBe(true);
+  });
+
+  it('should fail, writing nothing, when the log cannot be read', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { db, calls } = fakeDb({ 'game_events.select': eventsRead({ error: { message: 'connection reset' } }) });
+    expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'web')).toMatchObject({ ok: false, code: 'failed' });
+    expect(calls.filter((c) => c.op !== 'select')).toHaveLength(0);
+  });
+
   it('should still reset a league book that is in progress', async () => {
     mockGetAuthorizedCoach.mockResolvedValue({ game: { ...authorizedGame, status: 'in_progress', league_game_id: 'lg-1', result_source: null } });
-    const { db, calls } = fakeDb({ 'game_events.select': { data: { sequence_number: 3 } } });
+    const { db, calls } = fakeDb({ 'game_events.select': eventsRead([], { data: { sequence_number: 3 } }) });
     expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'web')).toMatchObject({ ok: true });
     expect(calls.some((c) => c.table === 'game_events' && c.op === 'insert')).toBe(true);
   });
 
   it('should append a game_reset event after the last one and reschedule the game', async () => {
-    const { db, calls } = fakeDb({ 'game_events.select': { data: { sequence_number: 41 } } });
+    const { db, calls } = fakeDb({ 'game_events.select': eventsRead([], { data: { sequence_number: 41 } }) });
     expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'device-9'))
       .toEqual({ ok: true, data: { gameId: GAME_ID } });
     const insert = calls.find((c) => c.table === 'game_events' && c.op === 'insert');

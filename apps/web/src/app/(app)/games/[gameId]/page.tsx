@@ -19,8 +19,10 @@ import {
 } from '@baseball/shared';
 import { CancelGameForm } from './CancelGameForm';
 import { StartGameForm } from './StartGameForm';
+import { loadOpponentPitcherOptions } from '@/lib/games/opponent-starting-pitcher';
 import { LocationMap } from '@/components/maps/LocationMap';
-import { EditGameButton, ResetGameForm, RecalculateScoresForm } from './GameDetailClient';
+import { EditGameButton, ResetGameForm, RecalculateScoresForm, RemoveImportButton } from './GameDetailClient';
+import { loadGameImportState } from '@/lib/games/game-import-state';
 import { GameTakeaways } from './GameTakeaways';
 import { ReconciliationPanel } from './ReconciliationPanel';
 import { RsvpButtons } from './RsvpButtons';
@@ -69,6 +71,7 @@ export default async function GameDetailPage({
   ]);
   // Prep practices are an AI practice tool (and live under practice planning).
   const canUseAiPractice = teamFeatures.has(Feature.PRACTICE_PLANNING) && teamFeatures.has(Feature.AI_PRACTICE);
+  const canExportToMaxPreps = isCoach && game.status === 'completed' && teamFeatures.has(Feature.MAXPREPS_EXPORT);
   // Coaches and scorekeepers run the book: set the lineup and start the game.
   const canScore = isCoach || isScorerRole(role);
 
@@ -158,6 +161,17 @@ export default async function GameDetailPage({
   const hasLineup = (lineupCount ?? 0) > 0;
   const hasOpponentLineup = (opponentLineupCount ?? 0) > 0;
 
+  // Start Game requires their starting pitcher: their players to pick from,
+  // read only where the start form shows.
+  const opponentPitcherChoices =
+    game.status === 'scheduled' && hasLineup && canScore && game.opponent_name?.trim()
+      ? await loadOpponentPitcherOptions(db, {
+          gameId: params.gameId,
+          opponentTeamId: (game.opponent_team_id as string | null) ?? null,
+          leagueGameId: (game.league_game_id as string | null) ?? null,
+        })
+      : null;
+
   // Fetch opponent teams for the edit form (team-owned + league)
   const { data: teamOpponents } = await db
     .from('opponent_teams')
@@ -198,9 +212,17 @@ export default async function GameDetailPage({
   // cancelled from League Games, and a row whose result the league wrote has
   // no book to recalculate or reset.
   const canEditGame = isCoach && !leagueGameControlRefusal('edit', game);
+  // A GameChanger import has no plays: it is replaced (Import again) or taken
+  // out (Remove import), never recalculated, reset, rescored or re-lined up.
+  const importState = await loadGameImportState(db, game);
+  const isImported = importState.imported !== null;
+  const canImport = isCoach && importState.importable;
   const canRecalculate =
-    isCoach && (isCompleted || game.status === 'in_progress') && !leagueGameControlRefusal('recalculate', game);
-  const canReset = isCoach && game.status !== 'scheduled' && !leagueGameControlRefusal('reset', game);
+    isCoach &&
+    !isImported &&
+    (isCompleted || game.status === 'in_progress') &&
+    !leagueGameControlRefusal('recalculate', game);
+  const canReset = isCoach && !isImported && game.status !== 'scheduled' && !leagueGameControlRefusal('reset', game);
   const canCancel = isCoach && !leagueGameControlRefusal('cancel', game);
   // Treat NULL, empty, and whitespace-only opponent names as TBD. opponentForChild
   // is the empty-string normalisation passed to client components that key TBD
@@ -296,8 +318,48 @@ export default async function GameDetailPage({
               </Link>
             </>
           )}
+          {canExportToMaxPreps && (
+            <Link
+              href={`/games/${game.id}/maxpreps`}
+              className="text-sm text-gray-700 border border-gray-200 bg-white hover:bg-gray-50 px-4 py-2 rounded-lg font-medium transition-colors"
+            >
+              Export to MaxPreps
+            </Link>
+          )}
+          {canImport && !isImported && (
+            <Link
+              href={`/teams/${game.team_id}/import/gamechanger?gameId=${game.id}`}
+              className="text-sm text-gray-700 border border-gray-200 bg-white hover:bg-gray-50 px-4 py-2 rounded-lg font-medium transition-colors"
+            >
+              Import from GameChanger
+            </Link>
+          )}
         </div>
       </div>
+
+      {/* ── GameChanger import (an imported game's banner) ──────── */}
+      {importState.imported && (
+        <div className="rounded-xl border border-gray-200 bg-gray-50 px-5 py-4 mb-6">
+          <p className="text-sm text-gray-700">
+            {`Imported from GameChanger on ${formatDate(importState.imported.importedAt, game.time_zone)} by ${
+              importState.imported.importedByName ?? 'a coach'
+            }`}
+          </p>
+          {isCoach && (
+            <div className="flex flex-wrap items-start gap-3 mt-3">
+              {canImport && (
+                <Link
+                  href={`/teams/${game.team_id}/import/gamechanger?gameId=${game.id}`}
+                  className="text-sm text-gray-700 border border-gray-200 bg-white hover:bg-gray-50 px-4 py-2 rounded-lg font-medium transition-colors"
+                >
+                  Import again
+                </Link>
+              )}
+              <RemoveImportButton gameId={game.id} updatedAt={game.updated_at} />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── RSVP (players / parents, upcoming games) ────────────── */}
       {rsvpPlayers.length > 0 && (
@@ -341,7 +403,14 @@ export default async function GameDetailPage({
             locationType={game.location_type}
             neutralHomeTeam={game.neutral_home_team ?? ''}
             venueName={game.venue_name ?? ''}
+            venuePlace={{
+              address: game.address,
+              latitude: game.latitude,
+              longitude: game.longitude,
+              placeId: game.place_id,
+            }}
             notes={game.notes ?? ''}
+            updatedAt={game.updated_at}
           />
         </div>
       )}
@@ -393,7 +462,7 @@ export default async function GameDetailPage({
       )}
 
       {/* ── Edit Opponent Lineup (completed games — coaches only) ── */}
-      {isCompleted && isCoach && (
+      {isCompleted && isCoach && !isImported && (
         <div className="mb-6">
           <Link
             href={`/games/${game.id}/opponent-lineup`}
@@ -459,7 +528,7 @@ export default async function GameDetailPage({
       )}
 
       {/* ── Scoring controls (scheduled — coaches and scorekeepers) ─ */}
-      {game.status === 'scheduled' && canScore && (
+      {game.status === 'scheduled' && canScore && !isImported && (
         <div className="bg-white border border-gray-200 rounded-xl p-5 mb-6">
           <p className="font-semibold text-gray-900 mb-1">Ready to score this game?</p>
           <p className="text-sm text-gray-500 mb-4">
@@ -495,6 +564,10 @@ export default async function GameDetailPage({
                   gameId={game.id}
                   allowPitchTypeLocation={teamFeatures.has(Feature.PITCH_TYPE_LOCATION)}
                   allowSprayCharts={teamFeatures.has(Feature.SPRAY_CHARTS)}
+                  opponentName={opponentTrimmed}
+                  opponentPitcherOptions={opponentPitcherChoices?.options ?? []}
+                  opponentPitcherSelectedId={opponentPitcherChoices?.selectedId ?? null}
+                  isLeagueGame={Boolean(game.league_game_id)}
                 />
               )}
             </>
@@ -503,7 +576,7 @@ export default async function GameDetailPage({
       )}
 
       {/* ── Scoring controls (in progress) ──────────────────────── */}
-      {game.status === 'in_progress' && (
+      {game.status === 'in_progress' && !isImported && (
         <div className="bg-green-50 border border-green-200 rounded-xl p-5 mb-6">
           <p className="text-sm font-semibold text-green-800 mb-2">Game in progress</p>
           <div className="flex flex-wrap gap-2">

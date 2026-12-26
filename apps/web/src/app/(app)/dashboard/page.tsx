@@ -25,6 +25,7 @@ import { StatTile } from '@/components/ui/StatTile';
 import { Badge } from '@/components/ui/Badge';
 import { DiamondField } from '@/components/ui/DiamondField';
 import { LiveGameCard } from '@/components/dashboard/LiveGameCard';
+import { TeamHeading } from '@/components/dashboard/TeamHeading';
 import { authorizeLeagueGameScorer, resolveGameViewer } from '@/lib/services/games/authorize';
 import { dashboardControls, hasScorerSeat } from '@/lib/dashboard/dashboard-controls';
 
@@ -196,10 +197,12 @@ export default async function DashboardPage({
   return (
     <div className="page">
       <div className="between" style={{ marginBottom: 20, flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <div className="eyebrow">{isLeagueView && league ? league.name : 'Team dashboard'}</div>
-          <h1 className="display" style={{ fontSize: 34, marginTop: 4 }}>{activeTeam.name}</h1>
-        </div>
+        <TeamHeading
+          name={activeTeam.name}
+          logoUrl={activeTeam.logo_url}
+          mascot={activeTeam.mascot}
+          eyebrow={isLeagueView && league ? league.name : 'Team dashboard'}
+        />
         {league && (
           <div className="seg" style={{ width: 240 }}>
             <Link href="/dashboard" className={!isLeagueView ? 'on' : ''}>

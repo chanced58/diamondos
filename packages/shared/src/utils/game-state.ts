@@ -8,7 +8,9 @@ import {
   applyPlayToRunners,
   applyRunnerOut,
   collectLinkedRunnerOutcomes,
+  type LinkedRunnerOutcomes,
 } from '../rules/play-runners';
+import { importScores, type ImportedGameSummaryPayload } from '../integrations/gamechanger/import-events';
 
 /**
  * Replay-order filter for correction events, in the camelCase GameEvent
@@ -297,14 +299,7 @@ export function deriveGameState(
         // from third). Uncommon double-advances require manual
         // BASERUNNER_ADVANCE events.
         state.outs++;
-        if (state.runnersOnBase.third && state.outs < OUTS_PER_INNING) {
-          addRuns(state, 1, state.isTopOfInning);
-        }
-        state.runnersOnBase = {
-          third: state.runnersOnBase.second,
-          second: state.runnersOnBase.first,
-          first: null,
-        };
+        applySacrificeRunners(state, { kind: 'sac_bunt' }, runnerOverridesByParentId.get(event.id));
         state.balls = 0;
         state.strikes = 0;
         incrementPA(state, event);
@@ -313,11 +308,7 @@ export function deriveGameState(
 
       case EventType.SACRIFICE_FLY: {
         state.outs++;
-        // Runner on 3rd scores on sac fly (if fewer than 3 outs)
-        if (state.runnersOnBase.third && state.outs < OUTS_PER_INNING) {
-          addRuns(state, 1, state.isTopOfInning);
-          state.runnersOnBase = { ...state.runnersOnBase, third: null };
-        }
+        applySacrificeRunners(state, { kind: 'sac_fly' }, runnerOverridesByParentId.get(event.id));
         state.balls = 0;
         state.strikes = 0;
         incrementPA(state, event);
@@ -502,6 +493,15 @@ export function deriveGameState(
         break;
       }
 
+      case EventType.IMPORTED_GAME_SUMMARY: {
+        // An imported game has no plays to replay: its summary is the score,
+        // as computeLineScore reads it.
+        const scores = importScores(event.payload as unknown as ImportedGameSummaryPayload);
+        state.homeScore = scores.homeScore;
+        state.awayScore = scores.awayScore;
+        break;
+      }
+
       case EventType.GAME_END: {
         // Marks the game final. Scores/runners are left untouched — the
         // event's payload scores are advisory (the server re-derives finals
@@ -571,6 +571,23 @@ function forceAdvanceRunners(
     updated.first = batterId;
   }
   return updated;
+}
+
+/**
+ * A sacrifice's runner movement (the batter's out already counted): the
+ * shared default — sac bunt: everyone up one, squeeze scores; sac fly: the
+ * runner from 3rd scores — for every runner without a linked outcome. Runs
+ * count only while the inning is still alive.
+ */
+function applySacrificeRunners(
+  state: LiveGameState,
+  play: { kind: 'sac_bunt' } | { kind: 'sac_fly' },
+  overrides: LinkedRunnerOutcomes | undefined,
+): void {
+  const played = applyPlayToRunners(state.runnersOnBase, play, null, overrides, (runnerId) => runnerId);
+  if (state.outs >= OUTS_PER_INNING) return;
+  addRuns(state, played.runs, state.isTopOfInning);
+  state.runnersOnBase = played.runners;
 }
 
 /**

@@ -35,6 +35,7 @@ import {
 import { buildSidebarMenu } from '@/lib/workspace/sidebar-menu';
 import { isCoachRole } from '@baseball/shared';
 import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
+import { isBillingPageOpen } from '@/lib/billing/billing-gate';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
 import { listEditableChildProfiles, type EditableChildProfile } from '@/lib/player-profile-access';
@@ -283,6 +284,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     isCertified: trainingProgress.isCertified,
     hasPlayerProfile: showMyProfile,
     childProfiles,
+    showBilling: isBillingPageOpen(),
     singleWorkspace: workspaceCount(workspaceOptions) < 2,
   });
   const automaticOrganizations = organizations

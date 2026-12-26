@@ -7,8 +7,8 @@ describe('LeagueButtons', () => {
     render(
       <LeagueButtons
         leagues={[
-          { id: 'a', name: 'Adult League', slug: 'adult', logoUrl: null, currentSeason: 'Spring 2027' },
-          { id: 'b', name: 'Senior League', slug: 'senior', logoUrl: null, currentSeason: null },
+          { id: 'a', name: 'Adult League', slug: 'adult', logoUrl: null, currentSeason: 'Spring 2027', visibility: 'public', teams: null },
+          { id: 'b', name: 'Senior League', slug: 'senior', logoUrl: null, currentSeason: null, visibility: 'public', teams: null },
         ]}
       />,
     );
@@ -22,5 +22,43 @@ describe('LeagueButtons', () => {
     render(<LeagueButtons leagues={[]} />);
     expect(screen.getByText('No leagues to show yet.')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('should list a league\'s teams in a disclosure outside the league link', () => {
+    render(
+      <LeagueButtons
+        leagues={[
+          {
+            id: 'a',
+            name: 'Adult League',
+            slug: 'adult',
+            logoUrl: null,
+            currentSeason: null,
+            visibility: 'public',
+            teams: [
+              { id: 't1', name: 'Hawks' },
+              { id: 't2', name: 'Owls' },
+            ],
+          },
+        ]}
+      />,
+    );
+    const summary = screen.getByText('Teams (2)');
+    expect(summary.closest('a')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Hawks' }).getAttribute('href')).toBe('/l/adult/team/t1');
+    expect(screen.getByRole('link', { name: 'Owls' }).getAttribute('href')).toBe('/l/adult/team/t2');
+  });
+
+  it('should show no disclosure when teams are hidden or empty', () => {
+    const base = { name: 'L', logoUrl: null, currentSeason: null, visibility: 'signed_in' };
+    render(
+      <LeagueButtons
+        leagues={[
+          { ...base, id: 'a', slug: 'a', teams: null },
+          { ...base, id: 'b', slug: 'b', teams: [] },
+        ]}
+      />,
+    );
+    expect(screen.queryByText(/Teams \(/)).toBeNull();
   });
 });

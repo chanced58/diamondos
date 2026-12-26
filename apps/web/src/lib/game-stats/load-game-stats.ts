@@ -1,19 +1,24 @@
 /**
  * Loads one game's events/lineups/rosters and derives every stat the stats
- * page renders and the Home Team export needs. Extracted from the stats page so
- * the page and the export route compute stats identically.
+ * page renders and the Home Team and MaxPreps exports need, so the page and
+ * every export show the same numbers.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  EventType,
   deriveBattingStats,
   derivePitchingStats,
   weAreHome,
   computeOpponentBatting,
   applyPitchReverted,
   computeLineScore,
+  hasPitchingAppearance,
+  knownBattersFaced,
 } from '@baseball/shared';
-import type { BattingStats, PitchingStats, OppBattingRow } from '@baseball/shared';
+import type { BattingStats, ImportedPlayerLinePayload, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { loadEventsForTeamGames } from '@/lib/league-games/paired-book';
+import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
+import type { ImportedPitchingCounts } from './pitching-counts';
 import {
   DB_TO_POSITION,
   computeFieldingStats,
@@ -26,8 +31,14 @@ export interface RosterPlayer {
   id: string;
   firstName: string;
   lastName: string;
+  /** The number he wears on this team, else the last one he wore here. */
   jerseyNumber: number | null;
+  /** He is on the team today and `jerseyNumber` is his; false for a former or deactivated player. */
+  wearsNumberNow: boolean;
 }
+
+/** An opponent's player: whose number is whose today doesn't matter. */
+type OpponentRosterPlayer = Omit<RosterPlayer, 'wearsNumberNow'>;
 
 /** Parse a jersey number, preserving 0. Returns null only when unparseable. */
 function parseJersey(value: string | number | null | undefined): number | null {
@@ -60,7 +71,91 @@ export interface GameStatsBundle {
   oppFielding: FieldingStatRow[];
   lineScore: ReturnType<typeof computeLineScore>;
   baserunning: Record<string, { sb: number; cs: number }>;
+  /** Pitches and batters faced from an imported GameChanger line; the reducers count pitches only from plays. */
+  importedPitching: ImportedPitchingCounts;
   roster: RosterPlayer[];
+}
+
+interface PlayerRow {
+  id: string;
+  first_name: string;
+  last_name: string;
+  jersey_number: number | null;
+}
+
+interface CurrentPlayerRow extends PlayerRow {
+  is_active: boolean;
+}
+
+interface FormerPlayerRow extends PlayerRow {
+  is_guest_only: boolean | null;
+}
+
+/**
+ * Everyone who played for our side but isn't among the team's players now
+ * (traded or released): our starting lineup, whoever came in for us or took
+ * the mound, and the players a GameChanger import credits. Guests stay out.
+ */
+async function loadFormerPlayers(
+  db: SupabaseClient,
+  gameId: string,
+  events: Record<string, unknown>[],
+  lineupPlayerIds: readonly string[],
+  guestIds: ReadonlySet<string>,
+  currentRoster: readonly PlayerRow[],
+): Promise<PlayerRow[]> {
+  const known = new Set(currentRoster.map((p) => p.id));
+  const missing = new Set<string>();
+  const note = (playerId: unknown) => {
+    if (typeof playerId === 'string' && !known.has(playerId) && !guestIds.has(playerId)) missing.add(playerId);
+  };
+  lineupPlayerIds.forEach(note);
+  for (const event of events) {
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    if (event.event_type === EventType.IMPORTED_PLAYER_LINE) note(payload.playerId);
+    else if (event.event_type === EventType.SUBSTITUTION && !payload.isOpponentSubstitution) note(payload.inPlayerId);
+    else if (event.event_type === EventType.PITCHING_CHANGE && !payload.isOpponentChange) note(payload.newPitcherId);
+  }
+  if (missing.size === 0) return [];
+
+  const { data, error } = await db
+    .from('players')
+    .select('id, first_name, last_name, jersey_number, is_guest_only')
+    .in('id', [...missing]);
+  if (error) {
+    console.error('loadGameStats: read failed', { gameId, table: 'players (former)', error: error.message });
+    throw new Error(`Failed to load stats for game ${gameId}`);
+  }
+  return ((data ?? []) as FormerPlayerRow[]).filter((p) => !p.is_guest_only);
+}
+
+interface MembershipNumber {
+  player_id: string;
+  jersey_number: number | null;
+}
+
+/**
+ * The number each player last wore on this team, by player. `players` has only
+ * today's: none once he is deactivated, another team's once he is traded.
+ */
+function lastNumbers(memberships: readonly MembershipNumber[]): Map<string, number> {
+  const numbers = new Map<string, number>();
+  // Newest first, so the first number found is the last one worn.
+  for (const { player_id, jersey_number } of memberships) {
+    if (jersey_number !== null && !numbers.has(player_id)) numbers.set(player_id, jersey_number);
+  }
+  return numbers;
+}
+
+/** An imported GameChanger pitching line's pitches and batters faced, by player. */
+function importedPitchingOf(events: Record<string, unknown>[]): GameStatsBundle['importedPitching'] {
+  const result: GameStatsBundle['importedPitching'] = {};
+  for (const event of events) {
+    if (event.event_type !== EventType.IMPORTED_PLAYER_LINE) continue;
+    const { playerId, pitching } = (event.payload ?? {}) as Partial<ImportedPlayerLinePayload>;
+    if (playerId && pitching) result[playerId] = { pitches: pitching.pitches, battersFaced: knownBattersFaced(pitching) };
+  }
+  return result;
 }
 
 /**
@@ -87,25 +182,26 @@ export async function loadGameStats(
   }
   if (!game) return null;
 
-  const [lineupResult, eventsResult, rosterResult, teamResult, opponentPlayersResult, opponentLineupResult] =
+  const [lineupResult, eventsResult, rosterResult, teamResult, opponentPlayersResult, opponentLineupResult, membershipResult] =
     await Promise.all([
       db
         .from('game_lineups')
-        .select('player_id, batting_order, starting_position, players(id, first_name, last_name, jersey_number)')
+        .select('player_id, batting_order, starting_position, is_guest, players(id, first_name, last_name, jersey_number)')
         .eq('game_id', gameId)
         .order('batting_order', { ascending: true, nullsFirst: false }),
       // A league game the other team scored reads that team's book, translated for us.
-      game.result_source === 'paired'
-        ? loadEventsForTeamGames(db, game.team_id, [game], null).then(
-            (data) => ({ data, error: null as { message: string } | null }),
-            (error: Error) => ({ data: null, error: { message: error.message } }),
-          )
-        : db.from('game_events').select('*').eq('game_id', gameId).order('sequence_number'),
+      (game.result_source === 'paired'
+        ? loadEventsForTeamGames(db, game.team_id, [game], null)
+        : fetchAllEventsForGames(db, [gameId], null)
+      ).then(
+        (data) => ({ data, error: null as { message: string } | null }),
+        (error: Error) => ({ data: null, error: { message: error.message } }),
+      ),
       // Fetch ALL players (not just active) so deactivated players who
       // participated in this game still resolve their names in stats.
       db
         .from('players')
-        .select('id, first_name, last_name, jersey_number')
+        .select('id, first_name, last_name, jersey_number, is_active')
         .eq('team_id', game.team_id)
         .order('last_name'),
       db.from('teams').select('*').eq('id', game.team_id).single(),
@@ -123,6 +219,11 @@ export async function loadGameStats(
             .eq('game_id', gameId)
             .order('batting_order', { ascending: true, nullsFirst: false })
         : Promise.resolve({ data: [] as { opponent_player_id: string; batting_order: number | null; starting_position: string | null; opponent_players: unknown }[] }),
+      db
+        .from('player_team_memberships')
+        .select('player_id, jersey_number')
+        .eq('team_id', game.team_id)
+        .order('joined_at', { ascending: false }),
     ]);
 
   // The lineup, events, and roster reads drive every derived stat — a silent
@@ -131,6 +232,7 @@ export async function loadGameStats(
     ['game_lineups', lineupResult],
     ['game_events', eventsResult],
     ['players', rosterResult],
+    ['player_team_memberships', membershipResult],
   ] as const) {
     if (result.error) {
       console.error('loadGameStats: read failed', { gameId, table, error: result.error.message });
@@ -170,14 +272,7 @@ export async function loadGameStats(
     };
   });
 
-  const teamRoster: RosterPlayer[] = (rosterResult.data ?? []).map((p) => ({
-    id: p.id,
-    firstName: p.first_name,
-    lastName: p.last_name,
-    jerseyNumber: p.jersey_number ?? null,
-  }));
-
-  const opponentRoster: RosterPlayer[] = (opponentPlayersResult.data ?? []).map((p) => ({
+  const opponentRoster: OpponentRosterPlayer[] = (opponentPlayersResult.data ?? []).map((p) => ({
     id: p.id,
     firstName: p.first_name,
     lastName: p.last_name,
@@ -190,6 +285,27 @@ export async function loadGameStats(
   const lastResetIndex = allEvents.map((e) => e.event_type).lastIndexOf('game_reset');
   const activeEvents = lastResetIndex === -1 ? allEvents : allEvents.slice(lastResetIndex + 1);
   const effectiveEvents = applyPitchReverted(activeEvents);
+
+  // ── Our roster ──────────────────────────────────────────────────────────────
+  const currentRoster = (rosterResult.data ?? []) as CurrentPlayerRow[];
+  const lineupRows = (lineupResult.data ?? []) as unknown as { player_id: string; is_guest: boolean | null }[];
+  const guestIds = new Set(lineupRows.filter((row) => row.is_guest).map((row) => row.player_id));
+  // Traded and released players keep the line they earned in this game. A row that reads
+  // the other team's book gets no imported lines (loadEventsForTeamGames).
+  const formerPlayers = await loadFormerPlayers(
+    db, gameId, effectiveEvents, lineupRows.map((row) => row.player_id), guestIds, currentRoster,
+  );
+  const numbersWorn = lastNumbers((membershipResult.data ?? []) as MembershipNumber[]);
+  const teamRoster: RosterPlayer[] = [
+    ...currentRoster.map((p) => ({
+      ...p,
+      jersey_number: p.jersey_number ?? numbersWorn.get(p.id) ?? null,
+      wearsNumberNow: p.is_active && p.jersey_number !== null,
+    })),
+    ...formerPlayers.map((p) => ({ ...p, jersey_number: numbersWorn.get(p.id) ?? null, wearsNumberNow: false })),
+  ].map((p) => ({
+    id: p.id, firstName: p.first_name, lastName: p.last_name, jerseyNumber: p.jersey_number, wearsNumberNow: p.wearsNumberNow,
+  }));
 
   // ── Batting stats (our team) ────────────────────────────────────────────────
   const ourPlayers = teamRoster.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName }));
@@ -204,7 +320,8 @@ export async function loadGameStats(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ourBattingMap = deriveBattingStats(effectiveEvents as any, ourPlayers, lineupsByGameId);
   const ourBatting: BattingStats[] = Array.from(ourBattingMap.values())
-    .filter((s) => s.plateAppearances > 0 && ourPlayerIds.has(s.playerId));
+    // A pinch or courtesy runner has a line without ever batting.
+    .filter((s) => ourPlayerIds.has(s.playerId) && s.plateAppearances + s.runs + (s.stolenBases ?? 0) > 0);
 
   // ── Pitching stats (both teams) ─────────────────────────────────────────────
   const allPlayersForPitching = [
@@ -216,10 +333,11 @@ export async function loadGameStats(
 
   const oppPlayerIds = new Set(opponentRoster.map((p) => p.id));
 
+  // Not totalPitches alone: an imported GameChanger line has outs but no pitches.
   const ourPitching: PitchingStats[] = Array.from(allPitchingMap.values())
-    .filter((s) => ourPlayerIds.has(s.playerId) && s.totalPitches > 0);
+    .filter((s) => ourPlayerIds.has(s.playerId) && hasPitchingAppearance(s));
   const oppPitching: PitchingStats[] = Array.from(allPitchingMap.values())
-    .filter((s) => oppPlayerIds.has(s.playerId) && s.totalPitches > 0);
+    .filter((s) => oppPlayerIds.has(s.playerId) && hasPitchingAppearance(s));
 
   // ── Opponent batting (simplified) ───────────────────────────────────────────
   const oppPlayerNameMap = new Map(opponentRoster.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
@@ -289,6 +407,7 @@ export async function loadGameStats(
     oppFielding,
     lineScore,
     baserunning,
+    importedPitching: importedPitchingOf(effectiveEvents),
     roster: teamRoster,
   };
 }

@@ -120,7 +120,7 @@ export type Database = {
           id: string
           innings_caught: number
           player_id: string
-          season_id: string
+          season_id: string | null
           updated_at: string
         }
         Insert: {
@@ -130,7 +130,7 @@ export type Database = {
           id?: string
           innings_caught?: number
           player_id: string
-          season_id: string
+          season_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -140,7 +140,7 @@ export type Database = {
           id?: string
           innings_caught?: number
           player_id?: string
-          season_id?: string
+          season_id?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -249,6 +249,33 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      database_status_snapshots: {
+        Row: {
+          active_ms: number
+          captured_at: string
+          captured_on: string
+          size_bytes: number
+          stats_reset: string | null
+          transactions: number
+        }
+        Insert: {
+          active_ms: number
+          captured_at: string
+          captured_on: string
+          size_bytes: number
+          stats_reset?: string | null
+          transactions: number
+        }
+        Update: {
+          active_ms?: number
+          captured_at?: string
+          captured_on?: string
+          size_bytes?: number
+          stats_reset?: string | null
+          transactions?: number
+        }
+        Relationships: []
       }
       drill_focus_catalog: {
         Row: {
@@ -3430,6 +3457,7 @@ export type Database = {
           logo_url: string | null
           name: string
           notes: string | null
+          sponsor_ads_display: string
           state_code: string | null
           stats_visible: boolean
           team_id: string | null
@@ -3447,6 +3475,7 @@ export type Database = {
           logo_url?: string | null
           name: string
           notes?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           stats_visible?: boolean
           team_id?: string | null
@@ -3464,6 +3493,7 @@ export type Database = {
           logo_url?: string | null
           name?: string
           notes?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           stats_visible?: boolean
           team_id?: string | null
@@ -3679,6 +3709,7 @@ export type Database = {
           auto_created: boolean
           created_at: string
           created_by: string
+          home_layout: Json | null
           id: string
           logo_url: string | null
           name: string
@@ -3692,6 +3723,7 @@ export type Database = {
           auto_created?: boolean
           created_at?: string
           created_by: string
+          home_layout?: Json | null
           id?: string
           logo_url?: string | null
           name: string
@@ -3705,6 +3737,7 @@ export type Database = {
           auto_created?: boolean
           created_at?: string
           created_by?: string
+          home_layout?: Json | null
           id?: string
           logo_url?: string | null
           name?: string
@@ -3849,7 +3882,7 @@ export type Database = {
           pitch_count: number
           player_id: string
           required_rest_days: number | null
-          season_id: string
+          season_id: string | null
           updated_at: string
         }
         Insert: {
@@ -3861,7 +3894,7 @@ export type Database = {
           pitch_count?: number
           player_id: string
           required_rest_days?: number | null
-          season_id: string
+          season_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -3873,7 +3906,7 @@ export type Database = {
           pitch_count?: number
           player_id?: string
           required_rest_days?: number | null
-          season_id?: string
+          season_id?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -6697,6 +6730,69 @@ export type Database = {
           },
         ]
       }
+      team_sponsor_ads: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          image_path: string
+          link_url: string | null
+          opponent_team_id: string | null
+          sort_order: number
+          sponsor_name: string
+          starts_at: string | null
+          team_id: string | null
+          time_zone: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path: string
+          link_url?: string | null
+          opponent_team_id?: string | null
+          sort_order?: number
+          sponsor_name: string
+          starts_at?: string | null
+          team_id?: string | null
+          time_zone: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          image_path?: string
+          link_url?: string | null
+          opponent_team_id?: string | null
+          sort_order?: number
+          sponsor_name?: string
+          starts_at?: string | null
+          team_id?: string | null
+          time_zone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_sponsor_ads_opponent_team_id_fkey"
+            columns: ["opponent_team_id"]
+            isOneToOne: false
+            referencedRelation: "opponent_teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_sponsor_ads_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       teams: {
         Row: {
           created_at: string
@@ -6704,11 +6800,13 @@ export type Database = {
           id: string
           level: string
           logo_url: string | null
+          mascot: string | null
           name: string
           organization: string | null
           practice_notification_lead_minutes: number
           primary_color: string | null
           secondary_color: string | null
+          sponsor_ads_display: string
           state_code: string | null
           updated_at: string
         }
@@ -6718,11 +6816,13 @@ export type Database = {
           id?: string
           level?: string
           logo_url?: string | null
+          mascot?: string | null
           name: string
           organization?: string | null
           practice_notification_lead_minutes?: number
           primary_color?: string | null
           secondary_color?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
         }
@@ -6732,11 +6832,13 @@ export type Database = {
           id?: string
           level?: string
           logo_url?: string | null
+          mascot?: string | null
           name?: string
           organization?: string | null
           practice_notification_lead_minutes?: number
           primary_color?: string | null
           secondary_color?: string | null
+          sponsor_ads_display?: string
           state_code?: string | null
           updated_at?: string
         }
@@ -7147,6 +7249,63 @@ export type Database = {
         }
         Returns: string
       }
+      insert_team_sponsor_ad: {
+        Args: {
+          p_actor: string
+          p_fields: Json
+          p_max: number
+          p_owner_id: string
+          p_owner_kind: string
+        }
+        Returns: string
+      }
+      import_game_box_score: {
+        Args: {
+          p_actor: string
+          p_away_score: number
+          p_catcher_innings: Json
+          p_device_id: string
+          p_events: Json
+          p_expected_updated_at: string
+          p_game_id: string
+          p_home_score: number
+          p_pitch_counts: Json
+        }
+        Returns: string
+      }
+      import_game_box_score_with_players: {
+        Args: {
+          p_actor: string
+          p_away_score: number
+          p_catcher_innings: Json
+          p_device_id: string
+          p_events: Json
+          p_expected_updated_at: string
+          p_game_id: string
+          p_home_score: number
+          p_new_players: Json
+          p_pitch_counts: Json
+        }
+        Returns: string
+      }
+      remove_game_import: {
+        Args: {
+          p_actor: string
+          p_device_id: string
+          p_expected_updated_at: string
+          p_game_id: string
+        }
+        Returns: string
+      }
+      move_team_sponsor_ad: {
+        Args: {
+          p_direction: string
+          p_id: string
+          p_owner_id: string
+          p_owner_kind: string
+        }
+        Returns: boolean
+      }
       set_organization_home_league_hidden: {
         Args: {
           p_actor: string
@@ -7168,6 +7327,17 @@ export type Database = {
       sync_cancelled_tournament_lineup_change: {
         Args: { p_change: Json; p_void: Json }
         Returns: undefined
+      }
+      billable_teams: {
+        Args: { p_organization_id: string }
+        Returns: {
+          counted: boolean
+          league_id: string
+          league_name: string
+          reason: string | null
+          team_id: string
+          team_name: string
+        }[]
       }
       can_edit_block: { Args: { p_block_id: string }; Returns: boolean }
       start_tournament_game: {
@@ -7200,6 +7370,7 @@ export type Database = {
         Args: { p_actor: string; p_players: Json; p_team_id: string }
         Returns: number
       }
+      admin_database_status: { Args: never; Returns: Json }
       admin_job_health: {
         Args: never
         Returns: {
@@ -7791,9 +7962,30 @@ export type Database = {
         Args: { p_order: string[]; p_practice_id: string }
         Returns: undefined
       }
+      preview_plan_change: {
+        Args: {
+          p_entity_id: string
+          p_entity_type: string
+          p_player_pro: boolean
+          p_tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Returns: Json
+      }
       recompute_catcher_innings_for_game: {
         Args: { p_game_id: string }
         Returns: undefined
+      }
+      recount_pitch_counts: {
+        Args: { p_game_id: string }
+        Returns: {
+          max_pitches_per_day: number
+          max_pitches_per_week: number
+          pitch_count: number
+          pitches_7d: number
+          pitches_on_day: number
+          player_id: string
+          required_rest_days: number
+        }[]
       }
       remove_league_schedule_draft_game: {
         Args: { p_draft_game_id: string; p_draft_id?: string; p_league_id: string }
@@ -7812,6 +8004,29 @@ export type Database = {
       resolve_compliance_rule_for_player: {
         Args: { p_game_date?: string; p_player_id: string }
         Returns: string
+      }
+      resolve_team_compliance_rule: {
+        Args: { p_on?: string; p_team_id: string }
+        Returns: {
+          age_max: number | null
+          age_min: number | null
+          applies_from: string | null
+          applies_until: string | null
+          created_at: string
+          id: string
+          is_active: boolean
+          max_pitches_per_day: number
+          max_pitches_per_week: number | null
+          rest_day_thresholds: Json
+          rule_name: string
+          team_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "pitch_compliance_rules"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       save_league_schedule_draft_game: {
         Args: {
@@ -7959,6 +8174,14 @@ export type Database = {
       update_playing_field: {
         Args: { p_changes: Json; p_field_id: string }
         Returns: Json
+      }
+      use_league_plan: {
+        Args: {
+          p_expected_updated_at: string
+          p_subscription_id: string
+          p_team_id: string
+        }
+        Returns: undefined
       }
     }
     Enums: {

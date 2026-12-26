@@ -27,6 +27,7 @@ it('shows tournament navigation to every team member', () => {
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    showBilling: false,
     singleWorkspace: true,
   });
   const markup = renderToStaticMarkup(

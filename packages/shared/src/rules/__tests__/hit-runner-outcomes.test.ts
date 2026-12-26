@@ -1,5 +1,5 @@
 import { HitType } from '../../types/game-event';
-import { evaluateHitRunnerOutcomes, hitRunnerOptions } from '../hit-runner-outcomes';
+import { evaluateHitRunnerOutcomes, evaluatePlayRunnerOutcomes, hitRunnerOptions, playRunnerOptions } from '../hit-runner-outcomes';
 
 describe('hitRunnerOptions', () => {
   describe('on a single', () => {
@@ -114,7 +114,7 @@ describe('evaluateHitRunnerOutcomes', () => {
 
   it('should reject a hold the hit does not allow', () => {
     const result = evaluateHitRunnerOutcomes(HitType.DOUBLE, [{ fromBase: 1, choice: { kind: 'held', toBase: 2 } }]);
-    expect(result.error).toBe("A runner from 1B can't be held at 2B on this hit.");
+    expect(result.error).toBe("A runner from 1B can't be held at 2B on this play.");
   });
 
   it('should reject an advance that is not beyond the standard one', () => {
@@ -181,6 +181,202 @@ describe('holding after a trailing force out (OBR 5.09(b)(6))', () => {
       { fromBase: 1, choice: { kind: 'thrown_out' } },
       { fromBase: 2, choice: { kind: 'held', toBase: 2 } },
     ]);
+    expect(result).toEqual({ error: null, rbis: 0 });
+  });
+});
+
+describe('sacrifice runner options', () => {
+  it('should move runners up one base on a sac bunt, with a hold at their own base', () => {
+    expect(playRunnerOptions(1, { kind: 'sac_bunt' }, [1])).toEqual({
+      standardBase: 2, heldBase: null, advancedBases: [3, 4], stayBase: 1,
+    });
+    expect(playRunnerOptions(3, { kind: 'sac_bunt' }, [3])).toEqual({
+      standardBase: 4, heldBase: null, advancedBases: [], stayBase: 3,
+    });
+  });
+
+  it('should score the runner from 3rd on a sac fly and hold everyone else by default', () => {
+    expect(playRunnerOptions(3, { kind: 'sac_fly' }, [3])).toEqual({
+      standardBase: 4, heldBase: null, advancedBases: [], stayBase: 3,
+    });
+    expect(playRunnerOptions(2, { kind: 'sac_fly' }, [2, 3])).toEqual({
+      standardBase: 2, heldBase: null, advancedBases: [3, 4], stayBase: null,
+    });
+  });
+
+  it('should delegate hits to the hit rules', () => {
+    expect(playRunnerOptions(2, { kind: 'hit', hitType: HitType.SINGLE }, [2])).toEqual(
+      hitRunnerOptions(2, HitType.SINGLE, [2]),
+    );
+  });
+});
+
+describe('evaluatePlayRunnerOutcomes — sacrifices (OBR 9.08)', () => {
+  it('should accept a sac fly that scores the runner from 3rd, with one RBI', () => {
+    expect(evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, [{ fromBase: 3, choice: { kind: 'auto' } }])).toEqual({
+      error: null,
+      rbis: 1,
+    });
+  });
+
+  it('should refuse a sac fly on which no run scores', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, [{ fromBase: 3, choice: { kind: 'thrown_out' } }]);
+    expect(result.error).toBe('No run scored — record it as a fly out instead.');
+  });
+
+  it('should accept a sac fly where the runner from 2nd tags to 3rd as the runner from 3rd scores', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, [
+        { fromBase: 2, choice: { kind: 'advanced', toBase: 3 } },
+        { fromBase: 3, choice: { kind: 'auto' } },
+      ]),
+    ).toEqual({ error: null, rbis: 1 });
+  });
+
+  it('should accept a sac bunt that advances only the runner from 2nd while the runner from 1st holds', () => {
+    // Runner from 1st holds; runner from 2nd moves to 3rd.
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+        { fromBase: 1, choice: { kind: 'held', toBase: 1 } },
+        { fromBase: 2, choice: { kind: 'auto' } },
+      ]),
+    ).toEqual({ error: null, rbis: 0 });
+  });
+
+  it('should refuse a sac bunt on which no runner advances', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [{ fromBase: 1, choice: { kind: 'held', toBase: 1 } }]);
+    expect(result.error).toBe('No runner advanced — record it as an out instead.');
+  });
+
+  it('should still refuse two runners on one base', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+      { fromBase: 1, choice: { kind: 'auto' } },
+      { fromBase: 2, choice: { kind: 'held', toBase: 2 } },
+    ]);
+    expect(result.error).toBe("Two runners can't both finish on 2B.");
+  });
+});
+
+describe('sac bunt with a runner put out (OBR 9.08(a))', () => {
+  it('should refuse a sac bunt when a runner is put out, even if another runner advances', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+      { fromBase: 1, choice: { kind: 'thrown_out' } },
+      { fromBase: 2, choice: { kind: 'auto' } },
+    ]);
+    expect(result.error).toBe('A runner was put out advancing — record it as an out instead.');
+  });
+
+  it('should still allow a runner thrown out on a sac fly when a run scores', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, [
+        { fromBase: 2, choice: { kind: 'thrown_out' } },
+        { fromBase: 3, choice: { kind: 'auto' } },
+      ]),
+    ).toEqual({ error: null, rbis: 1 });
+  });
+});
+
+describe('sac bunt with a runner tagged going for an extra base (OBR 9.08(a), (c))', () => {
+  it('should keep the sacrifice when the runner reached his first base and was put out going for the next', () => {
+    // Runners on 1st and 3rd, nobody out: the runner from 3rd scores, the
+    // runner from 1st reaches 2nd safely and is tagged going for 3rd.
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+        { fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } },
+        { fromBase: 3, choice: { kind: 'auto' } },
+      ]),
+    ).toEqual({ error: null, rbis: 1 });
+  });
+
+  it('should refuse the sacrifice when the runner was put out at his first base of advancement', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [
+      { fromBase: 1, choice: { kind: 'thrown_out', atBase: 2 } },
+      { fromBase: 3, choice: { kind: 'auto' } },
+    ]);
+    expect(result.error).toBe('A runner was put out advancing — record it as an out instead.');
+  });
+
+  it('should count the runner who reached his first base as the advance the sacrifice needs', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_bunt' }, [{ fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } }]),
+    ).toEqual({ error: null, rbis: 0 });
+  });
+});
+
+describe('a sacrifice whose runner out ends the inning while a run crosses (OBR 5.08(a))', () => {
+  // One out, runners on 1st and 2nd: the fly is caught (2 outs), the runner
+  // from 2nd tags and scores, the runner from 1st is thrown out (3 outs).
+  const TIME_PLAY = [
+    { fromBase: 1 as const, choice: { kind: 'thrown_out' as const } },
+    { fromBase: 2 as const, choice: { kind: 'advanced' as const, toBase: 4 as const } },
+  ];
+  // One out, bases loaded: the runner from 3rd scores easily, the runner
+  // from 1st is tagged for the 3rd out, the runner from 2nd crosses too.
+  const LOADED = [
+    { fromBase: 1 as const, choice: { kind: 'thrown_out' as const } },
+    { fromBase: 2 as const, choice: { kind: 'advanced' as const, toBase: 4 as const } },
+    { fromBase: 3 as const, choice: { kind: 'auto' as const } },
+  ];
+
+  it('should ask whether the run beat the third out, naming the runner', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, { outsBefore: 1 });
+    expect(result.timePlayRunners).toEqual([2]);
+    expect(result.error).toBe('Did the run score before the third out?');
+  });
+
+  it('should accept it, with the RBI, when the run scored first', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, { outsBefore: 1, scoredBeforeThirdOut: { 2: true } }),
+    ).toEqual({ error: null, rbis: 1, timePlayRunners: [2] });
+  });
+
+  it('should refuse the sac fly when the out came first: no run counted', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, {
+      outsBefore: 1,
+      scoredBeforeThirdOut: { 2: false },
+    });
+    expect(result.error).toBe("No run counted, so it's no sac fly — record a fly out, then the runner out.");
+  });
+
+  it('should ask about each run when two cross', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, LOADED, { outsBefore: 1, scoredBeforeThirdOut: { 3: true } });
+    expect(result.timePlayRunners).toEqual([3, 2]);
+    expect(result.error).toBe('Did each run score before the third out?');
+  });
+
+  it('should count only the run that beat the out', () => {
+    expect(
+      evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, LOADED, {
+        outsBefore: 1,
+        scoredBeforeThirdOut: { 3: true, 2: false },
+      }),
+    ).toEqual({ error: null, rbis: 1, timePlayRunners: [3, 2] });
+  });
+
+  it('should keep the sac bunt, with no RBI, when the run came after the out (OBR 9.08(a))', () => {
+    expect(
+      evaluatePlayRunnerOutcomes(
+        { kind: 'sac_bunt' },
+        [
+          { fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } },
+          { fromBase: 3, choice: { kind: 'auto' } },
+        ],
+        { outsBefore: 1, scoredBeforeThirdOut: { 3: false } },
+      ),
+    ).toEqual({ error: null, rbis: 0, timePlayRunners: [3] });
+  });
+
+  it('should not ask when the runner out leaves the inning going', () => {
+    const result = evaluatePlayRunnerOutcomes({ kind: 'sac_fly' }, TIME_PLAY, { outsBefore: 0 });
+    expect(result).toEqual({ error: null, rbis: 1 });
+  });
+
+  it('should not ask when no run crosses', () => {
+    const result = evaluatePlayRunnerOutcomes(
+      { kind: 'sac_bunt' },
+      [{ fromBase: 1, choice: { kind: 'thrown_out', atBase: 3 } }],
+      { outsBefore: 1 },
+    );
     expect(result).toEqual({ error: null, rbis: 0 });
   });
 });

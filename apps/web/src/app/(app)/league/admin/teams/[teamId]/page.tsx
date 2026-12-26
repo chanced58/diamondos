@@ -2,6 +2,8 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { POSITION_ABBREVIATIONS } from '@baseball/shared';
+import { TeamSponsorsCard } from '@/components/promotions/TeamSponsorsCard';
+import { createServerClient } from '@/lib/supabase/server';
 import { loadActiveRoster, requireLeagueTeam, type SearchParams } from '@/lib/roster/roster-entry-pages';
 
 export const metadata: Metadata = { title: 'Team Roster' };
@@ -21,6 +23,9 @@ export default async function LeagueTeamPage({
   const { teamId } = params;
   const { db, league, teamName, leagueAdminHref } = await requireLeagueTeam(teamId, searchParams);
   const players = await loadActiveRoster(db, teamId);
+  const {
+    data: { user },
+  } = await createServerClient().auth.getUser();
 
   return (
     <div className="p-8 max-w-3xl">
@@ -72,6 +77,8 @@ export default async function LeagueTeamPage({
           </table>
         </div>
       )}
+
+      {user ? <TeamSponsorsCard db={db} userId={user.id} owner={{ kind: 'team', id: teamId }} /> : null}
     </div>
   );
 }

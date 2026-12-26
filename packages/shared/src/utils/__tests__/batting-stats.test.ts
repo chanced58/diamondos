@@ -603,3 +603,36 @@ describe('deriveBattingStats — stolen bases', () => {
     expect(stats.get('p1')!.stolenBases).toBe(0);
   });
 });
+
+describe('deriveBattingStats — the scorer says hard hit', () => {
+  beforeEach(resetSeq);
+
+  const single = { hitType: HitType.SINGLE };
+  const lineDrive = { trajectory: HitTrajectory.LINE_DRIVE };
+
+  // [play, event type, payload, hardHitBalls, battedBalls, qab]
+  const plays: [string, EventType, Record<string, unknown>, number, number, number][] = [
+    ['a single marked hard', EventType.HIT, { ...single, hardHit: true }, 1, 1, 1],
+    ['a line-drive single marked not hard', EventType.HIT, { ...single, ...lineDrive, hardHit: false }, 0, 1, 1],
+    ['a home run marked not hard', EventType.HIT, { hitType: HitType.HOME_RUN, hardHit: false }, 1, 1, 1],
+    ["a fielder's choice marked hard", EventType.HIT, { ...single, fieldersChoice: true, hardHit: true }, 1, 1, 1],
+    ['a groundout marked hard', EventType.OUT, { outType: 'groundout', hardHit: true }, 1, 1, 1],
+    ['a lineout marked not hard', EventType.OUT, { outType: 'lineout', ...lineDrive, hardHit: false }, 0, 1, 0],
+    ['an error marked hard', EventType.FIELD_ERROR, { hardHit: true }, 1, 1, 1],
+    ['a sacrifice fly marked hard', EventType.SACRIFICE_FLY, { hardHit: true }, 1, 1, 1],
+    ['an unanswered sacrifice fly', EventType.SACRIFICE_FLY, {}, 0, 1, 1],
+    ['a sacrifice bunt marked hard', EventType.SACRIFICE_BUNT, { hardHit: true }, 0, 1, 1],
+    ['a double play marked hard', EventType.DOUBLE_PLAY, { hardHit: true }, 1, 1, 1],
+    ['a double play marked not hard', EventType.DOUBLE_PLAY, { hardHit: false }, 0, 1, 0],
+    ['an unanswered double play', EventType.DOUBLE_PLAY, {}, 0, 0, 0],
+    ['a triple play marked hard', EventType.TRIPLE_PLAY, { hardHit: true }, 1, 1, 1],
+    ['a triple play marked not hard', EventType.TRIPLE_PLAY, { hardHit: false }, 0, 1, 0],
+    ['an unanswered triple play', EventType.TRIPLE_PLAY, {}, 0, 0, 0],
+  ];
+
+  it.each(plays)('should count %s', (_play, type, payload, hardHitBalls, battedBalls, qab) => {
+    const stats = deriveBattingStats([e(type, { batterId: 'p1', ...payload })] as never, players);
+    const s = stats.get('p1')!;
+    expect([s.hardHitBalls, s.battedBalls, s.qab]).toEqual([hardHitBalls, battedBalls, qab]);
+  });
+});

@@ -23,14 +23,22 @@ import SignInScreen from '../sign-in';
 
 const mockSignInWithOtp = jest.fn();
 const mockVerifyOtp = jest.fn();
+const mockSignInWithPassword = jest.fn();
+const mockRequestPasswordReset = jest.fn();
 
 jest.mock('../../../src/lib/supabase', () => ({
   getSupabaseClient: () => ({
     auth: {
       signInWithOtp: (...args: unknown[]) => mockSignInWithOtp(...args),
       verifyOtp: (...args: unknown[]) => mockVerifyOtp(...args),
+      signInWithPassword: (...args: unknown[]) => mockSignInWithPassword(...args),
     },
   }),
+}));
+
+jest.mock('../../../src/features/auth/password-reset', () => ({
+  ...jest.requireActual('../../../src/features/auth/password-reset'),
+  requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
 }));
 
 jest.mock('expo-router', () => ({
@@ -65,7 +73,12 @@ function scrollByTestId(testId: string) {
   return match;
 }
 
+function goToLinkMode() {
+  fireEvent.press(touchableByTestId('use-magic-link-button'));
+}
+
 async function goToSentBranch(email = 'coach@example.com') {
+  goToLinkMode();
   fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), email);
   mockSignInWithOtp.mockResolvedValueOnce({ error: null });
   fireEvent.press(touchableByTestId('send-magic-link-button'));
@@ -93,7 +106,7 @@ describe('SignInScreen — M1: "Use a different email" hit target', () => {
 });
 
 describe('SignInScreen — M5: scroll container', () => {
-  it('wraps the initial email-form branch in a ScrollView', () => {
+  it('wraps the initial sign-in form branch in a ScrollView', () => {
     render(<SignInScreen />);
 
     const scroll = scrollByTestId('sign-in-scroll-form');
@@ -157,6 +170,7 @@ describe('SignInScreen — "Use a different email" behaviour', () => {
 describe('SignInScreen — submit buttons stay disabled on empty input', () => {
   it('disables "Send magic link" until the email field has content', () => {
     render(<SignInScreen />);
+    goToLinkMode();
 
     expect(touchableByTestId('send-magic-link-button').props.disabled).toBe(true);
 
@@ -172,5 +186,106 @@ describe('SignInScreen — submit buttons stay disabled on empty input', () => {
 
     fireEvent.changeText(screen.getByPlaceholderText('Enter code'), '1234');
     expect(touchableByTestId('verify-code-button').props.disabled).toBe(false);
+  });
+});
+
+describe('SignInScreen — password sign-in', () => {
+  it('opens on the password form', () => {
+    render(<SignInScreen />);
+    expect(screen.getByTestId('password-input')).toBeTruthy();
+    expect(screen.queryByTestId('send-magic-link-button')).toBeNull();
+  });
+
+  it('signs in with a lowercased email and the password', async () => {
+    render(<SignInScreen />);
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), ' Coach@Example.com ');
+    fireEvent.changeText(screen.getByTestId('password-input'), 'secret123');
+    mockSignInWithPassword.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    fireEvent.press(touchableByTestId('sign-in-password-button'));
+
+    await waitFor(() =>
+      expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'coach@example.com', password: 'secret123' }),
+    );
+  });
+
+  it('shows a plain message for wrong credentials', async () => {
+    render(<SignInScreen />);
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'coach@example.com');
+    fireEvent.changeText(screen.getByTestId('password-input'), 'nope');
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { session: null },
+      error: { code: 'invalid_credentials', status: 400, message: 'Invalid login credentials' },
+    });
+    fireEvent.press(touchableByTestId('sign-in-password-button'));
+
+    expect(await screen.findByText(/Incorrect email or password/)).toBeTruthy();
+  });
+
+  it('recovers from a sign-in that throws, so the user can retry', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<SignInScreen />);
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'coach@example.com');
+    fireEvent.changeText(screen.getByTestId('password-input'), 'secret123');
+    mockSignInWithPassword.mockRejectedValueOnce(new TypeError('Network request failed'));
+    fireEvent.press(touchableByTestId('sign-in-password-button'));
+
+    expect(await screen.findByText(/Check your connection/)).toBeTruthy();
+    expect(touchableByTestId('sign-in-password-button').props.disabled).toBe(false);
+  });
+
+  it('keeps Sign in disabled until both fields are filled', () => {
+    render(<SignInScreen />);
+    expect(touchableByTestId('sign-in-password-button').props.disabled).toBe(true);
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'coach@example.com');
+    expect(touchableByTestId('sign-in-password-button').props.disabled).toBe(true);
+    fireEvent.changeText(screen.getByTestId('password-input'), 'x');
+    expect(touchableByTestId('sign-in-password-button').props.disabled).toBe(false);
+  });
+});
+
+describe('SignInScreen — forgot password', () => {
+  it('sends a reset link and says to check email', async () => {
+    render(<SignInScreen />);
+    fireEvent.press(touchableByTestId('forgot-password-button'));
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'Coach@Example.com');
+    mockRequestPasswordReset.mockResolvedValueOnce(null);
+    fireEvent.press(touchableByTestId('send-reset-link-button'));
+
+    await waitFor(() => expect(screen.getByText('Check your email')).toBeTruthy());
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith('coach@example.com');
+
+    fireEvent.press(touchableByTestId('back-to-sign-in-button'));
+    expect(screen.getByTestId('password-input')).toBeTruthy();
+  });
+
+  it('shows the reason when the reset can’t be sent', async () => {
+    render(<SignInScreen />);
+    fireEvent.press(touchableByTestId('forgot-password-button'));
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'coach@example.com');
+    mockRequestPasswordReset.mockResolvedValueOnce('Couldn’t reach DiamondOS.');
+    fireEvent.press(touchableByTestId('send-reset-link-button'));
+
+    expect(await screen.findByText('Couldn’t reach DiamondOS.')).toBeTruthy();
+  });
+});
+
+describe('SignInScreen — magic link stays invite-only', () => {
+  it('never asks Supabase to create an account', async () => {
+    render(<SignInScreen />);
+    await goToSentBranch();
+    expect(mockSignInWithOtp).toHaveBeenCalledWith(
+      expect.objectContaining({ options: expect.objectContaining({ shouldCreateUser: false }) }),
+    );
+  });
+
+  it('explains an address with no account', async () => {
+    render(<SignInScreen />);
+    goToLinkMode();
+    fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'stranger@example.com');
+    mockSignInWithOtp.mockResolvedValueOnce({
+      error: { code: 'otp_disabled', status: 422, message: 'Signups not allowed for otp' },
+    });
+    fireEvent.press(touchableByTestId('send-magic-link-button'));
+    expect(await screen.findByText(/not registered on the platform/)).toBeTruthy();
   });
 });

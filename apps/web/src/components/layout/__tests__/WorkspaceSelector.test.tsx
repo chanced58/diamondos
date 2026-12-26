@@ -130,11 +130,25 @@ describe('WorkspaceSelector markup', () => {
     expect(organization).toMatch(/<img[^>]*alt="Organization logo"[^>]*class="logo-chip /);
   });
 
-  it('should keep the brand mark, with no logo chip, when there is no uploaded logo', () => {
+  it('should show the initials of a team with no uploaded logo', () => {
     const markup = renderToStaticMarkup(
       <WorkspaceSelector
         workspace={{ kind: 'team', team: tigers }}
         options={{ teams: [tigers], organizations: [], leagueGroups: [] }}
+        collapsed={false}
+        fallbackName="DiamondOS"
+      />,
+    );
+    expect(markup).toMatch(/data-team-initials=""[^>]*>TI</);
+    expect(markup).not.toContain('logo-chip');
+    expect(markup).not.toContain('<img');
+  });
+
+  it('should keep the brand mark for a league with no uploaded logo', () => {
+    const markup = renderToStaticMarkup(
+      <WorkspaceSelector
+        workspace={{ kind: 'league', league: seat('L3', 'Hill League', null, null), automaticOrganization: null }}
+        options={options}
         collapsed={false}
         fallbackName="DiamondOS"
       />,

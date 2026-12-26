@@ -11,7 +11,7 @@ import { addToTeamChannels } from '@/lib/team-channels';
  * ones RLS would otherwise use to let the user see them.
  */
 
-const TEAM_SUMMARY_COLUMNS = 'id, name, organization, logo_url, primary_color, secondary_color';
+const TEAM_SUMMARY_COLUMNS = 'id, name, organization, logo_url, mascot, primary_color, secondary_color';
 
 /** How many of a user's created teams the creator heal looks through. */
 const CREATED_TEAMS_SCAN_LIMIT = 50;
@@ -229,6 +229,7 @@ function toTeamSummary(team: TeamSummary): TeamSummary {
     name: team.name,
     organization: team.organization,
     logo_url: team.logo_url,
+    mascot: team.mascot,
     primary_color: team.primary_color,
     secondary_color: team.secondary_color,
   };

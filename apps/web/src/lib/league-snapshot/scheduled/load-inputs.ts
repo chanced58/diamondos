@@ -3,6 +3,7 @@ import {
   EventType,
   filterResetAndReverted,
   isFinishedBook,
+  isImportedBook,
   type BattingLineupContext,
   type ManualBattingLine,
   type ReconciliationOverride,
@@ -44,6 +45,8 @@ export interface LeagueGameBook {
   eventCount: number;
   /** Active events, in sequence order; read only for a finished book. */
   events: Record<string, unknown>[];
+  /** The book is a GameChanger import (`isImportedBook`); false for an unfinished book. */
+  imported: boolean;
   /** The team's own lineup for the book (home/away and guests left out of stats). */
   lineup: BattingLineupContext | undefined;
 }
@@ -400,6 +403,7 @@ export async function loadScheduledLeagueInputs(
       finished: isFinishedBook(row),
       eventCount: raw.length,
       events: filterResetAndReverted(raw),
+      imported: isImportedBook(raw),
       lineup: lineupByRow.get(row.id),
     };
   };

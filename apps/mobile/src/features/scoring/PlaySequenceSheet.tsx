@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import type { OutKind } from '@baseball/shared';
 import { AppModal } from '../../navigation/AppModal';
 import { PlayEntryPanel, type PlayKind } from './PlayEntryPanel';
+import type { HardHitControl } from './HardHitRow';
 
 export interface PlaySequenceSheetProps {
   visible: boolean;
@@ -17,6 +18,8 @@ export interface PlaySequenceSheetProps {
   seedIsGuess?: boolean;
   /** Ask the kind of out (a batted out with no field pop-up). Record waits for it. */
   outKindRequired?: boolean;
+  /** "Hard hit ball?", for a batted ball; left out for a runner putout. */
+  hardHit?: HardHitControl | null;
   suggestionsFor: (firstFielder: number | null, kind: PlayKind | null) => number[][];
   onRecord: (result: { sequence: number[]; outKind: PlayKind | null }) => void;
   onCancel: () => void;
@@ -30,6 +33,7 @@ export function PlaySequenceSheet({
   initialSequence,
   seedIsGuess = false,
   outKindRequired = false,
+  hardHit,
   suggestionsFor,
   onRecord,
   onCancel,
@@ -80,6 +84,7 @@ export function PlaySequenceSheet({
               }}
               lockFirstFielder={false}
               outKind={outKindRequired ? { selected: kind, onSelect: setKind } : null}
+              hardHit={hardHit}
               suggestions={suggestions}
               labelKind={labelKind}
               onRecord={record}

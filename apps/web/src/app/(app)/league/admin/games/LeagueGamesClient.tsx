@@ -6,7 +6,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatDate, formatTime, utcToZonedDateTime } from '@baseball/shared';
 import type { LeagueGameListItem } from '@/lib/services/league-games/league-games';
-import { startGameAction } from '@/app/(app)/games/[gameId]/actions';
+import { loadOpponentPitcherOptionsAction, startGameAction } from '@/app/(app)/games/[gameId]/actions';
+import { OpponentPitcherFields } from '@/components/game/OpponentPitcherFields';
+import type { OpponentPitcherOption } from '@/lib/games/opponent-pitcher-choice';
 import { cancelLeagueGameAction, createLeagueGameAction, updateLeagueGameAction } from './actions';
 
 interface FieldOption {
@@ -121,17 +123,76 @@ function VenuePicker({
 
 function StartButton(): JSX.Element {
   const { pending } = useFormStatus();
-  return <button type="submit" disabled={pending} className={`${LINK} disabled:opacity-50`}>{pending ? 'Starting…' : 'Start scoring'}</button>;
+  return <button type="submit" disabled={pending} className={PRIMARY}>{pending ? 'Starting…' : 'Start scoring'}</button>;
 }
 
-/** Starts the home row's book (needs its lineup); lands on the web scorer. */
-function StartScoringForm({ gameId }: { gameId: string }): JSX.Element {
+type PitcherChoices = { options: OpponentPitcherOption[]; selectedId: string | null; isLeagueGame: boolean };
+
+/**
+ * Starts the home row's book (needs its lineup); lands on the web scorer.
+ * The away team's starting pitcher is required, so Start scoring first loads
+ * their roster and asks for them.
+ */
+function StartScoringForm({ gameId, awayName }: { gameId: string; awayName: string }): JSX.Element {
+  const [choices, setChoices] = useState<PitcherChoices | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  async function open(): Promise<void> {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const result = await loadOpponentPitcherOptionsAction(gameId);
+      if ('error' in result) setLoadError(result.error);
+      else setChoices(result);
+    } catch (err) {
+      console.error(`[LeagueGames] game=${gameId} pitcher choices failed:`, err);
+      setLoadError("Couldn't load the other team's roster. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!choices) {
+    return (
+      <span className="inline">
+        <button type="button" disabled={loading} className={`${LINK} disabled:opacity-50`} onClick={() => void open()}>
+          {loading ? 'Loading…' : 'Start scoring'}
+        </button>
+        {loadError ? <span role="alert" className="ml-2 text-xs text-red-600">{loadError}</span> : null}
+      </span>
+    );
+  }
+  return <StartScoringPitcherForm gameId={gameId} awayName={awayName} choices={choices} onCancel={() => setChoices(null)} />;
+}
+
+/** The open form; it owns the start result, so Cancel drops a stale error with it. */
+function StartScoringPitcherForm({
+  gameId,
+  awayName,
+  choices,
+  onCancel,
+}: {
+  gameId: string;
+  awayName: string;
+  choices: PitcherChoices;
+  onCancel: () => void;
+}): JSX.Element {
   const [error, formAction] = useFormState(startGameAction, null);
   return (
-    <form action={formAction} className="inline">
+    <form action={formAction} className="w-full space-y-2 rounded-md border border-gray-200 p-2">
       <input type="hidden" name="gameId" value={gameId} />
-      <StartButton />
-      {error ? <span role="alert" className="ml-2 text-xs text-red-600">{error}</span> : null}
+      <OpponentPitcherFields
+        opponentName={awayName}
+        options={choices.options}
+        selectedId={choices.selectedId}
+        allowUnknownPlayer={choices.isLeagueGame}
+      />
+      <div className="flex items-center gap-3">
+        <StartButton />
+        <button type="button" className={LINK} onClick={onCancel}>Cancel</button>
+      </div>
+      {error ? <p role="alert" className="text-xs text-red-600">{error}</p> : null}
     </form>
   );
 }
@@ -396,7 +457,7 @@ function GameRow({ game, fields, isLeagueAdmin }: { game: LeagueGameListItem; fi
             {game.home.gameId && (game.status === 'scheduled' || game.status === 'in_progress') ? (
               <Link href={`/games/${game.home.gameId}/lineup`} className={LINK}>Set home lineup</Link>
             ) : null}
-            {game.home.gameId && game.status === 'scheduled' ? <StartScoringForm gameId={game.home.gameId} /> : null}
+            {game.home.gameId && game.status === 'scheduled' ? <StartScoringForm gameId={game.home.gameId} awayName={game.away.name} /> : null}
             {isLeagueAdmin && canEnterResult(game) ? (
               <Link href={`/league/admin/games/${game.id}/result`} className={LINK}>
                 {game.hasManualResult ? 'Edit result' : 'Enter result'}

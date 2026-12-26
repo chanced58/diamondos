@@ -9,6 +9,7 @@ import { useLeagueHome } from '../../../../src/features/league/league-home-api';
 import { HOME_STANDINGS_COLUMNS, seasonChipLabel, updatedLabel } from '../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../src/theme/ThemeScope';
+import { TeamLogo } from '../../../../src/features/teams/TeamLogo';
 import { AnnouncementsBlock, SponsorsBlock } from '../../../../src/features/league/promotions/PromoBlocks';
 import { usePromotionRefresh } from '../../../../src/features/league/promotions/use-promotion-refresh';
 
@@ -97,7 +98,42 @@ export default function LeagueHomeScreen() {
             return null;
         }
       })}
+      <TeamsList teams={home.teams} onTeam={openTeam} />
     </ScrollView>
+  );
+}
+
+/** Every team of the shown season; a row opens its team page. Nothing from an older web deploy. */
+function TeamsList({ teams, onTeam }: { teams: LeagueHomeResponse['teams']; onTeam: (teamId: string | null) => void }) {
+  if (!teams) return null;
+  return (
+    <View testID="league-teams" className="px-4 mt-2">
+      <SectionHeader title="Teams" />
+      {teams.length === 0 ? (
+        <Text className="text-sm text-gray-500">No teams yet.</Text>
+      ) : (
+        teams.map((team) => (
+          <TouchableOpacity
+            key={team.id}
+            accessibilityRole="button"
+            onPress={() => onTeam(team.id)}
+            className="flex-row items-center bg-white border border-gray-200 rounded-lg px-3 py-2.5 mb-2"
+          >
+            <TeamLogo uri={team.logoUrl} size={32} name={team.name} />
+            <View className="flex-1 ml-3">
+              <Text className="text-sm font-medium text-gray-900" numberOfLines={1}>
+                {team.name}
+              </Text>
+              {team.divisionName && (
+                <Text className="text-xs text-gray-500" numberOfLines={1}>
+                  {team.divisionName}
+                </Text>
+              )}
+            </View>
+          </TouchableOpacity>
+        ))
+      )}
+    </View>
   );
 }
 

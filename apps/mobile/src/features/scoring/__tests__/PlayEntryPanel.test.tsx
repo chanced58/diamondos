@@ -74,3 +74,65 @@ describe('PlayEntryPanel', () => {
     expect(props.onRecord).not.toHaveBeenCalled();
   });
 });
+
+describe('PlayEntryPanel hard hit row', () => {
+  const control = (value: boolean | null = null) => ({ value, onChange: jest.fn() });
+
+  it('should show the hard hit row after the kinds of out', () => {
+    renderPanel({ outKind: { selected: null, onSelect: jest.fn() }, hardHit: control() });
+    expect(screen.getByText('Hard hit ball?')).toBeTruthy();
+    const order = screen
+      .getAllByTestId(/^(out-kind-other|hard-hit-yes|hard-hit-no|fielder-1)$/)
+      .map((node) => node.props.testID);
+    expect([...new Set(order)]).toEqual(['out-kind-other', 'hard-hit-yes', 'hard-hit-no', 'fielder-1']);
+  });
+
+  it('should show the row when there are no kinds of out to pick', () => {
+    renderPanel({ hardHit: control() });
+    expect(screen.getByTestId('hard-hit-yes')).toBeTruthy();
+    expect(screen.getByTestId('hard-hit-no')).toBeTruthy();
+  });
+
+  it.each([
+    ['yes', null, true],
+    ['yes', true, null],
+    ['yes', false, true],
+    ['no', null, false],
+    ['no', false, null],
+    ['no', true, false],
+  ] as const)('should answer a tap on %s when the value is %s with %s', (button, value, next) => {
+    const hardHit = control(value);
+    renderPanel({ hardHit });
+    fireEvent.press(screen.getByTestId(`hard-hit-${button}`));
+    expect(hardHit.onChange).toHaveBeenCalledWith(next);
+  });
+
+  it.each([
+    [true, true, false],
+    [false, false, true],
+    [null, false, false],
+  ] as const)('should mark the buttons selected for a value of %s', (value, yes, no) => {
+    renderPanel({ hardHit: control(value) });
+    expect(screen.getByTestId('hard-hit-yes').props.accessibilityState).toMatchObject({ selected: yes });
+    expect(screen.getByTestId('hard-hit-no').props.accessibilityState).toMatchObject({ selected: no });
+  });
+
+  it('should name each button for a screen reader', () => {
+    renderPanel({ hardHit: control() });
+    expect(screen.getByRole('button', { name: 'Hard hit ball: Yes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hard hit ball: No' })).toBeTruthy();
+  });
+
+  it.each([undefined, null])('should show no row when the control is %s', (hardHit) => {
+    renderPanel({ hardHit });
+    expect(screen.queryByText('Hard hit ball?')).toBeNull();
+    expect(screen.queryByTestId('hard-hit-yes')).toBeNull();
+  });
+
+  it('should record without an answer', () => {
+    const props = renderPanel({ hardHit: control(null) });
+    expect(screen.getByTestId('play-record').props.accessibilityState).toMatchObject({ disabled: false });
+    fireEvent.press(screen.getByTestId('play-record'));
+    expect(props.onRecord).toHaveBeenCalledWith([6], false);
+  });
+});

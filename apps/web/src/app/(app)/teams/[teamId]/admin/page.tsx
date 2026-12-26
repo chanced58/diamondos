@@ -5,11 +5,13 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
+import { showBillingCard } from '@/lib/billing/billing-pages';
 import { teamsCreatorMayCoach } from '@/lib/membership-self-heal';
 import { TeamBrandingForm } from './TeamBrandingForm';
 import { MyProfileForm } from './MyProfileForm';
 import { getTeamFeatures } from '@/lib/features/effective-features';
 import { Feature } from '@baseball/shared';
+import { TeamSponsorsCard } from '@/components/promotions/TeamSponsorsCard';
 
 export const metadata: Metadata = { title: 'Team Admin' };
 
@@ -35,7 +37,7 @@ export default async function TeamAdminPage({
       .eq('user_id', user.id)
       .eq('is_active', true)
       .maybeSingle(),
-    db.from('teams').select('name, logo_url, primary_color, secondary_color, created_by').eq('id', params.teamId).single(),
+    db.from('teams').select('name, logo_url, mascot, primary_color, secondary_color, created_by').eq('id', params.teamId).single(),
     db.from('user_profiles').select('first_name, last_name, phone').eq('id', user.id).maybeSingle(),
     getTeamFeatures(params.teamId),
   ]);
@@ -71,6 +73,7 @@ export default async function TeamAdminPage({
 
   const teamName = team?.name ?? 'Your Team';
   const profile = profileResult.data;
+  const showBilling = await showBillingCard(db, user.id, params.teamId);
 
   const cards = [
     {
@@ -104,11 +107,29 @@ export default async function TeamAdminPage({
       icon: '📅',
     },
     {
+      href: `/teams/${params.teamId}/admin/import-export`,
+      title: 'Import & Export',
+      description: teamFeatures.has(Feature.MAXPREPS_EXPORT)
+        ? 'Import games from GameChanger and export stats to MaxPreps.'
+        : 'Import games from GameChanger.',
+      icon: '🔄',
+    },
+    {
       href: `/teams/${params.teamId}/admin/integrations`,
       title: 'Integrations',
       description: 'Calendar subscription URL and external-service links.',
       icon: '🔗',
     },
+    ...(showBilling
+      ? [
+          {
+            href: `/teams/${params.teamId}/admin/billing`,
+            title: 'Billing',
+            description: "See the team's plan, what it costs and what changing it does.",
+            icon: '💳',
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -155,6 +176,7 @@ export default async function TeamAdminPage({
           <TeamBrandingForm
             teamId={params.teamId}
             currentLogoUrl={team?.logo_url ?? null}
+            currentMascot={team?.mascot ?? null}
             currentPrimaryColor={team?.primary_color ?? null}
             currentSecondaryColor={team?.secondary_color ?? null}
           />
@@ -165,6 +187,9 @@ export default async function TeamAdminPage({
           </div>
         )}
       </section>
+
+      {/* Sponsors: shown on the team's page on its league's site */}
+      <TeamSponsorsCard db={db} userId={user.id} owner={{ kind: 'team', id: params.teamId }} />
 
       {/* The sidebar's Admin opens this page, so the team list's create action lives here too. */}
       {!isPlatformAdmin && (

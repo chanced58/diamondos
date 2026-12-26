@@ -4,11 +4,15 @@
  * from a single book of a shared league game.
  */
 
+import { EventType } from '../types/game-event';
+
 export interface SideIdMap {
   /** id appearing in the book → this side's real players.id */
   toOurPlayer: ReadonlyMap<string, string>;
   /** id appearing in the book → id to use for the other side */
   toOpponent: ReadonlyMap<string, string>;
+  /** Set when this side is not the one that kept the book, so the scorer's "opponent" is us. */
+  isOtherTeam?: boolean;
 }
 
 /** Prefix for unmatched placeholders / fill-ins on their own side, so reducers still count them in team totals. */
@@ -50,6 +54,33 @@ function normalizeKeyPair(
   payload[map.toOurPlayer.has(originalId) ? ourKey : opponentKey] = resolved;
 }
 
+/** Payload flags that say whose move it was, with the ids that name the player. */
+const SIDE_FLAGS = [
+  { flag: 'isOpponentSubstitution', ids: ['inPlayerId', 'outPlayerId'], types: [EventType.SUBSTITUTION] },
+  { flag: 'isOpponentChange', ids: ['newPitcherId'], types: [EventType.PITCHING_CHANGE] },
+  { flag: 'isOpponentRunner', ids: ['runnerId'], types: [EventType.STOLEN_BASE] },
+] as const;
+
+/**
+ * Restates a "this was the opponent's" flag for the side reading the book.
+ * The id decides when either side knows it; otherwise (a guest, say) the
+ * scorer's own flag does, turned around for the team that didn't score.
+ */
+function normalizeSideFlag(
+  payload: Record<string, unknown>,
+  original: Record<string, unknown>,
+  { flag, ids }: (typeof SIDE_FLAGS)[number],
+  map: SideIdMap,
+): void {
+  const id = ids.map((key) => original[key]).find((value): value is string => typeof value === 'string');
+  if (id === undefined) return;
+  const scorersOpponent = original[flag] === true;
+  const isOpponent = map.toOurPlayer.has(id)
+    ? false
+    : map.toOpponent.has(id) || scorersOpponent !== (map.isOtherTeam === true);
+  if (isOpponent !== scorersOpponent) payload[flag] = isOpponent;
+}
+
 function translateEvent(event: Record<string, unknown>, map: SideIdMap): Record<string, unknown> {
   const original = event.payload;
   if (original === null || typeof original !== 'object' || Array.isArray(original)) {
@@ -59,6 +90,12 @@ function translateEvent(event: Record<string, unknown>, map: SideIdMap): Record<
   for (const pair of KEY_PAIRS) {
     normalizeKeyPair(payload, original as Record<string, unknown>, pair, map);
   }
+  const eventType = event.event_type ?? event.eventType;
+  for (const side of SIDE_FLAGS) {
+    if ((side.types as readonly unknown[]).includes(eventType)) {
+      normalizeSideFlag(payload, original as Record<string, unknown>, side, map);
+    }
+  }
   return { ...event, payload };
 }
 
@@ -67,7 +104,8 @@ function translateEvent(event: Record<string, unknown>, map: SideIdMap): Record<
  * side described by `map` (deep, including arrays such as `fieldingSequence`).
  * Batter/pitcher keys are then normalized: an id that `toOurPlayer` knows goes
  * under `batterId` / `pitcherId`, any other id under `opponentBatterId` /
- * `opponentPitcherId`. Only `payload` is rewritten; other row fields are kept.
+ * `opponentPitcherId`, and the flags naming a substitution, pitching change or
+ * steal as the opponent's are restated for this side. Only `payload` is rewritten; other row fields are kept.
  */
 export function translateBookForSide(
   events: Record<string, unknown>[],
@@ -116,6 +154,6 @@ export function buildSideIdMaps(input: {
 
   return {
     scoringSide,
-    otherSide: { toOurPlayer: otherToOur, toOpponent: otherToOpponent },
+    otherSide: { toOurPlayer: otherToOur, toOpponent: otherToOpponent, isOtherTeam: true },
   };
 }

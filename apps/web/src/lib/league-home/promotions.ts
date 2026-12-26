@@ -9,6 +9,8 @@ import {
 } from '@baseball/shared';
 import { loadLeagueFeatures, loadOrganizationFeatures } from '@/lib/features/effective-features';
 import { reportError } from '@/lib/errors/report-error';
+import { ownerColumn, promotionTable, type TeamSponsorOwner } from '@/lib/services/promotions/owner';
+import { teamSponsorsAllowed } from '@/lib/services/teams/team-sponsors';
 
 /**
  * League announcements and sponsor ads for the league home (see
@@ -246,6 +248,36 @@ export async function loadOrganizationPromotions(
   } catch (error) {
     reportError('organization.promotions', error, {
       details: { organizationId: organization.id, step: 'loadOrganizationPromotions' },
+    });
+    return none;
+  }
+}
+
+/**
+ * A team's current sponsor ads for its team page (shown whether or not its
+ * stats are), when its display shows them and its plan allows sponsors. A
+ * hidden display, a plan without sponsors or no current ad gives a null block; a
+ * failed read is reported and gives null, so the page still renders.
+ */
+export async function loadTeamSponsorAds(
+  db: SupabaseClient,
+  owner: TeamSponsorOwner,
+  display: string | null | undefined,
+  now: Date,
+): Promise<{ sponsorAds: LeagueHomePromotionBlock<LeagueHomeSponsorAd> | null; promotionsChangeAt: string | null }> {
+  const none = { sponsorAds: null, promotionsChangeAt: null };
+  const shown = shownDisplay(display);
+  if (!shown) return none;
+  try {
+    if (!(await teamSponsorsAllowed(db, owner)).allowed) return none;
+    const sponsorAds = await readRows<SponsorAdRow>(db, promotionTable(owner, 'sponsorAds'), SPONSOR_AD_COLUMNS, [
+      [ownerColumn(owner), owner.id],
+    ]);
+    const blocks = buildBlocks(db, { announcements: null, sponsorAds: shown }, { announcements: [], sponsorAds }, now);
+    return { sponsorAds: blocks.sponsorAds, promotionsChangeAt: blocks.promotionsChangeAt };
+  } catch (error) {
+    reportError('team.sponsors', error, {
+      details: { ownerKind: owner.kind, ownerId: owner.id, step: 'loadTeamSponsorAds' },
     });
     return none;
   }

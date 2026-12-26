@@ -225,3 +225,69 @@ describe('FieldLocationModal for a batted out', () => {
     expect(screen.getByText('Skip')).toBeTruthy();
   });
 });
+
+describe('FieldLocationModal hard hit row', () => {
+  const control = () => ({ value: null, onChange: jest.fn() });
+
+  function renderModal(props: Partial<Parameters<typeof FieldLocationModal>[0]> = {}) {
+    const hardHit = control();
+    const onNext = jest.fn();
+    render(
+      <FieldLocationModal
+        visible
+        hardHit={hardHit}
+        onRecordPlay={jest.fn()}
+        onNext={onNext}
+        onSkip={jest.fn()}
+        {...props}
+      />,
+    );
+    return { hardHit, onNext };
+  }
+
+  const rows = () => screen.queryAllByText('Hard hit ball?');
+
+  it('should ask with no play, before and after the ball is placed', () => {
+    const { hardHit, onNext } = renderModal();
+    expect(rows()).toHaveLength(1);
+    tapField(99, 98);
+    expect(rows()).toHaveLength(1);
+    press(screen.getByTestId('hard-hit-yes'));
+    expect(hardHit.onChange).toHaveBeenCalledWith(true);
+    press(screen.getByText('Next'));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['out', 'sac_fly', 'double_play', 'triple_play'] as const)(
+    'should show exactly one row for %s, before and after the ball is placed',
+    (play) => {
+      const { hardHit } = renderModal({ play });
+      expect(rows()).toHaveLength(1);
+      tapField(99, 98);
+      expect(rows()).toHaveLength(1);
+      press(screen.getByTestId('hard-hit-no'));
+      expect(hardHit.onChange).toHaveBeenCalledWith(false);
+    },
+  );
+
+  it('should not ask about a home run', () => {
+    renderModal({ fielderApplies: false });
+    expect(rows()).toHaveLength(0);
+    tapField(120, 10);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('should not ask about a sacrifice bunt', () => {
+    renderModal({ play: 'sac_bunt' });
+    expect(rows()).toHaveLength(0);
+    tapField(99, 98);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('should show no row without the control', () => {
+    renderModal({ hardHit: undefined, play: 'out' });
+    expect(rows()).toHaveLength(0);
+    tapField(99, 98);
+    expect(rows()).toHaveLength(0);
+  });
+});

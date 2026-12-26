@@ -35,6 +35,15 @@ describe('formatEventDescription', () => {
     ).toBe('Alice to third on E6');
   });
 
+  it('names the error on a runner advance on an overthrow', () => {
+    expect(
+      formatEventDescription(
+        { eventType: EventType.BASERUNNER_ADVANCE, payload: { runnerId: 'alice', fromBase: 1, toBase: 2, reason: 'overthrow', errorBy: 5 } },
+        resolve,
+      ),
+    ).toBe('Alice to second on E5');
+  });
+
   it('leaves other runner advances as they read today', () => {
     expect(
       formatEventDescription(
@@ -105,5 +114,17 @@ describe('formatEventDescription', () => {
     expect(formatEventDescription({ eventType: EventType.GAME_START, payload: {} }, resolve)).toBe('Play ball!');
     expect(formatEventDescription({ eventType: EventType.GAME_END, payload: {} }, resolve)).toBe('Final');
     expect(formatEventDescription({ eventType: EventType.SACRIFICE_FLY, payload: {} }, resolve)).toBe('Sacrifice fly');
+  });
+
+  it('should say a runner who crossed after the third out scored no run', () => {
+    expect(
+      formatEventDescription(
+        {
+          eventType: EventType.BASERUNNER_ADVANCE,
+          payload: { runnerId: 'bob', fromBase: 2, toBase: 4, afterThirdOut: true },
+        },
+        resolve,
+      ),
+    ).toBe('Bob crosses after the third out, no run');
   });
 });
