@@ -1,6 +1,6 @@
 # Draggable position circles on the hit-location field — design
 
-Date: 2026-12-25. Status: awaiting approval.
+Date: 2026-12-25. Status: approved.
 Scope: mobile scorer (`apps/mobile`), web scorer (`apps/web`), field geometry
 (`@baseball/shared`).
 
@@ -61,8 +61,8 @@ phone). The nearest-fielder guess uses the same spots, so it shifts slightly too
 
 **Phone.** The field pop-up keeps the kind-of-out chips, suggested plays and Record.
 "Or tap fielders in order" and its grid go away there only. The sheet scrolls, so
-scrolling is locked while a circle is held. Dragging uses React Native's built-in
-`PanResponder`: no new native module.
+scrolling is locked while a circle is held. Dragging uses React Native's built-in touch
+handling: no new native module.
 
 **Web.** `SprayChartPicker` moves out of `ScoringBoard.tsx` into its own component
 with the nine circles, using pointer events so mouse and touch both work. Its CF /
