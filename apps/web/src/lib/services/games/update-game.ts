@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { updateGameInputSchema, leagueGameControlRefusal } from '@baseball/shared';
+import { formatDate, formatTime, updateGameInputSchema, leagueGameControlRefusal } from '@baseball/shared';
+import { postEventAlert } from '@/app/(app)/messages/notify';
 import { ensureTournamentOpponentTeam } from '@/lib/games/tournament-opponent-team';
 import { resolveGameTimeZone } from '@/lib/games/game-time-zone';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -15,7 +16,8 @@ import {
  * Edits a game's opponent, time, location, venue and notes. Platform admins
  * and the team's active coaches may. Once play has started the opponent can't
  * go back to TBD — that would orphan the game's events and stats. A league
- * game's row is edited from League Games (`updateLeagueGame`), never here.
+ * game's row is edited from League Games (`updateLeagueGame`), never here. With
+ * `notifyTeam`, a new time or place is posted to the team's announcement channel.
  */
 export async function updateGame(
   db: SupabaseClient,
@@ -28,7 +30,7 @@ export async function updateGame(
 
   const { data: game } = await db
     .from('games')
-    .select('team_id, status, time_zone, tournament_id, league_game_id, latitude, longitude')
+    .select('team_id, status, time_zone, tournament_id, league_game_id, latitude, longitude, scheduled_at, venue_name, address')
     .eq('id', input.gameId)
     .maybeSingle();
   if (!game) return serviceError('not_found', 'Game not found.');
@@ -99,6 +101,17 @@ export async function updateGame(
   if (error) {
     console.error(`[updateGame] game=${input.gameId} actor=${actorUserId} update failed:`, error);
     return serviceError('failed', `Failed to update game: ${error.message}`);
+  }
+
+  const { scheduledAt, timeZone } = schedule.data;
+  const moved =
+    Date.parse(scheduledAt) !== Date.parse(game.scheduled_at as string) ||
+    (input.venue?.name ?? null) !== (game.venue_name ?? null) ||
+    (input.venue?.address ?? null) !== (game.address ?? null);
+  if (input.notifyTeam && moved && game.status === 'scheduled' && !input.opponentTbd) {
+    const venue = input.venue ? `, ${input.venue.name}` : '';
+    const msg = `📅 Game vs. ${input.opponentName} has changed: ${formatDate(scheduledAt, timeZone)} at ${formatTime(scheduledAt, timeZone)}${venue}`;
+    await postEventAlert(db, teamId, actorUserId, msg);
   }
 
   return serviceOk({ gameId: input.gameId });

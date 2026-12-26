@@ -69,6 +69,8 @@ export type CreateGameFormData = z.output<typeof createGameInputSchema>;
 export const updateGameInputSchema = z
   .object({
     gameId: z.string().uuid('Missing game ID.'),
+    /** Announce a new time or place in the team's announcement channel. */
+    notifyTeam: z.boolean().default(false),
     ...gameFormFields,
   })
   .refine(requireOpponent, OPPONENT_REQUIRED);

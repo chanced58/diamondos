@@ -229,6 +229,43 @@ describe('updateGame', () => {
     });
   });
 
+  describe('telling the team', () => {
+    // 18:00 MDT on October 22, at Field 2.
+    const saved = {
+      team_id: TEAM, status: 'scheduled', time_zone: 'America/Boise', tournament_id: null,
+      scheduled_at: '2026-10-23T00:00:00+00:00', venue_name: 'Field 2', address: null,
+    };
+    const edit = (changes: Record<string, unknown>, row: Record<string, unknown> = {}) => {
+      const { db } = fakeDb({ ...coach, 'games.select': { data: { ...saved, ...row } } });
+      return updateGame(db, 'coach', { gameId: GAME, ...form, venue: { name: 'Field 2' }, notifyTeam: true, ...changes });
+    };
+    const posted = () => mockPostEventAlert.mock.calls.map((call) => call[3]);
+
+    it('should post a new time', async () => {
+      expect(await edit({ time: '19:30' })).toEqual({ ok: true, data: { gameId: GAME } });
+      expect(mockPostEventAlert).toHaveBeenCalledWith(expect.anything(), TEAM, 'coach', expect.any(String));
+      expect(posted()[0]).toMatch(/^📅 Game vs\. Eagles has changed: .*Oct.*22.* at 7:30.PM.*, Field 2$/);
+    });
+
+    it('should post a new place, or none', async () => {
+      await edit({ venue: { name: 'Riverside' } });
+      await edit({ venue: null });
+      expect(posted()[0]).toMatch(/, Riverside$/);
+      expect(posted()[1]).toMatch(/6:00.PM[^,]*$/);
+    });
+
+    it.each([
+      ['only the notes changed', { notes: 'Bring water' }, {}],
+      ['the coach did not ask', { time: '19:30', notifyTeam: false }, {}],
+      ['an older app sends no choice', { time: '19:30', notifyTeam: undefined }, {}],
+      ['the game has started', { time: '19:30' }, { status: 'in_progress' }],
+      ['the opponent is not known', { time: '19:30', opponentName: null, opponentTbd: true }, {}],
+    ])('should post nothing when %s', async (_name, changes, row) => {
+      expect(await edit(changes, row)).toMatchObject({ ok: true });
+      expect(mockPostEventAlert).not.toHaveBeenCalled();
+    });
+  });
+
   it("should send a league game's edits to League Games without touching the row", async () => {
     const { db, calls } = fakeDb({
       ...coach,

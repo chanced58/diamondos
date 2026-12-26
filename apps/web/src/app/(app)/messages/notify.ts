@@ -1,9 +1,11 @@
-import { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { reportError } from '@/lib/errors/report-error';
 
 /**
- * Posts an alert message to the team's announcement channel.
- * Called from server actions when a coach opts in to "Notify team".
- * Silently no-ops if no announcement channel exists yet.
+ * Posts an alert message to the team's announcement channel (its oldest, when
+ * a coach has added more). Called when a coach opts in to "Notify team".
+ * Best-effort: the event is already saved, so a failure is reported, not
+ * thrown. Does nothing if no announcement channel exists yet.
  */
 export async function postEventAlert(
   db: SupabaseClient,
@@ -11,18 +13,25 @@ export async function postEventAlert(
   senderId: string,
   body: string,
 ) {
-  const { data: channel } = await db
+  const { data: channels, error } = await db
     .from('channels')
     .select('id')
     .eq('team_id', teamId)
     .eq('channel_type', 'announcement')
-    .maybeSingle();
+    .order('created_at')
+    .limit(1);
+  if (error) {
+    reportError('messages.alert', error, { teamId, userId: senderId });
+    return;
+  }
 
+  const channel = channels?.[0];
   if (!channel) return;
 
-  await db.from('messages').insert({
+  const { error: insertError } = await db.from('messages').insert({
     channel_id: channel.id,
     sender_id: senderId,
     body,
   });
+  if (insertError) reportError('messages.alert', insertError, { teamId, userId: senderId });
 }
