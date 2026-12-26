@@ -82,15 +82,15 @@ The Hard Hit Ball session merges `main` into `feature/suggested-plays`, then bui
 **Interfaces — Produces:**
 
 ```ts
-interface FieldPlay {
+interface FieldPlayState {
   location: { sprayX: number; sprayY: number } | null;
   firstFielder: number | null;
   sequence: number[];
 }
-const EMPTY_FIELD_PLAY: FieldPlay;
-placeBall(point, fielderApplies: boolean): FieldPlay;
-dropFielder(position: number, point): FieldPlay;
-pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws', max?: number): FieldPlay;
+const EMPTY_FIELD_PLAY: FieldPlayState;
+placeBall(point, fielderApplies: boolean): FieldPlayState;
+dropFielder(position: number, point): FieldPlayState;
+pressFielder(play: FieldPlayState, position: number, taps: 'first_fielder' | 'throws', max?: number): FieldPlayState;
 ```
 
 - [ ] **Step 1: Write the failing tests** (`p` = `{ sprayX: 0.34, sprayY: 0.62 }`)
@@ -139,7 +139,7 @@ pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws'
 - [ ] **Step 3: Implement.**
   - `FielderMarker` uses React Native's responder props directly (the system under `PanResponder`, and testable without its touch history). The new centre is the circle's drawn centre plus the finger's movement. Track the greatest distance moved, for the 8pt rule.
   - While held: scale 1.25 and drawn above the others. In the play: `#1d4ed8` fill, white text. First fielder: 3pt `#ef4444` ring.
-  - `FieldLocationModal` replaces `location`, `fielder` and `sequence` with one `FieldPlay`; `taps` is `'throws'` when `play` is set, else `'first_fielder'`. The kind of out is re-guessed on every placed ball, dragged or tapped. Ignore everything once `recorded`.
+  - `FieldLocationModal` replaces `location`, `fielder` and `sequence` with one `FieldPlayState`; `taps` is `'throws'` when `play` is set, else `'first_fielder'`. The kind of out is re-guessed on every placed ball, dragged or tapped. Ignore everything once `recorded`.
   - Keep the `hardHit` row where Hard Hit Ball put it: under the kind-of-out chips for outs, under the diagram for errors and fielder's choices.
   - Hints: before placing, "Drag a fielder to the ball, or tap where it went."; hit or error, "Tap a fielder to change who touched it first."; out, "Tap a common play, or the fielders in throwing order." The home run hint is unchanged.
 - [ ] **Step 4:** `pnpm --filter mobile test && pnpm --filter mobile type-check && pnpm --filter mobile lint`. Expected: PASS.
@@ -154,7 +154,7 @@ pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws'
 
 **Interfaces:**
 - Consumes: Tasks 2 and 3
-- Produces: `HitLocationPicker({ play: FieldPlay, showFielders, locked, onPlaceBall, onDropFielder, onPressFielder, onClear: (() => void) | null })`
+- Produces: `HitLocationPicker({ play: FieldPlayState, showFielders, locked, onPlaceBall, onDropFielder, onPressFielder, onClear: (() => void) | null })`
 
 - [ ] **Step 1: Write the failing tests.** Stub the SVG's `getBoundingClientRect` to 480×400. jsdom has no `PointerEvent`: define one extending `MouseEvent`, and stub `setPointerCapture`.
   - Nine buttons named by position, none with a digit except 1B, 2B, 3B.
@@ -163,7 +163,7 @@ pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws'
   - `locked`: nothing is called. `showFielders={false}`: no buttons.
 - [ ] **Step 2:** `pnpm --filter web test -- HitLocationPicker`. Expected: FAIL.
 - [ ] **Step 3: Implement the picker.** Circles are 28 drawing units wide, SVG `<g role="button" tabIndex={0}>`, with `touch-action: none` on circles only so the page still scrolls elsewhere. Same colors as the phone. Remove the CF / LF / RF, Infield and Short OF text.
-- [ ] **Step 4: Wire `ScoringBoard`.** Replace `sprayPoint` and `fieldingSequence` with one `FieldPlay` state, reset in `resetAnnotations`.
+- [ ] **Step 4: Wire `ScoringBoard`.** Replace `sprayPoint` and `fieldingSequence` with one `FieldPlayState`, reset in `resetAnnotations`. A failed save that returns to the fielding or sacrifice step keeps the location, fielder and sequence it keeps today (see `keepsHardHitAnswer`).
   - Result, trajectory and error steps: taps are `'first_fielder'`. Fielding play order: `'throws'`, `max` 8.
   - Entering fielding play order, and going back from it, sets the sequence to `[firstFielder]`, or `[]` without one. With the spray chart off, the grid stays and appends with `appendThrow(…, 8)`.
   - `locked` during the sacrifice and fielder's-choice runner questions. `showFielders` is false when `pendingResult` is `home_run`. `onClear` is given only on the result step.
