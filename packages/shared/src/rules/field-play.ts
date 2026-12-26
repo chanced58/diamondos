@@ -32,7 +32,8 @@ export function placeBall(point: FieldLocation, fielderApplies: boolean): FieldP
 
 /**
  * A tap on a fielder, ignored until the ball is placed. 'first_fielder' picks
- * him, or clears him if he already is; 'throws' adds him to the sequence.
+ * him, or clears him if he already is; 'throws' adds him to the sequence,
+ * which starts from the first fielder even when it was skipped.
  */
 export function pressFielder(
   play: FieldPlayState,
@@ -46,5 +47,6 @@ export function pressFielder(
     return { location, firstFielder: null, sequence: [] };
   }
   if (taps === 'first_fielder' || firstFielder === null) return dropFielder(position, location);
-  return { location, firstFielder, sequence: appendThrow(sequence, position, max) };
+  const throws = sequence.length > 0 ? sequence : [firstFielder];
+  return { location, firstFielder, sequence: appendThrow(throws, position, max) };
 }

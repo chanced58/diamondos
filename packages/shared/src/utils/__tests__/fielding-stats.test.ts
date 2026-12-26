@@ -445,6 +445,18 @@ describe('deriveFieldingStats — first fielder recorded on a hit', () => {
     expect(stats.get('p-cf')?.putouts ?? 0).toBe(0);
     expect(stats.get('p-cf')?.assists ?? 0).toBe(0);
   });
+
+  it('should give the same totals for a hit with and without its first fielder', () => {
+    const statsFor = (extra: Record<string, unknown>) => {
+      resetSeq();
+      const events: Evt[] = [e(EventType.HIT, { hitType: 'single', ...extra }, true)];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return deriveFieldingStats(events as any, players, ctxMap());
+    };
+    const withFielder = statsFor({ fieldingSequence: [6] });
+    expect(withFielder).toEqual(statsFor({}));
+    expect(withFielder.get('p-ss')).toMatchObject({ putouts: 0, assists: 0, errors: 0 });
+  });
 });
 
 describe('deriveFieldingStats — BASERUNNER_OUT (runner thrown out on a play)', () => {

@@ -64,6 +64,12 @@ describe('pressFielder', () => {
     });
   });
 
+  it('should build a skipped sequence from the first fielder at the ball', () => {
+    const skipped = { location: p, firstFielder: 6, sequence: [] };
+    expect(pressFielder(skipped, 3, 'throws')).toEqual({ location: p, firstFielder: 6, sequence: [6, 3] });
+    expect(pressFielder(skipped, 6, 'throws')).toEqual({ location: p, firstFielder: 6, sequence: [6] });
+  });
+
   it('should stop at five positions unless given a larger max', () => {
     const full = { location: p, firstFielder: 6, sequence: [6, 4, 3, 2, 5] };
     expect(pressFielder(full, 1, 'throws')).toEqual(full);
