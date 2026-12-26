@@ -3,6 +3,8 @@ import type { ColorValue } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/providers/AuthProvider';
+import { unreadBadge } from '../../src/features/messaging/unread';
+import { useUnread, useUnreadRealtime } from '../../src/features/messaging/use-unread';
 import { useScopeTheme, useThemeColors } from '../../src/theme/ThemeScope';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -23,6 +25,8 @@ export default function TabLayout() {
   const { user } = useAuth();
   const theme = useScopeTheme();
   const colors = useThemeColors();
+  useUnreadRealtime();
+  const { badge } = useUnread();
 
   if (!user) {
     return <Redirect href="/(auth)/sign-in" />;
@@ -51,7 +55,11 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="messages"
-        options={{ title: 'Messages', tabBarIcon: tabIcon('chatbubbles', 'chatbubbles-outline') }}
+        options={{
+          title: 'Messages',
+          tabBarIcon: tabIcon('chatbubbles', 'chatbubbles-outline'),
+          tabBarBadge: unreadBadge(badge),
+        }}
       />
       <Tabs.Screen
         name="stats"

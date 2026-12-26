@@ -79,6 +79,11 @@ jest.mock('../../../../src/features/messaging/use-channel-realtime', () => ({
   useChannelRealtime: () => ({ requestSync: mockRequestSync }),
 }));
 
+const mockUseChannelOpen = jest.fn();
+jest.mock('../../../../src/features/messaging/use-unread', () => ({
+  useChannelOpen: (id: string) => mockUseChannelOpen(id),
+}));
+
 let mockMemberships: { teamId: string; tier: string | null; features: string[] }[] = [];
 jest.mock('../../../../src/providers/RoleProvider', () => ({
   useRole: () => ({ memberships: mockMemberships }),
