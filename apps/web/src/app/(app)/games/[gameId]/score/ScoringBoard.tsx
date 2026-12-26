@@ -43,13 +43,16 @@ import {
   evaluateHitRunnerOutcomes,
   HitType,
   HitTrajectory,
+  type HardHitAnswer,
   type LeagueScoringSettings,
 } from '@baseball/shared';
 import type { GameEvent } from '@baseball/shared';
 import { endGameAction } from '../actions';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { BattingOrderPanel, type BattingOrderPlayer } from './BattingOrderPanel';
+import { battedBallExtra, keepsHardHitAnswer } from './batted-ball-extra';
 import { canRecordPlay } from './can-record';
+import { HardHitRow } from '@/components/game/HardHitRow';
 import {
   incomingSubstituteRefusal,
   lineupExtensionCandidates,
@@ -667,7 +670,7 @@ function ScoringBoardContent({
     | {
         hitType: 'single' | 'double' | 'triple';
         trajectory: string;
-        sprayExtra: Record<string, unknown>;
+        battedBall: Record<string, unknown>;
         batterId: string | undefined;
         pitcherId: string | undefined;
         runners: Array<{ runnerId: string; fromBase: 1 | 2 | 3 }>;
@@ -721,6 +724,7 @@ function ScoringBoardContent({
   const [pitchType, setPitchType] = useState<string | null>(null);
   const [zoneLocation, setZoneLocation] = useState<number | null>(null);
   const [sprayPoint, setSprayPoint] = useState<{ x: number; y: number } | null>(null);
+  const [hardHit, setHardHit] = useState<HardHitAnswer>(null);
   // Annotations a play records: none the team's plan lacks, even if a value
   // was picked before the plan changed (never pitch type/location without
   // `pitch_type_location`, never a spray point without `spray_charts`).
@@ -825,6 +829,7 @@ function ScoringBoardContent({
     setPitchType(null);
     setZoneLocation(null);
     setSprayPoint(null);
+    setHardHit(null);
     setErrorPending(false);
     setPendingResult(null);
     setPendingTrajectory(null);
@@ -1411,6 +1416,9 @@ function ScoringBoardContent({
     const pitcherId = activePitcherId ?? undefined;
 
     if (outcome === 'in_play') {
+      // A play whose save failed leaves its answer behind. A failed plain out
+      // resumes past the Hard Hit Ball row and keeps it; any other starts blank.
+      if (!keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending })) setHardHit(null);
       setInPlayPending(true);
       return;
     }
@@ -1463,9 +1471,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = recordedSprayPoint
-      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
-      : {};
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result });
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
     resetAnnotations();
@@ -1503,7 +1509,7 @@ function ScoringBoardContent({
         fly_ball:    'flyout',
       };
       const outType = outTypeMap[trajectory] ?? 'other';
-      await recordEvent('out', { batterId, pitcherId, outType, trajectory, ...sprayExtra, ...seqExtra });
+      await recordEvent('out', { batterId, pitcherId, outType, trajectory, ...battedBall, ...seqExtra });
     } else if (result === 'double_play') {
       // The double play carries everything replay needs, in one write: a
       // ground ball moves the other forced runners up (6-4-3 with runners on
@@ -1520,9 +1526,9 @@ function ScoringBoardContent({
             doublePlayForcesRunners(trajectory),
             runnerFromThirdScored,
           );
-      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra, ...runnerFields });
+      await recordEvent('double_play', { batterId, pitcherId, trajectory, ...battedBall, ...seqExtra, ...assignExtra, ...runnerOutExtra, ...runnerFields });
     } else if (result === 'triple_play') {
-      await recordEvent('triple_play', { batterId, pitcherId, trajectory, ...sprayExtra, ...seqExtra, ...assignExtra, ...runnerOutExtra });
+      await recordEvent('triple_play', { batterId, pitcherId, trajectory, ...battedBall, ...seqExtra, ...assignExtra, ...runnerOutExtra });
     } else {
       // 1B/2B/3B with runners on base: open the per-runner outcomes panel so
       // the scorer can mark any runner as held short, advancing beyond the
@@ -1538,7 +1544,7 @@ function ScoringBoardContent({
         setPendingHitRunnerOutcomes({
           hitType: result,
           trajectory,
-          sprayExtra,
+          battedBall,
           batterId,
           pitcherId,
           runners,
@@ -1549,7 +1555,7 @@ function ScoringBoardContent({
       // Omit rbis so batting-stats / maxpreps-export auto-derive RBI from
       // runners scoring on the hit (OBR 9.04). An explicit 0 here would
       // suppress derivation and zero out the RBI column for every hit.
-      await recordEvent('hit', { batterId, pitcherId, hitType: result, trajectory, ...sprayExtra });
+      await recordEvent('hit', { batterId, pitcherId, hitType: result, trajectory, ...battedBall });
     }
   }
 
@@ -1557,7 +1563,7 @@ function ScoringBoardContent({
     const ctx = pendingHitRunnerOutcomes;
     if (!ctx) return;
     setPendingHitRunnerOutcomes(null);
-    const { hitType, trajectory, sprayExtra, batterId, pitcherId, runners, choices } = ctx;
+    const { hitType, trajectory, battedBall, batterId, pitcherId, runners, choices } = ctx;
     const evaluation = evaluateHitRunnerOutcomes(hitTypeOf(hitType), runnerChoicesFor(runners, choices));
     if (evaluation.error) return;
     // RBI on a hit is derived from runners the HIT itself scores, and runners
@@ -1569,7 +1575,7 @@ function ScoringBoardContent({
       return c?.kind === 'advanced' && c.toBase === 4;
     });
     const hitId = await recordEvent('hit', {
-      batterId, pitcherId, hitType, trajectory, ...sprayExtra,
+      batterId, pitcherId, hitType, trajectory, ...battedBall,
       ...(anyAdvancedHome ? { rbis: evaluation.rbis } : {}),
     });
     for (const r of runners) {
@@ -1640,9 +1646,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = recordedSprayPoint
-      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
-      : {};
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: sacrificeType });
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
     resetAnnotations();
@@ -1655,7 +1659,7 @@ function ScoringBoardContent({
       batterId,
       pitcherId,
       trajectory,
-      ...sprayExtra,
+      ...battedBall,
       ...seqExtra,
     });
   }
@@ -1675,9 +1679,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = recordedSprayPoint
-      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
-      : {};
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: 'field_choice' });
     const seqExtra: Record<string, unknown> = fieldingSequence.length > 0
       ? { fieldingSequence: [...fieldingSequence] }
       : {};
@@ -1695,7 +1697,7 @@ function ScoringBoardContent({
     // scoring behind `state.outs < OUTS_PER_INNING`, so no runners move
     // after the inning is over. fieldersChoice:true makes the stats
     // modules skip the hit increment — FC is a PA + AB but not a hit.
-    await recordEvent('hit', { batterId, pitcherId, hitType: 'single', trajectory, fieldersChoice: true, ...sprayExtra });
+    await recordEvent('hit', { batterId, pitcherId, hitType: 'single', trajectory, fieldersChoice: true, ...battedBall });
   }
 
   async function handleError(errorBy: number) {
@@ -1710,9 +1712,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const sprayExtra: Record<string, unknown> = recordedSprayPoint
-      ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y }
-      : {};
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: 'error' });
 
     // Capture trajectory before resetAnnotations clears it
     const trajectory = pendingTrajectory;
@@ -1724,7 +1724,7 @@ function ScoringBoardContent({
     await recordEvent('field_error', {
       batterId, pitcherId, errorBy,
       ...(trajectory ? { trajectory } : {}),
-      ...sprayExtra,
+      ...battedBall,
     });
   }
 
@@ -2043,6 +2043,7 @@ function ScoringBoardContent({
     await recordEvent('pitch_reverted', { revertToSequenceNumber: revertToSeq });
     // Clear any in-flight UI state that belongs to the reverted at-bat
     setInPlayPending(false);
+    setHardHit(null);
     setPendingResult(null);
     setPendingTrajectory(null);
     setErrorPending(false);
@@ -2945,6 +2946,11 @@ function ScoringBoardContent({
                 ) : pendingResult !== null ? (
                   /* ── Step 2: Trajectory picker ── */
                   <div>
+                    {pendingResult !== 'home_run' && (
+                      <div className="mb-3">
+                        <HardHitRow value={hardHit} onChange={setHardHit} />
+                      </div>
+                    )}
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                       How was it hit?
                     </p>

@@ -49,7 +49,8 @@ export interface BattingStats {
   /** Total batted balls (hits + non-strikeout outs + errors + DPs + SFs + SHs) */
   battedBalls: number;
   /**
-   * Hard Hit Balls: line drives + home runs + fly balls to deep outfield (sprayY > 0.733).
+   * Hard Hit Balls: home runs, plus balls the scorer answered Yes to "Hard hit ball?".
+   * Without an answer, line drives and fly balls to deep outfield (sprayY > 0.733) count.
    * The 0.733 threshold maps to the short-OF/deep-OF boundary on the spray chart (d=110, R=150).
    */
   hardHitBalls: number;

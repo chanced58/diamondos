@@ -1099,3 +1099,25 @@ describe('deriveGameState — DOUBLE_PLAY runner advancement', () => {
     expect(deriveGameState(GAME, events, HOME_TEAM).runnersOnBase).toEqual({ first: null, second: 'r2', third: null });
   });
 });
+
+describe('deriveGameState — runner advance on the play with no linked play', () => {
+  beforeEach(resetSeq);
+
+  it('should move a runner on an advance on the play with no linked play', () => {
+    const events: GameEvent[] = [
+      e(EventType.GAME_START, {
+        awayLineupPitcherId: 'home-p1',
+        homeLineupPitcherId: 'away-p1',
+        awayLeadoffBatterId: 'a1',
+        homeLeadoffBatterId: 'h1',
+      }),
+      ...batterHit('a1', HitType.SINGLE),
+      e(EventType.BASERUNNER_ADVANCE, { runnerId: 'a1', fromBase: 1, toBase: 3, reason: 'on_play' }),
+    ];
+
+    const state = deriveGameState(GAME, events, HOME_TEAM);
+
+    expect(state.runnersOnBase.first).toBeNull();
+    expect(state.runnersOnBase.third).toBe('a1');
+  });
+});

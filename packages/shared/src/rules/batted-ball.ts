@@ -1,5 +1,3 @@
-import { EventType } from '../types/game-event';
-
 /**
  * The field drawing both clients share: web's SprayChartPicker hard-codes
  * these numbers, and mobile's FieldDiagram draws from them, so a tap on
@@ -78,6 +76,28 @@ export function nearestFielder(sprayX: number, sprayY: number): number {
   return best;
 }
 
+/** How a batted ball was caught or fielded for an out. */
+export type OutKind = 'groundout' | 'flyout' | 'lineout' | 'popout';
+
+/** Closer to home than this (spray units) is the catcher's or pitcher's ball. */
+const NEAR_HOME_DEPTH = 0.15;
+/** This far from home and beyond is outfield grass. */
+const OUTFIELD_DEPTH = 0.7;
+
+/**
+ * The likeliest kind of out for a ball fielded at this spot: foul ground or
+ * the area around home is a popout, the outfield a flyout, anything else on
+ * the infield a groundout. Only a pre-selection — the scorer changes it.
+ */
+export function likeliestOutKind(sprayX: number, sprayY: number): OutKind {
+  const sideways = Math.abs(sprayX - 0.5);
+  if (sideways > sprayY) return 'popout';
+  const depth = Math.hypot(sideways, sprayY);
+  if (depth < NEAR_HOME_DEPTH) return 'popout';
+  if (depth >= OUTFIELD_DEPTH) return 'flyout';
+  return 'groundout';
+}
+
 /**
  * The throw step's "tap the next fielder". Capped at five, and a fielder
  * cannot throw to himself, so a double tap on the same position is ignored.
@@ -93,20 +113,21 @@ export function undoThrow(sequence: readonly number[]): number[] {
   return sequence.length <= 1 ? [...sequence] : sequence.slice(0, -1);
 }
 
-/**
- * The outcomes fielding-stats credits putouts and assists from via
- * fieldingSequence — the only ones where the throws after the first fielder
- * matter. Recording just the shortstop on a 6-3 groundout would credit him a
- * putout he did not make.
- */
-const THROW_STEP_EVENTS: readonly EventType[] = [
-  EventType.OUT,
-  EventType.SACRIFICE_FLY,
-  EventType.SACRIFICE_BUNT,
-  EventType.DOUBLE_PLAY,
-  EventType.TRIPLE_PLAY,
-];
+/** The scorer's answer to "Hard hit ball?"; null means unanswered. */
+export type HardHitAnswer = boolean | null;
 
-export function requiresThrowStep(eventType: EventType): boolean {
-  return THROW_STEP_EVENTS.includes(eventType);
+/** A tap on Yes or No: tapping the chosen answer again clears it. */
+export function toggleHardHit(current: HardHitAnswer, tapped: boolean): HardHitAnswer {
+  return current === tapped ? null : tapped;
+}
+
+/** The payload fields for an answer. An unanswered play writes no key. */
+export function hardHitField(answer: HardHitAnswer | undefined): { hardHit?: boolean } {
+  return typeof answer === 'boolean' ? { hardHit: answer } : {};
+}
+
+/** The answer a recorded event's payload holds. */
+export function hardHitAnswerFrom(payload: unknown): HardHitAnswer {
+  const answer = (payload as { hardHit?: unknown } | null | undefined)?.hardHit;
+  return typeof answer === 'boolean' ? answer : null;
 }

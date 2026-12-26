@@ -102,6 +102,11 @@ function placeAtShortAndContinue() {
   press(screen.getByText('Next'));
 }
 
+/** An out is entered in the pop-up itself: place the ball at short, no Next. */
+function placeAtShort() {
+  tapField(99, 98);
+}
+
 describe('PitchInput hit location — outcome first', () => {
   it('should open the outcome sheet, not the field, on In play', () => {
     render(<PitchInput {...baseProps()} />);
@@ -122,7 +127,7 @@ describe('PitchInput hit location — outcome first', () => {
     expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE, HitTrajectory.GROUND_BALL);
   });
 
-  it('should open the field immediately after Out, before the out type, and record a 6-3 groundout', () => {
+  it('should open the field right after Out and record a 6-3 groundout from the suggestion', () => {
     const calls: string[] = [];
     const onBattedBall = jest.fn(() => calls.push('battedBall'));
     const onRecordOut = jest.fn(() => calls.push('out'));
@@ -131,13 +136,11 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('In play'));
     pressButtonLabeled('Out');
     expect(screen.getByText('Where did it go?')).toBeTruthy();
-    expect(screen.queryByText('Groundout')).toBeNull();
 
-    placeAtShortAndContinue();
-    press(screen.getByText('Groundout'));
-    expect(onRecordOut).not.toHaveBeenCalled();
-    press(screen.getByTestId('throw-position-3'));
-    press(screen.getByTestId('throw-done'));
+    placeAtShort();
+    press(screen.getByTestId('suggestion-6-3'));
+    expect(screen.queryByText('Groundout')).toBeNull();
+    expect(screen.queryByTestId('play-record')).toBeNull();
 
     expect(onBattedBall).toHaveBeenCalledWith({
       sprayX: expect.closeTo(0.36, 6),
@@ -175,7 +178,7 @@ describe('PitchInput hit location — outcome first', () => {
     placeAtShortAndContinue();
     press(screen.getByText('Ground ball'));
 
-    expect(screen.queryByTestId('throw-done')).toBeNull();
+    expect(screen.queryByTestId('play-record')).toBeNull();
     expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ fieldingSequence: [6] }));
     expect(onRecordHit).toHaveBeenCalledWith(HitType.SINGLE, HitTrajectory.GROUND_BALL);
   });
@@ -216,13 +219,74 @@ describe('PitchInput hit location — outcome first', () => {
     expect(screen.getByTestId('error-position-5').props.accessibilityState).toEqual({ selected: false });
   });
 
-  it('should not carry a location from a play abandoned at the out type to the next play', () => {
+  it('should open the sheet without a diagram after Skip', () => {
+    const onBattedBall = jest.fn();
+    const onRecordOut = jest.fn();
+    render(<PitchInput {...baseProps({ onBattedBall, onRecordOut })} />);
+
+    press(screen.getByText('In play'));
+    pressButtonLabeled('Out');
+    press(screen.getByText('Skip'));
+
+    expect(screen.getByText('Out — who made the play?')).toBeTruthy();
+    press(screen.getByTestId('play-record'));
+    expect(onRecordOut).not.toHaveBeenCalled();
+
+    press(screen.getByTestId('out-kind-flyout'));
+    press(screen.getByTestId('fielder-8'));
+    press(screen.getByTestId('play-record'));
+    expect(onBattedBall).toHaveBeenCalledWith({ fieldingSequence: [8] });
+    expect(onRecordOut).toHaveBeenCalledWith('flyout');
+  });
+
+  it('should enter an out in the sheet when the game does not track hit location', () => {
+    const onBattedBall = jest.fn();
+    const onRecordOut = jest.fn();
+    render(<PitchInput {...baseProps({ trackHitLocation: false, onBattedBall, onRecordOut })} />);
+
+    press(screen.getByText('In play'));
+    pressButtonLabeled('Out');
+    expect(screen.queryByText('Where did it go?')).toBeNull();
+    press(screen.getByTestId('out-kind-groundout'));
+    press(screen.getByTestId('fielder-6'));
+    press(screen.getByTestId('suggestion-6-3'));
+
+    expect(onBattedBall).toHaveBeenCalledWith({ fieldingSequence: [6, 3] });
+    expect(onRecordOut).toHaveBeenCalledWith('groundout');
+  });
+
+  it('should ask about a sacrifice after a flyout entered in the pop-up, keeping its sequence', () => {
+    const onBattedBall = jest.fn();
+    const onRecordSacFlyFromOut = jest.fn();
+    render(
+      <PitchInput
+        {...baseProps({
+          onBattedBall,
+          onRecordSacFlyFromOut,
+          sacEligibilityForTrajectory: () => ({ sacFly: true, sacBunt: false }),
+        })}
+      />,
+    );
+
+    press(screen.getByText('In play'));
+    pressButtonLabeled('Out');
+    tapField(120, 47); // the centre fielder's spot
+    press(screen.getByTestId('suggestion-8'));
+    expect(screen.getByText('Flyout — sacrifice?')).toBeTruthy();
+    press(screen.getByText('Sacrifice fly'));
+
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ fieldingSequence: [8] }));
+    expect(onRecordSacFlyFromOut).toHaveBeenCalledWith('flyout');
+  });
+
+  it('should not carry a location from a play abandoned at the out to the next play', () => {
     const onBattedBall = jest.fn();
     render(<PitchInput {...baseProps({ onBattedBall })} />);
 
     press(screen.getByText('In play'));
     pressButtonLabeled('Out');
-    placeAtShortAndContinue();
+    placeAtShort();
+    press(screen.getByText('Skip'));
     press(screen.getByText('Cancel'));
 
     press(screen.getByText('In play'));
@@ -322,7 +386,7 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
     { label: 'Double Play', eligibilityKey: 'doublePlayEligible', handlerKey: 'onRecordDoublePlay', pickRunner: true },
     { label: 'Triple Play', eligibilityKey: 'triplePlayEligible', handlerKey: 'onRecordTriplePlay', pickRunner: false },
   ])(
-    'opens the field for $label, then the throw step, then records',
+    'opens the field for $label, enters the play there, then records',
     ({ label, eligibilityKey, handlerKey, pickRunner }) => {
       const onBattedBall = jest.fn();
       const handler = jest.fn();
@@ -341,15 +405,13 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
       press(screen.getByText(label));
       expect(screen.getByText('Where did it go?')).toBeTruthy();
 
-      placeAtShortAndContinue();
+      placeAtShort();
+      press(screen.getByTestId('fielder-3'));
+      press(screen.getByTestId('play-record'));
 
       if (pickRunner) {
         press(screen.getByText('Runner on 1st retired'));
       }
-
-      expect(screen.getByTestId('throw-done')).toBeTruthy();
-      press(screen.getByTestId('throw-position-3'));
-      press(screen.getByTestId('throw-done'));
 
       expect(handler).toHaveBeenCalled();
       if (pickRunner) {
@@ -383,7 +445,7 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
     expect(screen.getByText('Fielder\'s Choice')).toBeTruthy();
     press(screen.getByText('Runner on 1st retired'));
 
-    expect(screen.queryByTestId('throw-done')).toBeNull();
+    expect(screen.queryByTestId('play-record')).toBeNull();
     expect(onBattedBall).toHaveBeenCalledWith(
       expect.objectContaining({ fieldingSequence: [6] }),
     );
@@ -415,13 +477,8 @@ describe('PitchInput double play — ball type and the runner left on 3rd', () =
     );
     press(screen.getByText('In play'));
     press(screen.getByText('Double Play'));
-    placeAtShortAndContinue();
-  }
-
-  function finishThrows() {
-    press(screen.getByTestId('throw-position-4'));
-    press(screen.getByTestId('throw-position-3'));
-    press(screen.getByTestId('throw-done'));
+    placeAtShort();
+    press(screen.getByTestId('suggestion-6-4-3'));
   }
 
   it('records a caught ball when the scorer picks Caught in the air', () => {
@@ -430,7 +487,6 @@ describe('PitchInput double play — ball type and the runner left on 3rd', () =
 
     press(screen.getByTestId('dp-ball-caught'));
     press(screen.getByText('Runner on 1st retired'));
-    finishThrows();
 
     expect(onRecordDoublePlay).toHaveBeenCalledWith({ runnerId: 'r1', base: 1, ballCaught: true });
   });
@@ -446,7 +502,6 @@ describe('PitchInput double play — ball type and the runner left on 3rd', () =
     press(screen.getByText('Runner on 1st retired'));
     expect(screen.getByText('Did the runner on 3rd score on the play?')).toBeTruthy();
     press(screen.getByTestId('dp-third-held'));
-    finishThrows();
 
     expect(onRecordDoublePlay).toHaveBeenCalledWith({
       runnerId: 'r1',
@@ -462,7 +517,6 @@ describe('PitchInput double play — ball type and the runner left on 3rd', () =
 
     press(screen.getByText('Runner on 1st retired'));
     press(screen.getByTestId('dp-third-scored'));
-    finishThrows();
 
     expect(onRecordDoublePlay).toHaveBeenCalledWith(
       expect.objectContaining({ runnerId: 'r1', base: 1, runnerFromThirdScored: true }),
@@ -475,8 +529,249 @@ describe('PitchInput double play — ball type and the runner left on 3rd', () =
 
     press(screen.getByText('Runner on 3rd retired'));
     expect(screen.queryByText('Did the runner on 3rd score on the play?')).toBeNull();
-    finishThrows();
 
     expect(onRecordDoublePlay).toHaveBeenCalledWith({ runnerId: 'r3', base: 3, ballCaught: false });
+  });
+});
+
+describe('PitchInput double play — sequence from the pop-up', () => {
+  it('records the suggested 6-4-3 with the runner picked after it', () => {
+    const onBattedBall = jest.fn();
+    const onRecordDoublePlay = jest.fn();
+    render(
+      <PitchInput
+        {...baseProps({ doublePlayEligible: true, onBattedBall, onRecordDoublePlay, runnersOnBase: [{ base: 1, runnerId: 'r1' }] })}
+      />,
+    );
+    press(screen.getByText('In play'));
+    press(screen.getByText('Double Play'));
+    placeAtShort();
+    press(screen.getByTestId('suggestion-6-4-3'));
+    press(screen.getByText('Runner on 1st retired'));
+
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ fieldingSequence: [6, 4, 3] }));
+    expect(onRecordDoublePlay).toHaveBeenCalledWith({ runnerId: 'r1', base: 1, ballCaught: false });
+  });
+});
+
+describe('PitchInput — hard hit ball?', () => {
+  const ROW = 'Hard hit ball?';
+  const RUNNER_ON_FIRST = [{ base: 1 as const, runnerId: 'r1' }];
+
+  function setup(overrides: Record<string, unknown> = {}) {
+    const onBattedBall = jest.fn();
+    render(<PitchInput {...baseProps({ onBattedBall, ...overrides })} />);
+    return onBattedBall;
+  }
+
+  function start(label: string) {
+    press(screen.getByText('In play'));
+    pressButtonLabeled(label);
+  }
+
+  function answer(label: 'yes' | 'no') {
+    press(screen.getByTestId(`hard-hit-${label}`));
+  }
+
+  it('should ask on "How was it hit?" for a hit, not on the field pop-up', () => {
+    const onBattedBall = setup();
+    start('1B');
+    expect(screen.queryByText(ROW)).toBeNull();
+    press(screen.getByText('Skip'));
+    expect(screen.getByText('How was it hit?')).toBeTruthy();
+    expect(screen.getByText(ROW)).toBeTruthy();
+    answer('yes');
+    expect(screen.getByTestId('hard-hit-yes').props.accessibilityState).toEqual({ selected: true });
+    press(screen.getByText('Ground ball'));
+    expect(onBattedBall).toHaveBeenCalledWith({ hardHit: true });
+  });
+
+  it('should record nothing once the answer is tapped off', () => {
+    const onBattedBall = setup();
+    start('1B');
+    press(screen.getByText('Skip'));
+    answer('yes');
+    answer('yes');
+    press(screen.getByText('Ground ball'));
+    expect(onBattedBall).toHaveBeenCalledWith({});
+    expect(onBattedBall.mock.lastCall[0]).not.toHaveProperty('hardHit');
+  });
+
+  it('should record No beside the location of a hit', () => {
+    const onBattedBall = setup();
+    start('1B');
+    placeAtShortAndContinue();
+    answer('no');
+    press(screen.getByText('Line drive'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: false, fieldingSequence: [6] }));
+  });
+
+  it('should never ask on a home run', () => {
+    setup();
+    start('HR');
+    expect(screen.queryByText(ROW)).toBeNull();
+    press(screen.getByText('Skip'));
+    expect(screen.getByText('How was it hit?')).toBeTruthy();
+    expect(screen.queryByText(ROW)).toBeNull();
+  });
+
+  it('should keep the answer through the runner prompt', () => {
+    const onBattedBall = setup({ runnersOnBase: RUNNER_ON_FIRST, onRecordHitWithRunnerOutcomes: jest.fn() });
+    start('1B');
+    press(screen.getByText('Skip'));
+    answer('yes');
+    press(screen.getByText('Ground ball'));
+    press(screen.getByText('Confirm Single'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: true }));
+  });
+
+  it('should drop the answer of a hit cancelled at the runner prompt', () => {
+    const onBattedBall = setup({ runnersOnBase: RUNNER_ON_FIRST, onRecordHitWithRunnerOutcomes: jest.fn() });
+    start('1B');
+    press(screen.getByText('Skip'));
+    answer('yes');
+    press(screen.getByText('Ground ball'));
+    press(screen.getByText('Cancel'));
+    expect(onBattedBall).not.toHaveBeenCalled();
+
+    start('1B');
+    press(screen.getByText('Skip'));
+    press(screen.getByText('Ground ball'));
+    press(screen.getByText('Confirm Single'));
+    expect(onBattedBall).toHaveBeenCalledTimes(1);
+    expect(onBattedBall.mock.lastCall[0]).not.toHaveProperty('hardHit');
+  });
+
+  it('should drop the answer of a hit cancelled at "How was it hit?"', () => {
+    const onBattedBall = setup();
+    start('1B');
+    press(screen.getByText('Skip'));
+    answer('yes');
+    press(screen.getByText('Cancel'));
+
+    start('Error');
+    press(screen.getByText('Skip'));
+    press(screen.getByTestId('error-position-6'));
+    expect(onBattedBall).toHaveBeenCalledTimes(1);
+    expect(onBattedBall.mock.lastCall[0]).not.toHaveProperty('hardHit');
+  });
+
+  it('should keep an answer given on the field pop-up of an error after Skip', () => {
+    const onBattedBall = setup();
+    start('Error');
+    answer('yes');
+    press(screen.getByText('Skip'));
+    press(screen.getByTestId('error-position-6'));
+    expect(onBattedBall).toHaveBeenCalledWith({ hardHit: true });
+  });
+
+  it('should record the answer on a fielder\'s choice', () => {
+    const onBattedBall = setup({ runnersOnBase: RUNNER_ON_FIRST });
+    start('Fielder\'s Choice');
+    answer('no');
+    placeAtShortAndContinue();
+    press(screen.getByText('Runner on 1st retired'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: false, fieldingSequence: [6] }));
+  });
+
+  it('should record an answer given before the ball is placed on an out', () => {
+    const onBattedBall = setup();
+    start('Out');
+    answer('no');
+    placeAtShort();
+    press(screen.getByTestId('suggestion-6-3'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: false, fieldingSequence: [6, 3] }));
+  });
+
+  it('should carry the answer of an out from the pop-up into the sheet after Skip', () => {
+    const onBattedBall = setup();
+    start('Out');
+    answer('yes');
+    press(screen.getByText('Skip'));
+    expect(screen.getByTestId('hard-hit-yes').props.accessibilityState).toEqual({ selected: true });
+    press(screen.getByTestId('out-kind-groundout'));
+    press(screen.getByTestId('play-record'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: true }));
+  });
+
+  it('should keep the answer of a sac fly through its runner prompt', () => {
+    const onBattedBall = setup({
+      sacFlyEligible: true,
+      runnersOnBase: [{ base: 3, runnerId: 'r3' }],
+      onRecordSacrificeWithRunnerOutcomes: jest.fn(),
+    });
+    start('Sac Fly');
+    answer('yes');
+    press(screen.getByText('Skip'));
+    press(screen.getByTestId('play-record'));
+    press(screen.getByText('Confirm Sac Fly'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: true }));
+  });
+
+  it('should record the answer on a double play', () => {
+    const onBattedBall = setup({ doublePlayEligible: true, runnersOnBase: RUNNER_ON_FIRST });
+    start('Double Play');
+    answer('yes');
+    placeAtShort();
+    press(screen.getByTestId('suggestion-6-4-3'));
+    press(screen.getByText('Runner on 1st retired'));
+    expect(onBattedBall).toHaveBeenCalledWith(expect.objectContaining({ hardHit: true, fieldingSequence: [6, 4, 3] }));
+  });
+
+  it('should never ask on a sac bunt', () => {
+    setup({ sacBuntEligible: true });
+    start('Sac Bunt');
+    expect(screen.getByText('Where did it go?')).toBeTruthy();
+    expect(screen.queryByText(ROW)).toBeNull();
+    press(screen.getByText('Skip'));
+    expect(screen.getByText('Sac bunt — who made the play?')).toBeTruthy();
+    expect(screen.queryByText(ROW)).toBeNull();
+  });
+
+  it('should not ask on the putout sheet of a runner thrown out on the hit', () => {
+    const onBattedBall = setup({ runnersOnBase: RUNNER_ON_FIRST, onRecordHitWithRunnerOutcomes: jest.fn() });
+    start('1B');
+    press(screen.getByText('Skip'));
+    answer('yes');
+    press(screen.getByText('Ground ball'));
+    press(screen.getByText('Thrown out'));
+    press(screen.getByText('Confirm Single'));
+    expect(screen.getByText('Runner on 1st thrown out — who made the play?')).toBeTruthy();
+    expect(screen.queryByText(ROW)).toBeNull();
+    press(screen.getByTestId('play-record'));
+    expect(onBattedBall).toHaveBeenCalledWith({ hardHit: true });
+  });
+
+  it('should not carry an answer to the next play', () => {
+    const onBattedBall = setup();
+    start('1B');
+    press(screen.getByText('Skip'));
+    answer('yes');
+    press(screen.getByText('Ground ball'));
+    start('1B');
+    press(screen.getByText('Skip'));
+    expect(screen.getByTestId('hard-hit-yes').props.accessibilityState).toEqual({ selected: false });
+    press(screen.getByText('Ground ball'));
+    expect(onBattedBall).toHaveBeenCalledTimes(2);
+    expect(onBattedBall.mock.calls[0][0]).toEqual({ hardHit: true });
+    expect(onBattedBall.mock.calls[1][0]).not.toHaveProperty('hardHit');
+  });
+
+  it('should ask in the sheet for an out and beside the trajectory for a hit with hit location off', () => {
+    const onBattedBall = setup({ trackHitLocation: false });
+    start('Out');
+    expect(screen.getByText('Out — who made the play?')).toBeTruthy();
+    expect(screen.getByText(ROW)).toBeTruthy();
+    answer('no');
+    press(screen.getByTestId('out-kind-groundout'));
+    press(screen.getByTestId('play-record'));
+    expect(onBattedBall).toHaveBeenLastCalledWith({ hardHit: false });
+
+    start('1B');
+    expect(screen.getByText('How was it hit?')).toBeTruthy();
+    expect(screen.getByText(ROW)).toBeTruthy();
+    answer('yes');
+    press(screen.getByText('Fly ball'));
+    expect(onBattedBall).toHaveBeenLastCalledWith({ hardHit: true });
   });
 });

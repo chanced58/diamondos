@@ -180,6 +180,8 @@ export interface HitPayload {
    */
   fieldingSequence?: number[];
   rbis?: number;
+  /** The scorer's answer to "Hard hit ball?". Absent when unanswered. */
+  hardHit?: boolean;
   /**
    * True when the batter reached base on a fielder's choice rather than
    * a true safe hit. The PA + AB are still counted, but statisticians
@@ -207,6 +209,8 @@ export interface OutPayload {
   fieldingSequence?: number[];
   /** Position number of the fielder charged with the error (1-9). Set on FIELD_ERROR events only. */
   errorBy?: number;
+  /** The scorer's answer to "Hard hit ball?". Absent when unanswered. */
+  hardHit?: boolean;
 }
 
 /** Payload for SACRIFICE_FLY and SACRIFICE_BUNT events. All fields optional;
@@ -223,6 +227,8 @@ export interface SacrificePayload {
   sprayX?: number;
   sprayY?: number;
   fieldingSequence?: number[];
+  /** The scorer's answer to "Hard hit ball?". Absent when unanswered. */
+  hardHit?: boolean;
 }
 
 export interface SubstitutionPayload {

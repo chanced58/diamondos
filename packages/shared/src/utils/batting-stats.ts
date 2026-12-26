@@ -10,18 +10,25 @@ import {
   collectLinkedRunnerOutcomes,
   type Bases,
 } from '../rules/play-runners';
+import { hardHitAnswerFrom, type HardHitAnswer } from '../rules/batted-ball';
 import { createActiveBattingOrderReducer, effectiveBattingOrderEvents, initialBattingOrderSlots } from './active-batting-order';
 
 /**
- * A batted ball is a "Hard Hit Ball" when:
- *   - Hit type is home_run (ball cleared the fence), OR
+ * A home run (ball cleared the fence) is always a "Hard Hit Ball". Otherwise
+ * the scorer's Yes / No answer decides, and an unanswered ball is one when:
  *   - Trajectory is line_drive (hard straight contact), OR
  *   - Trajectory is fly_ball AND sprayY > 0.733 (deep outfield; 0.733 = 110/150 radius boundary)
  */
 const DEEP_OF_SPRAY_Y_THRESHOLD = 0.733;
 
-function isHardHit(hitType: string | undefined, trajectory: string | undefined, sprayY: number | undefined): boolean {
+function isHardHit(
+  hitType: string | undefined,
+  trajectory: string | undefined,
+  sprayY: number | undefined,
+  answer: HardHitAnswer,
+): boolean {
   if (hitType === HitType.HOME_RUN) return true;
+  if (answer !== null) return answer;
   if (trajectory === HitTrajectory.LINE_DRIVE) return true;
   if (trajectory === HitTrajectory.FLY_BALL && typeof sprayY === 'number' && sprayY > DEEP_OF_SPRAY_Y_THRESHOLD) return true;
   return false;
@@ -335,7 +342,16 @@ export function deriveBattingStats(
       batterId: string;
       r2SnapshotId: string | null;
       r3SnapshotId: string | null;
+      /** A pitch has been thrown since: the play is over (see movedOnLastOut). */
+      pitchedSince: boolean;
     } | null = null;
+    // Whether this move of `runnerId` belongs to the pending out. Once the next
+    // batter has seen a pitch it doesn't (a runner taking a base on the
+    // catcher's throw, say), unless the scorer linked it to a play.
+    const movedOnLastOut = (runnerId: string, relatedEventId: unknown): boolean =>
+      productiveOutPending !== null &&
+      (!productiveOutPending.pitchedSince || typeof relatedEventId === 'string') &&
+      (runnerId === productiveOutPending.r2SnapshotId || runnerId === productiveOutPending.r3SnapshotId);
     // Credit QAB once per PA. Because multiple code paths (hit, walk,
     // hard-hit, 8-pitch, productive out, etc.) can all want to credit the
     // same PA, guard with a per-PA flag. The flag is reset at the START of
@@ -348,6 +364,18 @@ export function deriveBattingStats(
       if (qabCreditedThisPA) return;
       getStats(batterId).qab += 1;
       qabCreditedThisPA = true;
+    };
+    // A double or triple play counts as a batted ball only once the scorer has
+    // said whether it was hit hard.
+    const creditAnsweredContact = (batterId: string, payload: unknown): void => {
+      const answer = hardHitAnswerFrom(payload);
+      if (answer === null) return;
+      const s = getStats(batterId);
+      s.battedBalls += 1;
+      if (answer) {
+        s.hardHitBalls += 1;
+        creditQAB(batterId);
+      }
     };
     const resetPAState = (batterId: string): void => {
       pitchesInPA.delete(batterId);
@@ -430,6 +458,7 @@ export function deriveBattingStats(
       // We only use PITCH_THROWN to count pitches per PA for QAB detection;
       // all other stat credit comes from PA-closing events.
       if (etype === EventType.PITCH_THROWN) {
+        if (productiveOutPending) productiveOutPending.pitchedSince = true;
         const batterId = resolveBatterId(payload?.batterId, isTop);
         if (!batterId) continue;
         pitchesInPA.set(batterId, (pitchesInPA.get(batterId) ?? 0) + 1);
@@ -458,7 +487,7 @@ export function deriveBattingStats(
           // A non-FC hit always qualifies as a QAB.
           creditQAB(batterId);
 
-          if (isHardHit(hitType, trajectory, sprayY)) s.hardHitBalls += 1;
+          if (isHardHit(hitType, trajectory, sprayY, hardHitAnswerFrom(p))) s.hardHitBalls += 1;
 
           switch (hitType) {
             case HitType.DOUBLE:    s.doubles += 1;   break;
@@ -466,7 +495,7 @@ export function deriveBattingStats(
             case HitType.HOME_RUN:  s.homeRuns += 1;  break;
             default: break;  // single
           }
-        } else if (isHardHit(hitType, trajectory, sprayY)) {
+        } else if (isHardHit(hitType, trajectory, sprayY, hardHitAnswerFrom(p))) {
           // Fielder's choice that was struck hard still earns a QAB on
           // quality of contact.
           s.hardHitBalls += 1;
@@ -539,7 +568,7 @@ export function deriveBattingStats(
         } else {
           s.atBats += 1;
           s.battedBalls += 1;
-          if (isHardHit(undefined, trajectory, payload?.sprayY as number | undefined)) {
+          if (isHardHit(undefined, trajectory, payload?.sprayY as number | undefined, hardHitAnswerFrom(p))) {
             s.hardHitBalls += 1;
             // Hard-hit out counts as a QAB even though the batter is out.
             creditQAB(batterId);
@@ -559,6 +588,7 @@ export function deriveBattingStats(
             batterId,
             r2SnapshotId: preR2,
             r3SnapshotId: preR3,
+            pitchedSince: false,
           };
         }
 
@@ -690,6 +720,7 @@ export function deriveBattingStats(
         s.plateAppearances += 1;
         s.sacrificeFlies += 1;
         s.battedBalls += 1;
+        if (hardHitAnswerFrom(payload) === true) s.hardHitBalls += 1;
         creditQAB(batterId);
         // Per OBR 9.04(a)(1): a sacrifice fly credits an RBI for each run it
         // scores — by default the runner from third. Runners with a linked
@@ -748,7 +779,7 @@ export function deriveBattingStats(
         s.battedBalls += 1;
         const traj = payload?.trajectory as string | undefined;
         const sy = payload?.sprayY as number | undefined;
-        if (isHardHit(undefined, traj, sy)) {
+        if (isHardHit(undefined, traj, sy, hardHitAnswerFrom(payload))) {
           s.hardHitBalls += 1;
           creditQAB(batterId);
         }
@@ -770,6 +801,7 @@ export function deriveBattingStats(
         const s = getStats(batterId);
         s.plateAppearances += 1;
         s.atBats += 1;
+        creditAnsweredContact(batterId, payload);
         // Double plays can technically be long enough to earn the 8-pitch
         // QAB, but by definition end the rally — never count as productive.
         if ((pitchesInPA.get(batterId) ?? 0) >= QAB_PITCH_THRESHOLD) {
@@ -808,6 +840,7 @@ export function deriveBattingStats(
         const s = getStats(batterId);
         s.plateAppearances += 1;
         s.atBats += 1;
+        creditAnsweredContact(batterId, payload);
         outsThisInning += 3;
         resetPAState(batterId);
         continue;
@@ -830,11 +863,7 @@ export function deriveBattingStats(
         // scores, the out was productive — credit QAB to the batter from
         // that PA. Check before clearing the scoring runner from bases so
         // the snapshot comparison is accurate.
-        if (
-          productiveOutPending &&
-          (scoringPlayerId === productiveOutPending.r3SnapshotId ||
-            scoringPlayerId === productiveOutPending.r2SnapshotId)
-        ) {
+        if (productiveOutPending && movedOnLastOut(scoringPlayerId, payload?.relatedEventId)) {
           creditQAB(productiveOutPending.batterId);
         }
         // Remove from bases. A runner a balk sent home has already left; an id
@@ -935,12 +964,7 @@ export function deriveBattingStats(
         // at-bat. AdvanceReason.ON_PLAY and missing reason both count.
         const reason = payload?.reason as string | undefined;
         const isOnPlayAdvance = reason === undefined || reason === 'on_play';
-        if (
-          isOnPlayAdvance &&
-          productiveOutPending &&
-          (runnerId === productiveOutPending.r2SnapshotId ||
-            runnerId === productiveOutPending.r3SnapshotId)
-        ) {
+        if (isOnPlayAdvance && productiveOutPending && movedOnLastOut(runnerId, payload?.relatedEventId)) {
           creditQAB(productiveOutPending.batterId);
         }
         // toBase 4 places nothing — the SCORE event credits the run.

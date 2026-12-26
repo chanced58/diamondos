@@ -461,6 +461,41 @@ describe('deriveBattingStats — Quality At-Bats (QAB)', () => {
     expect(stats.get('p2')!.qab).toBe(1);
   });
 
+  describe('an advance after a pitch to the next batter', () => {
+    // p1 on 2nd, p2 pops up and he stays; then a pitch to p3.
+    const popupThenPitch = () => [
+      e(EventType.HIT, { batterId: 'p1', hitType: HitType.DOUBLE }),
+      e(EventType.OUT, { batterId: 'p2', outType: 'popout', trajectory: HitTrajectory.FLY_BALL }),
+      e(EventType.PITCH_THROWN, { batterId: 'p3', outcome: PitchOutcome.BALL }),
+    ];
+    const qabOfP2 = (events: Evt[]) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      deriveBattingStats(events as any, [...players, { id: 'p3', firstName: 'Cal', lastName: 'Third' }]).get('p2')!.qab;
+
+    it('does not make the last out productive when a runner moves up on a throw', () => {
+      expect(qabOfP2([
+        ...popupThenPitch(),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 2, toBase: 3, reason: 'on_play' }),
+      ])).toBe(0);
+    });
+
+    it('does not make it productive when that runner scores', () => {
+      expect(qabOfP2([
+        ...popupThenPitch(),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 2, toBase: 3, reason: 'on_play' }),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 3, toBase: 4, reason: 'on_play' }),
+        e(EventType.SCORE, { scoringPlayerId: 'p1', rbis: 0 }),
+      ])).toBe(0);
+    });
+
+    it('still credits an advance the scorer linked to the play', () => {
+      expect(qabOfP2([
+        ...popupThenPitch(),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 2, toBase: 3, reason: 'on_play', relatedEventId: 'in-play-pitch' }),
+      ])).toBe(1);
+    });
+  });
+
   it('does not credit productive-out QAB when the runner advanced on a wild pitch', () => {
     // Groundout with runner on 2nd, then wild-pitch advance. The advance
     // isn't caused by the at-bat so the OUT shouldn't earn a productive-out
@@ -601,5 +636,38 @@ describe('deriveBattingStats — stolen bases', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const stats = deriveBattingStats(events as any, players);
     expect(stats.get('p1')!.stolenBases).toBe(0);
+  });
+});
+
+describe('deriveBattingStats — the scorer says hard hit', () => {
+  beforeEach(resetSeq);
+
+  const single = { hitType: HitType.SINGLE };
+  const lineDrive = { trajectory: HitTrajectory.LINE_DRIVE };
+
+  // [play, event type, payload, hardHitBalls, battedBalls, qab]
+  const plays: [string, EventType, Record<string, unknown>, number, number, number][] = [
+    ['a single marked hard', EventType.HIT, { ...single, hardHit: true }, 1, 1, 1],
+    ['a line-drive single marked not hard', EventType.HIT, { ...single, ...lineDrive, hardHit: false }, 0, 1, 1],
+    ['a home run marked not hard', EventType.HIT, { hitType: HitType.HOME_RUN, hardHit: false }, 1, 1, 1],
+    ["a fielder's choice marked hard", EventType.HIT, { ...single, fieldersChoice: true, hardHit: true }, 1, 1, 1],
+    ['a groundout marked hard', EventType.OUT, { outType: 'groundout', hardHit: true }, 1, 1, 1],
+    ['a lineout marked not hard', EventType.OUT, { outType: 'lineout', ...lineDrive, hardHit: false }, 0, 1, 0],
+    ['an error marked hard', EventType.FIELD_ERROR, { hardHit: true }, 1, 1, 1],
+    ['a sacrifice fly marked hard', EventType.SACRIFICE_FLY, { hardHit: true }, 1, 1, 1],
+    ['an unanswered sacrifice fly', EventType.SACRIFICE_FLY, {}, 0, 1, 1],
+    ['a sacrifice bunt marked hard', EventType.SACRIFICE_BUNT, { hardHit: true }, 0, 1, 1],
+    ['a double play marked hard', EventType.DOUBLE_PLAY, { hardHit: true }, 1, 1, 1],
+    ['a double play marked not hard', EventType.DOUBLE_PLAY, { hardHit: false }, 0, 1, 0],
+    ['an unanswered double play', EventType.DOUBLE_PLAY, {}, 0, 0, 0],
+    ['a triple play marked hard', EventType.TRIPLE_PLAY, { hardHit: true }, 1, 1, 1],
+    ['a triple play marked not hard', EventType.TRIPLE_PLAY, { hardHit: false }, 0, 1, 0],
+    ['an unanswered triple play', EventType.TRIPLE_PLAY, {}, 0, 0, 0],
+  ];
+
+  it.each(plays)('should count %s', (_play, type, payload, hardHitBalls, battedBalls, qab) => {
+    const stats = deriveBattingStats([e(type, { batterId: 'p1', ...payload })] as never, players);
+    const s = stats.get('p1')!;
+    expect([s.hardHitBalls, s.battedBalls, s.qab]).toEqual([hardHitBalls, battedBalls, qab]);
   });
 });

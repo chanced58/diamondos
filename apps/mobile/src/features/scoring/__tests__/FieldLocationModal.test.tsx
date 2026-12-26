@@ -155,3 +155,139 @@ describe('FieldLocationModal for a home run', () => {
     expect(onNext).toHaveBeenCalledWith({ sprayX: 0.5, sprayY: 1, firstFielder: null });
   });
 });
+
+describe('FieldLocationModal for a batted out', () => {
+  // (99, 98) is the shortstop's spot; (120, 47) the centre fielder's.
+  it('should pre-select the likeliest kind and suggest the play for an out', () => {
+    const onRecordPlay = jest.fn();
+    render(<FieldLocationModal visible play="out" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    expect(screen.getByTestId('out-kind-groundout').props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.queryByText('Next')).toBeNull();
+    press(screen.getByTestId('suggestion-6-3'));
+    expect(onRecordPlay).toHaveBeenCalledWith({
+      battedBall: { sprayX: expect.closeTo(0.36, 6), sprayY: expect.closeTo(0.58, 6), firstFielder: 6 },
+      sequence: [6, 3],
+      outKind: 'groundout',
+    });
+  });
+
+  it('should restart the sequence when another fielder is chosen', () => {
+    render(<FieldLocationModal visible play="out" onRecordPlay={jest.fn()} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    press(screen.getByTestId('fielder-3'));
+    expect(screen.getByTestId('play-sequence-readout').props.children).toBe('6-3');
+    press(screen.getByTestId('fielder-marker-4'));
+    expect(screen.getByTestId('play-sequence-readout').props.children).toBe('4');
+    expect(screen.getByTestId('suggestion-4-3')).toBeTruthy();
+  });
+
+  it('should change suggestions with the kind', () => {
+    render(<FieldLocationModal visible play="out" onRecordPlay={jest.fn()} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(120, 47);
+    expect(screen.getByTestId('out-kind-flyout').props.accessibilityState).toMatchObject({ selected: true });
+    press(screen.getByTestId('out-kind-lineout'));
+    expect(screen.getByText('L8')).toBeTruthy();
+  });
+
+  it('should record a hand-built sequence with Record', () => {
+    const onRecordPlay = jest.fn();
+    render(<FieldLocationModal visible play="out" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    press(screen.getByTestId('fielder-4'));
+    press(screen.getByTestId('fielder-3'));
+    press(screen.getByTestId('play-record'));
+    expect(onRecordPlay).toHaveBeenCalledWith(expect.objectContaining({ sequence: [6, 4, 3], outKind: 'groundout' }));
+  });
+
+  it('should show no kind chips for a double play', () => {
+    const onRecordPlay = jest.fn();
+    render(<FieldLocationModal visible play="double_play" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    expect(screen.queryByTestId('out-kind-groundout')).toBeNull();
+    press(screen.getByTestId('suggestion-6-4-3'));
+    expect(onRecordPlay).toHaveBeenCalledWith(expect.objectContaining({ sequence: [6, 4, 3], outKind: null }));
+  });
+
+  it('should record once however fast a suggestion is tapped', () => {
+    const onRecordPlay = jest.fn();
+    render(<FieldLocationModal visible play="out" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    fireEvent.press(screen.getByTestId('suggestion-6-3'));
+    fireEvent.press(screen.getByTestId('suggestion-6-3'));
+    press(screen.getByTestId('play-record'));
+    expect(onRecordPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('should show nothing to record before the ball is placed', () => {
+    render(<FieldLocationModal visible play="out" onRecordPlay={jest.fn()} onNext={jest.fn()} onSkip={jest.fn()} />);
+    expect(screen.queryByTestId('play-record')).toBeNull();
+    expect(screen.getByText('Skip')).toBeTruthy();
+  });
+});
+
+describe('FieldLocationModal hard hit row', () => {
+  const control = () => ({ value: null, onChange: jest.fn() });
+
+  function renderModal(props: Partial<Parameters<typeof FieldLocationModal>[0]> = {}) {
+    const hardHit = control();
+    const onNext = jest.fn();
+    render(
+      <FieldLocationModal
+        visible
+        hardHit={hardHit}
+        onRecordPlay={jest.fn()}
+        onNext={onNext}
+        onSkip={jest.fn()}
+        {...props}
+      />,
+    );
+    return { hardHit, onNext };
+  }
+
+  const rows = () => screen.queryAllByText('Hard hit ball?');
+
+  it('should ask with no play, before and after the ball is placed', () => {
+    const { hardHit, onNext } = renderModal();
+    expect(rows()).toHaveLength(1);
+    tapField(99, 98);
+    expect(rows()).toHaveLength(1);
+    press(screen.getByTestId('hard-hit-yes'));
+    expect(hardHit.onChange).toHaveBeenCalledWith(true);
+    press(screen.getByText('Next'));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['out', 'sac_fly', 'double_play', 'triple_play'] as const)(
+    'should show exactly one row for %s, before and after the ball is placed',
+    (play) => {
+      const { hardHit } = renderModal({ play });
+      expect(rows()).toHaveLength(1);
+      tapField(99, 98);
+      expect(rows()).toHaveLength(1);
+      press(screen.getByTestId('hard-hit-no'));
+      expect(hardHit.onChange).toHaveBeenCalledWith(false);
+    },
+  );
+
+  it('should not ask about a home run', () => {
+    renderModal({ fielderApplies: false });
+    expect(rows()).toHaveLength(0);
+    tapField(120, 10);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('should not ask about a sacrifice bunt', () => {
+    renderModal({ play: 'sac_bunt' });
+    expect(rows()).toHaveLength(0);
+    tapField(99, 98);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('should show no row without the control', () => {
+    renderModal({ hardHit: undefined, play: 'out' });
+    expect(rows()).toHaveLength(0);
+    tapField(99, 98);
+    expect(rows()).toHaveLength(0);
+  });
+});

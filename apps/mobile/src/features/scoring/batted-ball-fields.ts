@@ -1,26 +1,41 @@
-import type { BattedBall } from '@baseball/shared';
+import { hardHitField, type BattedBall, type HardHitAnswer } from '@baseball/shared';
 
 /** The batted-ball keys an in-play event payload carries. Absent keys mean "not recorded". */
 export interface BattedBallPayloadFields {
   sprayX?: number;
   sprayY?: number;
   fieldingSequence?: number[];
+  /** The scorer's answer to "Hard hit ball?"; absent when unanswered. */
+  hardHit?: boolean;
 }
 
 /**
  * The one place in-play payload fields are built, so every handler writes the
- * same shape. A skipped play yields no keys at all: a null or zero location
- * would plot as a real ball at home plate.
+ * same shape. A play with no location yields no spray keys: a null or zero
+ * location would plot as a real ball at home plate.
  *
- * `throws` is the throw step's result, first fielder included; without it the
- * first fielder alone becomes the sequence.
+ * `throws` is the out's entered sequence, first fielder included; without it
+ * the first fielder alone becomes the sequence.
+ *
+ * `hardHit` is written, with or without a location, only when answered.
  */
 export function battedBallPayloadFields(
   battedBall: BattedBall | null,
   throws?: readonly number[],
+  hardHit?: HardHitAnswer,
 ): BattedBallPayloadFields {
-  if (!battedBall) return {};
-  const fields: BattedBallPayloadFields = { sprayX: battedBall.sprayX, sprayY: battedBall.sprayY };
+  if (!battedBall) {
+    // No location (skipped, or not tracked): the sequence the scorer entered still counts.
+    return {
+      ...(throws && throws.length > 0 ? { fieldingSequence: [...throws] } : {}),
+      ...hardHitField(hardHit),
+    };
+  }
+  const fields: BattedBallPayloadFields = {
+    sprayX: battedBall.sprayX,
+    sprayY: battedBall.sprayY,
+    ...hardHitField(hardHit),
+  };
   if (throws && throws.length > 0) {
     fields.fieldingSequence = [...throws];
   } else if (battedBall.firstFielder !== null) {

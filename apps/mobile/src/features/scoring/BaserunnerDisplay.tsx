@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import { AppModal } from '../../navigation/AppModal';
 import Svg, { Circle, Polygon, Rect } from 'react-native-svg';
-import { AdvanceReason } from '@baseball/shared';
 import type { LiveGameState } from '@baseball/shared';
 
 type Base = 1 | 2 | 3;
@@ -15,9 +14,9 @@ interface RosterPlayer {
 
 interface BaserunnerDisplayProps {
   gameState: LiveGameState;
-  onRecordStolenBase?: (fromBase: Base, runnerId: string) => void;
+  /** Opens the Advance sheet (steal, wild pitch, passed ball, on the throw, on an error). */
+  onOpenAdvance?: (fromBase: Base, runnerId: string) => void;
   onRecordCaughtStealing?: (fromBase: Base, runnerId: string) => void;
-  onRecordAdvance?: (fromBase: Base, runnerId: string, reason: AdvanceReason) => void;
   onRecordPickoffOut?: (fromBase: Base, runnerId: string) => void;
   onRecordPinchRunner?: (fromBase: Base, outRunnerId: string, inRunnerId: string) => void;
   onRecordCourtesyRunner?: (fromBase: Base, outRunnerId: string, inRunnerId: string) => void;
@@ -109,13 +108,13 @@ function FieldBackground() {
 /**
  * Renders a small baseball field with filled bases for occupied runners.
  * Tapping an occupied base opens an action modal for baserunning events
- * (stolen base, caught stealing, advance on wild pitch / passed ball).
+ * (Advance — which opens the Advance sheet — caught stealing, pickoff,
+ * pinch and courtesy runners).
  */
 export function BaserunnerDisplay({
   gameState,
-  onRecordStolenBase,
+  onOpenAdvance,
   onRecordCaughtStealing,
-  onRecordAdvance,
   onRecordPickoffOut,
   onRecordPinchRunner,
   onRecordCourtesyRunner,
@@ -131,7 +130,7 @@ export function BaserunnerDisplay({
     courtesy: boolean;
   } | null>(null);
 
-  const interactive = !!(onRecordStolenBase || onRecordCaughtStealing || onRecordAdvance || onRecordPickoffOut || onRecordPinchRunner || onRecordCourtesyRunner);
+  const interactive = !!(onOpenAdvance || onRecordCaughtStealing || onRecordPickoffOut || onRecordPinchRunner || onRecordCourtesyRunner);
 
   function handleBaseTap(base: Base, runnerId: string | null) {
     if (!interactive || !runnerId) return;
@@ -142,21 +141,16 @@ export function BaserunnerDisplay({
     setSelected(null);
   }
 
-  function handleSteal() {
+  function handleAdvance() {
     if (!selected) return;
-    onRecordStolenBase?.(selected.base, selected.runnerId);
+    const { base, runnerId } = selected;
     close();
+    onOpenAdvance?.(base, runnerId);
   }
 
   function handleCaughtStealing() {
     if (!selected) return;
     onRecordCaughtStealing?.(selected.base, selected.runnerId);
-    close();
-  }
-
-  function handleAdvance(reason: AdvanceReason) {
-    if (!selected) return;
-    onRecordAdvance?.(selected.base, selected.runnerId, reason);
     close();
   }
 
@@ -237,12 +231,12 @@ export function BaserunnerDisplay({
             </Text>
 
             <View className="gap-3">
-              {onRecordStolenBase && (
+              {onOpenAdvance && (
                 <RunnerActionButton
-                  label="Stolen Base"
-                  sub={selected ? `Advances to ${baseLabel((selected.base + 1) as 2 | 3 | 4)}` : ''}
+                  label="Advance"
+                  sub="Steal, wild pitch, passed ball, on the throw or an error"
                   color="bg-blue-600"
-                  onPress={handleSteal}
+                  onPress={handleAdvance}
                 />
               )}
               {onRecordCaughtStealing && (
@@ -252,22 +246,6 @@ export function BaserunnerDisplay({
                   color="bg-red-600"
                   onPress={handleCaughtStealing}
                 />
-              )}
-              {onRecordAdvance && (
-                <>
-                  <RunnerActionButton
-                    label="Advance on Wild Pitch"
-                    sub={selected ? `Advances to ${baseLabel((selected.base + 1) as 2 | 3 | 4)}` : ''}
-                    color="bg-amber-600"
-                    onPress={() => handleAdvance(AdvanceReason.WILD_PITCH)}
-                  />
-                  <RunnerActionButton
-                    label="Advance on Passed Ball"
-                    sub={selected ? `Advances to ${baseLabel((selected.base + 1) as 2 | 3 | 4)}` : ''}
-                    color="bg-yellow-600"
-                    onPress={() => handleAdvance(AdvanceReason.PASSED_BALL)}
-                  />
-                </>
               )}
               {onRecordPickoffOut && (
                 <RunnerActionButton

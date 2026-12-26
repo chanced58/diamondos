@@ -1,6 +1,7 @@
 import { EventType, SubstitutionType, type GameEvent } from '../types/game-event';
 import { inPlayOrder } from './event-filters';
 import type { FieldingStats } from '../types/fielding';
+import { advanceErrorBy } from '../rules/advance-error';
 
 /**
  * Per-game defensive alignment context.
@@ -347,11 +348,11 @@ export function deriveFieldingStats(
         continue;
       }
 
-      // A runner who moved up on a throwing or fielding error, charged to the
-      // fielder the scorer named.
+      // A runner who moved up on a fielder's mistake (the Advance sheet's
+      // "On an error") charges that fielder, as a batted-ball error does.
       if (etype === EventType.BASERUNNER_ADVANCE) {
-        const errPos = payload?.errorBy as number | undefined;
-        if (typeof errPos === 'number') creditError(errPos);
+        const errPos = advanceErrorBy(payload);
+        if (errPos !== null) creditError(errPos);
         continue;
       }
 

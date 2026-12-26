@@ -99,11 +99,12 @@ function sacProps(overrides: Record<string, unknown> = {}) {
   });
 }
 
-/** In play → the sac button → skip the field → the runner-outcome prompt. */
+/** In play → the sac button → skip the field → record the out in the play sheet → the runner-outcome prompt. */
 function sacToPrompt(label: 'Sac Fly' | 'Sac Bunt') {
   press(screen.getByText('In play'));
   press(screen.getByText(label));
   press(screen.getByText('Skip'));
+  press(screen.getByTestId('play-record'));
 }
 
 const FIRST_AND_SECOND = [{ base: 1 as const, runnerId: 'r1' }, { base: 2 as const, runnerId: 'r2' }];
@@ -227,9 +228,9 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     press(screen.getAllByText('Thrown out')[0]); // runner from 2nd, out tagging to 3rd
     press(screen.getByText('Confirm Sac Fly'));
     expect(screen.getByText('Runner on 2nd thrown out — who made the play?')).toBeTruthy();
-    press(screen.getByTestId('throw-position-8'));
-    press(screen.getByTestId('throw-position-5'));
-    press(screen.getByTestId('throw-done'));
+    press(screen.getByTestId('fielder-8'));
+    press(screen.getByTestId('fielder-5'));
+    press(screen.getByTestId('play-record'));
 
     expect(onRecordSacrificeWithRunnerOutcomes).toHaveBeenCalledWith(
       'sac_fly',
@@ -264,7 +265,8 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     press(screen.getByText('In play'));
     pressButtonLabeled('Out');
     press(screen.getByText('Skip'));
-    press(screen.getByText('Flyout'));
+    press(screen.getByTestId('out-kind-flyout'));
+    press(screen.getByTestId('play-record'));
     press(screen.getByText('Sacrifice fly'));
     press(screen.getByText('Confirm Sac Fly'));
 
@@ -302,7 +304,7 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
 
     press(screen.getByTestId('time-play-2-run-first'));
     press(screen.getByText('Confirm Sac Fly'));
-    press(screen.getByTestId('throw-done'));
+    press(screen.getByTestId('play-record'));
 
     expect(onRecordSacrificeWithRunnerOutcomes).toHaveBeenCalledWith(
       'sac_fly',
@@ -359,7 +361,7 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     expect(screen.getByText('A runner was put out advancing — record it as an out instead.')).toBeTruthy();
     press(screen.getByTestId('out-at-1-3')); // reached 2nd, tagged going for 3rd
     press(screen.getByText('Confirm Sac Bunt'));
-    press(screen.getByTestId('throw-done'));
+    press(screen.getByTestId('play-record'));
 
     expect(onRecordSacrificeWithRunnerOutcomes).toHaveBeenCalledWith(
       'sac_bunt',
@@ -392,7 +394,7 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     press(screen.getByTestId('time-play-3-run-first'));
     press(screen.getByTestId('time-play-2-out-first'));
     press(screen.getByText('Confirm Sac Fly'));
-    press(screen.getByTestId('throw-done'));
+    press(screen.getByTestId('play-record'));
 
     expect(onRecordSacrificeWithRunnerOutcomes).toHaveBeenCalledWith(
       'sac_fly',
@@ -400,5 +402,68 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
       null,
       { 3: true, 2: false },
     );
+  });
+
+  it('should suggest the throw to the base a bunt runner was put out at', () => {
+    render(
+      <PitchInput
+        {...sacProps({
+          runnersOnBase: [{ base: 1, runnerId: 'r1' }, { base: 3, runnerId: 'r3' }],
+          onRecordSacrificeWithRunnerOutcomes: jest.fn(),
+        })}
+      />,
+    );
+
+    sacToPrompt('Sac Bunt');
+    press(screen.getAllByText('Thrown out')[0]);
+    press(screen.getByTestId('out-at-1-4')); // tagged at home, not at 3rd
+    press(screen.getByText('Confirm Sac Bunt'));
+    press(screen.getByTestId('fielder-1'));
+    expect(screen.getByTestId('suggestion-1-2')).toBeTruthy();
+    expect(screen.queryByTestId('suggestion-1-5')).toBeNull();
+  });
+
+  it('should suggest the throw to the next base for a runner out tagging on a sac fly', () => {
+    render(
+      <PitchInput
+        {...sacProps({
+          runnersOnBase: [{ base: 2, runnerId: 'r2' }, { base: 3, runnerId: 'r3' }],
+          onRecordSacrificeWithRunnerOutcomes: jest.fn(),
+        })}
+      />,
+    );
+
+    sacToPrompt('Sac Fly');
+    press(screen.getAllByText('Thrown out')[0]); // runner from 2nd, out at 3rd
+    press(screen.getByText('Confirm Sac Fly'));
+    press(screen.getByTestId('fielder-8'));
+    expect(screen.getByTestId('suggestion-8-5')).toBeTruthy();
+    expect(screen.queryByTestId('suggestion-8-2')).toBeNull();
+  });
+
+  it('should keep the fielding sequence entered on the out through the runner prompt', () => {
+    const calls: string[] = [];
+    const onBattedBall = jest.fn(() => calls.push('battedBall'));
+    const onRecordSacrificeWithRunnerOutcomes = jest.fn(() => calls.push('sacrifice'));
+    render(
+      <PitchInput
+        {...sacProps({
+          runnersOnBase: [{ base: 3, runnerId: 'r3' }],
+          onBattedBall,
+          onRecordSacrificeWithRunnerOutcomes,
+        })}
+      />,
+    );
+
+    press(screen.getByText('In play'));
+    press(screen.getByText('Sac Fly'));
+    press(screen.getByText('Skip'));
+    press(screen.getByTestId('fielder-8'));
+    press(screen.getByTestId('play-record'));
+    expect(onBattedBall).not.toHaveBeenCalled();
+    press(screen.getByText('Confirm Sac Fly'));
+
+    expect(onBattedBall).toHaveBeenCalledWith({ fieldingSequence: [8] });
+    expect(calls).toEqual(['battedBall', 'sacrifice']);
   });
 });

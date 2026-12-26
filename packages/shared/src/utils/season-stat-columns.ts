@@ -70,7 +70,7 @@ export const BATTING_SEASON_COLUMNS: SeasonStatColumn<SeasonBattingStatKey>[] = 
   { key: 'kPct',             label: 'K%',    title: 'Strikeout rate (K / PA)',  format: 'pct' },
   { key: 'bbPct',            label: 'BB%',   title: 'Walk rate (BB / PA)',      format: 'pct' },
   { key: 'woba',             label: 'wOBA',  title: 'Weighted on-base average (FanGraphs 2023 weights)', format: 'rate' },
-  { key: 'hardHitBalls',     label: 'HHB',   title: 'Hard Hit Balls — line drives, deep fly balls, and home runs', format: 'int' },
+  { key: 'hardHitBalls',     label: 'HHB',   title: 'Hard Hit Balls — home runs and the scorer’s Yes; unanswered, line drives and deep fly balls', format: 'int' },
   { key: 'hardHitPct',       label: 'HHB%',  title: 'Hard Hit Ball rate (HHB / total batted balls)', format: 'pct' },
   { key: 'qab',              label: 'QAB',   title: 'Quality At-Bats — hit, walk, HBP, sacrifice, 8+ pitch PA, hard-hit ball, or productive out', format: 'int' },
   { key: 'qabPct',           label: 'QAB%',  title: 'Quality At-Bat rate (QAB / PA)', format: 'pct' },
