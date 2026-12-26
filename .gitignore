@@ -13,6 +13,9 @@ dist/
 .env.local
 .env.*.local
 
+# Firebase config for Android pushes (an EAS file variable, never committed)
+google-services.json
+
 # Supabase
 supabase/.branches
 supabase/.temp

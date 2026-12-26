@@ -16,6 +16,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { requireInternal } from '../_shared/require-internal.ts';
 import { reportEdgeError } from '../_shared/report-error.ts';
+import { readExpoTickets } from '../_shared/expo-tickets.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
@@ -55,7 +56,7 @@ Deno.serve(async (req: Request) => {
   // Fetch push tokens for the given user IDs
   const { data: tokens, error } = await supabase
     .from('push_tokens')
-    .select('token, user_id')
+    .select('token, user_id, last_used_at')
     .in('user_id', userIds);
 
   if (error) {
@@ -94,7 +95,8 @@ Deno.serve(async (req: Request) => {
 
   // Send in chunks of 100 (Expo API limit)
   const CHUNK_SIZE = 100;
-  let sent = 0;
+  const sentTokens: string[] = [];
+  const unregisteredTokens: string[] = [];
   for (let i = 0; i < messages.length; i += CHUNK_SIZE) {
     const chunk = messages.slice(i, i + CHUNK_SIZE);
     const response = await fetch(EXPO_PUSH_URL, {
@@ -120,18 +122,49 @@ Deno.serve(async (req: Request) => {
         chunkSize: chunk.length,
       });
     } else {
-      sent += chunk.length;
+      const tickets = readExpoTickets(chunk.map((m) => m.to), await response.json().catch(() => null));
+      sentTokens.push(...tickets.sent);
+      unregisteredTokens.push(...tickets.unregistered);
+
+      const codes = Object.keys(tickets.errorCounts);
+      if (codes.length > 0) {
+        const summary = `Expo refused some pushes: ${codes.join(', ')}`;
+        console.error(summary);
+        await reportEdgeError(supabase, 'edge.push', summary, {
+          step: 'expo_tickets',
+          errorCounts: tickets.errorCounts,
+          chunkSize: chunk.length,
+        });
+      }
     }
   }
 
   // Update last_used_at for sent tokens
-  const sentTokens = messages.map((m) => m.to);
-  await supabase
-    .from('push_tokens')
-    .update({ last_used_at: new Date().toISOString() })
-    .in('token', sentTokens);
+  if (sentTokens.length > 0) {
+    await supabase
+      .from('push_tokens')
+      .update({ last_used_at: new Date().toISOString() })
+      .in('token', sentTokens);
+  }
 
-  return new Response(JSON.stringify({ sent }), {
+  // The app is gone from these devices. Registering rewrites last_used_at, so a
+  // row that changed since it was read is a new registration and is kept.
+  const lastUsedAt = new Map(
+    tokens.map((t: { token: string; last_used_at: string | null }) => [t.token, t.last_used_at]),
+  );
+  for (const token of unregisteredTokens) {
+    const readAt = lastUsedAt.get(token) ?? null;
+    const cleanup = supabase.from('push_tokens').delete().eq('token', token);
+    const { error: deleteError } = await (readAt === null
+      ? cleanup.is('last_used_at', null)
+      : cleanup.eq('last_used_at', readAt));
+    if (deleteError) {
+      console.error('Error deleting an unregistered push token:', deleteError);
+      await reportEdgeError(supabase, 'edge.push', deleteError, { step: 'delete_unregistered' });
+    }
+  }
+
+  return new Response(JSON.stringify({ sent: sentTokens.length }), {
     status: 200,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
