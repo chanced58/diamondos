@@ -140,6 +140,7 @@ pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws'
   - `FielderMarker` uses React Native's responder props directly (the system under `PanResponder`, and testable without its touch history). The new centre is the circle's drawn centre plus the finger's movement. Track the greatest distance moved, for the 8pt rule.
   - While held: scale 1.25 and drawn above the others. In the play: `#1d4ed8` fill, white text. First fielder: 3pt `#ef4444` ring.
   - `FieldLocationModal` replaces `location`, `fielder` and `sequence` with one `FieldPlay`; `taps` is `'throws'` when `play` is set, else `'first_fielder'`. The kind of out is re-guessed on every placed ball, dragged or tapped. Ignore everything once `recorded`.
+  - Keep the `hardHit` row where Hard Hit Ball put it: under the kind-of-out chips for outs, under the diagram for errors and fielder's choices.
   - Hints: before placing, "Drag a fielder to the ball, or tap where it went."; hit or error, "Tap a fielder to change who touched it first."; out, "Tap a common play, or the fielders in throwing order." The home run hint is unchanged.
 - [ ] **Step 4:** `pnpm --filter mobile test && pnpm --filter mobile type-check && pnpm --filter mobile lint`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(mobile): drag a fielder to the ball and tap the throws on the field`.
@@ -167,7 +168,7 @@ pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws'
   - Entering fielding play order, and going back from it, sets the sequence to `[firstFielder]`, or `[]` without one. With the spray chart off, the grid stays and appends with `appendThrow(…, 8)`.
   - `locked` during the sacrifice and fielder's-choice runner questions. `showFielders` is false when `pendingResult` is `home_run`. `onClear` is given only on the result step.
   - Error step with the field showing: a button "Error — SS" (the first fielder's letters) calls `handleError`, disabled with none; the grid shows only when the spray chart is off.
-  - `handleInPlay` adds `fieldingSequence: [firstFielder]` to singles, doubles and triples, including those that go through the runner-outcome prompt, and only when a location is recorded. Never to a home run.
+  - `battedBallExtra()` (`score/batted-ball-extra.ts`, from Hard Hit Ball) builds the spray and `hardHit` keys; keep `hardHit` working. Through it, `handleInPlay` adds `fieldingSequence: [firstFielder]` to singles, doubles and triples, including those that go through the runner-outcome prompt, and only when a location is recorded. Never to a home run.
   - Prompt under the result buttons: "Drag a fielder to the ball, or tap the field, to mark where it was hit".
 - [ ] **Step 5:** `pnpm --filter web test && pnpm --filter web type-check && pnpm --filter web lint`. Expected: PASS.
 - [ ] **Step 6: Check in the browser** at `/demo/scorekeeper` (no sign-in), with mouse and at phone width: drag SS, Out, Ground Ball, tap 2B and 1B, Record shows 6-4-3; an error; a home run; Cancel then a new play starts empty; spray chart off shows the grids; sacrifice question locks the field.
@@ -179,4 +180,4 @@ pressFielder(play: FieldPlay, position: number, taps: 'first_fielder' | 'throws'
 - [ ] **Step 2:** `pnpm test && pnpm type-check && pnpm lint`. Expected: PASS.
 - [ ] **Step 3:** On the smallest available iPhone simulator and an Android emulator: drag near the sheet's edges, drag with the sheet scrolled, drop SS on 3B then tap 3B. If the scorer can't be reached without signing in, report which checks were not done.
 - [ ] **Step 4:** Commit `docs: describe draggable fielders`, run CodeRabbit against `main`, and fix real findings.
-- [ ] **Step 5:** Open the PR covering suggested plays, Hard Hit Ball and draggable fielders. Deploy the web before the phone build. Do not merge: merging to `main` deploys.
+- [ ] **Step 5:** Ask Chance how to split the pull requests (suggested plays, Hard Hit Ball, draggable fielders) before pushing anything. Deploy the web before the phone build. Do not merge: merging to `main` deploys.
