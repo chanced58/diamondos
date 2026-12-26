@@ -24,12 +24,12 @@
 
 ## Tasks
 
-- [ ] **1. Build config** (`apps/mobile/build-env.js`, `app.config.js`, `src/__tests__/build-env.test.ts`,
+- [x] **1. Build config** (`apps/mobile/build-env.js`, `app.config.js`, `src/__tests__/build-env.test.ts`,
   `src/__tests__/app-config.test.ts`): `assertBuildEnv(env)` also requires `GOOGLE_SERVICES_JSON` when
   `EAS_BUILD_PLATFORM === 'android'`; the config sets `android.googleServicesFile` when it is non-blank.
-- [ ] **2. Channel first** (`apps/mobile/src/lib/notifications.ts` and its test): on Android,
+- [x] **2. Channel first** (`apps/mobile/src/lib/notifications.ts` and its test): on Android,
   `setNotificationChannelAsync` runs before `requestPermissionsAsync`; iOS creates no channel.
-- [ ] **3. Tickets** (`supabase/functions/_shared/expo-tickets.ts` and test, `push-notifications/index.ts`):
+- [x] **3. Tickets** (`supabase/functions/_shared/expo-tickets.ts` and test, `push-notifications/index.ts`):
   `readExpoTickets(tokens: string[], body: unknown): { sent: string[]; unregistered: string[]; errorCounts: Record<string, number> }`.
-- [ ] **4. Docs**: production runbook section, `CLAUDE.md` Android push and environment variable entries.
-- [ ] **5. Verify**: mobile jest, type-check, lint, edge function tests; then CodeRabbit.
+- [x] **4. Docs**: production runbook section, `CLAUDE.md` Android push and environment variable entries.
+- [x] **5. Verify**: mobile jest, type-check, lint, edge function tests; then CodeRabbit.
