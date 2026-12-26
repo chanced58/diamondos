@@ -86,11 +86,15 @@ function renderBoard(events: typeof DEMO_INITIAL_EVENTS | (typeof RUNNER_ON_THIR
 
 const withRunnerOnThird = [...DEMO_INITIAL_EVENTS, RUNNER_ON_THIRD] as (typeof RUNNER_ON_THIRD)[];
 
-async function turnSprayChartOff() {
-  await tap('Scoring options');
+async function toggleSprayChart() {
   await act(async () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Batter spray chart' }));
   });
+}
+
+async function turnSprayChartOff() {
+  await tap('Scoring options');
+  await toggleSprayChart();
 }
 
 beforeEach(() => {
@@ -156,5 +160,75 @@ describe('turning the spray chart off in the middle of a play', () => {
     await tap('Regular out');
     expect(lastOut().fieldingSequence).toEqual([6, 3]);
     expect(lastOut()).not.toHaveProperty('sprayX');
+  });
+});
+
+describe('turning the spray chart off and on again in the middle of a play', () => {
+  it('should let the scorer finish the throws already entered', async () => {
+    renderBoard();
+    await enterOut();
+    await tap('Second Base');
+    await turnSprayChartOff();
+    await toggleSprayChart();
+    await tap('3 — 1B');
+    await tap('Record Out (6-4-3)');
+    expect(lastOut().fieldingSequence).toEqual([6, 4, 3]);
+    expect(lastOut()).not.toHaveProperty('sprayX');
+  });
+
+  it('should go back to throws tapped on the field once the ball is placed', async () => {
+    renderBoard();
+    await enterOut();
+    await turnSprayChartOff();
+    await toggleSprayChart();
+    await tap('Shortstop');
+    expect(screen.queryByRole('button', { name: '3 — 1B' })).toBeNull();
+    await tap('First Base');
+    expect(button('Record Out (6-3)')).toBeTruthy();
+  });
+
+  it('should still offer someone to charge with an error', async () => {
+    renderBoard();
+    await tap('In Play');
+    await tap('Shortstop');
+    await tap('Error');
+    await tap('Ground Ball');
+    await turnSprayChartOff();
+    await toggleSprayChart();
+    await tap('5 — 3B');
+    expect(saved.filter((row) => row.event_type === 'field_error').pop()!.payload.errorBy).toBe(5);
+  });
+});
+
+describe('one fielder making two putouts', () => {
+  async function enterDoublePlay() {
+    await tap('In Play');
+    await tap('Shortstop');
+    await tap('DP');
+    await tap('Ground Ball');
+    await tap('First Base');
+  }
+
+  it('should be entered on the field with the again button', async () => {
+    renderBoard(withRunnerOnThird);
+    await enterDoublePlay();
+    await tap('First Base');
+    expect(button('Next: Assign Outs (6-3)')).toBeTruthy();
+    await tap('1B again');
+    expect(button('Next: Assign Outs (6-3-3)')).toBeTruthy();
+  });
+
+  it('should be entered on the grid by tapping him twice', async () => {
+    renderBoard(withRunnerOnThird);
+    await enterDoublePlay();
+    await turnSprayChartOff();
+    await tap('3 — 1B');
+    expect(button('Next: Assign Outs (6-3-3)')).toBeTruthy();
+  });
+
+  it('should not be offered on a single out', async () => {
+    renderBoard();
+    await enterOut();
+    expect(screen.queryByRole('button', { name: 'SS again' })).toBeNull();
   });
 });

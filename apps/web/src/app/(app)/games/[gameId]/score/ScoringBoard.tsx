@@ -44,7 +44,7 @@ import {
   HitType,
   HitTrajectory,
   EMPTY_FIELD_PLAY,
-  appendThrow,
+  repeatThrow,
   dropFielder,
   placeBall,
   pressFielder,
@@ -1998,7 +1998,17 @@ function ScoringBoardContent({
     pendingResult, fieldingSequencePending, errorPending, sacChoicePending, fcRunnerOutPending,
   });
   const errorFielder = FIELDING_POSITION_NUMBERS.find(({ number }) => number === fieldPlay.firstFielder);
-  const undoneSequence = undoFielding(fieldingSequence, trackingConfig.sprayChart);
+  // With no ball on it (the chart was switched off and on again) the field
+  // can't take a fielder, so the grid stands in until the ball is placed.
+  const fielderTapsOnField = trackingConfig.sprayChart && fieldPlay.location !== null;
+  const undoneSequence = undoFielding(fieldingSequence, fielderTapsOnField);
+  // Only a play of two or three outs has a second putout to give one fielder.
+  const repeatable =
+    fielderTapsOnField &&
+    (stashedOutResult === 'double_play' || stashedOutResult === 'triple_play') &&
+    fieldingSequence.length < MAX_FIELDING_PLAY_ORDER
+      ? FIELDING_POSITION_NUMBERS.find(({ number }) => number === fieldingSequence[fieldingSequence.length - 1])
+      : undefined;
 
   const pitchAnnotationsReady =
     (!trackingConfig.pitchType     || pitchType    !== null) &&
@@ -2772,9 +2782,23 @@ function ScoringBoardContent({
                             Undo
                           </button>
                         )}
+                        {repeatable && (
+                          <button
+                            title={`${repeatable.label} made the next putout too`}
+                            onClick={() =>
+                              setFieldPlay((play) => ({
+                                ...play,
+                                sequence: repeatThrow(play.sequence, MAX_FIELDING_PLAY_ORDER),
+                              }))
+                            }
+                            className="text-xs text-gray-400 hover:text-gray-600 underline"
+                          >
+                            {repeatable.abbr} again
+                          </button>
+                        )}
                       </div>
                     )}
-                    {trackingConfig.sprayChart ? (
+                    {fielderTapsOnField ? (
                       <p className="text-xs text-gray-400">
                         Tap fielders on the field in the order they threw the ball
                       </p>
@@ -2786,7 +2810,7 @@ function ScoringBoardContent({
                             onClick={() => {
                               setFieldPlay((play) => ({
                                 ...play,
-                                sequence: appendThrow(play.sequence, number, MAX_FIELDING_PLAY_ORDER),
+                                sequence: [...play.sequence, number].slice(0, MAX_FIELDING_PLAY_ORDER),
                               }));
                             }}
                             disabled={fieldingSequence.length >= MAX_FIELDING_PLAY_ORDER}
@@ -2875,7 +2899,7 @@ function ScoringBoardContent({
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                       Who made the error?
                     </p>
-                    {trackingConfig.sprayChart ? (
+                    {fielderTapsOnField ? (
                       <>
                         <p className="text-xs text-gray-400 mb-2">
                           Tap or drag a fielder on the field to change who made it
