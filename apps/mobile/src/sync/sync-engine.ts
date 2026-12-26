@@ -299,6 +299,11 @@ async function recordClockHeldEvents(held: readonly ClockHeldEvent[]): Promise<v
 const DELETION_RECONCILE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 let lastDeletionReconcileAt = 0;
 
+/** Makes the next sync look for deleted rows, whenever the last look was: something is known to be gone. */
+export function requestDeletionCheck(): void {
+  lastDeletionReconcileAt = 0;
+}
+
 /** Exported for tests; the cadence gate itself is pure. */
 export function shouldReconcileDeletions(
   now: number,
