@@ -1,5 +1,10 @@
+export {};
+
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const easConfig = require('../../eas.json');
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const appConfig = require('../../app.json');
 
 const UNPINNED_IMAGE = /^(latest|default|auto|sdk-)/;
 
@@ -32,5 +37,21 @@ describe('eas.json build profiles', () => {
     const image = easConfig.build.production.ios.image;
     expect(image).toBe('macos-tahoe-26.6-xcode-27.2');
     expect(image).not.toMatch(UNPINNED_IMAGE);
+  });
+});
+
+describe('over-the-air updates', () => {
+  it.each(['preview', 'production'])('should give %s builds their own update channel', (profile) => {
+    expect(easConfig.build[profile].channel).toBe(profile);
+  });
+
+  it("should check this app's own EAS project for updates", () => {
+    const { updates, extra } = appConfig.expo;
+    expect(updates.url).toBe(`https://u.expo.dev/${extra.eas.projectId}`);
+  });
+
+  // The version check (scripts/native-runtime.js) relies on this policy.
+  it('should send an update only to builds of the same app version', () => {
+    expect(appConfig.expo.runtimeVersion).toEqual({ policy: 'appVersion' });
   });
 });
