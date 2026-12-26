@@ -65,6 +65,32 @@ describe('replacements', () => {
     });
   });
 
+  it.each([true, false])("should carry the original's hard hit answer (%s) onto another batted ball", (hardHit) => {
+    const original = event(EventType.OUT, { ...ours, hardHit });
+    expect(resultReplacement(original, 'double').payload).toEqual({
+      batterId: 'b1', opponentPitcherId: 'op1', hitType: 'double', hardHit,
+    });
+    expect(resultReplacement(original, 'groundout').payload).toEqual({
+      batterId: 'b1', opponentPitcherId: 'op1', outType: 'groundout', trajectory: 'ground_ball', hardHit,
+    });
+    expect(resultReplacement(original, 'popout').payload).toMatchObject({ hardHit });
+    expect(resultReplacement(original, 'error', 6).payload).toEqual({
+      batterId: 'b1', opponentPitcherId: 'op1', errorBy: 6, hardHit,
+    });
+  });
+
+  it.each(['home_run', 'walk', 'strikeout', 'hit_by_pitch'] as const)(
+    'should not carry the hard hit answer onto a %s',
+    (choice) => {
+      const original = event(EventType.OUT, { ...ours, hardHit: true });
+      expect(resultReplacement(original, choice).payload).not.toHaveProperty('hardHit');
+    },
+  );
+
+  it('should write no hard hit key when the original had no answer', () => {
+    expect(resultReplacement(event(EventType.OUT, ours), 'single').payload).not.toHaveProperty('hardHit');
+  });
+
   it('should replace a pitch outcome', () => {
     expect(pitchReplacement(event(EventType.PITCH_THROWN, { batterId: 'b1', pitcherId: 'p1', outcome: 'ball' }), PitchOutcome.FOUL)).toEqual({
       eventType: EventType.PITCH_THROWN,

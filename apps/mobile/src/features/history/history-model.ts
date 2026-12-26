@@ -2,6 +2,8 @@ import {
   applyPitchRevertedTyped,
   buildGameHistoryTree,
   EventType,
+  hardHitAnswerFrom,
+  hardHitField,
   HitTrajectory,
   HitType,
   isFlowEventType,
@@ -117,12 +119,17 @@ export const FIELDERS = [
 /**
  * A plate-appearance result as the web's replace panel writes it: the
  * original batter and pitcher plus the result's own fields. `errorBy` is the
- * fielder charged when the result is an error.
+ * fielder charged when the result is an error. The scorer's hard-hit answer
+ * carries over to another batted ball, except a home run, which is never asked.
  */
 export function resultReplacement(original: GameEvent, choice: ResultChoice, errorBy?: number): Replacement {
   const ids = batterAndPitcher(original);
+  const hardHit = hardHitField(hardHitAnswerFrom(original.payload));
   const hitType = HIT_TYPES[choice];
-  if (hitType) return { eventType: EventType.HIT, payload: { ...ids, hitType } };
+  if (hitType) {
+    const answer = hitType === HitType.HOME_RUN ? {} : hardHit;
+    return { eventType: EventType.HIT, payload: { ...ids, hitType, ...answer } };
+  }
 
   switch (choice) {
     case 'walk':
@@ -132,12 +139,12 @@ export function resultReplacement(original: GameEvent, choice: ResultChoice, err
     case 'hit_by_pitch':
       return { eventType: EventType.HIT_BY_PITCH, payload: ids };
     case 'error':
-      return { eventType: EventType.FIELD_ERROR, payload: { ...ids, ...(errorBy ? { errorBy } : {}) } };
+      return { eventType: EventType.FIELD_ERROR, payload: { ...ids, ...(errorBy ? { errorBy } : {}), ...hardHit } };
     default: {
       const trajectory = OUT_TRAJECTORY[choice];
       return {
         eventType: EventType.OUT,
-        payload: { ...ids, outType: choice, ...(trajectory ? { trajectory } : {}) },
+        payload: { ...ids, outType: choice, ...(trajectory ? { trajectory } : {}), ...hardHit },
       };
     }
   }
