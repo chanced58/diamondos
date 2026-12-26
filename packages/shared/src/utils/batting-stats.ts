@@ -342,7 +342,16 @@ export function deriveBattingStats(
       batterId: string;
       r2SnapshotId: string | null;
       r3SnapshotId: string | null;
+      /** A pitch has been thrown since: the play is over (see movedOnLastOut). */
+      pitchedSince: boolean;
     } | null = null;
+    // Whether this move of `runnerId` belongs to the pending out. Once the next
+    // batter has seen a pitch it doesn't (a runner taking a base on the
+    // catcher's throw, say), unless the scorer linked it to a play.
+    const movedOnLastOut = (runnerId: string, relatedEventId: unknown): boolean =>
+      productiveOutPending !== null &&
+      (!productiveOutPending.pitchedSince || typeof relatedEventId === 'string') &&
+      (runnerId === productiveOutPending.r2SnapshotId || runnerId === productiveOutPending.r3SnapshotId);
     // Credit QAB once per PA. Because multiple code paths (hit, walk,
     // hard-hit, 8-pitch, productive out, etc.) can all want to credit the
     // same PA, guard with a per-PA flag. The flag is reset at the START of
@@ -449,6 +458,7 @@ export function deriveBattingStats(
       // We only use PITCH_THROWN to count pitches per PA for QAB detection;
       // all other stat credit comes from PA-closing events.
       if (etype === EventType.PITCH_THROWN) {
+        if (productiveOutPending) productiveOutPending.pitchedSince = true;
         const batterId = resolveBatterId(payload?.batterId, isTop);
         if (!batterId) continue;
         pitchesInPA.set(batterId, (pitchesInPA.get(batterId) ?? 0) + 1);
@@ -578,6 +588,7 @@ export function deriveBattingStats(
             batterId,
             r2SnapshotId: preR2,
             r3SnapshotId: preR3,
+            pitchedSince: false,
           };
         }
 
@@ -852,11 +863,7 @@ export function deriveBattingStats(
         // scores, the out was productive — credit QAB to the batter from
         // that PA. Check before clearing the scoring runner from bases so
         // the snapshot comparison is accurate.
-        if (
-          productiveOutPending &&
-          (scoringPlayerId === productiveOutPending.r3SnapshotId ||
-            scoringPlayerId === productiveOutPending.r2SnapshotId)
-        ) {
+        if (productiveOutPending && movedOnLastOut(scoringPlayerId, payload?.relatedEventId)) {
           creditQAB(productiveOutPending.batterId);
         }
         // Remove from bases. A runner a balk sent home has already left; an id
@@ -957,12 +964,7 @@ export function deriveBattingStats(
         // at-bat. AdvanceReason.ON_PLAY and missing reason both count.
         const reason = payload?.reason as string | undefined;
         const isOnPlayAdvance = reason === undefined || reason === 'on_play';
-        if (
-          isOnPlayAdvance &&
-          productiveOutPending &&
-          (runnerId === productiveOutPending.r2SnapshotId ||
-            runnerId === productiveOutPending.r3SnapshotId)
-        ) {
+        if (isOnPlayAdvance && productiveOutPending && movedOnLastOut(runnerId, payload?.relatedEventId)) {
           creditQAB(productiveOutPending.batterId);
         }
         // toBase 4 places nothing — the SCORE event credits the run.

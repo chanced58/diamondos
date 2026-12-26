@@ -404,6 +404,43 @@ describe('PitchInput — runner outcomes on a sacrifice', () => {
     );
   });
 
+  it('should suggest the throw to the base a bunt runner was put out at', () => {
+    render(
+      <PitchInput
+        {...sacProps({
+          runnersOnBase: [{ base: 1, runnerId: 'r1' }, { base: 3, runnerId: 'r3' }],
+          onRecordSacrificeWithRunnerOutcomes: jest.fn(),
+        })}
+      />,
+    );
+
+    sacToPrompt('Sac Bunt');
+    press(screen.getAllByText('Thrown out')[0]);
+    press(screen.getByTestId('out-at-1-4')); // tagged at home, not at 3rd
+    press(screen.getByText('Confirm Sac Bunt'));
+    press(screen.getByTestId('fielder-1'));
+    expect(screen.getByTestId('suggestion-1-2')).toBeTruthy();
+    expect(screen.queryByTestId('suggestion-1-5')).toBeNull();
+  });
+
+  it('should suggest the throw to the next base for a runner out tagging on a sac fly', () => {
+    render(
+      <PitchInput
+        {...sacProps({
+          runnersOnBase: [{ base: 2, runnerId: 'r2' }, { base: 3, runnerId: 'r3' }],
+          onRecordSacrificeWithRunnerOutcomes: jest.fn(),
+        })}
+      />,
+    );
+
+    sacToPrompt('Sac Fly');
+    press(screen.getAllByText('Thrown out')[0]); // runner from 2nd, out at 3rd
+    press(screen.getByText('Confirm Sac Fly'));
+    press(screen.getByTestId('fielder-8'));
+    expect(screen.getByTestId('suggestion-8-5')).toBeTruthy();
+    expect(screen.queryByTestId('suggestion-8-2')).toBeNull();
+  });
+
   it('should keep the fielding sequence entered on the out through the runner prompt', () => {
     const calls: string[] = [];
     const onBattedBall = jest.fn(() => calls.push('battedBall'));

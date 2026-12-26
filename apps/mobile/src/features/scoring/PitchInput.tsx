@@ -485,6 +485,8 @@ export function PitchInput({
     fromBase: Base;
     /** On a hit (relay from the outfield) or from the Runner Out sheet (no batted ball). */
     play: 'runner_thrown_out' | 'runner_out';
+    /** Where he was put out, when the scorer said (a sacrifice); a hit doesn't ask. */
+    atBase?: 2 | 3 | 4;
     firstFielder: number | null;
     finish: (sequence: number[]) => void;
   }>(null);
@@ -726,7 +728,7 @@ export function PitchInput({
    * almost always starts with whoever fielded the hit.
    */
   function askPutoutOrder(
-    runners: { runnerId: string; fromBase: Base }[],
+    runners: { runnerId: string; fromBase: Base; atBase?: 2 | 3 | 4 }[],
     firstFielder: number | null,
     done: (sequencesByBase: Map<Base, number[]>) => void,
     collected: Map<Base, number[]> = new Map(),
@@ -851,9 +853,13 @@ export function PitchInput({
     if (!pending) return;
 
     const thrownOut = outcomes
-      .filter((o) => o.kind === 'thrown_out')
-      .sort((a, b) => b.fromBase - a.fromBase)
-      .map(({ runnerId, fromBase }) => ({ runnerId, fromBase }));
+      .flatMap((o) => {
+        if (o.kind !== 'thrown_out') return [];
+        // A sacrifice puts him out at the next base unless the scorer picked another.
+        const atBase = pending.kind === 'hit' ? undefined : (o.atBase ?? ((o.fromBase + 1) as 2 | 3 | 4));
+        return [{ runnerId: o.runnerId, fromBase: o.fromBase, atBase }];
+      })
+      .sort((a, b) => b.fromBase - a.fromBase);
     askPutoutOrder(thrownOut, battedBallRef.current?.firstFielder ?? null, (sequences) => {
       const withSequences = outcomes.map((o) => {
         const sequence = sequences.get(o.fromBase);
@@ -2011,7 +2017,7 @@ export function PitchInput({
           if (!putoutStep) return [];
           return putoutStep.play === 'runner_out'
             ? suggestFieldingSequences({ play: 'runner_out', fromBase: putoutStep.fromBase })
-            : suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: putoutStep.fromBase, firstFielder });
+            : suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: putoutStep.fromBase, atBase: putoutStep.atBase, firstFielder });
         }}
         onRecord={({ sequence }) => {
           const step = putoutStep;

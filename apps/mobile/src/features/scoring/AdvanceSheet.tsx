@@ -160,6 +160,17 @@ export function AdvanceSheet({
                   </TouchableOpacity>
                 ))}
               </View>
+              {/* One misplay is one error (OBR 9.12), however many runners it moves. */}
+              <TouchableOpacity
+                testID="advance-error-already-charged"
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => void recordFirstBase(AdvanceReason.ERROR)}
+                className="mt-3 rounded-xl border border-slate-300 bg-white px-5 py-3"
+              >
+                <Text className="text-slate-800 font-semibold">Error already charged</Text>
+                <Text className="text-slate-500 text-score-xs mt-0.5">Same error moved the batter or another runner</Text>
+              </TouchableOpacity>
               <TouchableOpacity className="mt-4 py-3 items-center" onPress={() => setStep({ kind: 'reason' })}>
                 <Text className="text-gray-500 font-semibold">← Back</Text>
               </TouchableOpacity>

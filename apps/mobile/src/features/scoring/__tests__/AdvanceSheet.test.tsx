@@ -57,6 +57,15 @@ describe('AdvanceSheet', () => {
     expect(onRecord).toHaveBeenLastCalledWith({ runnerId: 'r1', fromBase: 2, toBase: 4, choice: 'error' });
   });
 
+  it('should move a second runner on an error already charged without charging it again', async () => {
+    const { onRecord } = renderSheet();
+    await press('advance-reason-error');
+    await press('advance-error-already-charged');
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(onRecord).toHaveBeenCalledWith({ runnerId: 'r1', fromBase: 1, toBase: 2, choice: 'error' });
+    expect(screen.getByText('Went farther?')).toBeTruthy();
+  });
+
   it('should record an advance on the throw', async () => {
     const { onRecord } = renderSheet();
     await press('advance-reason-on_play');
