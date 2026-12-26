@@ -43,7 +43,6 @@ import {
   evaluateHitRunnerOutcomes,
   HitType,
   HitTrajectory,
-  hardHitField,
   type HardHitAnswer,
   type LeagueScoringSettings,
 } from '@baseball/shared';
@@ -51,6 +50,7 @@ import type { GameEvent } from '@baseball/shared';
 import { endGameAction } from '../actions';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { BattingOrderPanel, type BattingOrderPlayer } from './BattingOrderPanel';
+import { battedBallExtra, keepsHardHitAnswer } from './batted-ball-extra';
 import { canRecordPlay } from './can-record';
 import { HardHitRow } from '@/components/game/HardHitRow';
 import {
@@ -1416,9 +1416,9 @@ function ScoringBoardContent({
     const pitcherId = activePitcherId ?? undefined;
 
     if (outcome === 'in_play') {
-      // A play whose save failed leaves its answer behind; a new one starts blank.
-      // A stashed out is resumed past the row, so it keeps the answer it was given.
-      if (stashedOutResult === null) setHardHit(null);
+      // A play whose save failed leaves its answer behind. A failed plain out
+      // resumes past the Hard Hit Ball row and keeps it; any other starts blank.
+      if (!keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending })) setHardHit(null);
       setInPlayPending(true);
       return;
     }
@@ -1450,18 +1450,6 @@ function ScoringBoardContent({
     }
   }
 
-  /**
-   * Where the ball went and whether it was hard hit, for the play's event.
-   * Call it before resetAnnotations. A home run is never asked, so an answer
-   * given before the result changed to one is left out.
-   */
-  function battedBallExtra(result?: string): Record<string, unknown> {
-    return {
-      ...(recordedSprayPoint ? { sprayX: recordedSprayPoint.x, sprayY: recordedSprayPoint.y } : {}),
-      ...hardHitField(result === 'home_run' ? null : hardHit),
-    };
-  }
-
   async function handleInPlay(
     result: string,
     trajectory: string,
@@ -1483,7 +1471,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra(result);
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result });
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
     resetAnnotations();
@@ -1658,7 +1646,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra();
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: sacrificeType });
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
     resetAnnotations();
@@ -1691,7 +1679,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra();
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: 'field_choice' });
     const seqExtra: Record<string, unknown> = fieldingSequence.length > 0
       ? { fieldingSequence: [...fieldingSequence] }
       : {};
@@ -1724,7 +1712,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra();
+    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: 'error' });
 
     // Capture trajectory before resetAnnotations clears it
     const trajectory = pendingTrajectory;
