@@ -154,6 +154,30 @@ describe('deriveFieldingStats — DOUBLE_PLAY / TRIPLE_PLAY', () => {
     expect(stats.get('p-1b')!.putouts).toBe(1);
   });
 
+  // The first baseman takes the throw, tags a runner and steps on the bag.
+  it('credits no assist to a fielder making two putouts in a row', () => {
+    const events: Evt[] = [e(EventType.DOUBLE_PLAY, { fieldingSequence: [6, 3, 3] }, true)];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveFieldingStats(events as any, players, ctxMap());
+    expect(stats.get('p-ss')).toMatchObject({ putouts: 0, assists: 1 });
+    expect(stats.get('p-1b')).toMatchObject({ putouts: 2, assists: 0 });
+  });
+
+  it('credits an unassisted double play with two putouts and no assist', () => {
+    const events: Evt[] = [e(EventType.DOUBLE_PLAY, { fieldingSequence: [3, 3] }, true)];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveFieldingStats(events as any, players, ctxMap());
+    expect(stats.get('p-1b')).toMatchObject({ putouts: 2, assists: 0 });
+  });
+
+  it('still credits the assist when the ball comes back to the fielder who threw it (3-6-3)', () => {
+    const events: Evt[] = [e(EventType.DOUBLE_PLAY, { fieldingSequence: [3, 6, 3] }, true)];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stats = deriveFieldingStats(events as any, players, ctxMap());
+    expect(stats.get('p-1b')).toMatchObject({ putouts: 1, assists: 1 });
+    expect(stats.get('p-ss')).toMatchObject({ putouts: 1, assists: 1 });
+  });
+
   it('credits three putouts on a 5-4-3 triple play', () => {
     const events: Evt[] = [
       e(EventType.TRIPLE_PLAY, { fieldingSequence: [5, 4, 3] }, true),
