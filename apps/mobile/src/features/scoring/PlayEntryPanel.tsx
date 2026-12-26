@@ -1,9 +1,11 @@
 import { View, Text, TouchableOpacity } from 'react-native';
 import {
   FIELDING_POSITION_NUMBERS,
+  MAX_FIELDING_SEQUENCE,
   appendThrow,
   fieldingSequenceLabel,
   formatFieldingSequence,
+  repeatThrow,
   undoThrow,
   type OutKind,
 } from '@baseball/shared';
@@ -29,6 +31,12 @@ export interface PlayEntryPanelProps {
   outKind?: { selected: PlayKind | null; onSelect: (kind: PlayKind) => void } | null;
   /** "Hard hit ball?", below the chips; left out for plays it isn't asked about. */
   hardHit?: HardHitControl | null;
+  /** False where the fielders are tapped on the field itself. */
+  showFielderGrid?: boolean;
+  /** False where RecordPlayButton is pinned outside the panel. */
+  showRecord?: boolean;
+  /** True for a play of two or three outs, where one fielder can make two putouts. */
+  canRepeatFielder?: boolean;
   suggestions: number[][];
   /** How one-fielder suggestions are written (F8, 3U). */
   labelKind?: OutKind | null;
@@ -42,8 +50,8 @@ export interface PlayEntryPanelProps {
 /**
  * Who made the play, laid out the way the caught-stealing sheet first did:
  * the sequence so far, the common plays (one tap records), then every
- * fielder for anything else. Holds no state — the field pop-up and
- * PlaySequenceSheet own the sequence and the kind.
+ * fielder for anything else (unless the field above takes their taps). Holds
+ * no state — the field pop-up and PlaySequenceSheet own the sequence and kind.
  */
 export function PlayEntryPanel({
   sequence,
@@ -51,12 +59,19 @@ export function PlayEntryPanel({
   lockFirstFielder,
   outKind,
   hardHit,
+  showFielderGrid = true,
+  showRecord = true,
+  canRepeatFielder = false,
   suggestions,
   labelKind,
   onRecord,
   recordDisabled = false,
   sequenceIsGuess = false,
 }: PlayEntryPanelProps) {
+  const repeatable =
+    canRepeatFielder && sequence.length < MAX_FIELDING_SEQUENCE
+      ? FIELDING_POSITION_NUMBERS.find(({ number }) => number === sequence[sequence.length - 1])
+      : undefined;
   const undo = () => onSequenceChange(lockFirstFielder ? undoThrow(sequence) : sequence.slice(0, -1));
 
   return (
@@ -92,6 +107,17 @@ export function PlayEntryPanel({
         <Text testID="play-sequence-readout" className={`flex-1 text-score-2xl font-bold ${sequenceIsGuess ? 'text-slate-400' : 'text-gray-900'}`}>
           {sequence.length > 0 ? formatFieldingSequence(sequence) : '—'}
         </Text>
+        {repeatable && (
+          <TouchableOpacity
+            testID="play-repeat"
+            accessibilityRole="button"
+            accessibilityLabel={`${repeatable.label} made the next putout too`}
+            onPress={() => onSequenceChange(repeatThrow(sequence))}
+            className="px-3 py-1.5 mr-2 rounded-full bg-gray-100 border border-gray-200"
+          >
+            <Text className="text-score-xs font-semibold text-gray-700">{repeatable.abbr} again</Text>
+          </TouchableOpacity>
+        )}
         {sequence.length > 0 && (
           <TouchableOpacity
             testID="play-undo"
@@ -125,35 +151,65 @@ export function PlayEntryPanel({
         </>
       )}
 
-      <Text className="text-score-11px font-semibold text-gray-500 mb-2">OR TAP FIELDERS IN ORDER</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {FIELDING_POSITION_NUMBERS.map((pos) => (
-          <TouchableOpacity
-            key={pos.number}
-            testID={`fielder-${pos.number}`}
-            onPress={() => onSequenceChange(appendThrow(sequence, pos.number))}
-            className="rounded-xl bg-white border border-gray-300 px-3 py-2 items-center"
-            style={{ width: 64 }}
-          >
-            <Text className="text-score-base font-bold text-gray-900">{pos.number}</Text>
-            <Text className="text-score-11px text-gray-500">{pos.abbr}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      {showFielderGrid && (
+        <>
+          <Text className="text-score-11px font-semibold text-gray-500 mb-2">OR TAP FIELDERS IN ORDER</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {FIELDING_POSITION_NUMBERS.map((pos) => (
+              <TouchableOpacity
+                key={pos.number}
+                testID={`fielder-${pos.number}`}
+                onPress={() => onSequenceChange(appendThrow(sequence, pos.number))}
+                className="rounded-xl bg-white border border-gray-300 px-3 py-2 items-center"
+                style={{ width: 64 }}
+              >
+                <Text className="text-score-base font-bold text-gray-900">{pos.number}</Text>
+                <Text className="text-score-11px text-gray-500">{pos.abbr}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
 
-      <TouchableOpacity
-        testID="play-record"
-        accessibilityRole="button"
-        accessibilityState={{ disabled: recordDisabled }}
-        disabled={recordDisabled}
-        onPress={() => onRecord(sequence, false)}
-        className={`mt-4 rounded-xl py-4 items-center ${recordDisabled ? 'bg-slate-300' : 'bg-slate-800'}`}
-      >
-        <Text className="text-white font-bold text-score-base">
-          {/* A guess is recorded as no sequence, so the button doesn't name it. */}
-          Record{sequence.length > 0 && !sequenceIsGuess ? ` — ${formatFieldingSequence(sequence)}` : ''}
-        </Text>
-      </TouchableOpacity>
+      {showRecord && (
+        <View className="mt-4">
+          <RecordPlayButton
+            sequence={sequence}
+            sequenceIsGuess={sequenceIsGuess}
+            disabled={recordDisabled}
+            onPress={() => onRecord(sequence, false)}
+          />
+        </View>
+      )}
     </View>
+  );
+}
+
+/** Records the sequence built by hand. The field pop-up pins it in its footer. */
+export function RecordPlayButton({
+  sequence,
+  sequenceIsGuess = false,
+  disabled = false,
+  onPress,
+}: {
+  sequence: number[];
+  sequenceIsGuess?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      testID="play-record"
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      className={`rounded-xl py-4 items-center ${disabled ? 'bg-slate-300' : 'bg-slate-800'}`}
+    >
+      <Text className="text-white font-bold text-score-base">
+        {/* A guess is recorded as no sequence, so the button doesn't name it. */}
+        Record{sequence.length > 0 && !sequenceIsGuess ? ` — ${formatFieldingSequence(sequence)}` : ''}
+      </Text>
+    </TouchableOpacity>
   );
 }

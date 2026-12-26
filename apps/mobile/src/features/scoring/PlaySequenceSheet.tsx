@@ -20,6 +20,8 @@ export interface PlaySequenceSheetProps {
   outKindRequired?: boolean;
   /** "Hard hit ball?", for a batted ball; left out for a runner putout. */
   hardHit?: HardHitControl | null;
+  /** True for a play of two or three outs, where one fielder can make two putouts. */
+  canRepeatFielder?: boolean;
   suggestionsFor: (firstFielder: number | null, kind: PlayKind | null) => number[][];
   onRecord: (result: { sequence: number[]; outKind: PlayKind | null }) => void;
   onCancel: () => void;
@@ -34,6 +36,7 @@ export function PlaySequenceSheet({
   seedIsGuess = false,
   outKindRequired = false,
   hardHit,
+  canRepeatFielder = false,
   suggestionsFor,
   onRecord,
   onCancel,
@@ -85,6 +88,7 @@ export function PlaySequenceSheet({
               lockFirstFielder={false}
               outKind={outKindRequired ? { selected: kind, onSelect: setKind } : null}
               hardHit={hardHit}
+              canRepeatFielder={canRepeatFielder}
               suggestions={suggestions}
               labelKind={labelKind}
               onRecord={record}

@@ -43,6 +43,12 @@ import {
   evaluateHitRunnerOutcomes,
   HitType,
   HitTrajectory,
+  EMPTY_FIELD_PLAY,
+  repeatThrow,
+  dropFielder,
+  placeBall,
+  pressFielder,
+  type FieldPlayState,
   type HardHitAnswer,
   type LeagueScoringSettings,
 } from '@baseball/shared';
@@ -50,7 +56,15 @@ import type { GameEvent } from '@baseball/shared';
 import { endGameAction } from '../actions';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { BattingOrderPanel, type BattingOrderPlayer } from './BattingOrderPanel';
-import { battedBallExtra, keepsHardHitAnswer } from './batted-ball-extra';
+import { HitLocationPicker } from './HitLocationPicker';
+import {
+  battedBallExtra,
+  fieldControls,
+  keepsHardHitAnswer,
+  undoFielding,
+  withThrowsFrom,
+  withoutField,
+} from './batted-ball-extra';
 import { canRecordPlay } from './can-record';
 import { HardHitRow } from '@/components/game/HardHitRow';
 import {
@@ -256,124 +270,8 @@ function StrikeZoneGrid({
   );
 }
 
-// Baseball field spray chart — SVG coordinate system:
-//   Home plate at (HX=120, HY=185), field radius R=150
-//   Normalized output: sprayX 0=left, 0.5=center, 1=right; sprayY 0=HP, 1=deep CF
-function SprayChartPicker({
-  value,
-  onChange,
-}: {
-  value: { x: number; y: number } | null;
-  onChange: (point: { x: number; y: number } | null) => void;
-}) {
-  const HX = 120, HY = 185, R = 150;
-
-  function handleClick(e: React.MouseEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const svgX = ((e.clientX - rect.left) / rect.width) * 240;
-    const svgY = ((e.clientY - rect.top) / rect.height) * 200;
-    const x = Math.max(0, Math.min(1, (svgX - HX) / R + 0.5));
-    const y = Math.max(0, Math.min(1, (HY - svgY) / R));
-    onChange({ x, y });
-  }
-
-  const dotX = value != null ? (value.x - 0.5) * R + HX : null;
-  const dotY = value != null ? HY - value.y * R : null;
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-2">
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
-          Ball location <span className="font-normal normal-case text-gray-300">— tap field</span>
-        </p>
-        {value && (
-          <button
-            onClick={() => onChange(null)}
-            className="text-xs text-gray-400 hover:text-gray-600"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-      <svg
-        viewBox="0 0 240 200"
-        className="w-full rounded-lg border border-gray-200 cursor-crosshair"
-        onClick={handleClick}
-      >
-        {/* Sky/background */}
-        <rect width="240" height="200" fill="#e0f2fe" />
-
-        {/* Fair territory — light green */}
-        <path d="M 120 185 L 14 79 A 150 150 0 0 1 226 79 Z" fill="#86efac" />
-
-        {/* Infield dirt circle */}
-        <circle cx="120" cy="132" r="52" fill="#d4a76a" />
-
-        {/* Diamond (grass cutout inside dirt) */}
-        <polygon points="120,185 165,140 120,95 75,140" fill="#a3c97c" stroke="none" />
-
-        {/* Diamond outline */}
-        <polygon
-          points="120,185 165,140 120,95 75,140"
-          fill="none"
-          stroke="#374151"
-          strokeWidth="1.5"
-        />
-
-        {/* Outfield wall */}
-        <path d="M 14 79 A 150 150 0 0 1 226 79" stroke="#374151" strokeWidth="2.5" fill="none" />
-
-        {/* Foul lines */}
-        <line x1="120" y1="185" x2="14" y2="79" stroke="#6b7280" strokeWidth="1" strokeDasharray="5 3" />
-        <line x1="120" y1="185" x2="226" y2="79" stroke="#6b7280" strokeWidth="1" strokeDasharray="5 3" />
-
-        {/* Pitcher's mound */}
-        <circle cx="120" cy="131" r="7" fill="#c8956c" stroke="#92644e" strokeWidth="1.5" />
-
-        {/* Bases (rotated squares at each corner) */}
-        <rect x="159" y="134" width="12" height="12" fill="white" stroke="#374151" strokeWidth="1.5"
-          transform="rotate(45, 165, 140)" />
-        <rect x="114" y="89" width="12" height="12" fill="white" stroke="#374151" strokeWidth="1.5"
-          transform="rotate(45, 120, 95)" />
-        <rect x="69" y="134" width="12" height="12" fill="white" stroke="#374151" strokeWidth="1.5"
-          transform="rotate(45, 75, 140)" />
-
-        {/* Home plate */}
-        <polygon
-          points="120,196 130,188 127,178 113,178 110,188"
-          fill="white"
-          stroke="#374151"
-          strokeWidth="1.5"
-        />
-
-        {/* Zone boundary arcs — dashed lines dividing infield / short OF / deep OF */}
-        {/* Infield/Short-OF boundary at d=65 from home plate */}
-        <path d="M 74 139 A 65 65 0 0 1 166 139" stroke="#9ca3af" strokeWidth="1" strokeDasharray="4 3" fill="none" />
-        {/* Short-OF/Deep-OF boundary at d=110 from home plate */}
-        <path d="M 42 107 A 110 110 0 0 1 198 107" stroke="#9ca3af" strokeWidth="1" strokeDasharray="4 3" fill="none" />
-
-        {/* Zone labels */}
-        <text x="120" y="32" textAnchor="middle" fontSize="8" fontWeight="600" fill="#0284c7" fontFamily="sans-serif">HR</text>
-        <text x="120" y="118" textAnchor="middle" fontSize="7" fill="#6b7280" fontFamily="sans-serif">Short OF</text>
-        <text x="120" y="158" textAnchor="middle" fontSize="7" fill="#6b7280" fontFamily="sans-serif">Infield</text>
-
-        {/* Field labels */}
-        <text x="120" y="65" textAnchor="middle" fontSize="9" fill="#6b7280" fontFamily="sans-serif">CF</text>
-        <text x="26" y="95" textAnchor="middle" fontSize="9" fill="#6b7280" fontFamily="sans-serif">LF</text>
-        <text x="214" y="95" textAnchor="middle" fontSize="9" fill="#6b7280" fontFamily="sans-serif">RF</text>
-
-        {/* Selected location marker */}
-        {dotX !== null && dotY !== null && (
-          <g>
-            <circle cx={dotX} cy={dotY} r="11" fill="#ef4444" opacity="0.25" />
-            <circle cx={dotX} cy={dotY} r="5" fill="#ef4444" opacity="0.9" />
-            <circle cx={dotX} cy={dotY} r="2" fill="white" />
-          </g>
-        )}
-      </svg>
-    </div>
-  );
-}
+/** The most fielders one out's play order holds here. */
+const MAX_FIELDING_PLAY_ORDER = 8;
 
 // ── Batter spray chart (count-filtered) ───────────────────────────────────────
 //
@@ -642,9 +540,11 @@ function ScoringBoardContent({
   const [pendingTrajectory, setPendingTrajectory] = useState<string | null>(null);
   // Track error fielder selection sub-step (shown after trajectory is picked for errors)
   const [errorPending, setErrorPending] = useState(false);
-  // Track fielding sequence for outs (e.g., [6, 3] = SS to 1B)
+  // Where the ball went, who first touched it, and the throws of an out
+  // (sequence [6, 3] = SS to 1B)
+  const [fieldPlay, setFieldPlay] = useState<FieldPlayState>(EMPTY_FIELD_PLAY);
+  const fieldingSequence = fieldPlay.sequence;
   const [fieldingSequencePending, setFieldingSequencePending] = useState(false);
-  const [fieldingSequence, setFieldingSequence] = useState<number[]>([]);
   // Stashed result/trajectory for the fielding sequence step (so pendingResult can be cleared)
   const [stashedOutResult, setStashedOutResult] = useState<string | null>(null);
   // Sacrifice follow-up: after the scorer records a plain Out (incl. fielding
@@ -723,14 +623,16 @@ function ScoringBoardContent({
   // Per-pitch annotations (optional, cleared after each pitch is recorded)
   const [pitchType, setPitchType] = useState<string | null>(null);
   const [zoneLocation, setZoneLocation] = useState<number | null>(null);
-  const [sprayPoint, setSprayPoint] = useState<{ x: number; y: number } | null>(null);
   const [hardHit, setHardHit] = useState<HardHitAnswer>(null);
   // Annotations a play records: none the team's plan lacks, even if a value
   // was picked before the plan changed (never pitch type/location without
-  // `pitch_type_location`, never a spray point without `spray_charts`).
+  // `pitch_type_location`, never a location or its first fielder without
+  // `spray_charts`).
   const recordedPitchType = planTracking.pitchTypeLocation ? pitchType : null;
   const recordedZoneLocation = planTracking.pitchTypeLocation ? zoneLocation : null;
-  const recordedSprayPoint = planTracking.sprayCharts ? sprayPoint : null;
+  const recordedFieldPlay = planTracking.sprayCharts
+    ? fieldPlay
+    : withoutField(fieldPlay);
   // End game form error
   const [endGameError, endGameFormAction] = useFormState(endGameAction, null);
   // Shown when a game event fails to persist to Supabase
@@ -828,13 +730,12 @@ function ScoringBoardContent({
   function resetAnnotations() {
     setPitchType(null);
     setZoneLocation(null);
-    setSprayPoint(null);
+    setFieldPlay(EMPTY_FIELD_PLAY);
     setHardHit(null);
     setErrorPending(false);
     setPendingResult(null);
     setPendingTrajectory(null);
     setFieldingSequencePending(false);
-    setFieldingSequence([]);
     setStashedOutResult(null);
     setSacChoicePending(false);
     setStashedSacFieldingSequence([]);
@@ -1408,6 +1309,18 @@ function ScoringBoardContent({
     setPendingTrajectory(null);
   }
 
+  // ── Ball in play ──────────────────────────────────────────────────────────
+
+  /** The throws the scorer left (none after a Skip), or a fresh start from the first fielder. */
+  function startThrows(throws?: readonly number[]) {
+    setFieldPlay(withThrowsFrom(recordedFieldPlay, throws));
+  }
+
+  // "Skip" records no fielders, so the first fielder isn't credited either.
+  function skipThrows() {
+    setFieldPlay((play) => ({ ...play, sequence: [] }));
+  }
+
   // ── Pitch handlers ────────────────────────────────────────────────────────
 
   async function handlePitch(outcome: string) {
@@ -1416,9 +1329,12 @@ function ScoringBoardContent({
     const pitcherId = activePitcherId ?? undefined;
 
     if (outcome === 'in_play') {
-      // A play whose save failed leaves its answer behind. A failed plain out
-      // resumes past the Hard Hit Ball row and keeps it; any other starts blank.
-      if (!keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending })) setHardHit(null);
+      // A play whose save failed leaves its answer and throws behind. A failed
+      // plain out resumes past the Hard Hit Ball row and keeps them; any other
+      // is back at the result buttons with only the ball and its first fielder.
+      const resumesPastResult = keepsHardHitAnswer({ fieldingSequencePending, sacChoicePending });
+      if (!resumesPastResult) setHardHit(null);
+      startThrows(resumesPastResult ? fieldingSequence : undefined);
       setInPlayPending(true);
       return;
     }
@@ -1471,7 +1387,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result });
+    const battedBall = battedBallExtra({ play: recordedFieldPlay, hardHit, result });
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
     resetAnnotations();
@@ -1646,7 +1562,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: sacrificeType });
+    const battedBall = battedBallExtra({ play: recordedFieldPlay, hardHit, result: sacrificeType });
 
     await recordEvent('pitch_thrown', { pitcherId, batterId, outcome: 'in_play', ...pitchExtra });
     resetAnnotations();
@@ -1679,7 +1595,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: 'field_choice' });
+    const battedBall = battedBallExtra({ play: recordedFieldPlay, hardHit, result: 'field_choice' });
     const seqExtra: Record<string, unknown> = fieldingSequence.length > 0
       ? { fieldingSequence: [...fieldingSequence] }
       : {};
@@ -1712,7 +1628,7 @@ function ScoringBoardContent({
     if (wildPitchPending) pitchExtra.isWildPitch = true;
     if (passedBallPending) pitchExtra.isPassedBall = true;
 
-    const battedBall = battedBallExtra({ sprayPoint: recordedSprayPoint, hardHit, result: 'error' });
+    const battedBall = battedBallExtra({ play: recordedFieldPlay, hardHit, result: 'error' });
 
     // Capture trajectory before resetAnnotations clears it
     const trajectory = pendingTrajectory;
@@ -2043,12 +1959,12 @@ function ScoringBoardContent({
     await recordEvent('pitch_reverted', { revertToSequenceNumber: revertToSeq });
     // Clear any in-flight UI state that belongs to the reverted at-bat
     setInPlayPending(false);
+    setFieldPlay(EMPTY_FIELD_PLAY);
     setHardHit(null);
     setPendingResult(null);
     setPendingTrajectory(null);
     setErrorPending(false);
     setFieldingSequencePending(false);
-    setFieldingSequence([]);
     setStashedOutResult(null);
     setSacChoicePending(false);
     setStashedSacFieldingSequence([]);
@@ -2076,7 +1992,23 @@ function ScoringBoardContent({
   // Pitch outcome buttons are enabled once all enabled annotations are filled in
   // The field location is required before an in-play result only while
   // spray-chart capture is on (a phone game can turn hit location off).
-  const sprayPointMissing = trackingConfig.sprayChart && !sprayPoint;
+  const sprayPointMissing = trackingConfig.sprayChart && !fieldPlay.location;
+
+  const field = fieldControls({
+    pendingResult, fieldingSequencePending, errorPending, sacChoicePending, fcRunnerOutPending,
+  });
+  const errorFielder = FIELDING_POSITION_NUMBERS.find(({ number }) => number === fieldPlay.firstFielder);
+  // With no ball on it (the chart was switched off and on again) the field
+  // can't take a fielder, so the grid stands in until the ball is placed.
+  const fielderTapsOnField = trackingConfig.sprayChart && fieldPlay.location !== null;
+  const undoneSequence = undoFielding(fieldingSequence, fielderTapsOnField);
+  // Only a play of two or three outs has a second putout to give one fielder.
+  const repeatable =
+    fielderTapsOnField &&
+    (stashedOutResult === 'double_play' || stashedOutResult === 'triple_play') &&
+    fieldingSequence.length < MAX_FIELDING_PLAY_ORDER
+      ? FIELDING_POSITION_NUMBERS.find(({ number }) => number === fieldingSequence[fieldingSequence.length - 1])
+      : undefined;
 
   const pitchAnnotationsReady =
     (!trackingConfig.pitchType     || pitchType    !== null) &&
@@ -2169,7 +2101,11 @@ function ScoringBoardContent({
               <ConfigToggle
                 id="cfg-spray-chart"
                 checked={trackingConfig.sprayChart}
-                onChange={(v) => setLocalConfig((c) => ({ ...c, sprayChart: v }))}
+                onChange={(v) => {
+                  setLocalConfig((c) => ({ ...c, sprayChart: v }));
+                  // The ball and its first fielder go with the field; the throws stay.
+                  if (!v) setFieldPlay(withoutField);
+                }}
                 label="Batter spray chart"
               />
             )}
@@ -2539,7 +2475,19 @@ function ScoringBoardContent({
               <div className="space-y-3">
                 {/* Field spray chart — hidden during out-assignment step (already captured) */}
                 {!outAssignmentPending && trackingConfig.sprayChart && (
-                  <SprayChartPicker value={sprayPoint} onChange={setSprayPoint} />
+                  <HitLocationPicker
+                    play={fieldPlay}
+                    showFielders={pendingResult !== 'home_run'}
+                    locked={field.locked}
+                    onPlaceBall={(point) => setFieldPlay(placeBall(point, true))}
+                    onDropFielder={(position, point) => setFieldPlay(dropFielder(position, point))}
+                    onPressFielder={(position) =>
+                      setFieldPlay((play) =>
+                        pressFielder(play, position, field.taps, MAX_FIELDING_PLAY_ORDER),
+                      )
+                    }
+                    onClear={field.canClear ? () => setFieldPlay(EMPTY_FIELD_PLAY) : null}
+                  />
                 )}
 
                 {outAssignmentPending ? (
@@ -2670,6 +2618,7 @@ function ScoringBoardContent({
                         <button
                           onClick={() => {
                             setOutAssignmentPending(false);
+                            startThrows(fieldingSequence);
                             setFieldingSequencePending(true);
                           }}
                           className="text-xs text-gray-400 hover:text-gray-600 mt-2 block"
@@ -2738,6 +2687,7 @@ function ScoringBoardContent({
                         <button
                           onClick={() => {
                             setFcRunnerOutPending(false);
+                            startThrows(fieldingSequence);
                             setFieldingSequencePending(true);
                           }}
                           className="text-xs text-gray-400 hover:text-gray-600 mt-2 block"
@@ -2804,7 +2754,7 @@ function ScoringBoardContent({
                         // Send the user back to the fielding-sequence step with
                         // the sequence they had collected restored.
                         setSacChoicePending(false);
-                        setFieldingSequence(stashedSacFieldingSequence);
+                        startThrows(stashedSacFieldingSequence);
                         setStashedSacFieldingSequence([]);
                         setFieldingSequencePending(true);
                       }}
@@ -2817,37 +2767,60 @@ function ScoringBoardContent({
                   /* ── Step 3: Fielding sequence picker (for outs) ── */
                   <div>
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                      Fielding play order (up to 8)
+                      Fielding play order (up to {MAX_FIELDING_PLAY_ORDER})
                     </p>
                     {fieldingSequence.length > 0 && (
                       <div className="flex items-center gap-2 mb-2">
                         <span className="text-lg font-bold text-gray-900 tracking-wider">
                           {formatFieldingSequence(fieldingSequence)}
                         </span>
-                        <button
-                          onClick={() => setFieldingSequence((prev) => prev.slice(0, -1))}
-                          className="text-xs text-gray-400 hover:text-gray-600 underline"
-                        >
-                          Undo
-                        </button>
+                        {undoneSequence.length < fieldingSequence.length && (
+                          <button
+                            onClick={() => setFieldPlay((play) => ({ ...play, sequence: undoneSequence }))}
+                            className="text-xs text-gray-400 hover:text-gray-600 underline"
+                          >
+                            Undo
+                          </button>
+                        )}
+                        {repeatable && (
+                          <button
+                            title={`${repeatable.label} made the next putout too`}
+                            onClick={() =>
+                              setFieldPlay((play) => ({
+                                ...play,
+                                sequence: repeatThrow(play.sequence, MAX_FIELDING_PLAY_ORDER),
+                              }))
+                            }
+                            className="text-xs text-gray-400 hover:text-gray-600 underline"
+                          >
+                            {repeatable.abbr} again
+                          </button>
+                        )}
                       </div>
                     )}
-                    <div className="grid grid-cols-3 gap-2">
-                      {FIELDING_POSITION_NUMBERS.map(({ number, abbr }) => (
-                        <button
-                          key={number}
-                          onClick={() => {
-                            if (fieldingSequence.length < 8) {
-                              setFieldingSequence((prev) => [...prev, number]);
-                            }
-                          }}
-                          disabled={fieldingSequence.length >= 8}
-                          className="py-2 text-sm font-medium rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                        >
-                          {number} — {abbr}
-                        </button>
-                      ))}
-                    </div>
+                    {fielderTapsOnField ? (
+                      <p className="text-xs text-gray-400">
+                        Tap fielders on the field in the order they threw the ball
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2">
+                        {FIELDING_POSITION_NUMBERS.map(({ number, abbr }) => (
+                          <button
+                            key={number}
+                            onClick={() => {
+                              setFieldPlay((play) => ({
+                                ...play,
+                                sequence: [...play.sequence, number].slice(0, MAX_FIELDING_PLAY_ORDER),
+                              }));
+                            }}
+                            disabled={fieldingSequence.length >= MAX_FIELDING_PLAY_ORDER}
+                            className="py-2 text-sm font-medium rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          >
+                            {number} — {abbr}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex items-center gap-3 mt-3">
                       <button
                         onClick={() => {
@@ -2883,6 +2856,7 @@ function ScoringBoardContent({
                       </button>
                       <button
                         onClick={() => {
+                          skipThrows();
                           if (stashedOutResult === 'double_play' || stashedOutResult === 'triple_play') {
                             const numOuts = stashedOutResult === 'triple_play' ? 3 : 2;
                             setOutAssignments(new Array(numOuts).fill(null));
@@ -2909,7 +2883,7 @@ function ScoringBoardContent({
                     <button
                       onClick={() => {
                         setFieldingSequencePending(false);
-                        setFieldingSequence([]);
+                        startThrows();
                         setPendingTrajectory(null);
                         setPendingResult(stashedOutResult);
                         setStashedOutResult(null);
@@ -2925,17 +2899,32 @@ function ScoringBoardContent({
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                       Who made the error?
                     </p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {FIELDING_POSITION_NUMBERS.map(({ number, abbr }) => (
+                    {fielderTapsOnField ? (
+                      <>
+                        <p className="text-xs text-gray-400 mb-2">
+                          Tap or drag a fielder on the field to change who made it
+                        </p>
                         <button
-                          key={number}
-                          onClick={() => handleError(number)}
-                          className="py-2 text-sm font-medium rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors"
+                          onClick={() => { if (errorFielder) handleError(errorFielder.number); }}
+                          disabled={!errorFielder}
+                          className="w-full py-2 text-sm font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-50 transition-colors"
                         >
-                          {number} — {abbr}
+                          Error{errorFielder ? ` — ${errorFielder.abbr}` : ''}
                         </button>
-                      ))}
-                    </div>
+                      </>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2">
+                        {FIELDING_POSITION_NUMBERS.map(({ number, abbr }) => (
+                          <button
+                            key={number}
+                            onClick={() => handleError(number)}
+                            className="py-2 text-sm font-medium rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors"
+                          >
+                            {number} — {abbr}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <button
                       onClick={() => { setErrorPending(false); setPendingTrajectory(null); setPendingResult('error'); }}
                       className="text-xs text-gray-400 hover:text-gray-600 mt-2 block"
@@ -2977,7 +2966,7 @@ function ScoringBoardContent({
                               setPendingTrajectory(value);
                               setPendingResult(null);
                               setFieldingSequencePending(true);
-                              setFieldingSequence([]);
+                              startThrows();
                             } else {
                               handleInPlay(pendingResult, value);
                             }
@@ -3030,7 +3019,7 @@ function ScoringBoardContent({
                       </button>
                     </div>
                     {sprayPointMissing && (
-                      <p className="text-xs text-gray-400 mt-2">Tap the field above to mark where the ball was hit</p>
+                      <p className="text-xs text-gray-400 mt-2">Drag a fielder to the ball, or tap the field, to mark where it was hit</p>
                     )}
                   </div>
                 )}

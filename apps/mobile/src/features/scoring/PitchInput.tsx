@@ -4,7 +4,7 @@ import { AppModal } from '../../navigation/AppModal';
 import { HitType, PitchOutcome, PitchType, HitTrajectory, playRunnerOptions, evaluatePlayRunnerOutcomes, suggestFieldingSequences } from '@baseball/shared';
 import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall, HardHitAnswer, RunnerOutcomePlay } from '@baseball/shared';
 import { DefensiveDiamond } from './DefensiveDiamond';
-import { FieldLocationModal, suggestionsForPlay, type FieldPlay, type FieldPlayResult } from './FieldLocationModal';
+import { FieldLocationModal, hasSeveralOuts, suggestionsForPlay, type FieldPlay, type FieldPlayResult } from './FieldLocationModal';
 import { HardHitRow, type HardHitControl } from './HardHitRow';
 import { PlaySequenceSheet } from './PlaySequenceSheet';
 import type { PlayKind } from './PlayEntryPanel';
@@ -1992,6 +1992,7 @@ export function PitchInput({
         title={playSheet ? PLAY_SHEET_TITLES[playSheet.play] : ''}
         initialSequence={[]}
         outKindRequired={playSheet?.play === 'out'}
+        canRepeatFielder={hasSeveralOuts(playSheet?.play)}
         hardHit={playSheet !== null && playSheet.play !== 'sac_bunt' ? hardHitControl : null}
         suggestionsFor={(firstFielder, kind) =>
           playSheet ? suggestionsForPlay(playSheet.play, firstFielder, kind) : []
