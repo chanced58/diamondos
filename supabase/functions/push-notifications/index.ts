@@ -56,7 +56,7 @@ Deno.serve(async (req: Request) => {
   // Fetch push tokens for the given user IDs
   const { data: tokens, error } = await supabase
     .from('push_tokens')
-    .select('token, user_id')
+    .select('token, user_id, last_used_at')
     .in('user_id', userIds);
 
   if (error) {
@@ -147,18 +147,20 @@ Deno.serve(async (req: Request) => {
       .in('token', sentTokens);
   }
 
-  // The app is gone from these devices; signing in there again registers a new token.
-  if (unregisteredTokens.length > 0) {
-    const { error: deleteError } = await supabase
-      .from('push_tokens')
-      .delete()
-      .in('token', unregisteredTokens);
+  // The app is gone from these devices. Registering rewrites last_used_at, so a
+  // row that changed since it was read is a new registration and is kept.
+  const lastUsedAt = new Map(
+    tokens.map((t: { token: string; last_used_at: string | null }) => [t.token, t.last_used_at]),
+  );
+  for (const token of unregisteredTokens) {
+    const readAt = lastUsedAt.get(token) ?? null;
+    const cleanup = supabase.from('push_tokens').delete().eq('token', token);
+    const { error: deleteError } = await (readAt === null
+      ? cleanup.is('last_used_at', null)
+      : cleanup.eq('last_used_at', readAt));
     if (deleteError) {
-      console.error('Error deleting unregistered push tokens:', deleteError);
-      await reportEdgeError(supabase, 'edge.push', deleteError, {
-        step: 'delete_unregistered',
-        count: unregisteredTokens.length,
-      });
+      console.error('Error deleting an unregistered push token:', deleteError);
+      await reportEdgeError(supabase, 'edge.push', deleteError, { step: 'delete_unregistered' });
     }
   }
 
