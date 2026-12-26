@@ -7,6 +7,7 @@ import {
   undoThrow,
   type OutKind,
 } from '@baseball/shared';
+import { HardHitRow, type HardHitControl } from './HardHitRow';
 
 /** A kind of out the scorer can pick: the four batted-ball kinds, or Other. */
 export type PlayKind = OutKind | 'other';
@@ -26,6 +27,8 @@ export interface PlayEntryPanelProps {
   lockFirstFielder: boolean;
   /** Kind-of-out chips; left out when the play implies the kind. */
   outKind?: { selected: PlayKind | null; onSelect: (kind: PlayKind) => void } | null;
+  /** "Hard hit ball?", below the chips; left out for plays it isn't asked about. */
+  hardHit?: HardHitControl | null;
   suggestions: number[][];
   /** How one-fielder suggestions are written (F8, 3U). */
   labelKind?: OutKind | null;
@@ -47,6 +50,7 @@ export function PlayEntryPanel({
   onSequenceChange,
   lockFirstFielder,
   outKind,
+  hardHit,
   suggestions,
   labelKind,
   onRecord,
@@ -74,6 +78,12 @@ export function PlayEntryPanel({
               </TouchableOpacity>
             );
           })}
+        </View>
+      )}
+
+      {hardHit && (
+        <View className="mb-3">
+          <HardHitRow {...hardHit} />
         </View>
       )}
 

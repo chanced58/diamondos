@@ -10,6 +10,7 @@ import {
   type OutKind,
 } from '@baseball/shared';
 import { FieldDiagram } from './FieldDiagram';
+import { HardHitRow, type HardHitControl } from './HardHitRow';
 import { PlayEntryPanel, type PlayKind } from './PlayEntryPanel';
 
 /** A batted out entered in the pop-up itself. */
@@ -50,6 +51,7 @@ export function FieldLocationModal({
   fielderApplies = true,
   play,
   onRecordPlay,
+  hardHit,
   onNext,
   onSkip,
 }: {
@@ -64,6 +66,8 @@ export function FieldLocationModal({
    */
   play?: FieldPlay;
   onRecordPlay?: (result: FieldPlayResult) => void;
+  /** "Hard hit ball?"; never shown for a home run or a sacrifice bunt. */
+  hardHit?: HardHitControl | null;
   onNext: (battedBall: BattedBall) => void;
   onSkip: () => void;
 }) {
@@ -111,6 +115,8 @@ export function FieldLocationModal({
   }
 
   const entersPlay = play !== undefined && location !== null;
+  // A home run (no fielder) and a bunt aren't asked about.
+  const hardHitAsked = fielderApplies && play !== 'sac_bunt' ? hardHit : null;
 
   function next() {
     if (!location) return;
@@ -152,10 +158,16 @@ export function FieldLocationModal({
                   onSequenceChange={setSequence}
                   lockFirstFielder
                   outKind={play === 'out' ? { selected: kind, onSelect: setKind } : null}
+                  hardHit={hardHitAsked}
                   suggestions={suggestionsForPlay(play, fielder, kind)}
                   labelKind={labelKindForPlay(play, kind)}
                   onRecord={recordPlay}
                 />
+              </View>
+            )}
+            {!entersPlay && hardHitAsked && (
+              <View className="mt-3">
+                <HardHitRow {...hardHitAsked} />
               </View>
             )}
           </ScrollView>

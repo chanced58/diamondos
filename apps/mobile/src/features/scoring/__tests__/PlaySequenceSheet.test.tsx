@@ -79,3 +79,20 @@ describe('PlaySequenceSheet', () => {
     expect(props.onRecord).not.toHaveBeenCalled();
   });
 });
+
+describe('PlaySequenceSheet hard hit row', () => {
+  it('should pass the answer through without keeping it or holding Record back', () => {
+    const hardHit = { value: null, onChange: jest.fn() };
+    const props = renderSheet({ initialSequence: [2], hardHit });
+    fireEvent.press(screen.getByTestId('hard-hit-yes'));
+    expect(hardHit.onChange).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId('hard-hit-yes').props.accessibilityState).toMatchObject({ selected: false });
+    fireEvent.press(screen.getByTestId('play-record'));
+    expect(props.onRecord).toHaveBeenCalledWith({ sequence: [2], outKind: null });
+  });
+
+  it('should show no row without the control, as for a runner putout', () => {
+    renderSheet();
+    expect(screen.queryByText('Hard hit ball?')).toBeNull();
+  });
+});
