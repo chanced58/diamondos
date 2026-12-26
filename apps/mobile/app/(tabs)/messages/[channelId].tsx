@@ -1,4 +1,4 @@
-import { View, Text, FlatList, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { View, Text, FlatList, TextInput, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams, Stack, router } from 'expo-router';
 import { useState, useRef } from 'react';
 import { randomUUID } from 'expo-crypto';
@@ -20,6 +20,7 @@ import { roleBadge } from '../../../src/features/messaging/role-badges';
 import { channelUnavailableReason, type ChannelUnavailableReason } from '../../../src/features/messaging/channel-access';
 import { useRole } from '../../../src/providers/RoleProvider';
 import { formatTime } from '@baseball/shared';
+import { KeyboardAvoidingScreen } from '../../../src/navigation/KeyboardAvoidingScreen';
 import { useKeyboardAppearance, useScopeTheme, useThemeColors } from '../../../src/theme/ThemeScope';
 
 interface MessageThreadProps {
@@ -137,10 +138,7 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
   if (unavailable) return <ChannelUnavailable reason={unavailable} />;
 
   return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-gray-50"
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <KeyboardAvoidingScreen className="flex-1 bg-gray-50">
       <Stack.Screen
         options={{
           title,
@@ -210,7 +208,7 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
           <Text className="text-gray-400 text-sm text-center">Read-only channel</Text>
         </View>
       )}
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingScreen>
   );
 }
 
