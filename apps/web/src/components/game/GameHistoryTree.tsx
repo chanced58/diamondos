@@ -15,6 +15,7 @@ import type {
 import { replaceEventAction, insertCorrectionEventAction, insertCorrectionEventsBatchAction, voidEventAction, replayAtBatAction } from '@/app/(app)/games/[gameId]/actions';
 import { hardHitAnswerFrom, hardHitField, type GameEvent, type HardHitAnswer } from '@baseball/shared';
 import { HardHitRow } from './HardHitRow';
+import { directResultHardHit } from './correction-hard-hit';
 
 export type PlayerEntry = { id: string; name: string };
 
@@ -240,7 +241,7 @@ function ReplaceEventPanel({
   }
 
   function handleDirectResult(eventType: string, extra: Record<string, unknown> = {}) {
-    submit(eventType, { ...buildBatterPitcher(), ...extra });
+    submit(eventType, { ...buildBatterPitcher(), ...extra, ...directResultHardHit(eventType, hardHit) });
   }
 
   function handleHitResult(hitType: string, selectedTrajectory?: string) {
@@ -491,6 +492,8 @@ function ReplaceEventPanel({
   return (
     <div className="mt-2 p-3 bg-white rounded-lg border border-brand-200 shadow-sm space-y-3">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Replace with&hellip;</p>
+      {/* A sac fly never reaches "How was it hit?", so its answer is shown here. */}
+      {originalEvent.eventType === 'sacrifice_fly' && <HardHitRow value={hardHit} onChange={setHardHit} />}
       <div className="grid grid-cols-4 gap-2">
         {([
           { label: 'Single', value: 'single' },
@@ -2530,7 +2533,7 @@ function ReplayAtBatPanel({
   }
 
   function handleDirectResult(eventType: string, extra: Record<string, unknown> = {}) {
-    submitReplay(eventType, extra);
+    submitReplay(eventType, { ...extra, ...directResultHardHit(eventType, hardHit) });
   }
 
   function handleHitResult(hitType: string, selectedTrajectory?: string) {
@@ -2639,6 +2642,8 @@ function ReplayAtBatPanel({
     return (
       <div className="mt-2 p-4 bg-white rounded-xl border border-brand-200 shadow-sm space-y-3">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Result — what happened?</p>
+        {/* A sac fly never reaches "How was it hit?", so its answer is shown here. */}
+        {atBat.result?.event.eventType === 'sacrifice_fly' && <HardHitRow value={hardHit} onChange={setHardHit} />}
         <div className="grid grid-cols-4 gap-2">
           {([
             { label: 'Single', value: 'single' },
