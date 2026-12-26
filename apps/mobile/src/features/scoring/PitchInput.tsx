@@ -2,9 +2,10 @@ import { useRef, useState, type ReactNode } from 'react';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { AppModal } from '../../navigation/AppModal';
 import { HitType, PitchOutcome, PitchType, HitTrajectory, playRunnerOptions, evaluatePlayRunnerOutcomes, suggestFieldingSequences } from '@baseball/shared';
-import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall, RunnerOutcomePlay } from '@baseball/shared';
+import type { DefensiveLineup, DroppedThirdStrikeOutcome, SacrificeEligibility, BattedBall, HardHitAnswer, RunnerOutcomePlay } from '@baseball/shared';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { FieldLocationModal, suggestionsForPlay, type FieldPlay, type FieldPlayResult } from './FieldLocationModal';
+import { HardHitRow, type HardHitControl } from './HardHitRow';
 import { PlaySequenceSheet } from './PlaySequenceSheet';
 import type { PlayKind } from './PlayEntryPanel';
 import { battedBallPayloadFields, type BattedBallPayloadFields } from './batted-ball-fields';
@@ -126,7 +127,7 @@ interface PitchInputProps {
   /**
    * Receives the batted-ball payload fields immediately before any in-play
    * terminal handler is invoked — {} when nothing was captured, so the
-   * receiver never holds a previous play's location.
+   * receiver never holds a previous play's location or hard-hit answer.
    */
   onBattedBall?: (fields: BattedBallPayloadFields) => void;
   /** `trajectory` is the scorer's answer to "How was it hit?", asked after the field pop-up. */
@@ -456,11 +457,19 @@ export function PitchInput({
   // Skip then runs `proceed`, which opens the play sheet with no diagram.
   const [fieldRequest, setFieldRequest] = useState<null | {
     fielderApplies: boolean;
+    /** False for a hit: "Hard hit ball?" is asked with "How was it hit?" instead. */
+    asksHardHit: boolean;
     proceed: () => void;
     play?: FieldPlay;
     onPlay?: (result: FieldPlayResult) => void;
   }>(null);
   const battedBallRef = useRef<BattedBall | null>(null);
+  // "Hard hit ball?" for the play in progress. State draws the buttons; the
+  // ref is what commitInPlay reads, because the next-step callbacks above are
+  // created before the scorer answers. Only setHardHit writes either.
+  const [hardHitAnswer, setHardHitAnswer] = useState<HardHitAnswer>(null);
+  const hardHitRef = useRef<HardHitAnswer>(null);
+  const hardHitControl: HardHitControl = { value: hardHitAnswer, onChange: setHardHit };
   // A batted out entered without the diagram (Skip, or no hit location).
   const [playSheet, setPlaySheet] = useState<null | {
     play: FieldPlay;
@@ -493,6 +502,11 @@ export function PitchInput({
     return sacEligibilityForTrajectory(trajectory);
   }
 
+  function setHardHit(answer: HardHitAnswer) {
+    hardHitRef.current = answer;
+    setHardHitAnswer(answer);
+  }
+
   /**
    * Close the branch sheet, then run the action. Several actions open a
    * follow-up modal (Out, Error, Fielder's Choice…) and two Modals visible
@@ -508,18 +522,23 @@ export function PitchInput({
   function openInPlay() {
     battedBallRef.current = null;
     enteredSequenceRef.current = undefined;
+    setHardHit(null);
     setShowInPlaySheet(true);
   }
 
   // Every batted-ball outcome button goes through here: the field comes next,
   // at the same moment for every play, then the outcome's own next step.
-  function chooseBattedBall(proceed: () => void, options: { fielderApplies?: boolean } = {}) {
+  function chooseBattedBall(proceed: () => void, options: { fielderApplies?: boolean; asksHardHit?: boolean } = {}) {
     battedBallRef.current = null;
     if (!trackHitLocation) {
       proceed();
       return;
     }
-    setFieldRequest({ fielderApplies: options.fielderApplies ?? true, proceed });
+    setFieldRequest({
+      fielderApplies: options.fielderApplies ?? true,
+      asksHardHit: options.asksHardHit ?? true,
+      proceed,
+    });
   }
 
   function continueFromField(captured: BattedBall | null) {
@@ -531,12 +550,14 @@ export function PitchInput({
 
   // Every in-play terminal handler is invoked through here. It hands the
   // captured batted ball to the receiver first — or {} when there is none —
-  // with the out's fielding sequence when one was entered, then records.
-  // The capture is consumed either way.
+  // with the out's fielding sequence when one was entered and the scorer's
+  // hard-hit answer, then records. Both are consumed either way.
   function commitInPlay(record: () => void, sequence?: number[]) {
     const captured = battedBallRef.current;
+    const hardHit = hardHitRef.current;
     battedBallRef.current = null;
-    onBattedBall?.(battedBallPayloadFields(captured, sequence));
+    setHardHit(null);
+    onBattedBall?.(battedBallPayloadFields(captured, sequence, hardHit));
     record();
   }
 
@@ -555,6 +576,7 @@ export function PitchInput({
     }
     setFieldRequest({
       fielderApplies: true,
+      asksHardHit: true,
       proceed: openSheet,
       play,
       onPlay: (result) => {
@@ -592,9 +614,11 @@ export function PitchInput({
     handleDPTap();
   }
 
-  // HBP and catcher's interference aren't batted balls: nothing to locate.
+  // HBP and catcher's interference aren't batted balls: nothing to locate or
+  // to call hard hit.
   function discardBattedBall() {
     battedBallRef.current = null;
+    setHardHit(null);
   }
 
   function handlePitchOutcome(outcome: PitchOutcome) {
@@ -731,7 +755,7 @@ export function PitchInput({
     if (hitType !== null) handleHitTap(hitType, trajectory);
   }
 
-  /** Cancel on "How was it hit?": nothing is recorded, and the location is dropped. */
+  /** Cancel on "How was it hit?": nothing is recorded, and the location and hard-hit answer are dropped. */
   function cancelHitTrajectory() {
     setHitAwaitingTrajectory(null);
     discardBattedBall();
@@ -1108,7 +1132,7 @@ export function PitchInput({
                 key={hitType}
                 label={label}
                 emoji={emoji}
-                onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => setHitAwaitingTrajectory(hitType), { fielderApplies: hitType !== HitType.HOME_RUN }))}
+                onPress={() => runFromSheet(setShowInPlaySheet, () => chooseBattedBall(() => setHitAwaitingTrajectory(hitType), { fielderApplies: hitType !== HitType.HOME_RUN, asksHardHit: false }))}
                 color={color}
               />
             ))}
@@ -1666,6 +1690,12 @@ export function PitchInput({
             </Text>
             <Text className="text-score-sm text-gray-500 mb-4">How was it hit?</Text>
 
+            {hitAwaitingTrajectory !== null && hitAwaitingTrajectory !== HitType.HOME_RUN && (
+              <View className="mb-4">
+                <HardHitRow {...hardHitControl} />
+              </View>
+            )}
+
             <View className="gap-3">
               {HIT_TRAJECTORIES.map(({ label, trajectory }) => (
                 <TouchableOpacity
@@ -1946,6 +1976,7 @@ export function PitchInput({
         fielderApplies={fieldRequest?.fielderApplies ?? true}
         play={fieldRequest?.play}
         onRecordPlay={fieldRequest?.onPlay}
+        hardHit={fieldRequest?.asksHardHit ? hardHitControl : null}
         onNext={(captured) => continueFromField(captured)}
         onSkip={() => continueFromField(null)}
       />
@@ -1955,6 +1986,7 @@ export function PitchInput({
         title={playSheet ? PLAY_SHEET_TITLES[playSheet.play] : ''}
         initialSequence={[]}
         outKindRequired={playSheet?.play === 'out'}
+        hardHit={playSheet !== null && playSheet.play !== 'sac_bunt' ? hardHitControl : null}
         suggestionsFor={(firstFielder, kind) =>
           playSheet ? suggestionsForPlay(playSheet.play, firstFielder, kind) : []
         }

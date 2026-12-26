@@ -1,10 +1,12 @@
-import type { BattedBall } from '@baseball/shared';
+import { hardHitField, type BattedBall, type HardHitAnswer } from '@baseball/shared';
 
 /** The batted-ball keys an in-play event payload carries. Absent keys mean "not recorded". */
 export interface BattedBallPayloadFields {
   sprayX?: number;
   sprayY?: number;
   fieldingSequence?: number[];
+  /** The scorer's answer to "Hard hit ball?"; absent when unanswered. */
+  hardHit?: boolean;
 }
 
 /**
@@ -14,16 +16,26 @@ export interface BattedBallPayloadFields {
  *
  * `throws` is the out's entered sequence, first fielder included; without it
  * the first fielder alone becomes the sequence.
+ *
+ * `hardHit` is written, with or without a location, only when answered.
  */
 export function battedBallPayloadFields(
   battedBall: BattedBall | null,
   throws?: readonly number[],
+  hardHit?: HardHitAnswer,
 ): BattedBallPayloadFields {
   if (!battedBall) {
     // No location (skipped, or not tracked): the sequence the scorer entered still counts.
-    return throws && throws.length > 0 ? { fieldingSequence: [...throws] } : {};
+    return {
+      ...(throws && throws.length > 0 ? { fieldingSequence: [...throws] } : {}),
+      ...hardHitField(hardHit),
+    };
   }
-  const fields: BattedBallPayloadFields = { sprayX: battedBall.sprayX, sprayY: battedBall.sprayY };
+  const fields: BattedBallPayloadFields = {
+    sprayX: battedBall.sprayX,
+    sprayY: battedBall.sprayY,
+    ...hardHitField(hardHit),
+  };
   if (throws && throws.length > 0) {
     fields.fieldingSequence = [...throws];
   } else if (battedBall.firstFielder !== null) {
