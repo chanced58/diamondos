@@ -100,6 +100,8 @@ function makeEmpty(playerId: string, playerName: string): FieldingStats {
  *     putout each (the middle fielder records the force out at 2nd in the
  *     classic 6-4-3 case). All non-last positions also get an assist because
  *     every throw before the final out involves delivery from that fielder.
+ *     A fielder listed twice in a row (6-3-3: a tag, then the bag) made both
+ *     putouts himself, which is no assist.
  *   - PICKOFF_ATTEMPT / RUNDOWN ending in an out: like any other out, from the
  *     recorded throws (a rundown's are its `throwSequence`).
  *   - TRIPLE_PLAY: 3 outs. The last three positions each get a putout, and
@@ -300,7 +302,8 @@ export function deriveFieldingStats(
       // Assists are every position before the final position that throws in
       // the chain. For multi-out plays (DP/TP), the middle fielders record
       // both a PO AND an A because they caught+threw.
-      const throwers = seq.slice(0, -1);
+      // A position followed by itself kept the ball for his own next putout.
+      const throwers = seq.slice(0, -1).filter((position, i) => position !== seq[i + 1]);
       for (const position of outsRecorded === 1 ? [...new Set(throwers)] : throwers) creditAssist(position);
     };
 
