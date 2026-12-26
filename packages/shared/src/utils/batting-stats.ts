@@ -1,5 +1,6 @@
 import { EventType, HitType, HitTrajectory, type GameEvent, type HitPayload, type OutPayload } from '../types/game-event';
 import { OUTS_PER_INNING } from '../constants/baseball';
+import { inPlayOrder } from './event-filters';
 import type { BattingStats } from '../types/batting';
 import {
   applyLinkedAdvance,
@@ -209,6 +210,10 @@ export function deriveBattingStats(
   // contamination, but keep the constant around as documentation of intent.
   void sink;
 
+  // Plate appearances that came from imported lines, which carry no pitch data;
+  // taken out of the QAB denominator before the rates are finalized.
+  const importedPlateAppearances = new Map<string, number>();
+
   // Group events by game_id preserving sequence order
   const gameMap = new Map<string, GameEvent[]>();
   for (const event of events) {
@@ -217,12 +222,8 @@ export function deriveBattingStats(
     gameMap.get(gameId)!.push(event);
   }
 
-  for (const [gameId, rawGameEvents] of gameMap.entries()) {
-    rawGameEvents.sort((a, b) => {
-      const aSeq = (a as any).sequence_number ?? a.sequenceNumber;
-      const bSeq = (b as any).sequence_number ?? b.sequenceNumber;
-      return aSeq - bSeq;
-    });
+  for (const [gameId, loggedEvents] of gameMap.entries()) {
+    const rawGameEvents = inPlayOrder(loggedEvents);
 
     const normalizedEvents = rawGameEvents.map((event, index) => {
       const raw = event as unknown as Record<string, unknown>;
@@ -240,7 +241,8 @@ export function deriveBattingStats(
         deviceId: String(raw.device_id ?? raw.deviceId ?? ''),
       } satisfies GameEvent;
     });
-    const gameEvents = effectiveBattingOrderEvents(normalizedEvents);
+    // effectiveBattingOrderEvents sorts by sequence number, so corrected plays go back in place after it.
+    const gameEvents = inPlayOrder(effectiveBattingOrderEvents(normalizedEvents));
 
     currentExcluded = lineupsByGameId?.get(gameId)?.excludedPlayerIds ?? new Set<string>();
     const appearedThisGame = new Set<string>();
@@ -303,7 +305,15 @@ export function deriveBattingStats(
     let r2: string | null = null; // runner on 2nd
     let r3: string | null = null; // runner on 3rd
 
-    const clearBases = () => { r1 = null; r2 = null; r3 = null; };
+    // The runner a balk sent home, until the SCORE that credits his run.
+    let balkedHome: string | null = null;
+
+    const clearBases = () => { r1 = null; r2 = null; r3 = null; balkedHome = null; };
+    const clearBase = (base: number | undefined) => {
+      if (base === 1) r1 = null;
+      else if (base === 2) r2 = null;
+      else if (base === 3) r3 = null;
+    };
 
     // ── QAB tracking state ───────────────────────────────────────────────
     //
@@ -377,6 +387,32 @@ export function deriveBattingStats(
       // inference uses the same half-inning as the event.
       const isTop: boolean = (event as any).is_top_of_inning ?? event.isTopOfInning ?? true;
       inferredBatterForCurrentEvent = inferredBatterByEventId.get(event.id) ?? null;
+
+      // ── IMPORTED_PLAYER_LINE ───────────────────────────────────────────
+      // A GameChanger line is a game's totals, not plays: add them straight in.
+      if (etype === EventType.IMPORTED_PLAYER_LINE) {
+        const line = payload?.batting;
+        const playerId = payload?.playerId;
+        if (!line || typeof playerId !== 'string' || currentExcluded.has(playerId)) continue;
+        const s = getStats(playerId);
+        s.plateAppearances += line.pa;
+        s.atBats += line.ab;
+        s.hits += line.h;
+        s.doubles += line.doubles;
+        s.triples += line.triples;
+        s.homeRuns += line.hr;
+        s.runs += line.r;
+        s.rbi += line.rbi;
+        s.walks += line.bb;
+        s.strikeouts += line.so;
+        s.hitByPitch += line.hbp;
+        s.sacrificeFlies += line.sf;
+        s.sacrificeHits += line.sac;
+        s.stolenBases = (s.stolenBases ?? 0) + line.sb;
+        importedPlateAppearances.set(playerId, (importedPlateAppearances.get(playerId) ?? 0) + line.pa);
+        markAppeared(playerId);
+        continue;
+      }
 
       // ── INNING_CHANGE ──────────────────────────────────────────────────────
       if (etype === 'inning_change') {
@@ -655,13 +691,19 @@ export function deriveBattingStats(
         s.sacrificeFlies += 1;
         s.battedBalls += 1;
         creditQAB(batterId);
-        // Per OBR 9.04(a)(1): a sacrifice fly that scores the runner from
-        // third credits the batter with 1 RBI.
-        const runScored = !!r3;
-        if (r3) { scoreRunner(r3); r3 = null; }
-        const explicitRbis = payload?.rbis as number | undefined;
-        s.rbi += explicitRbis !== undefined ? explicitRbis : (runScored ? 1 : 0);
+        // Per OBR 9.04(a)(1): a sacrifice fly credits an RBI for each run it
+        // scores — by default the runner from third. Runners with a linked
+        // outcome (tagged up, held, thrown out) are left to it.
+        // The batter's out first: a sacrifice that ends the inning moves no
+        // runner and scores no run (as deriveGameState rules).
         outsThisInning += 1;
+        if (outsThisInning < OUTS_PER_INNING) {
+          const played = applyPlayToRunners(currentBases(), { kind: 'sac_fly' }, null, linkedOutcomes.get(event.id), runnerIdOf);
+          for (const runner of played.scoring) scoreRunner(runner);
+          setBases(played.runners);
+          const explicitRbis = payload?.rbis as number | undefined;
+          s.rbi += explicitRbis !== undefined ? explicitRbis : played.runs;
+        }
         resetPAState(batterId);
         continue;
       }
@@ -678,16 +720,17 @@ export function deriveBattingStats(
         s.sacrificeHits += 1;
         s.battedBalls += 1;
         creditQAB(batterId);
-        // OBR 9.08(a): sac bunt advances runners one base; squeeze scores
-        // the runner from third and credits the batter with 1 RBI.
-        const runScored = !!r3;
-        if (r3) scoreRunner(r3);
-        r3 = r2 ?? null;
-        r2 = r1;
-        r1 = null;
-        const explicitRbis = payload?.rbis as number | undefined;
-        s.rbi += explicitRbis !== undefined ? explicitRbis : (runScored ? 1 : 0);
+        // OBR 9.08(a): sac bunt advances runners one base; a squeeze scores
+        // the runner from third and credits the batter with the RBI. Runners
+        // with a linked outcome (held, took more, thrown out) are left to it.
         outsThisInning += 1;
+        if (outsThisInning < OUTS_PER_INNING) {
+          const played = applyPlayToRunners(currentBases(), { kind: 'sac_bunt' }, null, linkedOutcomes.get(event.id), runnerIdOf);
+          for (const runner of played.scoring) scoreRunner(runner);
+          setBases(played.runners);
+          const explicitRbis = payload?.rbis as number | undefined;
+          s.rbi += explicitRbis !== undefined ? explicitRbis : played.runs;
+        }
         resetPAState(batterId);
         continue;
       }
@@ -779,7 +822,10 @@ export function deriveBattingStats(
         // identifies a runner, not a player, so crediting a run here would
         // invent an 'Unknown' batting row no roster backs. The base
         // bookkeeping below still runs — the runner did leave the base.
-        if (nameMap.has(scoringPlayerId)) scoreRunner(scoringPlayerId);
+        // No run scores after the 3rd out (deriveGameState rules the same) —
+        // e.g. a linked advance home recorded after a runner was thrown out
+        // for the 3rd out on a sacrifice.
+        if (outsThisInning < OUTS_PER_INNING && nameMap.has(scoringPlayerId)) scoreRunner(scoringPlayerId);
         // If a runner who was on 2nd or 3rd before the last out event
         // scores, the out was productive — credit QAB to the batter from
         // that PA. Check before clearing the scoring runner from bases so
@@ -791,10 +837,25 @@ export function deriveBattingStats(
         ) {
           creditQAB(productiveOutPending.batterId);
         }
-        // Remove from bases
+        // Remove from bases. A runner a balk sent home has already left; an id
+        // still on base is another runner sharing it.
+        if (balkedHome === scoringPlayerId) {
+          balkedHome = null;
+          continue;
+        }
         if (r3 === scoringPlayerId) r3 = null;
         else if (r2 === scoringPlayerId) r2 = null;
         else if (r1 === scoringPlayerId) r1 = null;
+        continue;
+      }
+
+      // ── BALK ───────────────────────────────────────────────────────────────
+      // Every runner moves up one; the SCORE recorded after it credits the run.
+      if (etype === EventType.BALK) {
+        balkedHome = r3;
+        r3 = r2;
+        r2 = r1;
+        r1 = null;
         continue;
       }
 
@@ -824,6 +885,31 @@ export function deriveBattingStats(
         else if (r2 === runnerId) r2 = null;
         else if (r3 === runnerId) r3 = null;
         outsThisInning += 1;
+        continue;
+      }
+
+      // ── PICKOFF_ATTEMPT ────────────────────────────────────────────────────
+      if (etype === EventType.PICKOFF_ATTEMPT) {
+        if (payload?.outcome === 'out') {
+          clearBase(payload.base);
+          outsThisInning += 1;
+        }
+        continue;
+      }
+
+      // ── RUNDOWN ────────────────────────────────────────────────────────────
+      if (etype === EventType.RUNDOWN) {
+        const startBase: number | undefined = payload?.startBase;
+        const runnerId: string | null =
+          payload?.runnerId ?? (startBase === 1 ? r1 : startBase === 2 ? r2 : startBase === 3 ? r3 : null);
+        clearBase(startBase);
+        if (payload?.outcome === 'out') {
+          outsThisInning += 1;
+        } else if (payload?.outcome === 'safe') {
+          if (payload.safeAtBase === 1) r1 = runnerId;
+          else if (payload.safeAtBase === 2) r2 = runnerId;
+          else if (payload.safeAtBase === 3) r3 = runnerId;
+        }
         continue;
       }
 
@@ -875,6 +961,12 @@ export function deriveBattingStats(
         continue;
       }
     }
+  }
+
+  // Imported plate appearances have no QAB data: keep them out of the QAB rate.
+  for (const [playerId, imported] of importedPlateAppearances) {
+    const s = statsMap.get(playerId);
+    if (s) s.qabPlateAppearances = (s.qabPlateAppearances ?? s.plateAppearances) - imported;
   }
 
   // ── Compute derived rates ─────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { translateBookForSide } from '@baseball/shared';
+import { EventType, translateBookForSide } from '@baseball/shared';
 import { fetchAllEventsForGames } from '@/lib/stats/fetch-events';
 import { loadSideIdMaps } from './side-maps';
 
@@ -21,7 +21,9 @@ interface LeagueGameRow {
  * game reads its own log. A `result_source = 'paired'` game holds a result
  * written from the other team's book, so it reads that scoring row's events
  * translated for this team (`translateBookForSide`) and re-keyed to its own
- * game id. Hand-entered (`manual`) results have no book and contribute none.
+ * game id, without a GameChanger import's player lines: those are the scoring
+ * team's own players, never this team's. Hand-entered (`manual`) results have
+ * no book and contribute none.
  * `eventTypes` null reads every type. Throws on a query error.
  */
 export async function loadEventsForTeamGames(
@@ -58,6 +60,7 @@ export async function loadEventsForTeamGames(
     ]);
     const book = leagueGame.home_game_id === scoringGameId ? maps.homeBook : maps.awayBook;
     for (const event of translateBookForSide(events, book.otherSide)) {
+      if (event.event_type === EventType.IMPORTED_PLAYER_LINE) continue;
       translated.push({ ...event, game_id: game.id });
     }
   }

@@ -1,5 +1,5 @@
 /**
- * Home Team (GameChanger) export builders — the inverse of `homeTeamAdapter`.
+ * Home Team Online export builders — the inverse of `homeTeamAdapter`.
  *
  * Coaches export a single completed game's stats as CSV files whose headers
  * match the columns the import adapter already recognizes, so the export
@@ -20,13 +20,18 @@ export interface HomeTeamFieldingLine {
   errors: number;
 }
 
+/** A pitching line; pitch counts are undefined (written blank) when the game's source didn't record them. */
+export type HomeTeamPitchingLine =
+  & Omit<PitchingStats, 'totalPitches' | 'strikes' | 'balls'>
+  & Partial<Pick<PitchingStats, 'totalPitches' | 'strikes' | 'balls'>>;
+
 export interface HomeTeamPlayerExportRow {
   playerId: string;
   firstName: string;
   lastName: string;
   jerseyNumber: number | null;
   batting?: BattingStats | null;
-  pitching?: PitchingStats | null;
+  pitching?: HomeTeamPitchingLine | null;
   fielding?: HomeTeamFieldingLine | null;
 }
 

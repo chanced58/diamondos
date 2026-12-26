@@ -82,6 +82,7 @@ function menuInput(overrides: Partial<SidebarMenuInput> = {}): SidebarMenuInput 
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    showBilling: false,
     singleWorkspace: false,
     ...overrides,
   };

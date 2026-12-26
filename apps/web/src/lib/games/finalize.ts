@@ -119,9 +119,10 @@ export interface FinalizeGameArgs {
 
 /**
  * Finalize a game: ensure a game_end event exists, set games.status =
- * 'completed' with event-derived final scores, then run dual-scorekeeper
- * reconciliation and league snapshot recomputes (both best-effort). A league
- * game's row hands both to `refreshLeagueGame` instead.
+ * 'completed' with event-derived final scores, recount its pitch counts, then
+ * run dual-scorekeeper reconciliation and league snapshot recomputes (all
+ * best-effort). A league game's row hands the last two to `refreshLeagueGame`
+ * instead.
  *
  * Idempotent by construction — the mobile sync engine may retry the finalize
  * call across cycles, and the coach may have already recorded a game_end
@@ -143,7 +144,7 @@ export async function finalizeGame(
   // completed the phone treats it as settled and never calls again, so a
   // failed read after that would skip the league refresh for good. Failing
   // here answers an error with the row untouched, and the phone retries.
-  const target = await loadFinalizeTarget(supabase, gameId);
+  const target = await loadGameResultTarget(supabase, gameId);
   if ('error' in target) return target;
 
   const effectiveEvents = await fetchEffectiveEvents(supabase, gameId);
@@ -203,35 +204,85 @@ export async function finalizeGame(
     return { error: `Failed to complete game: ${updateErr.message}` };
   }
 
-  // A league game: the league refresh reconciles both books, notifies the
-  // teams, writes the result onto the other team's row and rebuilds the
-  // league snapshot (best-effort; it logs and never throws).
-  if (target.league_game_id) {
-    await refreshLeagueGame(supabase, target.league_game_id, userId);
-    return { ok: true };
-  }
-
-  // Dual scorekeeper: if this game is paired with an opponent's parallel game,
-  // (re)compute the reconciliation once both logs are done. Best-effort
-  // (runReconciliationForGame catches internally).
-  await runReconciliationForGame(supabase, gameId, userId);
-
-  await recomputeTeamLeagues(supabase, gameId, target);
+  await recountPitchCounts(supabase, gameId, userId);
+  await refreshAfterGameResult(supabase, gameId, userId, target);
 
   return { ok: true };
 }
 
-/** What the steps after completing the row need to know about the game. */
-interface FinalizeTarget {
+/**
+ * Recounts the finished game's `pitch_counts`. The database counts after every
+ * pitch, but doesn't retry a failed call, so an outing's last pitches could be
+ * missing; this makes the final count right. Never fails the finalize.
+ */
+async function recountPitchCounts(supabase: SupabaseClient, gameId: string, userId: string): Promise<void> {
+  try {
+    const { error } = await supabase.rpc('recount_pitch_counts', { p_game_id: gameId });
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    reportError('finalize.pitch-counts', err, { gameId, userId });
+  }
+}
+
+/**
+ * The steps that follow a game's row getting a final result (a finalized
+ * book, an imported box score, an import removed): a league game's row hands
+ * everything to `refreshLeagueGame` (reconcile both books, write the result
+ * onto the other team's row, rebuild the league snapshot); any other game
+ * runs dual-scorekeeper reconciliation and rebuilds its leagues' snapshots.
+ *
+ * Never throws: every step is best-effort and the scheduled rebuild heals a
+ * skipped snapshot. `known` is the game's team, season and league game when
+ * the caller already read them (finalize reads them before completing the
+ * row, so a failed read can't skip the refresh for good); otherwise they are
+ * read here, and a failed read is reported and skips the refresh.
+ */
+export async function refreshAfterGameResult(
+  supabase: SupabaseClient,
+  gameId: string,
+  userId: string,
+  known?: GameResultTarget,
+): Promise<void> {
+  try {
+    const target = known ?? (await loadGameResultTarget(supabase, gameId));
+    if ('error' in target) {
+      reportError('games.refresh', new Error('game read failed'), { gameId, userId });
+      return;
+    }
+
+    // A league game: the league refresh reconciles both books, notifies the
+    // teams, writes the result onto the other team's row and rebuilds the
+    // league snapshot (best-effort; it logs and never throws).
+    if (target.league_game_id) {
+      await refreshLeagueGame(supabase, target.league_game_id, userId);
+      return;
+    }
+
+    // Dual scorekeeper: if this game is paired with an opponent's parallel game,
+    // (re)compute the reconciliation once both logs are done. Best-effort
+    // (runReconciliationForGame catches internally).
+    await runReconciliationForGame(supabase, gameId, userId);
+
+    await recomputeTeamLeagues(supabase, gameId, target);
+  } catch (err) {
+    console.error(
+      `[refreshAfterGameResult] failed game=${gameId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    reportError('games.refresh', err, { gameId, userId });
+  }
+}
+
+/** What the steps after a game's result need to know about the game. */
+export interface GameResultTarget {
   team_id: string | null;
   season_id: string | null;
   league_game_id: string | null;
 }
 
-async function loadFinalizeTarget(
+async function loadGameResultTarget(
   supabase: SupabaseClient,
   gameId: string,
-): Promise<FinalizeTarget | { error: string }> {
+): Promise<GameResultTarget | { error: string }> {
   const { data, error } = await supabase
     .from('games')
     .select('team_id, season_id, league_game_id')
@@ -239,17 +290,17 @@ async function loadFinalizeTarget(
     .maybeSingle();
   if (error || !data) {
     const reason = error?.message ?? 'row not found';
-    console.error(`[finalizeGame] game read before finalize failed game=${gameId}: ${reason}`);
+    console.error(`[games] game result target read failed game=${gameId}: ${reason}`);
     return { error: 'The game could not be finalized. Please try again.' };
   }
-  return data as FinalizeTarget;
+  return data as GameResultTarget;
 }
 
 /**
  * Refresh league home-page snapshots for the finalized game's league + season.
  * Non-fatal: the scheduled rebuild (cron) self-heals if this is skipped/errors.
  */
-async function recomputeTeamLeagues(supabase: SupabaseClient, gameId: string, game: FinalizeTarget): Promise<void> {
+async function recomputeTeamLeagues(supabase: SupabaseClient, gameId: string, game: GameResultTarget): Promise<void> {
   try {
     if (!game.team_id || !game.season_id) return;
     const { data: s } = await supabase

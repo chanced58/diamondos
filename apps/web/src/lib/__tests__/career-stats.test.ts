@@ -140,6 +140,26 @@ describe('getCareerEventsForUser', () => {
     expect(rows.filter((r) => r.gameId === 'game-b')).toHaveLength(7);
   });
 
+  it('finds a game the user appears in only through an imported GameChanger line', async () => {
+    const data = careerRows();
+    data.games.push({
+      id: 'game-import', team_id: 'team-a', season_id: 'season-a', status: 'completed',
+      scheduled_at: '2026-05-01T18:00:00Z', location_type: 'home', neutral_home_team: null,
+      teams: { id: 'team-a', name: 'Team A' }, seasons: { id: 'season-a', name: 'Spring 2026' },
+    });
+    data.game_events.push(
+      event('game-import', EventType.GAME_START, { imported: 'gamechanger', importId: 'imp-1' }, true),
+      event('game-import', EventType.IMPORTED_GAME_SUMMARY, { source: 'gamechanger', importId: 'imp-1', ourSide: 'home' }, true),
+      event('game-import', EventType.IMPORTED_PLAYER_LINE, { importId: 'imp-1', playerId: 'alice-a', batting: null }, true),
+      event('game-import', EventType.GAME_END, { homeScore: 3, awayScore: 1 }, true),
+    );
+    const { db } = fakeDb(data);
+
+    const rows = await getCareerEventsForUser(db as never, 'user-1');
+
+    expect(rows.filter((r) => r.gameId === 'game-import')).toHaveLength(4);
+  });
+
   it('maps each row to its raw event and its game, team and season', async () => {
     const { db } = fakeDb(careerRows());
 

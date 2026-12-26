@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { teamInitials } from '@baseball/shared';
 import NetInfo from '@react-native-community/netinfo';
 import { SvgUri } from 'react-native-svg';
 import { AppModal } from '../../navigation/AppModal';
@@ -20,6 +21,9 @@ import { ThemeScope } from '../../theme/ThemeScope';
  * comes back online (an offline cold start publishes the cached URL before the
  * image is on the device).
  *
+ * With `name`, a team with no logo to show gets its default one instead: its
+ * initials on plain gray, the same in every theme and not tappable.
+ *
  * With `enlargeLabel` (the team's name) the chip is a button that opens the
  * logo large in a pop-out, closed by tapping anywhere, its Close button or
  * Android's back. Leave it off where a tap already does something else (the
@@ -29,11 +33,13 @@ export function TeamLogo({
   uri,
   size,
   testID,
+  name,
   enlargeLabel,
 }: {
   uri: string | null | undefined;
   size: number;
   testID?: string;
+  name?: string;
   enlargeLabel?: string;
 }) {
   const [enlarged, setEnlarged] = useState(false);
@@ -83,7 +89,14 @@ export function TeamLogo({
 
   const scopeStyle = useMemo(() => fixedSize(size), [size]);
 
-  if (!isDisplayableLogoUrl(uri) || failed) return null;
+  if (!isDisplayableLogoUrl(uri) || failed) {
+    if (!name) return null;
+    return (
+      <ThemeScope theme="light" statusBar={false} style={scopeStyle}>
+        <InitialsChip name={name} size={size} />
+      </ThemeScope>
+    );
+  }
   const chip = (
     <ThemeScope theme="light" statusBar={false} style={scopeStyle}>
       <LogoChip testID={testID} uri={uri} size={size} attempt={attempt} onError={onError} />
@@ -122,6 +135,23 @@ export function TeamLogo({
  */
 export function fixedSize(size: number): ViewStyle {
   return { flex: 0, flexShrink: 0, width: size, height: size };
+}
+
+/** The default logo. Hidden from screen readers: the team's name is always beside it. */
+function InitialsChip({ name, size }: { name: string; size: number }) {
+  return (
+    <View
+      testID="team-initials"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="bg-gray-600 items-center justify-center"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.2) }}
+    >
+      <Text allowFontScaling={false} className="font-bold text-white" style={{ fontSize: Math.round(size * 0.4) }}>
+        {teamInitials(name)}
+      </Text>
+    </View>
+  );
 }
 
 interface LogoImageProps {

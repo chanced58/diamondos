@@ -33,6 +33,14 @@ describe('Announcements', () => {
     expect(links[0].getAttribute('href')).toBe('https://league.test/tryouts');
   });
 
+  it('should let a long link in an announcement break instead of leaving the card', () => {
+    const url = 'https://forms.example.test/registration/spring-season-2027/players/new?division=majors';
+    render(
+      <Announcements block={{ display: 'constant', items: [{ id: 'a', title: 'Sign up', body: url, imageUrl: null, linkUrl: null }] }} />,
+    );
+    expect(screen.getByText(url).parentElement!.className).toContain('[overflow-wrap:anywhere]');
+  });
+
   it('should show a slideshow region for slideshow display', () => {
     render(
       <Announcements

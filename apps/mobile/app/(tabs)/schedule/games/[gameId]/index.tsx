@@ -15,6 +15,7 @@ import {
   scoreFromOurSide,
   statusBadge,
 } from '../../../../../src/features/games/game-detail-view';
+import { useLocalGameImported } from '../../../../../src/features/games/use-local-game-imported';
 import { GameTakeawaysCard } from '../../../../../src/features/games/GameTakeawaysCard';
 import { ReconciliationCard } from '../../../../../src/features/games/ReconciliationCard';
 import { ListGroup } from '../../../../../src/features/navigation/ListGroup';
@@ -31,11 +32,12 @@ export default function GameDetailScreen() {
   const detailQuery = useGameDetail(gameId);
   const actions = useGameActions(gameId);
   const [savingOverrideKey, setSavingOverrideKey] = useState<string | null>(null);
+  const imported = useLocalGameImported(gameId);
 
   const detail = detailQuery.data;
   const role = memberships.find((m) => m.teamId === detail?.game.teamId);
   const canScore = Boolean(detail?.viewer.isCoach || role?.role === 'scorekeeper');
-  const sections = detail ? gameDetailSections(detail, canScore) : null;
+  const sections = detail ? gameDetailSections(detail, canScore, imported) : null;
 
   const rsvps = useGameRsvps(sections?.rsvpOpen && !detail?.viewer.isCoach ? [gameId] : []);
 

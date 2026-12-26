@@ -1,7 +1,7 @@
 -- League historical-data import — core provenance + staging.
 --
--- A league_admin uploads a CSV/XML export from another platform (Home Team by
--- GameChanger first). The tool parses it, the admin confirms which categories
+-- A league_admin uploads a CSV/XML export from another platform (Home Team Online
+-- first). The tool parses it, the admin confirms which categories
 -- to import and how source columns map to internal fields, reconciles players,
 -- then commits. Imported stats land in separate historical_* tables
 -- (migration 20260601000002) — never as synthetic game_events — so live games
@@ -22,7 +22,7 @@
 -- ── 1. Enums ────────────────────────────────────────────────────────────────
 
 create type public.import_source_platform as enum (
-  'home_team'   -- GameChanger "Home Team". Extend as other platforms are added.
+  'home_team'   -- Home Team Online. Extend as other platforms are added.
 );
 
 create type public.import_status as enum (

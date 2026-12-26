@@ -41,7 +41,7 @@ function fakeDb(reads: Record<string, unknown[]>, failing: string[] = []) {
 }
 
 const TEAM = {
-  id: 'team-1', name: 'Huskies', organization: null, logo_url: null, primary_color: null, secondary_color: null,
+  id: 'team-1', name: 'Huskies', organization: null, logo_url: null, mascot: null, primary_color: null, secondary_color: null,
 };
 
 beforeEach(() => jest.clearAllMocks());

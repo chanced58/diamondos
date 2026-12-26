@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { weAreHome as weAreHomeFn } from '@baseball/shared';
 import type { BattingStats, PitchingStats, OppBattingRow } from '@baseball/shared';
 import { formatBattingRate, formatInningsPitched } from '@baseball/shared';
+import { pitchingCountsOf, type ImportedPitchingCounts } from '@/lib/game-stats/pitching-counts';
 
 // ── Shared types (imported by page.tsx) ─────────────────────────────────────
 
@@ -61,11 +62,18 @@ export interface GameStatsClientProps {
   oppFielding: FieldingStatRow[];
   lineScore: LineScoreData;
   baserunning: Record<string, { sb: number; cs: number }>;
+  importedPitching: ImportedPitchingCounts;
 }
 
 // ── Display helpers ──────────────────────────────────────────────────────────
 
 function fmtRate(v: number): string { return formatBattingRate(v); }
+/** A count, or a dash when it isn't known. */
+function fmtCount(v: number | undefined): string { return v === undefined ? '—' : String(v); }
+/** The sum, or undefined when any part isn't known: a partial total would mislead. */
+function sumKnown(values: (number | undefined)[]): number | undefined {
+  return values.reduce<number | undefined>((sum, v) => (sum === undefined || v === undefined ? undefined : sum + v), 0);
+}
 function fmtEra(v: number): string { return isFinite(v) ? v.toFixed(2) : '---'; }
 function fmtPct(v: number): string {
   if (!isFinite(v) || isNaN(v)) return '---';
@@ -281,8 +289,10 @@ function OppBattingSummary({ rows }: { rows: OppBattingRow[] }) {
   );
 }
 
-function PitchingSummary({ rows }: { rows: PitchingStats[] }) {
-  const sorted = [...rows].sort((a, b) => b.inningsPitchedOuts - a.inningsPitchedOuts);
+function PitchingSummary({ rows, importedPitching }: { rows: PitchingStats[]; importedPitching: ImportedPitchingCounts }) {
+  const sorted = [...rows]
+    .sort((a, b) => b.inningsPitchedOuts - a.inningsPitchedOuts)
+    .map((s) => ({ ...s, counts: pitchingCountsOf(s, importedPitching) }));
   if (sorted.length === 0) return <p className="text-sm text-gray-400 px-5 py-4">No pitching data.</p>;
   return (
     <div className="overflow-x-auto">
@@ -300,7 +310,7 @@ function PitchingSummary({ rows }: { rows: PitchingStats[] }) {
           {sorted.map((s) => (
             <tr key={s.playerId} className="hover:bg-gray-50">
               <td className="px-3 py-2 font-medium text-gray-900 whitespace-nowrap">{s.playerName}</td>
-              <td className="px-3 py-2 text-center">{s.totalPAs}</td>
+              <td className="px-3 py-2 text-center">{fmtCount(s.counts.battersFaced)}</td>
               <td className="px-3 py-2 text-center font-mono">{formatInningsPitched(s.inningsPitchedOuts)}</td>
               <td className="px-3 py-2 text-center">{s.hitsAllowed}</td>
               <td className="px-3 py-2 text-center">{s.runsAllowed}</td>
@@ -309,9 +319,9 @@ function PitchingSummary({ rows }: { rows: PitchingStats[] }) {
               <td className="px-3 py-2 text-center">{s.strikeouts}</td>
               <td className="px-3 py-2 text-center">{s.hitBatters}</td>
               <td className="px-3 py-2 text-center">{s.wildPitches}</td>
-              <td className="px-3 py-2 text-center">{s.totalPitches}</td>
-              <td className="px-3 py-2 text-center">{fmtPct(s.strikePercentage)}</td>
-              <td className="px-3 py-2 text-center">{s.threeZeroCountPAs}</td>
+              <td className="px-3 py-2 text-center">{fmtCount(s.counts.pitches)}</td>
+              <td className="px-3 py-2 text-center">{fmtPct(s.counts.pitchByPitch ? s.strikePercentage : NaN)}</td>
+              <td className="px-3 py-2 text-center">{fmtCount(s.counts.pitchByPitch ? s.threeZeroCountPAs : undefined)}</td>
               <td className="px-3 py-2 text-center font-mono">{fmtEra(s.era)}</td>
             </tr>
           ))}
@@ -320,19 +330,22 @@ function PitchingSummary({ rows }: { rows: PitchingStats[] }) {
           <tr className="bg-gray-50 border-t border-gray-300 font-semibold text-gray-900">
             {(() => {
               const t = sorted.reduce((acc, s) => ({
-                bf: acc.bf + s.totalPAs, ip: acc.ip + s.inningsPitchedOuts, h: acc.h + s.hitsAllowed,
+                ip: acc.ip + s.inningsPitchedOuts, h: acc.h + s.hitsAllowed,
                 r: acc.r + s.runsAllowed, er: acc.er + s.earnedRunsAllowed, bb: acc.bb + s.walksAllowed,
                 k: acc.k + s.strikeouts, hbp: acc.hbp + s.hitBatters,
-                wp: acc.wp + s.wildPitches, pc: acc.pc + s.totalPitches,
-                str: acc.str + s.strikes, cnt30: acc.cnt30 + s.threeZeroCountPAs,
-              }), { bf: 0, ip: 0, h: 0, r: 0, er: 0, bb: 0, k: 0, hbp: 0, wp: 0, pc: 0, str: 0, cnt30: 0 });
+                wp: acc.wp + s.wildPitches, livePc: acc.livePc + s.totalPitches,
+                str: acc.str + s.strikes,
+              }), { ip: 0, h: 0, r: 0, er: 0, bb: 0, k: 0, hbp: 0, wp: 0, livePc: 0, str: 0 });
+              const bf = sumKnown(sorted.map((s) => s.counts.battersFaced));
+              const pc = sumKnown(sorted.map((s) => s.counts.pitches));
+              const cnt30 = sumKnown(sorted.map((s) => (s.counts.pitchByPitch ? s.threeZeroCountPAs : undefined)));
               const ipDec = t.ip / 3;
               const era = ipDec > 0 ? (t.er * 7) / ipDec : NaN;
-              const strPct = t.pc > 0 ? t.str / t.pc : NaN;
+              const strPct = t.livePc > 0 ? t.str / t.livePc : NaN;
               return (
                 <>
                   <td className="px-3 py-2">Totals</td>
-                  <td className="px-3 py-2 text-center">{t.bf}</td>
+                  <td className="px-3 py-2 text-center">{fmtCount(bf)}</td>
                   <td className="px-3 py-2 text-center font-mono">{formatInningsPitched(t.ip)}</td>
                   <td className="px-3 py-2 text-center">{t.h}</td>
                   <td className="px-3 py-2 text-center">{t.r}</td>
@@ -341,9 +354,9 @@ function PitchingSummary({ rows }: { rows: PitchingStats[] }) {
                   <td className="px-3 py-2 text-center">{t.k}</td>
                   <td className="px-3 py-2 text-center">{t.hbp}</td>
                   <td className="px-3 py-2 text-center">{t.wp}</td>
-                  <td className="px-3 py-2 text-center">{t.pc}</td>
+                  <td className="px-3 py-2 text-center">{fmtCount(pc)}</td>
                   <td className="px-3 py-2 text-center">{fmtPct(strPct)}</td>
-                  <td className="px-3 py-2 text-center">{t.cnt30}</td>
+                  <td className="px-3 py-2 text-center">{fmtCount(cnt30)}</td>
                   <td className="px-3 py-2 text-center font-mono">{fmtEra(era)}</td>
                 </>
               );
@@ -416,7 +429,7 @@ function FieldingSummary({ rows }: { rows: FieldingStatRow[] }) {
 
 export function GameStatsClient({
   game, ourBatting, oppBatting, ourPitching, oppPitching,
-  ourFielding, oppFielding, lineScore, baserunning,
+  ourFielding, oppFielding, lineScore, baserunning, importedPitching,
 }: GameStatsClientProps): JSX.Element {
   const weAreHome = weAreHomeFn(game.locationType, game.neutralHomeTeam);
   const ourLabel = game.teamName;
@@ -438,11 +451,11 @@ export function GameStatsClient({
 
       {/* Pitching */}
       <Section title={`Pitching — ${ourLabel}`}>
-        <PitchingSummary rows={ourPitching} />
+        <PitchingSummary rows={ourPitching} importedPitching={importedPitching} />
       </Section>
 
       <Section title={`Pitching — ${oppLabel}`} defaultOpen={false}>
-        <PitchingSummary rows={oppPitching} />
+        <PitchingSummary rows={oppPitching} importedPitching={importedPitching} />
       </Section>
 
       {/* Fielding */}

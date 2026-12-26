@@ -5,35 +5,60 @@ import type { PromotionKind } from '@baseball/shared';
  * organization (its home page, and optionally its league homes). The two
  * kinds live in sibling tables with the same columns, keyed by their owner.
  */
-export type PromotionOwner = { kind: 'league' | 'organization'; id: string };
+export type PromotionOwner = { kind: 'league' | 'organization' | 'team' | 'opponent_team'; id: string };
+
+/** An owner with announcements as well as sponsor ads: what the league and organization pages manage. */
+export type LeagueOrOrganizationOwner = { kind: 'league' | 'organization'; id: string };
+
+/**
+ * A team's sponsor ads (sponsor ads only, no announcements): an app team
+ * (`teams`) or a league-owned team (`opponent_teams`).
+ */
+export type TeamSponsorOwner = { kind: 'team' | 'opponent_team'; id: string };
+
+export function isTeamOwner(owner: PromotionOwner): owner is TeamSponsorOwner {
+  return owner.kind === 'team' || owner.kind === 'opponent_team';
+}
 
 export type PromotionTable =
   | 'league_announcements'
   | 'league_sponsor_ads'
   | 'organization_announcements'
-  | 'organization_sponsor_ads';
+  | 'organization_sponsor_ads'
+  | 'team_sponsor_ads';
 
 export function promotionTable(owner: PromotionOwner, kind: PromotionKind): PromotionTable {
+  if (isTeamOwner(owner)) {
+    if (kind === 'announcements') throw new Error('Teams have no announcements.');
+    return 'team_sponsor_ads';
+  }
   if (owner.kind === 'league') return kind === 'announcements' ? 'league_announcements' : 'league_sponsor_ads';
   return kind === 'announcements' ? 'organization_announcements' : 'organization_sponsor_ads';
 }
 
-export function ownerColumn(owner: PromotionOwner): 'league_id' | 'organization_id' {
+export function ownerColumn(owner: PromotionOwner): 'league_id' | 'organization_id' | 'team_id' | 'opponent_team_id' {
+  if (owner.kind === 'team') return 'team_id';
+  if (owner.kind === 'opponent_team') return 'opponent_team_id';
   return owner.kind === 'league' ? 'league_id' : 'organization_id';
 }
 
 /** The table holding the owner's display columns. */
-export function ownerTable(owner: PromotionOwner): 'leagues' | 'organizations' {
+export function ownerTable(owner: PromotionOwner): 'leagues' | 'organizations' | 'teams' | 'opponent_teams' {
+  if (owner.kind === 'team') return 'teams';
+  if (owner.kind === 'opponent_team') return 'opponent_teams';
   return owner.kind === 'league' ? 'leagues' : 'organizations';
 }
 
-/** "league" or "organization", for messages. */
+/** "league", "organization" or "team", for messages. */
 export function ownerNoun(owner: PromotionOwner): string {
-  return owner.kind;
+  return isTeamOwner(owner) ? 'team' : owner.kind;
 }
 
 /** The ErrorLog area for the owner's promotion failures. */
-export function promotionErrorArea(owner: PromotionOwner): 'league.promotions' | 'organization.promotions' {
+export function promotionErrorArea(
+  owner: PromotionOwner,
+): 'league.promotions' | 'organization.promotions' | 'team.sponsors' {
+  if (isTeamOwner(owner)) return 'team.sponsors';
   return owner.kind === 'league' ? 'league.promotions' : 'organization.promotions';
 }
 
@@ -44,10 +69,14 @@ export function mediaFolder(kind: PromotionKind): string {
 
 /**
  * The league-media bucket prefix of the owner's photos of a kind: a league's at
- * `<leagueId>/<folder>/`, an organization's at `organizations/<id>/<folder>/`.
+ * `<leagueId>/<folder>/`, an organization's at `organizations/<id>/<folder>/`, an
+ * app team's at `teams/<id>/<folder>/` and a league-owned team's at
+ * `opponent-teams/<id>/<folder>/`.
  */
 export function mediaPrefix(owner: PromotionOwner, kind: PromotionKind): string {
   const folder = mediaFolder(kind);
+  if (owner.kind === 'team') return `teams/${owner.id}/${folder}/`;
+  if (owner.kind === 'opponent_team') return `opponent-teams/${owner.id}/${folder}/`;
   return owner.kind === 'league' ? `${owner.id}/${folder}/` : `organizations/${owner.id}/${folder}/`;
 }
 

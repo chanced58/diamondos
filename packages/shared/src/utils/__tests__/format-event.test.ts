@@ -106,4 +106,16 @@ describe('formatEventDescription', () => {
     expect(formatEventDescription({ eventType: EventType.GAME_END, payload: {} }, resolve)).toBe('Final');
     expect(formatEventDescription({ eventType: EventType.SACRIFICE_FLY, payload: {} }, resolve)).toBe('Sacrifice fly');
   });
+
+  it('should say a runner who crossed after the third out scored no run', () => {
+    expect(
+      formatEventDescription(
+        {
+          eventType: EventType.BASERUNNER_ADVANCE,
+          payload: { runnerId: 'bob', fromBase: 2, toBase: 4, afterThirdOut: true },
+        },
+        resolve,
+      ),
+    ).toBe('Bob crosses after the third out, no run');
+  });
 });

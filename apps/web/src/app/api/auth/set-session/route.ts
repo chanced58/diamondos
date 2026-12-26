@@ -7,8 +7,9 @@ import { ACTIVE_TEAM_COOKIE, isPlatformAdmin } from '@/lib/auth/platform-admin-l
 
 /**
  * Accepts an access/refresh token pair extracted from an implicit-flow URL
- * hash fragment and converts it into HTTP-only session cookies on the
- * response, completing the magic-link sign-in server-side. Tokens arrived
+ * hash fragment and converts it into the `@supabase/ssr` session cookies on
+ * the response (the library's defaults, which the browser client can read),
+ * completing the magic-link sign-in server-side. Tokens arrived
  * originally from Supabase via the email verification redirect — same
  * trust level as the browser-client auto-detect path, but with atomic
  * cookie placement so middleware sees the session on the next request.

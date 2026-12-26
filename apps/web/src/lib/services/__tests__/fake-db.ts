@@ -51,7 +51,14 @@ export function fakeDb(
     rpc(name: string, args?: unknown) {
       const call: FakeCall = { table: `rpc.${name}`, op: 'select', filters: {}, payload: args };
       calls.push(call);
-      return Promise.resolve({ data: null, error: null, ...next(`rpc.${name}`, call) });
+      // The answer is read after the caller's synchronous `.range(from, to)`, so a paged rpc read is cut like a table's.
+      const answer = Promise.resolve().then(() => ({ data: null, error: null, ...next(`rpc.${name}`, call) }));
+      return Object.assign(answer, {
+        range: (from: number, to: number) => {
+          call.range = [from, to];
+          return answer;
+        },
+      });
     },
     from(table: string) {
       const call: FakeCall = { table, op: 'select', filters: {} };

@@ -7,6 +7,7 @@ jest.mock('../../sync/sync-engine', () => ({
   syncWithSupabase: jest.fn(),
   getTournamentSyncRejections: async () => [{ gameId: 'one', eventId: 'bad', reason: 'Cap reached' }],
   getClockHeldEvents: async () => [{ gameId: 'one', eventId: 'fast' }],
+  getImportHeldGames: async () => [],
 }));
 jest.mock('@react-native-community/netinfo', () => ({
   fetch: async () => ({ isConnected: false, isInternetReachable: false }),

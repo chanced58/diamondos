@@ -1,4 +1,5 @@
 import { teamHref } from '@/lib/league-home/team-href';
+import { linkableTeamId } from '@/lib/league-home/league-teams';
 
 interface StandingRow {
   team_id: string | null;
@@ -17,10 +18,13 @@ export function StandingsTable({
   rows,
   slug,
   season,
+  leagueOwnedIds,
 }: {
   rows: StandingRow[];
   slug: string;
   season: string;
+  /** Ids of league-owned teams, which have a team page like app teams. */
+  leagueOwnedIds: ReadonlySet<string>;
 }): JSX.Element {
   if (rows.length === 0) {
     return <p className="text-sm text-app-fg-subtle">No standings yet for this season.</p>;
@@ -46,6 +50,7 @@ export function StandingsTable({
         <tbody className="divide-y divide-app-border">
           {rows.map((r, i) => {
             const diff = r.runs_for - r.runs_against;
+            const linkId = linkableTeamId(r, leagueOwnedIds);
             return (
               <tr key={r.team_id ?? r.opponent_team_id}>
                 <td className="mono px-3 py-2.5 text-center text-app-fg-subtle">{i + 1}</td>
@@ -55,8 +60,8 @@ export function StandingsTable({
                     className="accent-soft-bg absolute inset-y-1 left-0 -z-0 rounded-r"
                     style={{ width: `${Math.round((r.wins / maxWins) * 100)}%`, opacity: 0.5 }}
                   />
-                  {r.team_id ? (
-                    <a href={teamHref(slug, r.team_id, season)} className="relative z-10 hover:underline">
+                  {linkId ? (
+                    <a href={teamHref(slug, linkId, season)} className="relative z-10 hover:underline">
                       {r.team_name}
                     </a>
                   ) : (

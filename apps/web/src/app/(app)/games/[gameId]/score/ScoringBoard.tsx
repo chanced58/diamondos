@@ -50,6 +50,11 @@ import { endGameAction } from '../actions';
 import { DefensiveDiamond } from './DefensiveDiamond';
 import { BattingOrderPanel, type BattingOrderPlayer } from './BattingOrderPanel';
 import { canRecordPlay } from './can-record';
+import {
+  incomingSubstituteRefusal,
+  lineupExtensionCandidates,
+  substitutionLineupIds,
+} from './sub-eligibility';
 import { eventSaveErrorMessage } from './save-error-message';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -940,6 +945,9 @@ function ScoringBoardContent({
         continue;
       }
 
+      // A courtesy runner only runs; the player he ran for keeps the slot.
+      if (p.substitutionType === SubstitutionType.COURTESY_RUNNER) continue;
+
       if (p.substitutionType === SubstitutionType.LINEUP_CONTRACTION) {
         const position = Number(p.removedBattingOrderPosition ?? p.battingOrderPosition);
         const idx = result.findIndex((slot) => slot.battingOrder === position && (!outId || slot.playerId === outId));
@@ -996,6 +1004,21 @@ function ScoringBoardContent({
   const currentOpponentBatter = effectiveOpponentStarters.find((slot) => slot.playerId === activeOpponentOrder.nextBatterId) ?? null;
   const expectedOpponentSlot = activeOpponentOrder.nextBattingOrderPosition ?? 1;
 
+  // The substitution panel's side: who is in the game (subs folded in, so a
+  // pinch hitter who entered counts and the player he replaced doesn't) and
+  // who was dropped. Recomputed every render, so another scorer's sub arriving
+  // over Realtime makes a player picked earlier ineligible.
+  const subLineupIds = substitutionLineupIds(
+    subTeam === 'opponent' ? effectiveOpponentStarters : effectiveStarters,
+    subTeam === 'opponent'
+      ? []
+      : lineup.filter((l) => !(l.battingOrder >= 1 && l.battingOrder <= 30)).map((l) => l.playerId),
+  );
+  const subDroppedIds = (subTeam === 'opponent' ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds;
+  const subInRefusal = subInPlayerId
+    ? incomingSubstituteRefusal(subInPlayerId, subLineupIds, subDroppedIds)
+    : null;
+
   const isBetweenPAs = isBetweenPlateAppearances(events);
   const adjustmentSlots = lineupAdjustmentSide === 'us' ? effectiveStarters : effectiveOpponentStarters;
   const adjustmentRoster = lineupAdjustmentSide === 'us' ? (teamRoster ?? []) : (opponentRoster ?? []);
@@ -1015,11 +1038,11 @@ function ScoringBoardContent({
     isBetweenPAs &&
     adjustmentSlots.length < settings.lineup.maxBatters &&
     nextExtensionOrder <= 30;
-  const extensionCandidates = adjustmentRoster.filter((player) =>
-    player.id !== null &&
-    !adjustmentActivePlayerIds.has(player.id) &&
-    !adjustmentHistoricalPlayerIds.has(player.id),
-  );
+  const extensionCandidates = lineupExtensionCandidates(adjustmentRoster, {
+    activeIds: adjustmentActivePlayerIds,
+    historicalIds: adjustmentHistoricalPlayerIds,
+    droppedIds: (adjustmentIsOpponent ? activeOpponentOrder : activeTeamOrder).droppedPlayerIds,
+  });
 
   const removeSelection = lineupSlotToRemove.split(':');
   const selectedRemovalPosition = removeSelection.length === 2 && removeSelection[0] === lineupAdjustmentSide
@@ -1062,6 +1085,16 @@ function ScoringBoardContent({
     setAssignBatterError(null);
   }
 
+  // Clear a pick a live update made invalid (another scorer subbed or dropped
+  // that player), so the picker shows it unselected and Record stays off.
+  const newLineupBatterStale =
+    newLineupBatterId !== '' && !extensionCandidates.some((player) => player.id === newLineupBatterId);
+  useEffect(() => {
+    if (subInRefusal) setSubInPlayerId('');
+  }, [subInRefusal]);
+  useEffect(() => {
+    if (newLineupBatterStale) setNewLineupBatterId('');
+  }, [newLineupBatterStale]);
   // Clear skipped-slot dismissals when the active slot changes (skip is per-PA only)
   useEffect(() => {
     setSkippedSlots(new Set());
@@ -1079,19 +1112,20 @@ function ScoringBoardContent({
     roster: RosterEntry[] | undefined,
     forOpponent: boolean,
   ): { playerId: string; player: LineupEntry['player'] } | null {
+    // The starter GAME_START recorded wins, as on mobile (ourPitcherId,
+    // currentOpponentPitcherId): the mobile start wizard picks their starter
+    // without touching their lineup, which may still mark someone else P.
+    // The lineup's P stands in for a game whose GAME_START names none.
+    const startPayload = (effectiveEventRows.find((row) => row.event_type === 'game_start')?.payload ?? {}) as Record<string, unknown>;
+    const sideIsHome = forOpponent ? !isHome : isHome;
+    const starterId = startPayload[sideIsHome ? 'homeLineupPitcherId' : 'awayLineupPitcherId'];
     const startingEntry = baseLineup.find((l) => l.startingPosition === 'P');
-    let pitcher: { playerId: string; player: LineupEntry['player'] } | null = startingEntry
-      ? { playerId: startingEntry.playerId, player: { ...startingEntry.player } }
-      : null;
-    // No lineup row marked P (e.g. a game started on mobile, whose start
-    // wizard picks the starter without setting a position): fall back to the
-    // starter recorded in the GAME_START payload.
-    if (!pitcher) {
-      const startPayload = (effectiveEventRows.find((row) => row.event_type === 'game_start')?.payload ?? {}) as Record<string, unknown>;
-      const sideIsHome = forOpponent ? !isHome : isHome;
-      const starterId = startPayload[sideIsHome ? 'homeLineupPitcherId' : 'awayLineupPitcherId'] as string | null | undefined;
-      if (starterId) pitcher = { playerId: starterId, player: resolvePitcherName(starterId, baseLineup, roster) };
-    }
+    let pitcher: { playerId: string; player: LineupEntry['player'] } | null =
+      typeof starterId === 'string' && starterId.length > 0
+        ? { playerId: starterId, player: resolvePitcherName(starterId, baseLineup, roster) }
+        : startingEntry
+          ? { playerId: startingEntry.playerId, player: { ...startingEntry.player } }
+          : null;
     for (const row of effectiveEventRows) {
       if ((row.event_type as string) !== 'pitching_change') continue;
       const p = (row.payload ?? {}) as Record<string, unknown>;
@@ -1895,6 +1929,12 @@ function ScoringBoardContent({
     if (subType !== 'position_change' && !subInPlayerId) return;
     const isOpponent = subTeam === 'opponent';
     const effectiveInId = subType === 'position_change' ? subOutPlayerId : subInPlayerId;
+    // Check the incoming player against the lineup as it is now: another
+    // scorer may have put him in the game, or dropped him, since he was picked.
+    if (subType !== 'position_change' && incomingSubstituteRefusal(effectiveInId, subLineupIds, subDroppedIds)) {
+      setSubInPlayerId('');
+      return;
+    }
     const payload: Record<string, unknown> = {
       inPlayerId: effectiveInId,
       outPlayerId: subOutPlayerId,
@@ -1914,6 +1954,10 @@ function ScoringBoardContent({
 
   async function handleExtendLineup() {
     if (!newLineupBatterId || !canExtendSelectedLineup) return;
+    if (!extensionCandidates.some((player) => player.id === newLineupBatterId)) {
+      setNewLineupBatterId('');
+      return;
+    }
     await recordEvent(EventType.SUBSTITUTION, {
       inPlayerId: newLineupBatterId,
       substitutionType: SubstitutionType.LINEUP_EXTENSION,
@@ -3698,11 +3742,7 @@ function ScoringBoardContent({
                 isOpp
                   ? (opponentRoster ?? [])
                   : (teamRoster ?? lineup.map((l) => l.player).filter((p): p is typeof p & { id: string } => p.id !== null));
-              const currentLineupIds = new Set(
-                isOpp
-                  ? effectiveOpponentStarters.map((l) => l.playerId)
-                  : lineup.map((l) => l.playerId),
-              );
+              const currentLineupIds = subLineupIds;
 
               const showDiamond = subType === 'defensive' || subType === 'position_change';
               const defensiveLineup = showDiamond
@@ -3792,7 +3832,7 @@ function ScoringBoardContent({
                         >
                           <option value="">Select player…</option>
                           {currentRoster
-                            .filter((p) => !currentLineupIds.has(p.id) || p.id === subInPlayerId)
+                            .filter((p) => !incomingSubstituteRefusal(p.id, subLineupIds, subDroppedIds))
                             .map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.lastName}, {p.firstName}{p.jerseyNumber != null ? ` #${p.jerseyNumber}` : ''}

@@ -24,6 +24,9 @@ export interface PracticeSummaryBlock {
 }
 
 export interface SummarizePracticeInput {
+  teamName: string;
+  /** The team's mascot from its branding, if set. */
+  mascot?: string | null;
   scheduledAt: string;
   durationMinutes?: number | null;
   focusSummary?: string | null;
@@ -61,7 +64,8 @@ RULES
 1. Only reference players who appear in the attendedPlayerIds list. Use their exact UUID as the playerSummaries key.
 2. Ground every claim in the provided data — blocks, attendance, notes. Do not invent events.
 3. Player-facing summaries should be encouraging and specific; mention what they did (not assumed internal states).
-4. Be concise. Coaches read fast.`;
+4. Be concise. Coaches read fast.
+5. Refer to the team by its mascot when one is given (for example "the Huskies"), otherwise by its name. Use it naturally, at most once per section, and don't build jokes or themes around it.`;
 
 export async function summarizePractice(
   input: SummarizePracticeInput,
@@ -101,6 +105,8 @@ export async function summarizePractice(
 
 function formatPracticeContext(input: SummarizePracticeInput): string {
   const lines: string[] = [];
+  lines.push(`Team: ${input.teamName}`);
+  if (input.mascot) lines.push(`Mascot: ${input.mascot}`);
   lines.push(
     `Practice scheduled: ${input.scheduledAt}${
       input.durationMinutes ? ` (${input.durationMinutes} min planned)` : ''

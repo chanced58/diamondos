@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ORGANIZATION_HOME_SECTIONS } from '../utils/organization-home-layout';
 
 const uuid = z.string().uuid();
 const name = z.string().trim().min(2, 'Name must be at least 2 characters').max(80);
@@ -71,6 +72,20 @@ export const setOrganizationLeagueHiddenInputSchema = z.object({
   leagueId: uuid,
   hidden: z.boolean(),
 });
+
+const homeSections = z.array(z.enum(ORGANIZATION_HOME_SECTIONS)).max(ORGANIZATION_HOME_SECTIONS.length);
+
+/** Where the home page's sections sit: every section exactly once across the two columns. */
+export const saveOrganizationHomeLayoutInputSchema = z.object({
+  organizationId: uuid,
+  layout: z.object({ main: homeSections, side: homeSections }).refine(
+    ({ main, side }) =>
+      main.length + side.length === ORGANIZATION_HOME_SECTIONS.length &&
+      new Set([...main, ...side]).size === ORGANIZATION_HOME_SECTIONS.length,
+    'Every section must be placed exactly once',
+  ),
+});
+export type SaveOrganizationHomeLayoutInput = z.infer<typeof saveOrganizationHomeLayoutInputSchema>;
 
 export type OrganizationOverview = {
   organization: {

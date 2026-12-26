@@ -423,6 +423,106 @@ describe('recomputeScheduledLeagueSnapshot', () => {
   });
 });
 
+/** A GameChanger batting line with every count zero except the ones given. */
+function importedBatting(counts: Partial<Record<string, number>>): Row {
+  const keys = ['pa', 'ab', 'h', 'singles', 'doubles', 'triples', 'hr', 'rbi', 'r', 'bb', 'so', 'soLooking', 'hbp', 'sac', 'sf', 'roe', 'fc', 'sb', 'cs', 'pickedOff', 'gidp', 'ci', 'lob'];
+  return Object.fromEntries(keys.map((key) => [key, counts[key] ?? 0]));
+}
+
+/** A GameChanger pitching line with every count zero except the ones given. */
+function importedPitching(counts: Partial<Record<string, number>>): Row {
+  const keys = ['outs', 'gamesStarted', 'battersFaced', 'pitches', 'win', 'loss', 'save', 'h', 'r', 'er', 'bb', 'so', 'soLooking', 'hbp', 'hr', 'wp', 'bk', 'sb', 'cs', 'pickoffs'];
+  return Object.fromEntries(keys.map((key) => [key, counts[key] ?? 0]));
+}
+
+/** The Hawks' (home) book of lg-1 as a GameChanger import: h1 went 3-for-4 with a homer, hp pitched seven innings. */
+const HAWKS_IMPORT = [
+  event('lg-1-home', 1, 'game_start', true, { imported: 'gamechanger', importId: 'imp-1' }),
+  event('lg-1-home', 2, 'imported_game_summary', true, {
+    source: 'gamechanger',
+    importId: 'imp-1',
+    fileName: 'hawks-owls.csv',
+    ourSide: 'home',
+    ourRuns: 4,
+    ourHits: 3,
+    ourErrors: 0,
+    opponentRuns: 1,
+    opponentHits: 1,
+    defensiveOuts: 21,
+    importedBy: 'hawks-coach',
+  }),
+  event('lg-1-home', 3, 'imported_player_line', true, {
+    importId: 'imp-1',
+    playerId: 'h1',
+    sourceJerseyNumber: '7',
+    sourceName: 'Hal Hawk',
+    batting: importedBatting({ pa: 4, ab: 4, h: 3, singles: 2, hr: 1, r: 1, rbi: 2 }),
+    pitching: null,
+    fielding: null,
+  }),
+  event('lg-1-home', 4, 'imported_player_line', true, {
+    importId: 'imp-1',
+    playerId: 'hp',
+    sourceJerseyNumber: '12',
+    sourceName: 'Hank Pitcher',
+    batting: null,
+    pitching: importedPitching({ outs: 21, gamesStarted: 1, battersFaced: 25, h: 1, r: 1, er: 1, so: 9 }),
+    fielding: null,
+  }),
+  event('lg-1-home', 5, 'game_end', true, { homeScore: 4, awayScore: 1 }),
+];
+
+describe('recomputeScheduledLeagueSnapshot — imported books', () => {
+  it('credits the away team from its own live book when the home book is an import', async () => {
+    const lg: LeagueGameSpec = { ...LG1, awayStatus: 'completed', homeScore: 4, awayScore: 1 };
+    const owlsBook = [
+      event('lg-1-away', 1, 'game_start', true),
+      // o1 doubles off the Hawks' pitcher (recorded through the Hawks' roster record).
+      event('lg-1-away', 2, 'hit', true, { batterId: 'o1', opponentPitcherId: 'rec-hp', hitType: 'double' }),
+      event('lg-1-away', 3, 'inning_change', true),
+      // The Owls' scorer has h1 striking out against op: the import, not this, speaks for h1.
+      event('lg-1-away', 4, 'strikeout', false, { opponentBatterId: 'rec-h1', pitcherId: 'op' }),
+      event('lg-1-away', 5, 'game_end', false),
+    ];
+    const { db, calls } = scheduledLeague({ games: [lg], events: { 'lg-1-home': HAWKS_IMPORT, 'lg-1-away': owlsBook } });
+
+    await recomputeScheduledLeagueSnapshot(db, LEAGUE, SEASON, 7);
+
+    // The Owls' players come from the Owls' own book.
+    expect(playerRow(calls, 'team', 'o1', OWLS)?.stats).toMatchObject({ hits: 1, doubles: 1, homeRuns: 0 });
+    expect(playerRow(calls, 'team', 'op', OWLS)?.stats).toMatchObject({ strikeoutsP: 1 });
+    // The Hawks' players come from the import.
+    expect(playerRow(calls, 'team', 'h1', HAWKS)?.stats).toMatchObject({ hits: 3, homeRuns: 1, atBats: 4, strikeoutsB: 0 });
+    expect(playerRow(calls, 'team', 'hp', HAWKS)?.stats).toMatchObject({ strikeoutsP: 9 });
+    // The score comes from the home row.
+    expect(standing(calls, HAWKS)).toMatchObject({ wins: 1, losses: 0, runs_for: 4, runs_against: 1 });
+    expect(standing(calls, OWLS)).toMatchObject({ wins: 0, losses: 1, runs_for: 1, runs_against: 4 });
+    // Team totals follow each team's own lines: the Owls went 1-for-1.
+    const owlsStats = inserted(calls, 'league_team_stat_snapshot').find((row) => row.team_id === OWLS);
+    expect(owlsStats?.stats).toMatchObject({ teamAvg: 1 });
+    const hawksStats = inserted(calls, 'league_team_stat_snapshot').find((row) => row.team_id === HAWKS);
+    expect(hawksStats?.stats).toMatchObject({ teamAvg: 0.75 });
+  });
+
+  it('gives the other team no lines when only an import exists', async () => {
+    const lg: LeagueGameSpec = { ...LG1, homeScore: 4, awayScore: 1 };
+    const { db, calls } = scheduledLeague({ games: [lg], events: { 'lg-1-home': HAWKS_IMPORT } });
+
+    await recomputeScheduledLeagueSnapshot(db, LEAGUE, SEASON, 7);
+
+    expect(playerRow(calls, 'team', 'h1', HAWKS)?.stats).toMatchObject({ hits: 3, homeRuns: 1 });
+    // No book speaks for the Owls: none of their players get a line.
+    expect(playerRow(calls, 'team', 'o1', OWLS)).toBeUndefined();
+    expect(playerRow(calls, 'team', 'op', OWLS)).toBeUndefined();
+    // The game still counts in the standings, with the import's score.
+    expect(standing(calls, OWLS)).toMatchObject({ wins: 0, losses: 1, runs_for: 1, runs_against: 4 });
+    expect(standing(calls, HAWKS)).toMatchObject({ wins: 1, losses: 0, runs_for: 4, runs_against: 1 });
+    // The Owls' team totals have no lines behind them (only the runs from the result).
+    const owlsStats = inserted(calls, 'league_team_stat_snapshot').find((row) => row.team_id === OWLS);
+    expect(owlsStats?.stats).toEqual({ teamAvg: 0, teamEra: 0, runsScored: 1, runDiff: -3 });
+  });
+});
+
 describe('recomputeScheduledLeagueSnapshot — standings streaks', () => {
   it("should give each team its current streak from the league games in the order played", async () => {
     // Listed newest first; the Owls won on April 1 and April 8, the Hawks lost both.

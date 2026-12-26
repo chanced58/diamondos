@@ -13,6 +13,7 @@ import {
   type SavePracticeNotesInput,
 } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
+import { liveRefetchInterval } from '../../lib/live-polling';
 
 /**
  * The practice day: list, create, detail, notes and the runner. All
@@ -101,13 +102,19 @@ export function usePractice(practiceId: string) {
 
 /** Several coaches can run one practice (each their own blocks), so the runner polls until it is finished. */
 export const PRACTICE_RUN_POLL_MS = 15_000;
+/** Longer than a game's: one block can run well past 30 minutes with nothing to report. */
+const PRACTICE_RUN_STALE_AFTER_MS = 2 * 60 * 60_000;
 
-/** One practice's runner, polled until the practice is finished. */
+/** One practice's runner, polled until the practice is finished; slowly once it looks abandoned. */
 export function usePracticeRun(practiceId: string) {
   return useQuery({
     queryKey: practiceRunQueryKey(practiceId),
     queryFn: () => fetchPracticeRun(practiceId),
     enabled: practiceId.length > 0,
-    refetchInterval: (query) => (query.state.data?.practice.runStatus === 'completed' ? false : PRACTICE_RUN_POLL_MS),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const progress = data?.practice.runStatus === 'completed' ? null : JSON.stringify(data ?? null);
+      return liveRefetchInterval(query, progress, PRACTICE_RUN_POLL_MS, PRACTICE_RUN_STALE_AFTER_MS);
+    },
   });
 }

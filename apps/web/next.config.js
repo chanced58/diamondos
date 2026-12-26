@@ -7,6 +7,10 @@ const nextConfig = {
   experimental: {
     outputFileTracingRoot: path.join(__dirname, '../../'),
     instrumentationHook: true,
+    // The GameChanger import sends its CSV (up to 1 MB, GAMECHANGER_MAX_FILE_BYTES)
+    // through a server action; serializing it can nearly double its size
+    // (every quote is escaped), and the default limit is 1 MB.
+    serverActions: { bodySizeLimit: '3mb' },
   },
   transpilePackages: ['@baseball/shared', '@baseball/database', '@baseball/ui'],
   images: {

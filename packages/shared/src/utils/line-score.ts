@@ -40,6 +40,11 @@ function hitBases(hitType: string): number {
   }
 }
 
+/**
+ * Runs, hits and errors per inning and in total for both teams, from the
+ * event log (snake_case rows). Feeds the scoreboards and the final score
+ * written at finalize.
+ */
 export function computeLineScore(events: Record<string, unknown>[]): LineScoreData {
   let isTopOfInning = true;
   let currentInning = 1;
@@ -111,7 +116,24 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
       else awayErrors++;
     }
 
-    if (etype === 'inning_change') {
+    if (etype === 'imported_game_summary') {
+      // An imported game has no innings: totals only, the newest summary wins.
+      const ours = payload.ourSide === 'home' ? 'home' : 'away';
+      const ourRuns = Number(payload.ourRuns) || 0;
+      const ourHits = Number(payload.ourHits) || 0;
+      const ourErrors = Number(payload.ourErrors) || 0;
+      const theirRuns = Number(payload.opponentRuns) || 0;
+      const theirHits = Number(payload.opponentHits) || 0;
+      if (ours === 'home') {
+        homeRuns = ourRuns; homeHits = ourHits; homeErrors = ourErrors;
+        awayRuns = theirRuns; awayHits = theirHits; awayErrors = 0;
+      } else {
+        awayRuns = ourRuns; awayHits = ourHits; awayErrors = ourErrors;
+        homeRuns = theirRuns; homeHits = theirHits; homeErrors = 0;
+      }
+      awayRunsByInning.length = 0;
+      homeRunsByInning.length = 0;
+    } else if (etype === 'inning_change') {
       if (isTopOfInning) {
         isTopOfInning = false;
       } else {
@@ -171,15 +193,18 @@ export function computeLineScore(events: Record<string, unknown>[]): LineScoreDa
       if (outs < 3) scoreRun(1);
     } else if (etype === 'sacrifice_fly' || etype === 'sacrifice_bunt') {
       outs++;
-      if (etype === 'sacrifice_fly' && third && outs < 3) {
-        scoreRun(1);
-        third = null;
-      } else if (etype === 'sacrifice_bunt') {
-        // OBR 9.08(a): sac bunt advances runners one base.
-        if (third && outs < 3) scoreRun(1);
-        third = second;
-        second = first;
-        first = null;
+      // OBR 9.08: sac bunt moves everyone up one (squeeze scores); sac fly
+      // scores the runner from 3rd. Runners with a linked outcome are left to it.
+      const played = applyPlayToRunners(
+        currentBases(),
+        { kind: etype === 'sacrifice_fly' ? 'sac_fly' : 'sac_bunt' },
+        null,
+        linkedOutcomes.get(event.id as string),
+        runnerId,
+      );
+      if (outs < 3) {
+        scoreRun(played.runs);
+        setBases(played.runners);
       }
     } else if (etype === 'stolen_base') {
       const toBase = payload.toBase as number | undefined;

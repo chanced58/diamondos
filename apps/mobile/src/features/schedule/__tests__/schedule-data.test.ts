@@ -254,3 +254,24 @@ describe('scheduleItemDateKey', () => {
     expect(scheduleItemDateKey(event, 'America/Denver')).toBe('2026-10-21');
   });
 });
+
+describe('status text', () => {
+  it.each([
+    ['scheduled', 'Scheduled'],
+    ['in_progress', 'In progress'],
+    ['completed', 'Final'],
+    ['cancelled', 'Cancelled'],
+    ['postponed', 'Postponed'],
+  ])('should show a %s game as "%s"', (status, label) => {
+    expect(mapGameToScheduleItem(mkGame({ status })).detail).toBe(label);
+  });
+
+  it.each([
+    ['not_started', 'Not started'],
+    ['running', 'In progress'],
+    ['completed', 'Done'],
+  ])('should show a %s practice with no location as "%s"', (run_status, label) => {
+    const practice = { id: 'p1', scheduled_at: '2026-10-22T00:30:00.000Z', location: null, run_status };
+    expect(mapPracticeToScheduleItem(practice).detail).toBe(label);
+  });
+});

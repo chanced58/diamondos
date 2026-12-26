@@ -18,6 +18,7 @@ const bundle = {
   ourBatting: [],
   ourPitching: [],
   ourFielding: [],
+  importedPitching: {},
 };
 
 const meta = (over: Record<string, unknown> = {}) => ({ data: { team_id: 'team-1', status: 'completed', opponent_name: 'Eagles', ...over } });
@@ -37,6 +38,22 @@ describe('buildGameExport', () => {
     expect(result.data.filename).toBe('home-team-huskies-vs-eagles-2026-10-20.zip');
     const zip = await JSZip.loadAsync(result.data.content);
     expect(Object.keys(zip.files).sort()).toEqual(['player-stats.csv', 'team-stats.csv']);
+  });
+
+  it("should write an imported pitcher's pitch total, with strikes and balls blank", async () => {
+    mockLoadGameStats.mockResolvedValue({
+      ...bundle,
+      ourPitching: [{ playerId: 'p1', playerName: 'Pat Pitcher', inningsPitchedOuts: 18, totalPitches: 0, strikes: 0, balls: 0 }],
+      importedPitching: { p1: { pitches: 88, battersFaced: 24 } },
+    });
+    const { db } = fakeDb({ 'games.select': meta(), 'team_members.select': { data: { role: 'head_coach' } } });
+    const result = await buildGameExport(db, 'coach', { gameId: GAME_ID });
+    if (!result.ok) throw new Error(result.error);
+
+    const zip = await JSZip.loadAsync(result.data.content);
+    const [header, row] = (await zip.file('player-stats.csv')!.async('string')).split('\n').map((line) => line.split(','));
+    const cell = (label: string) => row[header.indexOf(label)];
+    expect([cell('NP'), cell('Strikes'), cell('Balls')]).toEqual(['88', '', '']);
   });
 
   it('should refuse a team member who is not a coach, and hide the game from anyone else', async () => {

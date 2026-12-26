@@ -5,7 +5,16 @@ import type { Workspace } from './resolve-workspace';
 export type MenuIcon = 'dash' | 'sched' | 'prac' | 'stats' | 'msg' | 'admin' | 'team' | 'plus' | 'gear';
 
 export type MenuItem =
-  | { type: 'link'; href: string; label: string; icon: MenuIcon; external?: boolean; badge?: string }
+  | {
+      type: 'link';
+      href: string;
+      label: string;
+      icon: MenuIcon;
+      external?: boolean;
+      badge?: string;
+      /** A page under the link before it, drawn indented. */
+      nested?: boolean;
+    }
   | { type: 'switch'; key: string; label: string; icon: MenuIcon; target: { kind: 'league'; id: string } }
   | { type: 'heading'; label: string }
   | { type: 'divider' };
@@ -43,6 +52,8 @@ export interface SidebarMenuInput {
   isCertified: boolean;
   hasPlayerProfile: boolean;
   childProfiles: Array<{ userId: string; firstName: string }>;
+  /** The Billing page is open (`isBillingPageOpen`), so the organization menu links it. */
+  showBilling: boolean;
   /**
    * The user has fewer than two workspaces (no selector). In a team
    * workspace, or with none, they keep today's single list.
@@ -54,7 +65,7 @@ function link(
   href: string,
   label: string,
   icon: MenuIcon,
-  extra: { external?: boolean; badge?: string } = {},
+  extra: { external?: boolean; badge?: string; nested?: boolean } = {},
 ): MenuItem {
   return { type: 'link', href, label, icon, ...extra };
 }
@@ -160,7 +171,9 @@ function organizationMenu(
   return [
     link(`/organization/${slug}`, 'Overview', 'dash'),
     link(`/organization/${slug}/home`, 'Home page', 'stats'),
+    link(`/organization/${slug}/home/announcements`, 'Announcements & sponsors', 'msg', { nested: true }),
     link(`/organization/${slug}/registration`, 'Registration', 'team'),
+    ...(input.showBilling ? [link(`/organization/${slug}/billing`, 'Billing', 'admin')] : []),
     link(`/o/${slug}`, 'Public page', 'stats', { external: true }),
     ...(leagues.length > 0 ? [LEAGUES_HEADING] : []),
     ...leagues.map(
@@ -201,6 +214,7 @@ function profileItems(input: SidebarMenuInput): MenuItem[] {
 }
 
 const APPEARANCE = link('/settings/appearance', 'Appearance', 'gear');
+const PASSWORD = link('/settings/password', 'Password', 'gear');
 const PLATFORM_ADMIN = link('/admin', 'Platform Admin', 'gear');
 const DIVIDER: MenuItem = { type: 'divider' };
 
@@ -210,6 +224,7 @@ function alwaysMenu(input: SidebarMenuInput): MenuItem[] {
     ...profileItems(input),
     ...(input.isPlatformAdmin ? [PLATFORM_ADMIN] : []),
     APPEARANCE,
+    PASSWORD,
   ];
 }
 
@@ -222,6 +237,7 @@ function singleTeamMenu(input: SidebarMenuInput): MenuItem[] {
     ...teamMenu(input, { afterStats: trainingItems(input), beforeAdmin: profileItems(input) }),
     ...(input.isPlatformAdmin ? [DIVIDER, PLATFORM_ADMIN] : []),
     APPEARANCE,
+    PASSWORD,
   ];
 }
 
