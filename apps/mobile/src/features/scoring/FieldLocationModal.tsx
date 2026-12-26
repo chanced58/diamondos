@@ -15,7 +15,7 @@ import {
 } from '@baseball/shared';
 import { FieldDiagram } from './FieldDiagram';
 import { HardHitRow, type HardHitControl } from './HardHitRow';
-import { PlayEntryPanel, type PlayKind } from './PlayEntryPanel';
+import { PlayEntryPanel, RecordPlayButton, type PlayKind } from './PlayEntryPanel';
 
 /** A batted out entered in the pop-up itself. */
 export type FieldPlay = 'out' | 'sac_fly' | 'sac_bunt' | 'double_play' | 'triple_play';
@@ -178,6 +178,7 @@ export function FieldLocationModal({
                   onSequenceChange={changeSequence}
                   lockFirstFielder
                   showFielderGrid={false}
+                  showRecord={false}
                   outKind={play === 'out' ? { selected: kind, onSelect: changeKind } : null}
                   hardHit={hardHitAsked}
                   suggestions={suggestionsForPlay(play, firstFielder, kind)}
@@ -192,13 +193,19 @@ export function FieldLocationModal({
               </View>
             )}
           </ScrollView>
-          <View className="flex-row gap-2 mt-3">
+          <View testID="field-location-footer" className="flex-row gap-2 mt-3">
             <TouchableOpacity
-              className="flex-1 py-3 rounded-xl border border-slate-300 items-center"
+              className="flex-1 py-3 rounded-xl border border-slate-300 items-center justify-center"
               onPress={onSkip}
             >
               <Text className="text-slate-700 font-semibold">Skip</Text>
             </TouchableOpacity>
+            {/* Pinned: on a small phone the panel above scrolls. */}
+            {entersPlay && (
+              <View style={{ flex: 2 }}>
+                <RecordPlayButton sequence={sequence} onPress={() => recordPlay(sequence)} />
+              </View>
+            )}
             {play === undefined && (
               <TouchableOpacity
                 className={`flex-1 py-3 rounded-xl items-center ${location ? 'bg-slate-800' : 'bg-slate-300'}`}

@@ -31,6 +31,8 @@ export interface PlayEntryPanelProps {
   hardHit?: HardHitControl | null;
   /** False where the fielders are tapped on the field itself. */
   showFielderGrid?: boolean;
+  /** False where RecordPlayButton is pinned outside the panel. */
+  showRecord?: boolean;
   suggestions: number[][];
   /** How one-fielder suggestions are written (F8, 3U). */
   labelKind?: OutKind | null;
@@ -54,6 +56,7 @@ export function PlayEntryPanel({
   outKind,
   hardHit,
   showFielderGrid = true,
+  showRecord = true,
   suggestions,
   labelKind,
   onRecord,
@@ -148,19 +151,45 @@ export function PlayEntryPanel({
         </>
       )}
 
-      <TouchableOpacity
-        testID="play-record"
-        accessibilityRole="button"
-        accessibilityState={{ disabled: recordDisabled }}
-        disabled={recordDisabled}
-        onPress={() => onRecord(sequence, false)}
-        className={`mt-4 rounded-xl py-4 items-center ${recordDisabled ? 'bg-slate-300' : 'bg-slate-800'}`}
-      >
-        <Text className="text-white font-bold text-score-base">
-          {/* A guess is recorded as no sequence, so the button doesn't name it. */}
-          Record{sequence.length > 0 && !sequenceIsGuess ? ` — ${formatFieldingSequence(sequence)}` : ''}
-        </Text>
-      </TouchableOpacity>
+      {showRecord && (
+        <View className="mt-4">
+          <RecordPlayButton
+            sequence={sequence}
+            sequenceIsGuess={sequenceIsGuess}
+            disabled={recordDisabled}
+            onPress={() => onRecord(sequence, false)}
+          />
+        </View>
+      )}
     </View>
+  );
+}
+
+/** Records the sequence built by hand. The field pop-up pins it in its footer. */
+export function RecordPlayButton({
+  sequence,
+  sequenceIsGuess = false,
+  disabled = false,
+  onPress,
+}: {
+  sequence: number[];
+  sequenceIsGuess?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      testID="play-record"
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      className={`rounded-xl py-4 items-center ${disabled ? 'bg-slate-300' : 'bg-slate-800'}`}
+    >
+      <Text className="text-white font-bold text-score-base">
+        {/* A guess is recorded as no sequence, so the button doesn't name it. */}
+        Record{sequence.length > 0 && !sequenceIsGuess ? ` — ${formatFieldingSequence(sequence)}` : ''}
+      </Text>
+    </TouchableOpacity>
   );
 }

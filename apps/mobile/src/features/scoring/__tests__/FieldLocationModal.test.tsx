@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { StyleSheet } from 'react-native';
-import { render, fireEvent, screen, act } from '@testing-library/react-native';
+import { render, fireEvent, screen, act, within } from '@testing-library/react-native';
 import { FIELDER_SPRAY_POSITIONS, fielderMarkerPoints } from '@baseball/shared';
 import { FieldDiagram } from '../FieldDiagram';
 import { FieldLocationModal } from '../FieldLocationModal';
@@ -584,6 +584,17 @@ describe('FieldLocationModal dragging', () => {
     expect(screen.queryByTestId('play-record')).toBeNull();
     if (!play) press(screen.getByText('Next'));
     expect(onNext).not.toHaveBeenCalled();
+  });
+
+  it('should keep Record beside Skip, outside the scrolling part', () => {
+    renderModal({ play: 'out' });
+    dragFielder(6, -20, 10);
+    tapFielder(3);
+    expect(screen.getAllByTestId('play-record')).toHaveLength(1);
+    expect(within(screen.getByTestId('field-location-scroll')).queryByTestId('play-record')).toBeNull();
+    const footer = within(screen.getByTestId('field-location-footer'));
+    expect(footer.getByText('Record — 6-3')).toBeTruthy();
+    expect(footer.getByText('Skip')).toBeTruthy();
   });
 
   it('should start an out from a circle a screen reader activates', () => {

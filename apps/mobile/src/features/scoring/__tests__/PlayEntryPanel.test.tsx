@@ -39,6 +39,12 @@ describe('PlayEntryPanel', () => {
     expect(screen.getByTestId('play-record')).toBeTruthy();
   });
 
+  it('should leave out Record when it is pinned elsewhere', () => {
+    renderPanel({ showRecord: false });
+    expect(screen.queryByTestId('play-record')).toBeNull();
+    expect(screen.getByTestId('suggestion-6-3')).toBeTruthy();
+  });
+
   it('should keep a locked first fielder on Undo', () => {
     const props = renderPanel();
     fireEvent.press(screen.getByTestId('play-undo'));
