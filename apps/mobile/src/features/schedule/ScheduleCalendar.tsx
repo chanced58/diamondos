@@ -251,30 +251,28 @@ function gamesInRange(teamId: string, range: ScheduleRange) {
     );
 }
 
-async function loadGames(teamId: string, range: ScheduleRange): Promise<ScheduleFetchOutcome<ScheduleGameRow>> {
+/** The mirrored games, or null when they can't be read. */
+async function loadGames(teamId: string, range: ScheduleRange): Promise<ScheduleGameRow[] | null> {
   try {
     const rows = await gamesInRange(teamId, range).fetch();
-    return {
-      data: rows.map((g) => ({
-        remoteId: g.remoteId,
-        teamId: g.teamId,
-        opponentName: g.opponentName,
-        scheduledAt: g.scheduledAt,
-        timeZone: g.timeZone ?? null,
-        status: g.status,
-        tournamentId: g.tournamentId ?? null,
-        locationType: g.locationType,
-        neutralHomeTeam: g.neutralHomeTeam ?? null,
-      })),
-      failed: false,
-    };
+    return rows.map((g) => ({
+      remoteId: g.remoteId,
+      teamId: g.teamId,
+      opponentName: g.opponentName,
+      scheduledAt: g.scheduledAt,
+      timeZone: g.timeZone ?? null,
+      status: g.status,
+      tournamentId: g.tournamentId ?? null,
+      locationType: g.locationType,
+      neutralHomeTeam: g.neutralHomeTeam ?? null,
+    }));
   } catch (error) {
     console.warn('schedule games fetch failed', error);
-    return { data: [], failed: true };
+    return null;
   }
 }
 
-/** Practices and team events, which only the server has. */
+/** Practices and team events, which only the server has; null for one that can't be read. */
 async function loadOnline(teamId: string, range: ScheduleRange) {
   const fromIso = new Date(range.fromMs).toISOString();
   const toIso = new Date(range.toMs).toISOString();
@@ -336,10 +334,11 @@ function outcomeOf<T>(rows: T[] | null, shown: ScheduleFetchOutcome<T>): Schedul
 function useScheduleRange(teamId: string | null, range: ScheduleRange, isCoach: boolean) {
   const key = `${teamId}:${range.fromMs}:${range.toMs}`;
   const [stored, setStored] = useState(() => emptySources(key));
-  const [loadingKey, setLoadingKey] = useState<string | null>(key);
+  const [loading, setLoading] = useState(true);
   // Bumped by every newer read and on leaving, so a late answer is dropped.
   const gamesRequestRef = useRef(0);
   const onlineRequestRef = useRef(0);
+  const loadRequestRef = useRef(0);
 
   const update = useCallback(
     (change: (shown: ScheduleSources) => Partial<ScheduleSources>) =>
@@ -354,7 +353,7 @@ function useScheduleRange(teamId: string | null, range: ScheduleRange, isCoach: 
     if (!teamId) return;
     const requestId = ++gamesRequestRef.current;
     const games = await loadGames(teamId, range);
-    if (requestId === gamesRequestRef.current) update(() => ({ games }));
+    if (requestId === gamesRequestRef.current) update((shown) => ({ games: outcomeOf(games, shown.games) }));
   }, [teamId, range, update]);
 
   const refreshOnline = useCallback(async () => {
@@ -372,10 +371,11 @@ function useScheduleRange(teamId: string | null, range: ScheduleRange, isCoach: 
   }, [teamId, range, update]);
 
   const load = useCallback(async () => {
-    setLoadingKey(key);
+    const requestId = ++loadRequestRef.current;
+    setLoading(true);
     await Promise.all([refreshGames(), refreshOnline()]);
-    setLoadingKey((current) => (current === key ? null : current));
-  }, [key, refreshGames, refreshOnline]);
+    if (requestId === loadRequestRef.current) setLoading(false);
+  }, [refreshGames, refreshOnline]);
 
   // Reload on every return to the tab too, so a game or event added (or
   // deleted) on another screen shows up without a manual refresh. While
@@ -397,6 +397,7 @@ function useScheduleRange(teamId: string | null, range: ScheduleRange, isCoach: 
         gameChanges?.unsubscribe();
         gamesRequestRef.current += 1;
         onlineRequestRef.current += 1;
+        loadRequestRef.current += 1;
       };
     }, [load, refreshGames, teamId, range]),
   );
@@ -404,5 +405,5 @@ function useScheduleRange(teamId: string | null, range: ScheduleRange, isCoach: 
   // Another team's or month's rows never show, even for the first render.
   const sources = stored.key === key ? stored : emptySources(key);
   const state = useMemo(() => buildScheduleState({ ...sources, isCoach }), [sources, isCoach]);
-  return { ...state, loading: loadingKey === key || stored.key !== key, reload: () => void load() };
+  return { ...state, loading: loading || stored.key !== key, reload: () => void load() };
 }
