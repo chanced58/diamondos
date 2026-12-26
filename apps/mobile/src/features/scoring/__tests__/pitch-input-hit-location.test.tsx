@@ -107,6 +107,13 @@ function placeAtShort() {
   tapField(99, 98);
 }
 
+/** A touch with no movement on a fielder's circle. */
+function tapFielder(position: number) {
+  const marker = screen.getByTestId(`fielder-marker-${position}`);
+  fireEvent(marker, 'responderGrant', { nativeEvent: { pageX: 0, pageY: 0 } });
+  fireEvent(marker, 'responderRelease', { nativeEvent: { pageX: 0, pageY: 0 } });
+}
+
 describe('PitchInput hit location — outcome first', () => {
   it('should open the outcome sheet, not the field, on In play', () => {
     render(<PitchInput {...baseProps()} />);
@@ -229,6 +236,7 @@ describe('PitchInput hit location — outcome first', () => {
     press(screen.getByText('Skip'));
 
     expect(screen.getByText('Out — who made the play?')).toBeTruthy();
+    expect(screen.getByTestId('fielder-3')).toBeTruthy();
     press(screen.getByTestId('play-record'));
     expect(onRecordOut).not.toHaveBeenCalled();
 
@@ -406,7 +414,7 @@ describe('PitchInput hit location — other batted-ball outcome buttons', () => 
       expect(screen.getByText('Where did it go?')).toBeTruthy();
 
       placeAtShort();
-      press(screen.getByTestId('fielder-3'));
+      tapFielder(3);
       press(screen.getByTestId('play-record'));
 
       if (pickRunner) {

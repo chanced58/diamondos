@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { AppModal } from '../../navigation/AppModal';
 import {
+  EMPTY_FIELD_PLAY,
+  dropFielder,
   likeliestOutKind,
-  nearestFielder,
+  placeBall,
+  pressFielder,
   suggestFieldingSequences,
   type BattedBall,
+  type FieldPlayState,
   type FieldingSuggestionInput,
   type OutKind,
 } from '@baseball/shared';
@@ -40,9 +44,10 @@ function labelKindForPlay(play: FieldPlay, kind: PlayKind | null): OutKind | nul
 
 /**
  * The pop-up shown after a batted-ball outcome is chosen, when the game
- * tracks hit location. One tap is the common case: it places the ball and
- * selects the nearest fielder. The scorer can pick another fielder, clear it
- * (over the wall), or Skip a play they didn't see — Skip records nothing.
+ * tracks hit location. Dragging a fielder to the ball, or tapping where it
+ * went (the nearest fielder goes to it), sets the location and first fielder.
+ * Tapping a fielder then picks or clears (over the wall) the first one, or on
+ * an out adds a throw to him. Skip, for a play they didn't see, records nothing.
  * On a home run there is no fielder to pick: fielderApplies={false} hides the
  * markers and records location only.
  */
@@ -61,7 +66,7 @@ export function FieldLocationModal({
   /**
    * A batted out: once the ball is placed, the play is entered right here —
    * the kind of out (Out only, pre-selected from where it went), suggested
-   * plays that record in one tap, and the fielders for anything else.
+   * plays that record in one tap, and throws tapped on the field.
    * Without it the pop-up takes location and first fielder only (hits, errors).
    */
   play?: FieldPlay;
@@ -71,44 +76,47 @@ export function FieldLocationModal({
   onNext: (battedBall: BattedBall) => void;
   onSkip: () => void;
 }) {
-  const [location, setLocation] = useState<{ sprayX: number; sprayY: number } | null>(null);
-  const [fielder, setFielder] = useState<number | null>(null);
-  const [sequence, setSequence] = useState<number[]>([]);
+  const [fieldPlay, setFieldPlay] = useState<FieldPlayState>(EMPTY_FIELD_PLAY);
   const [kind, setKind] = useState<PlayKind | null>(null);
   // Set once the play is handed back, so a second tap can't record it twice.
   const [recorded, setRecorded] = useState(false);
+  // The sheet must not scroll under a circle being dragged.
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
+    // Closing with a circle held must not leave the next play unable to scroll.
+    setDragging(false);
     if (visible) {
-      setLocation(null);
-      setFielder(null);
-      setSequence([]);
+      setFieldPlay(EMPTY_FIELD_PLAY);
       setKind(null);
       setRecorded(false);
     }
   }, [visible]);
 
-  // A new first fielder starts the play over from him.
-  function chooseFielder(next: number | null) {
-    setFielder(next);
-    setSequence(next === null ? [] : [next]);
-  }
+  const { location, firstFielder, sequence } = fieldPlay;
 
-  function placeBall(point: { sprayX: number; sprayY: number }) {
-    setLocation(point);
-    chooseFielder(fielderApplies ? nearestFielder(point.sprayX, point.sprayY) : null);
+  /** The ball at a new spot, tapped or dragged to: the play starts over. */
+  function startPlay(point: { sprayX: number; sprayY: number }, next: FieldPlayState) {
+    if (recorded) return;
+    setFieldPlay(next);
     if (play === 'out') setKind(likeliestOutKind(point.sprayX, point.sprayY));
   }
 
-  function pressFielder(position: number) {
-    chooseFielder(fielder === position ? null : position);
+  function tapFielder(position: number) {
+    if (recorded) return;
+    setFieldPlay((current) => pressFielder(current, position, play ? 'throws' : 'first_fielder'));
+  }
+
+  function changeSequence(next: number[]) {
+    if (recorded) return;
+    setFieldPlay((current) => ({ ...current, sequence: next }));
   }
 
   function recordPlay(entered: number[]) {
     if (!location || !onRecordPlay || recorded) return;
     setRecorded(true);
     onRecordPlay({
-      battedBall: { ...location, firstFielder: fielderApplies ? fielder : null },
+      battedBall: { ...location, firstFielder },
       sequence: entered,
       outKind: play === 'out' ? kind : null,
     });
@@ -120,7 +128,7 @@ export function FieldLocationModal({
 
   function next() {
     if (!location) return;
-    onNext({ ...location, firstFielder: fielderApplies ? fielder : null });
+    onNext({ ...location, firstFielder });
   }
 
   return (
@@ -139,27 +147,36 @@ export function FieldLocationModal({
               ? 'Tap where the ball left the park.'
               : location
                 ? play
-                  ? 'Tap a common play, or the fielders in order. Tap a fielder on the field to change who touched it first.'
+                  ? 'Tap a common play, or the fielders in throwing order.'
                   : 'Tap a fielder to change who touched it first.'
-                : 'Tap where the ball landed or was fielded.'}
+                : 'Drag a fielder to the ball, or tap where it went.'}
           </Text>
-          <ScrollView indicatorStyle="black" style={{ flexGrow: 0, flexShrink: 1 }}>
+          <ScrollView
+            testID="field-location-scroll"
+            indicatorStyle="black"
+            scrollEnabled={!dragging}
+            style={{ flexGrow: 0, flexShrink: 1 }}
+          >
             <FieldDiagram
               location={location}
-              selectedFielder={fielder}
+              firstFielder={firstFielder}
+              playFielders={sequence}
               showFielders={fielderApplies}
-              onPlaceBall={placeBall}
-              onPressFielder={pressFielder}
+              onPlaceBall={(point) => startPlay(point, placeBall(point, fielderApplies))}
+              onDropFielder={(position, point) => startPlay(point, dropFielder(position, point))}
+              onPressFielder={tapFielder}
+              onDragActiveChange={setDragging}
             />
             {entersPlay && play && (
               <View className="mt-3">
                 <PlayEntryPanel
                   sequence={sequence}
-                  onSequenceChange={setSequence}
+                  onSequenceChange={changeSequence}
                   lockFirstFielder
+                  showFielderGrid={false}
                   outKind={play === 'out' ? { selected: kind, onSelect: setKind } : null}
                   hardHit={hardHitAsked}
-                  suggestions={suggestionsForPlay(play, fielder, kind)}
+                  suggestions={suggestionsForPlay(play, firstFielder, kind)}
                   labelKind={labelKindForPlay(play, kind)}
                   onRecord={recordPlay}
                 />

@@ -29,6 +29,8 @@ export interface PlayEntryPanelProps {
   outKind?: { selected: PlayKind | null; onSelect: (kind: PlayKind) => void } | null;
   /** "Hard hit ball?", below the chips; left out for plays it isn't asked about. */
   hardHit?: HardHitControl | null;
+  /** False where the fielders are tapped on the field itself. */
+  showFielderGrid?: boolean;
   suggestions: number[][];
   /** How one-fielder suggestions are written (F8, 3U). */
   labelKind?: OutKind | null;
@@ -42,8 +44,8 @@ export interface PlayEntryPanelProps {
 /**
  * Who made the play, laid out the way the caught-stealing sheet first did:
  * the sequence so far, the common plays (one tap records), then every
- * fielder for anything else. Holds no state — the field pop-up and
- * PlaySequenceSheet own the sequence and the kind.
+ * fielder for anything else (unless the field above takes their taps). Holds
+ * no state — the field pop-up and PlaySequenceSheet own the sequence and kind.
  */
 export function PlayEntryPanel({
   sequence,
@@ -51,6 +53,7 @@ export function PlayEntryPanel({
   lockFirstFielder,
   outKind,
   hardHit,
+  showFielderGrid = true,
   suggestions,
   labelKind,
   onRecord,
@@ -125,21 +128,25 @@ export function PlayEntryPanel({
         </>
       )}
 
-      <Text className="text-score-11px font-semibold text-gray-500 mb-2">OR TAP FIELDERS IN ORDER</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {FIELDING_POSITION_NUMBERS.map((pos) => (
-          <TouchableOpacity
-            key={pos.number}
-            testID={`fielder-${pos.number}`}
-            onPress={() => onSequenceChange(appendThrow(sequence, pos.number))}
-            className="rounded-xl bg-white border border-gray-300 px-3 py-2 items-center"
-            style={{ width: 64 }}
-          >
-            <Text className="text-score-base font-bold text-gray-900">{pos.number}</Text>
-            <Text className="text-score-11px text-gray-500">{pos.abbr}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      {showFielderGrid && (
+        <>
+          <Text className="text-score-11px font-semibold text-gray-500 mb-2">OR TAP FIELDERS IN ORDER</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {FIELDING_POSITION_NUMBERS.map((pos) => (
+              <TouchableOpacity
+                key={pos.number}
+                testID={`fielder-${pos.number}`}
+                onPress={() => onSequenceChange(appendThrow(sequence, pos.number))}
+                className="rounded-xl bg-white border border-gray-300 px-3 py-2 items-center"
+                style={{ width: 64 }}
+              >
+                <Text className="text-score-base font-bold text-gray-900">{pos.number}</Text>
+                <Text className="text-score-11px text-gray-500">{pos.abbr}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
 
       <TouchableOpacity
         testID="play-record"

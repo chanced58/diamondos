@@ -32,6 +32,13 @@ describe('PlayEntryPanel', () => {
     expect(props.onRecord).toHaveBeenCalledWith([6, 4, 3], false);
   });
 
+  it('should leave out the numbered fielders when the field takes their place', () => {
+    renderPanel({ showFielderGrid: false });
+    expect(screen.queryByTestId('fielder-3')).toBeNull();
+    expect(screen.queryByText('OR TAP FIELDERS IN ORDER')).toBeNull();
+    expect(screen.getByTestId('play-record')).toBeTruthy();
+  });
+
   it('should keep a locked first fielder on Undo', () => {
     const props = renderPanel();
     fireEvent.press(screen.getByTestId('play-undo'));
