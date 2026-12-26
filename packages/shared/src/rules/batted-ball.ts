@@ -18,6 +18,12 @@ export interface BattedBall {
   firstFielder: number | null;
 }
 
+/** A point in the field drawing's 240×200 units. */
+export interface FieldPoint {
+  x: number;
+  y: number;
+}
+
 /** OutPayload.fieldingSequence allows at most five positions. */
 export const MAX_FIELDING_SEQUENCE = 5;
 
@@ -38,7 +44,7 @@ export function sprayFromFieldPoint(x: number, y: number): { sprayX: number; spr
 }
 
 /** The inverse of sprayFromFieldPoint, for drawing a recorded location. */
-export function fieldPointFromSpray(sprayX: number, sprayY: number): { x: number; y: number } {
+export function fieldPointFromSpray(sprayX: number, sprayY: number): FieldPoint {
   return {
     x: (sprayX - 0.5) * SPRAY_FIELD.radius + SPRAY_FIELD.homeX,
     y: SPRAY_FIELD.homeY - sprayY * SPRAY_FIELD.radius,
@@ -46,16 +52,26 @@ export function fieldPointFromSpray(sprayX: number, sprayY: number): { x: number
 }
 
 /**
- * Where each position stands at normal depth, in spray coordinates. Only used
- * to guess the likeliest first fielder for a tap — the scorer confirms it.
+ * A fielder dropped at this point of the drawing → where the ball went, read
+ * as a tap there would be; null when he was dropped outside the drawing.
+ */
+export function sprayFromDrop(x: number, y: number): { sprayX: number; sprayY: number } | null {
+  if (x < 0 || x > SPRAY_FIELD.width || y < 0 || y > SPRAY_FIELD.height) return null;
+  return sprayFromFieldPoint(x, y);
+}
+
+/**
+ * Where each position stands at normal depth, in spray coordinates. Used to
+ * guess the likeliest first fielder for a tap (the scorer confirms it) and to
+ * draw the fielders, so the spots are spaced for circles that don't touch.
  */
 export const FIELDER_SPRAY_POSITIONS: Record<number, { sprayX: number; sprayY: number }> = {
   1: { sprayX: 0.5, sprayY: 0.36 },
   2: { sprayX: 0.5, sprayY: 0.02 },
-  3: { sprayX: 0.76, sprayY: 0.4 },
-  4: { sprayX: 0.64, sprayY: 0.58 },
-  5: { sprayX: 0.24, sprayY: 0.4 },
-  6: { sprayX: 0.36, sprayY: 0.58 },
+  3: { sprayX: 0.82, sprayY: 0.42 },
+  4: { sprayX: 0.66, sprayY: 0.62 },
+  5: { sprayX: 0.18, sprayY: 0.42 },
+  6: { sprayX: 0.34, sprayY: 0.62 },
   7: { sprayX: 0.22, sprayY: 0.85 },
   8: { sprayX: 0.5, sprayY: 0.92 },
   9: { sprayX: 0.78, sprayY: 0.85 },
@@ -74,6 +90,53 @@ export function nearestFielder(sprayX: number, sprayY: number): number {
     }
   }
   return best;
+}
+
+/** How close another fielder's centre may be to the ball, in circle sizes. */
+const KEEP_CLEAR_OF_BALL = 0.75;
+/** Nearer the ball than this (drawing units) a circle has no direction of its own. */
+const UNDER_BALL_DISTANCE = 1;
+/** Where a circle lying under the ball moves toward: the middle of the field. */
+const FIELD_MIDDLE: FieldPoint = { x: 120, y: 120 };
+
+function clampToDrawing({ x, y }: FieldPoint): FieldPoint {
+  return {
+    x: Math.max(0, Math.min(SPRAY_FIELD.width, x)),
+    y: Math.max(0, Math.min(SPRAY_FIELD.height, y)),
+  };
+}
+
+/** `spot`, moved straight away from the ball when it is closer than `clearance`. */
+function keepClearOfBall(spot: FieldPoint, ball: FieldPoint, clearance: number): FieldPoint {
+  const distance = Math.hypot(spot.x - ball.x, spot.y - ball.y);
+  if (distance >= clearance) return spot;
+  const toward = distance < UNDER_BALL_DISTANCE ? FIELD_MIDDLE : spot;
+  const scale = clearance / Math.hypot(toward.x - ball.x, toward.y - ball.y);
+  return clampToDrawing({
+    x: ball.x + (toward.x - ball.x) * scale,
+    y: ball.y + (toward.y - ball.y) * scale,
+  });
+}
+
+/**
+ * Where to draw each position's circle, `markerSize` across, in drawing units:
+ * the first fielder at the ball and everyone else at their spot, moved aside if
+ * the ball is on top of them. Without a ball or first fielder nobody moves.
+ */
+export function fielderMarkerPoints(
+  ball: FieldPoint | null,
+  firstFielder: number | null,
+  markerSize: number,
+): Record<number, FieldPoint> {
+  const points: Record<number, FieldPoint> = {};
+  for (let position = 1; position <= 9; position++) {
+    const { sprayX, sprayY } = FIELDER_SPRAY_POSITIONS[position];
+    const spot = fieldPointFromSpray(sprayX, sprayY);
+    if (!ball || firstFielder === null) points[position] = spot;
+    else if (position === firstFielder) points[position] = { x: ball.x, y: ball.y };
+    else points[position] = keepClearOfBall(spot, ball, KEEP_CLEAR_OF_BALL * markerSize);
+  }
+  return points;
 }
 
 /** How a batted ball was caught or fielded for an out. */

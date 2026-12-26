@@ -1,11 +1,14 @@
 import {
   appendThrow,
   FIELDER_SPRAY_POSITIONS,
+  fielderMarkerPoints,
   fieldPointFromSpray,
   hardHitAnswerFrom,
   hardHitField,
   likeliestOutKind,
   nearestFielder,
+  SPRAY_FIELD,
+  sprayFromDrop,
   sprayFromFieldPoint,
   toggleHardHit,
   undoThrow,
@@ -67,6 +70,99 @@ describe('nearestFielder', () => {
 
   it('should give a bunt near the plate to the catcher', () => {
     expect(nearestFielder(0.5, 0.06)).toBe(2);
+  });
+});
+
+describe('FIELDER_SPRAY_POSITIONS', () => {
+  it('should leave 8pt between 40pt circles on a 311pt field', () => {
+    const scale = 311 / SPRAY_FIELD.width;
+    const points = Object.values(FIELDER_SPRAY_POSITIONS).map((spot) =>
+      fieldPointFromSpray(spot.sprayX, spot.sprayY),
+    );
+    points.forEach((a, i) => {
+      for (const b of points.slice(i + 1)) {
+        expect(Math.hypot(a.x - b.x, a.y - b.y) * scale).toBeGreaterThanOrEqual(48);
+      }
+    });
+  });
+
+  it('should make each spot its own nearest fielder', () => {
+    for (let position = 1; position <= 9; position++) {
+      const spot = FIELDER_SPRAY_POSITIONS[position];
+      expect(nearestFielder(spot.sprayX, spot.sprayY)).toBe(position);
+    }
+  });
+});
+
+describe('fielderMarkerPoints', () => {
+  const spotOf = (position: number) => {
+    const spot = FIELDER_SPRAY_POSITIONS[position];
+    return fieldPointFromSpray(spot.sprayX, spot.sprayY);
+  };
+
+  it('should stand the first fielder at the ball', () => {
+    const points = fielderMarkerPoints({ x: 60, y: 60 }, 6, 28);
+    expect(points[6]).toEqual({ x: 60, y: 60 });
+    expect(points[4]).toEqual(spotOf(4));
+  });
+
+  it('should move a circle straight away from the ball to keep it clear', () => {
+    const spot = spotOf(4);
+    const points = fielderMarkerPoints({ x: spot.x - 10, y: spot.y }, 6, 28);
+    expect(points[4].x).toBeCloseTo(spot.x + 11, 10);
+    expect(points[4].y).toBeCloseTo(spot.y, 10);
+  });
+
+  it('should move a circle under the ball toward the middle of the field', () => {
+    const spot = spotOf(8);
+    const points = fielderMarkerPoints(spot, 6, 28);
+    expect(points[8].x).toBeCloseTo(spot.x, 10);
+    expect(points[8].y).toBeCloseTo(spot.y + 21, 10);
+  });
+
+  it('should keep every circle reachable wherever the ball lands', () => {
+    const failures: string[] = [];
+    for (const size of [28, 30.9]) {
+      for (let x = 45; x <= 195; x += 3) {
+        for (let y = 35; y <= 185; y += 3) {
+          for (let first = 1; first <= 9; first++) {
+            const points = Object.values(fielderMarkerPoints({ x, y }, first, size));
+            const inside = points.every(
+              (p) => p.x >= 0 && p.x <= SPRAY_FIELD.width && p.y >= 0 && p.y <= SPRAY_FIELD.height,
+            );
+            const apart = points.every((a, i) =>
+              points.slice(i + 1).every((b) => Math.hypot(a.x - b.x, a.y - b.y) >= 0.6 * size),
+            );
+            if (!inside || !apart) failures.push(`size ${size} ball ${x},${y} first ${first}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('should move nobody aside when there is no first fielder', () => {
+    const points = fielderMarkerPoints(spotOf(4), null, 28);
+    for (let position = 1; position <= 9; position++) {
+      expect(points[position]).toEqual(spotOf(position));
+    }
+  });
+
+  it('should leave everyone at their spot without a ball', () => {
+    expect(fielderMarkerPoints(null, 6, 28)[6]).toEqual(spotOf(6));
+  });
+});
+
+describe('sprayFromDrop', () => {
+  it('should be null outside the drawing', () => {
+    expect(sprayFromDrop(-1, 50)).toBeNull();
+    expect(sprayFromDrop(241, 50)).toBeNull();
+    expect(sprayFromDrop(50, -1)).toBeNull();
+    expect(sprayFromDrop(50, 201)).toBeNull();
+  });
+
+  it('should read a drop inside the drawing as a tap there', () => {
+    expect(sprayFromDrop(120, 35)).toEqual({ sprayX: 0.5, sprayY: 1 });
   });
 });
 
