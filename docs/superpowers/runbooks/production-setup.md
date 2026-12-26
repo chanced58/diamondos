@@ -174,7 +174,9 @@ Only builds of 1.3.9 and later receive them, and only updates published from the
 Before the first one:
 
 - [ ] Build and release 1.3.9 for each platform (`eas build -p ios --profile production
-      --auto-submit`; Android `--profile preview` for the APK). Each build carries its channel.
+      --auto-submit`; `-p android --profile production` once the app is on Google Play). A build
+      only hears its own channel: an Android APK from `--profile preview` gets `preview` updates
+      and never `production` ones, so until then publish Android fixes to `preview` too.
 - [ ] In the EAS `production` environment, the three `EXPO_PUBLIC_*` variables must not have
       Secret visibility: updates are bundled on your machine, which can't read secret ones. The
       publish stops and names any it is missing.
