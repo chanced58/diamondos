@@ -18,7 +18,7 @@ import {
 import { FielderMarker, MARKER_SIZE } from './FielderMarker';
 
 /**
- * The field web's SprayChartPicker draws, in the same 240×200 drawing space,
+ * The field web's HitLocationPicker draws, in the same 240×200 drawing space,
  * so a location tapped here is the same sprayX / sprayY web would record.
  *
  * The drawing never takes touches itself: a Pressable over it turns a tap into

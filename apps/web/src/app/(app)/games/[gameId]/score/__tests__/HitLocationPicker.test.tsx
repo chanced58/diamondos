@@ -1,0 +1,265 @@
+/** @jest-environment jsdom */
+import type { ComponentProps } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  EMPTY_FIELD_PLAY,
+  dropFielder,
+  fieldPointFromSpray,
+  fielderMarkerPoints,
+  sprayFromFieldPoint,
+  type FieldPlayState,
+} from '@baseball/shared';
+import { HitLocationPicker } from '../HitLocationPicker';
+
+/** jsdom has no PointerEvent. */
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerId = init.pointerId ?? 1;
+  }
+}
+
+// The 240×200 drawing at twice its size, away from the page's corner.
+const RECT = { left: 10, top: 20, width: 480, height: 400 };
+const LABELS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+const SHORTSTOP = fielderMarkerPoints(null, null, 28)[6];
+const SPOT = sprayFromFieldPoint(80, 60);
+const SHORTSTOP_AT_BALL = dropFielder(6, SPOT);
+
+beforeAll(() => {
+  Object.defineProperty(window, 'PointerEvent', { value: TestPointerEvent, configurable: true });
+  Object.defineProperty(SVGElement.prototype, 'setPointerCapture', { value: jest.fn(), configurable: true });
+  jest.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(RECT as DOMRect);
+});
+
+/** A point in the drawing, as the mouse reports it. */
+function at(x: number, y: number) {
+  return { clientX: RECT.left + x * 2, clientY: RECT.top + y * 2 };
+}
+
+function setup(props: Partial<ComponentProps<typeof HitLocationPicker>> = {}) {
+  const handlers = { onPlaceBall: jest.fn(), onDropFielder: jest.fn(), onPressFielder: jest.fn() };
+  const { container } = render(
+    <HitLocationPicker
+      play={EMPTY_FIELD_PLAY}
+      showFielders
+      locked={false}
+      onClear={null}
+      {...handlers}
+      {...props}
+    />,
+  );
+  return { ...handlers, field: container.querySelector('svg')! };
+}
+
+const fielder = (name: string) => screen.getByRole('button', { name });
+const centerOf = (name: string) => fielder(name).getAttribute('transform');
+
+/** Press, move through each point and let go, with the click a browser fires last. */
+function drag(target: Element, ...points: Array<{ clientX: number; clientY: number }>) {
+  const last = points[points.length - 1];
+  fireEvent.pointerDown(target, points[0]);
+  for (const point of points.slice(1)) fireEvent.pointerMove(target, point);
+  fireEvent.pointerUp(target, last);
+  fireEvent.click(target, { ...last, detail: 1 });
+}
+
+function expectNothingCalled(handlers: ReturnType<typeof setup>) {
+  expect(handlers.onPlaceBall).not.toHaveBeenCalled();
+  expect(handlers.onDropFielder).not.toHaveBeenCalled();
+  expect(handlers.onPressFielder).not.toHaveBeenCalled();
+}
+
+describe('HitLocationPicker', () => {
+  it('should show nine fielders named by position', () => {
+    setup();
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(LABELS);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(LABELS);
+  });
+
+  it('should report a drag as a drop where the circle ends up, and not as a tap on the field', () => {
+    const handlers = setup();
+    // Held off-centre: the circle moves by the pointer's movement.
+    drag(fielder('SS'), at(SHORTSTOP.x + 5, SHORTSTOP.y + 5), at(50, 90), at(65, 55));
+    expect(handlers.onDropFielder).toHaveBeenCalledTimes(1);
+    const [position, point] = handlers.onDropFielder.mock.calls[0];
+    const expected = sprayFromFieldPoint(60, 50);
+    expect(position).toBe(6);
+    expect(point.sprayX).toBeCloseTo(expected.sprayX);
+    expect(point.sprayY).toBeCloseTo(expected.sprayY);
+    expect(handlers.onPressFielder).not.toHaveBeenCalled();
+    expect(handlers.onPlaceBall).not.toHaveBeenCalled();
+  });
+
+  it('should count a movement under 8 screen px as a tap', () => {
+    const handlers = setup();
+    const start = at(SHORTSTOP.x, SHORTSTOP.y);
+    drag(fielder('SS'), start, { clientX: start.clientX + 7, clientY: start.clientY });
+    expect(handlers.onPressFielder.mock.calls).toEqual([[6]]);
+    expect(handlers.onDropFielder).not.toHaveBeenCalled();
+    expect(handlers.onPlaceBall).not.toHaveBeenCalled();
+  });
+
+  it('should count a drag out and back as a drop', () => {
+    const handlers = setup();
+    const start = at(SHORTSTOP.x, SHORTSTOP.y);
+    drag(fielder('SS'), start, at(60, 50), start);
+    expect(handlers.onDropFielder).toHaveBeenCalledTimes(1);
+    expect(handlers.onPressFielder).not.toHaveBeenCalled();
+  });
+
+  it('should put the circle back when it is dropped outside the drawing', () => {
+    const handlers = setup();
+    const before = centerOf('SS');
+    drag(fielder('SS'), at(SHORTSTOP.x, SHORTSTOP.y), at(-10, 50));
+    expectNothingCalled(handlers);
+    expect(centerOf('SS')).toBe(before);
+  });
+
+  it('should put the circle back when the system takes the pointer', () => {
+    const handlers = setup();
+    const before = centerOf('SS');
+    fireEvent.pointerDown(fielder('SS'), at(SHORTSTOP.x, SHORTSTOP.y));
+    fireEvent.pointerMove(fielder('SS'), at(60, 50));
+    expect(centerOf('SS')).not.toBe(before);
+    fireEvent.pointerCancel(fielder('SS'), at(60, 50));
+    fireEvent.pointerUp(fielder('SS'), at(60, 50));
+    expectNothingCalled(handlers);
+    expect(centerOf('SS')).toBe(before);
+  });
+
+  it('should ignore a second pointer while a circle is held', () => {
+    const handlers = setup();
+    fireEvent.pointerDown(fielder('SS'), { ...at(SHORTSTOP.x, SHORTSTOP.y), pointerId: 1 });
+    fireEvent.pointerDown(fielder('SS'), { ...at(70, 70), pointerId: 2 });
+    fireEvent.pointerMove(fielder('SS'), { ...at(200, 100), pointerId: 2 });
+    fireEvent.pointerUp(fielder('SS'), { ...at(200, 100), pointerId: 2 });
+    expectNothingCalled(handlers);
+    fireEvent.pointerUp(fielder('SS'), { ...at(SHORTSTOP.x, SHORTSTOP.y), pointerId: 1 });
+    expect(handlers.onPressFielder.mock.calls).toEqual([[6]]);
+  });
+
+  it('should ignore the right mouse button', () => {
+    const handlers = setup();
+    fireEvent.pointerDown(fielder('SS'), { ...at(SHORTSTOP.x, SHORTSTOP.y), button: 2 });
+    fireEvent.pointerUp(fielder('SS'), { ...at(60, 50), button: 2 });
+    expectNothingCalled(handlers);
+  });
+
+  it('should place the ball where the empty field is clicked, also after a drag', () => {
+    const handlers = setup();
+    drag(fielder('SS'), at(SHORTSTOP.x, SHORTSTOP.y), at(60, 50));
+    drag(handlers.field, at(120, 60));
+    expect(handlers.onPlaceBall.mock.calls).toEqual([[sprayFromFieldPoint(120, 60)]]);
+    expect(handlers.onPressFielder).not.toHaveBeenCalled();
+  });
+
+  it.each(['Enter', ' '])('should press a fielder with the %j key', (key) => {
+    const handlers = setup();
+    fireEvent.keyDown(fielder('2B'), { key });
+    expect(handlers.onPressFielder.mock.calls).toEqual([[4]]);
+    expect(handlers.onPlaceBall).not.toHaveBeenCalled();
+  });
+
+  it('should press a fielder clicked by a screen reader, with no pointer', () => {
+    const handlers = setup();
+    fireEvent.click(fielder('2B'));
+    expect(handlers.onPressFielder.mock.calls).toEqual([[4]]);
+    expect(handlers.onPlaceBall).not.toHaveBeenCalled();
+  });
+
+  it('should report nothing while locked', () => {
+    const handlers = setup({ play: SHORTSTOP_AT_BALL, locked: true });
+    drag(fielder('SS'), at(80, 60), at(150, 60));
+    drag(fielder('2B'), at(140, 90));
+    fireEvent.keyDown(fielder('2B'), { key: 'Enter' });
+    fireEvent.click(fielder('2B'));
+    drag(handlers.field, at(120, 60));
+    expectNothingCalled(handlers);
+  });
+
+  it('should drop a held circle when the field locks or the fielders go away', () => {
+    const onDropFielder = jest.fn();
+    const props = { onPlaceBall: jest.fn(), onDropFielder, onPressFielder: jest.fn(), onClear: null };
+    const picker = (locked: boolean, showFielders: boolean) => (
+      <HitLocationPicker play={EMPTY_FIELD_PLAY} showFielders={showFielders} locked={locked} {...props} />
+    );
+    const { container, rerender } = render(picker(false, true));
+    const copies = () => container.querySelectorAll('g[aria-hidden]').length;
+
+    fireEvent.pointerDown(fielder('SS'), at(SHORTSTOP.x, SHORTSTOP.y));
+    expect(copies()).toBe(1);
+    rerender(picker(true, true));
+    expect(copies()).toBe(0);
+    fireEvent.pointerMove(fielder('SS'), at(60, 50));
+    fireEvent.pointerUp(fielder('SS'), at(60, 50));
+    expect(onDropFielder).not.toHaveBeenCalled();
+
+    rerender(picker(false, true));
+    fireEvent.pointerDown(fielder('SS'), at(SHORTSTOP.x, SHORTSTOP.y));
+    expect(copies()).toBe(1);
+    rerender(picker(false, false));
+    rerender(picker(false, true));
+    expect(copies()).toBe(0);
+  });
+
+  it('should show no fielders on a home run, and still take the location', () => {
+    const handlers = setup({ showFielders: false });
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    drag(handlers.field, at(120, 40));
+    expect(handlers.onPlaceBall).toHaveBeenCalledTimes(1);
+  });
+
+  it('should stand the first fielder at the ball and mark everyone in the play', () => {
+    const play: FieldPlayState = { ...SHORTSTOP_AT_BALL, sequence: [6, 4] };
+    setup({ play });
+    const ball = fieldPointFromSpray(SPOT.sprayX, SPOT.sprayY);
+    expect(centerOf('SS')).toBe(`translate(${ball.x} ${ball.y})`);
+    const pressed = screen.getAllByRole('button', { pressed: true });
+    expect(pressed.map((button) => button.getAttribute('aria-label'))).toEqual(['2B', 'SS']);
+  });
+
+  it('should keep the first fielder marked when the sequence was skipped', () => {
+    setup({ play: { ...SHORTSTOP_AT_BALL, sequence: [] } });
+    expect(fielder('SS').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('should draw the ball only when no fielder stands on it', () => {
+    setup({ play: SHORTSTOP_AT_BALL });
+    expect(screen.queryByTestId('ball-dot')).toBeNull();
+  });
+
+  it.each([
+    ['nobody fielded it', { play: { ...SHORTSTOP_AT_BALL, firstFielder: null, sequence: [] } }],
+    ['the fielders are hidden', { play: SHORTSTOP_AT_BALL, showFielders: false }],
+  ])('should draw the ball when %s', (_reason, props) => {
+    setup(props);
+    expect(screen.getByTestId('ball-dot')).toBeTruthy();
+  });
+
+  it('should offer Clear only with a location and a handler for it', () => {
+    const onClear = jest.fn();
+    const { rerender } = render(<Picker play={EMPTY_FIELD_PLAY} onClear={onClear} />);
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    rerender(<Picker play={SHORTSTOP_AT_BALL} onClear={null} />);
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    rerender(<Picker play={SHORTSTOP_AT_BALL} onClear={onClear} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+});
+
+function Picker({ play, onClear }: { play: FieldPlayState; onClear: (() => void) | null }) {
+  return (
+    <HitLocationPicker
+      play={play}
+      showFielders
+      locked={false}
+      onPlaceBall={jest.fn()}
+      onDropFielder={jest.fn()}
+      onPressFielder={jest.fn()}
+      onClear={onClear}
+    />
+  );
+}

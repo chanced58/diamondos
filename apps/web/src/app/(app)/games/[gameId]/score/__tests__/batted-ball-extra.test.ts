@@ -1,33 +1,92 @@
-import { battedBallExtra, keepsHardHitAnswer } from '../batted-ball-extra';
+import { EMPTY_FIELD_PLAY, dropFielder } from '@baseball/shared';
+import {
+  battedBallExtra,
+  keepsHardHitAnswer,
+  undoFielding,
+  withThrowsFrom,
+} from '../batted-ball-extra';
 
-const spray = { x: 0.4, y: 0.7 };
+const spray = { sprayX: 0.4, sprayY: 0.7 };
+const noFielder = { ...EMPTY_FIELD_PLAY, location: spray };
+const shortstop = dropFielder(6, spray);
 
 describe('battedBallExtra', () => {
   it('should write the answer the scorer gave', () => {
-    expect(battedBallExtra({ sprayPoint: null, hardHit: true, result: 'out' })).toEqual({ hardHit: true });
-    expect(battedBallExtra({ sprayPoint: null, hardHit: false, result: 'single' })).toEqual({ hardHit: false });
+    expect(battedBallExtra({ play: EMPTY_FIELD_PLAY, hardHit: true, result: 'out' })).toEqual({ hardHit: true });
+    expect(battedBallExtra({ play: EMPTY_FIELD_PLAY, hardHit: false, result: 'single' })).toEqual({ hardHit: false });
   });
 
   it('should leave the key out when unanswered', () => {
-    expect(battedBallExtra({ sprayPoint: null, hardHit: null, result: 'single' })).not.toHaveProperty('hardHit');
+    expect(battedBallExtra({ play: EMPTY_FIELD_PLAY, hardHit: null, result: 'single' })).not.toHaveProperty('hardHit');
   });
 
   it('should write the spray point only when there is one', () => {
-    expect(battedBallExtra({ sprayPoint: spray, hardHit: true, result: 'double' })).toEqual({
+    expect(battedBallExtra({ play: noFielder, hardHit: true, result: 'double' })).toEqual({
       sprayX: 0.4, sprayY: 0.7, hardHit: true,
     });
-    const without = battedBallExtra({ sprayPoint: null, hardHit: null, result: 'double' });
+    const without = battedBallExtra({ play: EMPTY_FIELD_PLAY, hardHit: null, result: 'double' });
     expect(Object.keys(without)).toEqual([]);
   });
 
   it.each(['home_run', 'sacrifice_bunt'])('should drop the answer but keep the spray point on a %s', (result) => {
-    const extra = battedBallExtra({ sprayPoint: spray, hardHit: true, result });
+    const extra = battedBallExtra({ play: noFielder, hardHit: true, result });
     expect(extra).toEqual({ sprayX: 0.4, sprayY: 0.7 });
     expect(extra).not.toHaveProperty('hardHit');
   });
 
   it('should keep the answer on a sacrifice fly', () => {
-    expect(battedBallExtra({ sprayPoint: null, hardHit: true, result: 'sacrifice_fly' })).toEqual({ hardHit: true });
+    expect(battedBallExtra({ play: EMPTY_FIELD_PLAY, hardHit: true, result: 'sacrifice_fly' })).toEqual({ hardHit: true });
+  });
+});
+
+describe('battedBallExtra on a ball someone fielded', () => {
+  it.each(['single', 'double', 'triple'])('should save the first fielder on a %s', (result) => {
+    expect(battedBallExtra({ play: shortstop, hardHit: null, result })).toEqual({
+      sprayX: 0.4, sprayY: 0.7, fieldingSequence: [6],
+    });
+  });
+
+  it('should save only the first fielder of a hit, not throws left from an earlier step', () => {
+    const play = { ...shortstop, sequence: [6, 4, 3] };
+    expect(battedBallExtra({ play, hardHit: null, result: 'single' }).fieldingSequence).toEqual([6]);
+  });
+
+  it.each(['home_run', 'out', 'double_play', 'triple_play', 'field_choice', 'error', 'sacrifice_fly', 'sacrifice_bunt'])(
+    'should leave the fielders out of the extra fields on a %s',
+    (result) => {
+      expect(battedBallExtra({ play: shortstop, hardHit: null, result })).toEqual(spray);
+    },
+  );
+
+  it('should save no fielder without a location or a first fielder', () => {
+    const unplaced = { ...EMPTY_FIELD_PLAY, firstFielder: 6 };
+    expect(battedBallExtra({ play: unplaced, hardHit: null, result: 'single' })).toEqual({});
+    expect(battedBallExtra({ play: noFielder, hardHit: null, result: 'single' })).toEqual(spray);
+  });
+});
+
+describe('withThrowsFrom', () => {
+  it('should start the throws from the first fielder', () => {
+    expect(withThrowsFrom({ ...shortstop, sequence: [6, 4] }, [])).toEqual(shortstop);
+  });
+
+  it('should start with no throws when nobody is first', () => {
+    expect(withThrowsFrom({ ...noFielder, sequence: [4] }, [])).toEqual(noFielder);
+  });
+
+  it('should keep the throws already entered', () => {
+    expect(withThrowsFrom(shortstop, [6, 4, 3])).toEqual({ ...shortstop, sequence: [6, 4, 3] });
+  });
+});
+
+describe('undoFielding', () => {
+  it('should never take off the first fielder while the field is showing', () => {
+    expect(undoFielding([6, 4], true)).toEqual([6]);
+    expect(undoFielding([6], true)).toEqual([6]);
+  });
+
+  it('should take off any fielder tapped on the grid', () => {
+    expect(undoFielding([6], false)).toEqual([]);
   });
 });
 

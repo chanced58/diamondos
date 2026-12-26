@@ -1,5 +1,5 @@
 /**
- * The field drawing both clients share: web's SprayChartPicker hard-codes
+ * The field drawing both clients share: web's HitLocationPicker hard-codes
  * these numbers, and mobile's FieldDiagram draws from them, so a tap on
  * either lands in the same spray space.
  */
@@ -34,7 +34,7 @@ function clamp01(value: number): number {
 /**
  * A point in the 240×200 field drawing → normalized spray coordinates:
  * sprayX 0 = left, 0.5 = centre, 1 = right; sprayY 0 = home plate, 1 = the
- * deep centre-field wall. Identical to web's SprayChartPicker.handleClick.
+ * deep centre-field wall. Identical to web's HitLocationPicker.
  */
 export function sprayFromFieldPoint(x: number, y: number): { sprayX: number; sprayY: number } {
   return {
