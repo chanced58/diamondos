@@ -15,7 +15,13 @@ const { assertRuntimeRecorded } = require('./native-runtime');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const CHANNELS = ['preview', 'production'];
-const RELEASED_BRANCH = /^origin\/(main$|release\/)/;
+const REPO_ROOT = path.resolve(PROJECT_ROOT, '../..');
+// Named, since a clone may be set up to fetch main only. With --prune, a
+// deleted release branch stops counting.
+const RELEASED_REFSPECS = [
+  '+refs/heads/main:refs/remotes/origin/main',
+  '+refs/heads/release/*:refs/remotes/origin/release/*',
+];
 
 /** Null when the options can be published, else what is wrong with them. */
 function optionsProblem({ channel, message, rollout }) {
@@ -28,9 +34,9 @@ function optionsProblem({ channel, message, rollout }) {
 }
 
 /** Null when this commit may be published to the channel, else why not. */
-function commitProblem({ channel, dirty, remoteBranches }) {
+function commitProblem({ channel, dirty, releasedBranches }) {
   if (dirty) return 'Commit or discard your changes first: an update must match a commit.';
-  if (channel === 'production' && !remoteBranches.some((branch) => RELEASED_BRANCH.test(branch))) {
+  if (channel === 'production' && releasedBranches.length === 0) {
     return 'Production updates come from a commit on origin/main or origin/release/*. Merge this one first.';
   }
   return null;
@@ -42,8 +48,34 @@ function easUpdateArgs({ channel, message, rollout }) {
   return rollout === undefined ? args : [...args, '--rollout-percentage', rollout];
 }
 
-function git(...args) {
-  return execFileSync('git', args, { cwd: PROJECT_ROOT, encoding: 'utf8' }).trim();
+/**
+ * The caller's environment without its EXPO_PUBLIC_* values. EAS adds its own
+ * on top of what it inherits, so one exported in this shell would fill in for
+ * a variable EAS is missing, and point every phone at the wrong backend.
+ */
+function publishEnv(env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('EXPO_PUBLIC_')));
+}
+
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+/** The branches on origin, main or release/*, that hold this checkout's commit right now. */
+function findReleasedBranches(cwd) {
+  git(cwd, 'fetch', '--quiet', '--prune', 'origin', ...RELEASED_REFSPECS);
+  const refs = git(
+    cwd, 'for-each-ref', '--contains', 'HEAD', '--format=%(refname:short)',
+    'refs/remotes/origin/main', 'refs/remotes/origin/release/',
+  );
+  return refs === '' ? [] : refs.split('\n');
+}
+
+/** Runs a command to completion with its output shown; throws unless it succeeds. */
+function run(command, args, options) {
+  const result = spawnSync(command, args, { stdio: 'inherit', ...options });
+  if (result.error) throw new Error(`Could not run ${command}: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`${command} ${args[0]} failed. Nothing more was done.`);
 }
 
 async function main(argv) {
@@ -58,18 +90,17 @@ async function main(argv) {
   const badOptions = optionsProblem(options);
   if (badOptions) throw new Error(badOptions);
 
-  git('fetch', '--quiet', 'origin');
   const badCommit = commitProblem({
     channel: options.channel,
-    dirty: git('status', '--porcelain') !== '',
-    remoteBranches: git('branch', '--remotes', '--contains', 'HEAD', '--format=%(refname:short)').split('\n'),
+    dirty: git(PROJECT_ROOT, 'status', '--porcelain') !== '',
+    releasedBranches: findReleasedBranches(PROJECT_ROOT),
   });
   if (badCommit) throw new Error(badCommit);
-  await assertRuntimeRecorded();
 
-  const result = spawnSync('eas', easUpdateArgs(options), { cwd: PROJECT_ROOT, stdio: 'inherit' });
-  if (result.error) throw new Error(`Could not run eas (npm install -g eas-cli): ${result.error.message}`);
-  process.exitCode = result.status ?? 1;
+  // The bundle is made from node_modules, which a pull or a branch switch leaves behind.
+  run('pnpm', ['install', '--frozen-lockfile'], { cwd: REPO_ROOT });
+  await assertRuntimeRecorded();
+  run('eas', easUpdateArgs(options), { cwd: PROJECT_ROOT, env: publishEnv(process.env) });
 }
 
 if (require.main === module) {
@@ -79,4 +110,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { commitProblem, easUpdateArgs, optionsProblem };
+module.exports = { commitProblem, easUpdateArgs, findReleasedBranches, optionsProblem, publishEnv };

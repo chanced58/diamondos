@@ -169,14 +169,17 @@ build without `GOOGLE_SERVICES_JSON`. iPhones and iOS builds don't need any of t
 ## Over-the-air updates
 
 Fixes to the app's JavaScript, styles and images can reach installed apps without a new build.
-Only builds of 1.3.9 and later receive them, and only updates published from the same app version.
+Only builds of 1.3.9 and later receive them, and only updates published from the same app version,
+native project and database schema (`apps/mobile/native-runtime.json`).
 
 Before the first one:
 
 - [ ] Build and release 1.3.9 for each platform (`eas build -p ios --profile production
-      --auto-submit`; `-p android --profile production` once the app is on Google Play). A build
-      only hears its own channel: an Android APK from `--profile preview` gets `preview` updates
-      and never `production` ones, so until then publish Android fixes to `preview` too.
+      --auto-submit`; `eas build -p android --profile production-apk` for an APK to hand out until
+      the app is on Google Play, then `--profile production`). Both follow the `production`
+      channel.
+- [ ] Replace any Android APK from `--profile preview` that a coach uses for real games with a
+      `production-apk` one. `preview` gets unfinished code from any branch: keep it to test phones.
 - [ ] In the EAS `production` environment, the three `EXPO_PUBLIC_*` variables must not have
       Secret visibility: updates are bundled on your machine, which can't read secret ones. The
       publish stops and names any it is missing.
@@ -196,17 +199,23 @@ To publish a fix:
       reopen the preview build twice (the first launch downloads, the second runs it).
 - [ ] From `main`: `pnpm --filter mobile update:publish --channel production --message "Fix ..."
       --rollout 10`.
-- [ ] Watch `/admin/errors` (source `mobile`; `updateId` in the details names the update), then
-      raise the rollout with `eas update:edit`.
+- [ ] Before raising the rollout, check all three, for iOS and Android each:
+      - expo.dev → the project → Updates → this update: installs, and failed launches or crashes.
+        An update that breaks at startup shows **only** here, since it never gets far enough to
+        report to `/admin/errors`.
+      - `/admin/errors` (source `mobile`; `updateId` in the details names the update).
+      - A real phone running the update that starts, signs in and opens a game.
+- [ ] Then raise it with `eas update:edit`. No installs yet is not a pass: wait for some.
 - [ ] If `main` has moved to a newer app version, a fix for the installed one goes on a
       `release/<version>` branch cut from that release, since an update from `main` would reach
       nobody.
 
 To undo one: `eas update:rollback` from `apps/mobile`, or `eas update:revert-update-rollout` while
 it is still rolling out. Phones follow at their next launch and restart. This can't lose plays,
-because every update of a version has the same database schema.
+because an update only reaches builds with the same database schema.
 
-When CI says the native project or schema changed: raise `version` in `apps/mobile/app.json`, run
+When CI says the native project or schema changed: raise `version` in `apps/mobile/app.json` (a schema
+change also needs its own new version and migration), run
 `pnpm --filter mobile runtime:record`, commit both, and release it as a build, not an update.
 
 ## GitHub branch protection

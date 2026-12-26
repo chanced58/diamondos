@@ -1,21 +1,21 @@
 /**
  * Keeps over-the-air updates off builds that can't run them.
  *
- * An update reaches every build with the same app version (`runtimeVersion`
- * policy `appVersion`). So a version stands for one native project and one
- * WatermelonDB schema: an update that calls a native module the build doesn't
- * have crashes it, and rolling an update back across a schema change makes
- * WatermelonDB reset the device database, unsynced plays included.
- *
- * `native-runtime.json` records the version with the native fingerprint and
- * schema version it stands for. `check` (CI, and before every publish) fails
- * when either changed without a new version.
+ * An update that calls a native module the build doesn't have crashes it, and
+ * rolling an update back across a schema change makes WatermelonDB reset the
+ * device database, unsynced plays included. So `native-runtime.json` records
+ * the native project and WatermelonDB schema an app version stands for, and
+ * the runtime version updates are matched by is made from it
+ * (runtime-version.js). `check` fails when the record doesn't describe this
+ * checkout; it runs in CI, before every publish and in every EAS build.
  *
  *   pnpm --filter mobile runtime:check
  *   pnpm --filter mobile runtime:record                 after raising `version`
  *   pnpm --filter mobile runtime:record --unreleased    same version, and no build of it was ever installed
  */
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
+const Module = require('node:module');
 const path = require('node:path');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -44,8 +44,20 @@ function runtimeChanges(recorded, current) {
   return changes;
 }
 
+/** Set when tables or columns changed but the schema version didn't, so devices would never migrate. */
+function unversionedSchemaProblem(recorded, current) {
+  if (recorded.schemaVersion !== current.schemaVersion) return null;
+  if (recorded.schemaSignature === current.schemaSignature) return null;
+  return (
+    `The tables or columns in src/db/schema.ts changed, but it is still version ${current.schemaVersion}, ` +
+    'so installed apps would keep their old tables. Raise its version and add the step to src/db/migrations.ts.'
+  );
+}
+
 /** Null when the record matches this checkout, else what to do about it. */
 function checkProblem(recorded, current) {
+  const schemaProblem = unversionedSchemaProblem(recorded, current);
+  if (schemaProblem) return schemaProblem;
   const changes = runtimeChanges(recorded, current);
   if (recorded.version === current.version && changes.length === 0) return null;
   if (recorded.version === current.version) {
@@ -63,6 +75,8 @@ function checkProblem(recorded, current) {
 
 /** Null when `current` may replace the record, else why not. */
 function recordProblem(recorded, current, { unreleased = false } = {}) {
+  const schemaProblem = unversionedSchemaProblem(recorded, current);
+  if (schemaProblem && !unreleased) return schemaProblem;
   if (recorded.version === current.version) {
     if (runtimeChanges(recorded, current).length === 0 || unreleased) return null;
     return (
@@ -74,53 +88,88 @@ function recordProblem(recorded, current, { unreleased = false } = {}) {
   return `Version ${current.version} is older than the recorded ${recorded.version}.`;
 }
 
-function readSchemaVersion(source) {
-  const versions = [...source.matchAll(/^ {2}version: (\d+),$/gm)];
-  if (versions.length !== 1) {
-    throw new Error('Could not read the version in src/db/schema.ts; update readSchemaVersion.');
-  }
-  return Number(versions[0][1]);
+function byName(left, right) {
+  return left.name < right.name ? -1 : Number(left.name > right.name);
 }
 
 /**
- * What the native project is built from. Left out: the app version (it is the
- * thing being checked), scripts, .gitignore, eas.json and build-env.js, none of
- * which change the native code, and the Firebase file, which only EAS builds have.
+ * The version in the WatermelonDB schema source, and a hash of its tables and
+ * columns that comments, formatting and order don't change.
  */
+function readSchema(source) {
+  const { ModuleKind, transpileModule } = require('typescript');
+  const { outputText } = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } });
+  const passThrough = (definition) => definition;
+  const schemaModule = new Module('schema.ts');
+  schemaModule.require = (id) => {
+    if (id === '@nozbe/watermelondb') return { appSchema: passThrough, tableSchema: passThrough };
+    throw new Error(`src/db/schema.ts imports ${id}; teach readSchema (scripts/native-runtime.js) about it.`);
+  };
+  schemaModule._compile(outputText, 'schema.ts');
+  const { version, tables } = schemaModule.exports.schema;
+  const definition = tables
+    .map(({ columns, ...table }) => ({
+      ...table,
+      columns: columns
+        .map((column) => Object.fromEntries(Object.entries(column).sort()))
+        .sort(byName),
+    }))
+    .sort(byName);
+  const signature = createHash('sha256').update(JSON.stringify(definition)).digest('hex').slice(0, 40);
+  return { version, signature };
+}
+
+// Files the config loads that don't change the native code. The record is one
+// of them: hashing it would make the fingerprint depend on itself.
+const NOT_NATIVE = ['eas.json', '.easignore', 'build-env.js', 'runtime-version.js', 'native-runtime.json'];
+// EAS_BUILD makes app.config.js demand the build's variables, and only EAS
+// builds have the Firebase file. Neither may change the fingerprint.
+const BUILD_ONLY_ENV = ['EAS_BUILD', 'GOOGLE_SERVICES_JSON'];
+
+async function withoutEnv(names, work) {
+  const saved = names.filter((name) => name in process.env).map((name) => [name, process.env[name]]);
+  for (const name of names) delete process.env[name];
+  try {
+    return await work();
+  } finally {
+    for (const [name, value] of saved) process.env[name] = value;
+  }
+}
+
+/** What the native project is built from, less the app and runtime versions, which are what is checked. */
 async function fingerprintPlatform(platform) {
   const { createFingerprintAsync, SourceSkips } = require('@expo/fingerprint');
-  const previous = process.env.GOOGLE_SERVICES_JSON;
-  delete process.env.GOOGLE_SERVICES_JSON;
-  try {
-    const fingerprint = await createFingerprintAsync(PROJECT_ROOT, {
+  const fingerprint = await withoutEnv(BUILD_ONLY_ENV, () =>
+    createFingerprintAsync(PROJECT_ROOT, {
       platforms: [platform],
       silent: true,
-      ignorePaths: ['eas.json', '.easignore', 'build-env.js'],
+      ignorePaths: NOT_NATIVE,
       sourceSkips:
         SourceSkips.ExpoConfigVersions |
+        SourceSkips.ExpoConfigRuntimeVersionIfString |
         SourceSkips.PackageJsonScriptsAll |
         SourceSkips.GitIgnore,
-    });
-    // The library swallows autolinking failures; without this a broken install
-    // would only look like a native change.
-    const autolinked = `expoAutolinkingConfig:${platform}`;
-    if (!fingerprint.sources.some((source) => source.id === autolinked)) {
-      throw new Error(`Expo autolinking found nothing for ${platform}. Run pnpm install and try again.`);
+    }),
+  );
+  // The library swallows failures to read either; without this a broken
+  // install would only look like a native change.
+  for (const id of ['expoConfig', `expoAutolinkingConfig:${platform}`]) {
+    if (!fingerprint.sources.some((source) => source.id === id)) {
+      throw new Error(`Could not read ${id} for the ${platform} fingerprint. Run pnpm install and try again.`);
     }
-    return fingerprint;
-  } finally {
-    if (previous !== undefined) process.env.GOOGLE_SERVICES_JSON = previous;
   }
+  return fingerprint;
 }
 
 async function readCurrentRuntime() {
   const appJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'app.json'), 'utf8'));
-  const schemaSource = fs.readFileSync(path.join(PROJECT_ROOT, 'src/db/schema.ts'), 'utf8');
+  const schema = readSchema(fs.readFileSync(path.join(PROJECT_ROOT, 'src/db/schema.ts'), 'utf8'));
   const fingerprint = {};
   for (const platform of PLATFORMS) fingerprint[platform] = (await fingerprintPlatform(platform)).hash;
   return {
     version: appJson.expo.version,
-    schemaVersion: readSchemaVersion(schemaSource),
+    schemaVersion: schema.version,
+    schemaSignature: schema.signature,
     fingerprint,
   };
 }
@@ -136,7 +185,10 @@ async function assertRuntimeRecorded() {
 }
 
 async function main([command, ...flags]) {
-  if (command === 'check') {
+  // Runs after every install. On an EAS worker that is before prebuild and
+  // bundling, so a build that would misstate what it can run stops here.
+  if (command === 'check-build' && process.env.EAS_BUILD !== 'true') return;
+  if (command === 'check' || command === 'check-build') {
     await assertRuntimeRecorded();
     console.log(`native-runtime.json matches version ${readRecord().version}.`);
     return;
@@ -159,7 +211,7 @@ async function main([command, ...flags]) {
     }
     return;
   }
-  throw new Error('Usage: node scripts/native-runtime.js check|record [--unreleased]|sources');
+  throw new Error('Usage: node scripts/native-runtime.js check|check-build|record [--unreleased]|sources');
 }
 
 if (require.main === module) {
@@ -169,4 +221,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { assertRuntimeRecorded, checkProblem, isLaterVersion, readSchemaVersion, recordProblem };
+module.exports = { assertRuntimeRecorded, checkProblem, isLaterVersion, readSchema, recordProblem };

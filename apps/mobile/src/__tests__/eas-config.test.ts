@@ -5,6 +5,8 @@ const easConfig = require('../../eas.json');
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const appConfig = require('../../app.json');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const mobilePackage = require('../../package.json');
 
 const UNPINNED_IMAGE = /^(latest|default|auto|sdk-)/;
 
@@ -50,8 +52,18 @@ describe('over-the-air updates', () => {
     expect(updates.url).toBe(`https://u.expo.dev/${extra.eas.projectId}`);
   });
 
-  // The version check (scripts/native-runtime.js) relies on this policy.
-  it('should send an update only to builds of the same app version', () => {
-    expect(appConfig.expo.runtimeVersion).toEqual({ policy: 'appVersion' });
+  // A policy here would replace the runtime version app.config.js makes from native-runtime.json.
+  it('should leave the runtime version to app.config.js', () => {
+    expect(appConfig.expo.runtimeVersion).toBeUndefined();
+  });
+
+  it('should have an APK for real use that follows production, not preview', () => {
+    const { channel, ...profile } = easConfig.build['production-apk'];
+    expect(profile).toEqual({ extends: 'production', distribution: 'internal', android: { buildType: 'apk' } });
+    expect(channel).toBeUndefined();
+  });
+
+  it('should check the native runtime in every EAS build, before prebuild', () => {
+    expect(mobilePackage.scripts.postinstall).toBe('node scripts/native-runtime.js check-build');
   });
 });

@@ -4,9 +4,6 @@
     "slug": "baseball-coaches-app",
     "owner": "cd5813s-team",
     "version": "1.3.9",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
     "updates": {
       "url": "https://u.expo.dev/574b8cd7-1f4e-4da7-9fdf-a7fd793eba01"
     },

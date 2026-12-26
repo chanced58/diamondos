@@ -12,6 +12,7 @@
     "type-check": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint . --ext .ts,.tsx",
     "test": "jest",
+    "postinstall": "node scripts/native-runtime.js check-build",
     "runtime:check": "node scripts/native-runtime.js check",
     "runtime:record": "node scripts/native-runtime.js record",
     "update:publish": "node scripts/publish-update.js"
