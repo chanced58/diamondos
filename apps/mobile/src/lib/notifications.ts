@@ -25,6 +25,16 @@ Notifications.setNotificationHandler({
  * in, since sign-out removes the device's token (`unregisterPushToken`).
  */
 export async function registerForPushNotifications(): Promise<void> {
+  // Before the permission request: Android 13+ may not show its prompt until
+  // the app has a notification channel.
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'default',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  }
+
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
 
@@ -36,14 +46,6 @@ export async function registerForPushNotifications(): Promise<void> {
   if (finalStatus !== 'granted') {
     console.warn('Push notification permission not granted');
     return;
-  }
-
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'default',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-    });
   }
 
   // Minting a push token requires an EAS project. Check before calling rather

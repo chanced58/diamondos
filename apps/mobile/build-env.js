@@ -20,15 +20,24 @@ const REQUIRED_BUILD_ENV = [
   'EXPO_PUBLIC_API_BASE_URL',
 ];
 
+// An EAS file variable: its value is the path of google-services.json on the
+// build worker. Without it an Android build works but can never get a push token.
+const REQUIRED_ANDROID_BUILD_ENV = ['GOOGLE_SERVICES_JSON'];
+
 function assertBuildEnv(env) {
   if (env.EAS_BUILD !== 'true') return;
 
-  const missing = REQUIRED_BUILD_ENV.filter((name) => !String(env[name] ?? '').trim());
+  const required =
+    env.EAS_BUILD_PLATFORM === 'android'
+      ? [...REQUIRED_BUILD_ENV, ...REQUIRED_ANDROID_BUILD_ENV]
+      : REQUIRED_BUILD_ENV;
+  const missing = required.filter((name) => !String(env[name] ?? '').trim());
   if (missing.length === 0) return;
 
   throw new Error(
     `EAS build is missing required environment variables: ${missing.join(', ')}.\n` +
-      'Without them the app crashes on launch or cannot reach the web API. Add them to this ' +
+      'Without them the app crashes on launch, cannot reach the web API or (Android) never ' +
+      'receives pushes. Add them to this ' +
       "build profile's EAS environment (expo.dev → Project → Environment variables, " +
       'or `eas env:create`) and rebuild.',
   );

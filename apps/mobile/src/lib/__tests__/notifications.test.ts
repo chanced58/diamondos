@@ -1,9 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 const mockPush = jest.fn();
 let mockListener: ((resp: unknown) => void) | null = null;
 const mockGetLastResponse = jest.fn();
 const mockDeleteEq = jest.fn();
+const mockCalls: string[] = [];
+const mockRequestPermissions = jest.fn();
 let mockForegroundHandler: { handleNotification: () => Promise<unknown> } | null = null;
 
 jest.mock('expo-notifications', () => ({
@@ -15,6 +18,15 @@ jest.mock('expo-notifications', () => ({
     return { remove: jest.fn() };
   },
   getLastNotificationResponseAsync: () => mockGetLastResponse(),
+  getPermissionsAsync: async () => ({ status: 'undetermined' }),
+  requestPermissionsAsync: () => {
+    mockCalls.push('permission');
+    return mockRequestPermissions();
+  },
+  setNotificationChannelAsync: async (id: string) => {
+    mockCalls.push(`channel:${id}`);
+  },
+  AndroidImportance: { MAX: 5 },
 }));
 jest.mock('expo-router', () => ({ router: { push: (href: unknown) => mockPush(href) } }));
 jest.mock('expo-constants', () => ({}));
@@ -30,7 +42,7 @@ jest.mock('../supabase', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { notificationHref, setupNotificationDeepLinks, unregisterPushToken } = require('../notifications');
+const { notificationHref, registerForPushNotifications, setupNotificationDeepLinks, unregisterPushToken } = require('../notifications');
 
 describe('foreground notification handler', () => {
   it('should show a foreground notification as a banner and in the list, with sound and no badge', async () => {
@@ -104,6 +116,38 @@ describe('setupNotificationDeepLinks', () => {
       pathname: '/(tabs)/more/practices/[practiceId]/card',
       params: { practiceId: 'p1' },
     });
+  });
+});
+
+describe('registerForPushNotifications', () => {
+  const originalOS = Platform.OS;
+  let warn: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockCalls.length = 0;
+    mockRequestPermissions.mockResolvedValue({ status: 'denied' });
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    Platform.OS = originalOS;
+    warn.mockRestore();
+  });
+
+  it('should create the Android channel before asking for permission', async () => {
+    Platform.OS = 'android';
+
+    await registerForPushNotifications();
+
+    expect(mockCalls).toEqual(['channel:default', 'permission']);
+  });
+
+  it('should ask for permission without a channel on iOS', async () => {
+    Platform.OS = 'ios';
+
+    await registerForPushNotifications();
+
+    expect(mockCalls).toEqual(['permission']);
   });
 });
 
