@@ -11,7 +11,11 @@
     "build:android": "eas build --platform android",
     "type-check": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint . --ext .ts,.tsx",
-    "test": "jest"
+    "test": "jest",
+    "postinstall": "node scripts/native-runtime.js check-build",
+    "runtime:check": "node scripts/native-runtime.js check",
+    "runtime:record": "node scripts/native-runtime.js record",
+    "update:publish": "node scripts/publish-update.js"
   },
   "dependencies": {
     "@babel/runtime": "^7.24.0",
@@ -47,6 +51,7 @@
     "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
+    "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.3",
     "nativewind": "^4.2.7",
     "react": "19.2.3",
@@ -63,6 +68,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",
+    "@expo/fingerprint": "~0.20.17",
     "@react-native/jest-preset": "0.86.3",
     "@testing-library/react-native": "^13.3.3",
     "@types/jest": "^29.5.0",

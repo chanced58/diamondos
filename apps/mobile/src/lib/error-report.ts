@@ -7,7 +7,7 @@ import {
 } from '@baseball/shared';
 import { database } from '../db';
 import { ApiError, apiClient } from './api-client';
-import { APP_VERSION } from './app-version';
+import { APP_VERSION, UPDATE_ID } from './app-version';
 import { getDeviceId } from './device-id';
 import { enqueueError, ERROR_QUEUE_KEY, parseErrorQueue } from './error-queue';
 
@@ -48,7 +48,7 @@ function buildEntry(area: string, error: unknown, context: ClientErrorContext | 
   const entry: ClientErrorEntry = {
     area: area.slice(0, 64),
     message: errorMessageOf(error) || EMPTY_MESSAGE,
-    details: sanitizeErrorDetails(context?.details),
+    details: sanitizeErrorDetails(UPDATE_ID ? { updateId: UPDATE_ID, ...context?.details } : context?.details),
     occurredAt: new Date().toISOString(),
   };
   if (APP_VERSION) entry.appVersion = APP_VERSION.slice(0, 32);

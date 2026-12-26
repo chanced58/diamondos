@@ -17,7 +17,11 @@ jest.mock('../api-client', () => {
   return { ...actual, apiClient: { post: (...args: unknown[]) => mockPost(...args) } };
 });
 jest.mock('../device-id', () => ({ getDeviceId: () => mockGetDeviceId() }));
-jest.mock('../app-version', () => ({ APP_VERSION: '1.2.3' }));
+let mockUpdateId: string | null = null;
+jest.mock('../app-version', () => ({
+  APP_VERSION: '1.2.3',
+  get UPDATE_ID() { return mockUpdateId; },
+}));
 
 const KEY = 'errors.pending';
 const GAME_ID = '11111111-1111-4111-8111-111111111111';
@@ -61,6 +65,15 @@ describe('reportClientError', () => {
       gameId: GAME_ID,
     })]);
     expect(Number.isNaN(Date.parse(stored()[0].occurredAt))).toBe(false);
+  });
+
+  it('should name the over-the-air update that was running', async () => {
+    mockUpdateId = '22222222-2222-4222-8222-222222222222';
+    reportClientError('sync.failed', new Error('boom'), { details: { step: 'push' } });
+    await settle();
+    mockUpdateId = null;
+
+    expect(stored()[0].details).toEqual({ updateId: '22222222-2222-4222-8222-222222222222', step: 'push' });
   });
 
   it('should keep both of two quick reports', async () => {

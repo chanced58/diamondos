@@ -166,6 +166,58 @@ build without `GOOGLE_SERVICES_JSON`. iPhones and iOS builds don't need any of t
       (`InvalidCredentials`, `MismatchSenderId`) can appear only in the receipt, which the app's own
       sending doesn't read. Errors in the immediate answer show on `/admin/errors` as `edge.push`.
 
+## Over-the-air updates
+
+Fixes to the app's JavaScript, styles and images can reach installed apps without a new build.
+Only builds of 1.3.9 and later receive them, and only updates published from the same app version,
+native project and database schema (`apps/mobile/native-runtime.json`).
+
+Before the first one:
+
+- [ ] Build and release 1.3.9 for each platform (`eas build -p ios --profile production
+      --auto-submit`; `eas build -p android --profile production-apk` for an APK to hand out until
+      the app is on Google Play, then `--profile production`). Both follow the `production`
+      channel.
+- [ ] Replace any Android APK from `--profile preview` that a coach uses for real games with a
+      `production-apk` one. `preview` gets unfinished code from any branch: keep it to test phones.
+- [ ] In the EAS `production` environment, the three `EXPO_PUBLIC_*` variables must not have
+      Secret visibility: updates are bundled on your machine, which can't read secret ones. The
+      publish stops and names any it is missing.
+- [ ] Update the store privacy answers, since the app now sends Expo a random install ID and
+      update crash details. App Store: Device ID (App Functionality, Analytics) and Crash Data (App
+      Functionality), neither linked to the user nor used for tracking. Google Play: Device or
+      other IDs, and Crash logs. Expo's list:
+      https://docs.expo.dev/eas-update/store-privacy-declarations
+- [ ] Try an update and a rollback on a real iPhone and Android phone with a `preview` build.
+      The `preview` profile has no iOS setup of its own yet, so an iPhone needs its device
+      registered first (`eas device:create`), or test on TestFlight with a small rollout.
+
+To publish a fix:
+
+- [ ] If it calls a new or changed web route, deploy the web first.
+- [ ] `pnpm --filter mobile update:publish --channel preview --message "Fix ..."`, then close and
+      reopen the preview build twice (the first launch downloads, the second runs it).
+- [ ] From `main`: `pnpm --filter mobile update:publish --channel production --message "Fix ..."
+      --rollout 10`.
+- [ ] Before raising the rollout, check all three, for iOS and Android each:
+      - expo.dev → the project → Updates → this update: installs, and failed launches or crashes.
+        An update that breaks at startup shows **only** here, since it never gets far enough to
+        report to `/admin/errors`.
+      - `/admin/errors` (source `mobile`; `updateId` in the details names the update).
+      - A real phone running the update that starts, signs in and opens a game.
+- [ ] Then raise it with `eas update:edit`. No installs yet is not a pass: wait for some.
+- [ ] If `main` has moved to a newer app version, a fix for the installed one goes on a
+      `release/<version>` branch cut from that release, since an update from `main` would reach
+      nobody.
+
+To undo one: `eas update:rollback` from `apps/mobile`, or `eas update:revert-update-rollout` while
+it is still rolling out. Phones follow at their next launch and restart. This can't lose plays,
+because an update only reaches builds with the same database schema.
+
+When CI says the native project or schema changed: raise `version` in `apps/mobile/app.json` (a schema
+change also needs its own new version and migration), run
+`pnpm --filter mobile runtime:record`, commit both, and release it as a build, not an update.
+
 ## GitHub branch protection
 
 - [ ] On `main`, require the status checks `checks`, `edge-functions` and `database`

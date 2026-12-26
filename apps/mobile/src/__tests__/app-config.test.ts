@@ -1,6 +1,12 @@
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const buildAppConfig = require('../../app.config');
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const nativeRuntime = require('../../native-runtime.json');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { runtimeVersionOf } = require('../../runtime-version');
+
+const runtimeVersion = runtimeVersionOf(nativeRuntime);
 const STATIC_CONFIG = { name: 'DiamondOS', android: { package: 'com.baseballcoachesapp' } };
 
 describe('app.config', () => {
@@ -16,6 +22,7 @@ describe('app.config', () => {
 
     expect(buildAppConfig({ config: STATIC_CONFIG })).toEqual({
       name: 'DiamondOS',
+      runtimeVersion,
       android: {
         package: 'com.baseballcoachesapp',
         googleServicesFile: '/tmp/google-services.json',
@@ -23,11 +30,11 @@ describe('app.config', () => {
     });
   });
 
-  it('leaves the config unchanged when the file is not set or blank', () => {
+  it('adds only the runtime version when the file is not set or blank', () => {
     delete process.env.GOOGLE_SERVICES_JSON;
-    expect(buildAppConfig({ config: STATIC_CONFIG })).toEqual(STATIC_CONFIG);
+    expect(buildAppConfig({ config: STATIC_CONFIG })).toEqual({ ...STATIC_CONFIG, runtimeVersion });
 
     process.env.GOOGLE_SERVICES_JSON = ' ';
-    expect(buildAppConfig({ config: STATIC_CONFIG })).toEqual(STATIC_CONFIG);
+    expect(buildAppConfig({ config: STATIC_CONFIG })).toEqual({ ...STATIC_CONFIG, runtimeVersion });
   });
 });

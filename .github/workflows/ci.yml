@@ -32,6 +32,10 @@ jobs:
           key: turbo-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             turbo-${{ runner.os }}-
+      # An over-the-air update reaches every build of the same app version, so a
+      # native or WatermelonDB schema change needs a new one.
+      - name: Mobile native changes have a new version
+        run: pnpm --filter mobile runtime:check
       - name: Type check
         run: pnpm type-check
       - name: Lint
