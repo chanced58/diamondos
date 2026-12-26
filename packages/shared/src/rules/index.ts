@@ -3,6 +3,7 @@ export * from './pitch-events';
 export * from './multiple-out';
 export * from './hit-runner-outcomes';
 export * from './batted-ball';
+export * from './field-play';
 export * from './fielding-positions';
 export * from './double-play';
 export * from './fielding-suggestions';

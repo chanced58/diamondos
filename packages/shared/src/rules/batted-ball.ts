@@ -162,11 +162,16 @@ export function likeliestOutKind(sprayX: number, sprayY: number): OutKind {
 }
 
 /**
- * The throw step's "tap the next fielder". Capped at five, and a fielder
- * cannot throw to himself, so a double tap on the same position is ignored.
+ * The throw step's "tap the next fielder". Capped at `max` (five by default),
+ * and a fielder cannot throw to himself, so a double tap on the same position
+ * is ignored.
  */
-export function appendThrow(sequence: readonly number[], position: number): number[] {
-  if (sequence.length >= MAX_FIELDING_SEQUENCE) return [...sequence];
+export function appendThrow(
+  sequence: readonly number[],
+  position: number,
+  max: number = MAX_FIELDING_SEQUENCE,
+): number[] {
+  if (sequence.length >= max) return [...sequence];
   if (sequence[sequence.length - 1] === position) return [...sequence];
   return [...sequence, position];
 }

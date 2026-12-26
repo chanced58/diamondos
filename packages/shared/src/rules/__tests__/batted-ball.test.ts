@@ -161,6 +161,11 @@ describe('sprayFromDrop', () => {
     expect(sprayFromDrop(50, 201)).toBeNull();
   });
 
+  it("should accept a drop on the drawing's edges", () => {
+    expect(sprayFromDrop(0, 0)).not.toBeNull();
+    expect(sprayFromDrop(SPRAY_FIELD.width, SPRAY_FIELD.height)).not.toBeNull();
+  });
+
   it('should read a drop inside the drawing as a tap there', () => {
     expect(sprayFromDrop(120, 35)).toEqual({ sprayX: 0.5, sprayY: 1 });
   });
