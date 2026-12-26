@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gameIdInputSchema, leagueGameControlRefusal } from '@baseball/shared';
+import { readGameLogIsImport } from '@/lib/games/game-log-is-import';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeGameCoach } from './authorize';
 
@@ -8,7 +9,9 @@ import { authorizeGameCoach } from './authorize';
  * append-only, so the reset is recorded as a `game_reset` event (replay
  * ignores everything before it) rather than by deleting the log. Refused on
  * a row whose result the league wrote and on a finished league book
- * (`leagueGameControlRefusal`).
+ * (`leagueGameControlRefusal`), and on a game whose log is a GameChanger
+ * import: removing the import (`removeGameImport`) also deletes its pitch
+ * counts and catcher innings and refreshes its league and stats.
  */
 export async function resetGame(
   db: SupabaseClient,
@@ -27,6 +30,15 @@ export async function resetGame(
   if (game.status === 'scheduled') return serviceError('conflict', 'Game is already in scheduled state.');
   const refusal = leagueGameControlRefusal('reset', game);
   if (refusal) return serviceError('conflict', refusal);
+
+  const log = await readGameLogIsImport(db, gameId);
+  if (!log.ok) {
+    console.error(`[resetGame] game=${gameId} actor=${actorUserId} import check failed:`, log.error);
+    return serviceError('failed', 'Failed to reset game.');
+  }
+  if (log.isImport) {
+    return serviceError('conflict', 'This game was imported from GameChanger. Remove the import instead.');
+  }
 
   const now = new Date().toISOString();
 

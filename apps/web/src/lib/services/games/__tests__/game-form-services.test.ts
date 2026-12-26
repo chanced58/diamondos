@@ -172,6 +172,63 @@ describe('updateGame', () => {
     expect(update?.filters).toEqual({ id: GAME });
   });
 
+  describe('a game saved before zones were recorded, at a picked venue', () => {
+    // Shown (web and mobile) in the editor's zone: 18:00 CDT reads 17:00 in Boise.
+    const legacy = {
+      'games.select': {
+        data: {
+          team_id: TEAM,
+          status: 'scheduled',
+          time_zone: null,
+          tournament_id: null,
+          latitude: 41.948,
+          longitude: -87.655,
+        },
+      },
+    };
+    const wrigley = {
+      name: 'Wrigley',
+      address: 'Chicago',
+      latitude: 41.948,
+      longitude: -87.655,
+      placeId: 'p1',
+    };
+
+    it('should keep its start time on an untouched save, and record the venue zone', async () => {
+      const { db, calls } = fakeDb({ ...coach, ...legacy });
+      await updateGame(db, 'coach', { gameId: GAME, ...form, time: '17:00', venue: wrigley });
+      const update = calls.find((c) => c.table === 'games' && c.op === 'update');
+      expect(update?.payload).toMatchObject({
+        time_zone: 'America/Chicago',
+        scheduled_at: '2026-10-22T23:00:00.000Z',
+      });
+    });
+
+    it('should read the typed time at a newly picked venue in that venue zone', async () => {
+      const { db, calls } = fakeDb({ ...coach, ...legacy });
+      const venue = { name: 'Riverside', latitude: 43.6, longitude: -116.2, placeId: 'p2' };
+      await updateGame(db, 'coach', { gameId: GAME, ...form, venue });
+      const update = calls.find((c) => c.table === 'games' && c.op === 'update');
+      // 18:00 MDT is 00:00 UTC.
+      expect(update?.payload).toMatchObject({
+        time_zone: 'America/Boise',
+        scheduled_at: '2026-10-23T00:00:00.000Z',
+      });
+    });
+
+    it("should read the typed time in the editor's zone once the venue is cleared", async () => {
+      const { db, calls } = fakeDb({ ...coach, ...legacy });
+      await updateGame(db, 'coach', { gameId: GAME, ...form, time: '17:00', venue: null });
+      const update = calls.find((c) => c.table === 'games' && c.op === 'update');
+      expect(update?.payload).toMatchObject({
+        time_zone: 'America/Boise',
+        scheduled_at: '2026-10-22T23:00:00.000Z',
+        address: null,
+        latitude: null,
+      });
+    });
+  });
+
   it("should send a league game's edits to League Games without touching the row", async () => {
     const { db, calls } = fakeDb({
       ...coach,

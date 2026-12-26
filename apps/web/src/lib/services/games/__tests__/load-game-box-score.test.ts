@@ -43,6 +43,7 @@ const bundle = {
   ],
   oppFielding: [],
   baserunning: { b: { sb: 2, cs: 0 } },
+  importedPitching: {},
 } as unknown as GameStatsBundle;
 
 beforeEach(() => {
@@ -103,5 +104,19 @@ describe('toBoxScore', () => {
     expect(box.us.pitching.map((p) => p.playerId)).toEqual(['p2', 'p1']);
     expect(box.us.fielding.map((f) => f.playerId)).toEqual(['b', 'a']);
     expect(box.them.batting[0]).toMatchObject({ name: 'X', sb: 2 });
+  });
+
+  it("should give an imported pitcher the export's pitches and batters faced, and no strike rate", () => {
+    const uncounted = { totalPAs: 0, totalPitches: 0, strikePercentage: 0, threeZeroCountPAs: 0 };
+    const imported = toBoxScore({
+      ...bundle,
+      ourPitching: [{ ...pitcherRow('p1', 9, 3), ...uncounted }, { ...pitcherRow('p2', 3, 3), ...uncounted }],
+      importedPitching: { p1: { pitches: 88, battersFaced: 24 }, p2: { pitches: 12, battersFaced: undefined } },
+    } as unknown as GameStatsBundle, true);
+
+    expect(imported.us.pitching[0]).toMatchObject({ pitches: 88, battersFaced: 24, strikePct: null });
+    // The contract has no "unknown" count, so batters faced the export left out stay 0.
+    expect(imported.us.pitching[1]).toMatchObject({ pitches: 12, battersFaced: 0, strikePct: null });
+    expect(() => gameBoxScoreResponseSchema.parse(imported)).not.toThrow();
   });
 });

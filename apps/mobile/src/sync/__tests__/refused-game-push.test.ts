@@ -20,7 +20,7 @@ describe('pushEventsIsolatingRefusedGames', () => {
   it('should push everything in one batch when the server accepts it', async () => {
     const { push } = fakeServer([]);
     const result = await pushEventsIsolatingRefusedGames([event('a1', 'a'), event('b1', 'b')], push);
-    expect(result).toEqual({ held: [], error: null, refusedGameIds: [] });
+    expect(result).toEqual({ held: [], error: null, refusedGameIds: [], importedGameIds: [] });
     expect(push).toHaveBeenCalledTimes(1);
   });
 
@@ -45,7 +45,27 @@ describe('pushEventsIsolatingRefusedGames', () => {
   it('should return any other bulk failure as it is, without retrying per game', async () => {
     const push = jest.fn(async (): Promise<ClockHoldPushResult> => ({ held: [], error: { code: '23505' } }));
     const result = await pushEventsIsolatingRefusedGames([event('a1', 'a'), event('b1', 'b')], push);
-    expect(result).toEqual({ held: [], error: { code: '23505' }, refusedGameIds: [] });
+    expect(result).toEqual({ held: [], error: { code: '23505' }, refusedGameIds: [], importedGameIds: [] });
     expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it('should hold an imported game and still upload the others', async () => {
+    const IMPORTED = { code: 'P0001', hint: 'game_imported' };
+    const pushed: string[][] = [];
+    const push = jest.fn(async (rows: { id: string; game_id: string }[]): Promise<ClockHoldPushResult> => {
+      pushed.push(rows.map((row) => row.id));
+      return { held: [], error: rows.some((row) => row.game_id === 'imp') ? IMPORTED : null };
+    });
+    const result = await pushEventsIsolatingRefusedGames(
+      [event('i1', 'imp'), event('a1', 'a'), event('g1', 'gone')], push);
+    expect(result).toEqual({ held: [], error: null, refusedGameIds: [], importedGameIds: ['imp'] });
+    expect(pushed).toContainEqual(['a1']);
+  });
+
+  it('should keep an RLS refusal in refusedGameIds only', async () => {
+    const { push } = fakeServer(['gone']);
+    const result = await pushEventsIsolatingRefusedGames([event('g1', 'gone'), event('a1', 'a')], push);
+    expect(result.refusedGameIds).toEqual(['gone']);
+    expect(result.importedGameIds).toEqual([]);
   });
 });

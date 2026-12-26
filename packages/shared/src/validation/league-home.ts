@@ -166,6 +166,17 @@ export const leagueHomeResponseSchema = z.object({
   sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
   /** When an announcement or ad next starts or ends: reload the league home then. Absent when nothing changes. */
   promotionsChangeAt: z.string().optional(),
+  /** The Teams list for the shown season, by name; each opens its team page. Absent from older web deploys. */
+  teams: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        logoUrl: z.string().nullable(),
+        divisionName: z.string().nullable(),
+      }),
+    )
+    .optional(),
 });
 export type LeagueHomeResponse = z.infer<typeof leagueHomeResponseSchema>;
 
@@ -205,5 +216,13 @@ export const leagueTeamResponseSchema = z.object({
   batting: playerTableSchema,
   /** Only players who pitched. */
   pitching: playerTableSchema,
+  /** The season's standings row has at least one game. Absent from older web deploys. */
+  hasGames: z.boolean().optional(),
+  /** false: a league-owned team whose stats are hidden. Absent from older web deploys. */
+  statsShown: z.boolean().optional(),
+  /** The team's current sponsor ads, when it shows any now. Absent from older web deploys. */
+  sponsorAds: promotionBlockSchema(leagueHomeSponsorAdSchema).optional(),
+  /** When a sponsor ad next starts or ends: reload the team page then. Absent when nothing changes. */
+  promotionsChangeAt: z.string().optional(),
 });
 export type LeagueTeamResponse = z.infer<typeof leagueTeamResponseSchema>;

@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
+import { authLinkDestination } from '@/lib/auth/safe-next-path';
 
 /**
  * Hash-fragment bridge for the implicit auth flow.
@@ -29,11 +30,8 @@ function HashBridge(): JSX.Element {
       const refreshToken = hashParams.get('refresh_token');
 
       const search = new URLSearchParams(window.location.search);
-      const nextParam = search.get('next');
-      const next =
-        nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
-          ? nextParam
-          : '/dashboard';
+      // A recovery (password reset) link lands on the set-password page.
+      const next = authLinkDestination(search.get('next'), hashParams.get('type'));
 
       if (!accessToken || !refreshToken) {
         window.location.replace('/login?error=auth_failed');

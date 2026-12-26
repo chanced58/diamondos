@@ -8,9 +8,11 @@ import {
   type HomeTeamPlayerExportRow,
 } from '@baseball/shared';
 import { loadGameStats, type GameStatsBundle } from '@/lib/game-stats/load-game-stats';
+import { pitchingCountsOf } from '@/lib/game-stats/pitching-counts';
 import { POSITION_PLACEHOLDER_PREFIX } from '@/lib/game-stats/derive';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from './authorize';
+import { fileSlug } from './export-file-names';
 
 const UNPLAYED_STATUSES = ['scheduled', 'cancelled', 'postponed'];
 
@@ -18,11 +20,6 @@ export interface GameExport {
   filename: string;
   /** A ZIP of player-stats.csv and team-stats.csv. */
   content: ArrayBuffer;
-}
-
-/** Filesystem-safe slug for the download filename. */
-function slug(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'team';
 }
 
 /**
@@ -105,7 +102,13 @@ async function zipBundle(bundle: GameStatsBundle): Promise<GameExport> {
   }
 
   for (const b of bundle.ourBatting) ensureRow(b.playerId, b.playerName).batting = b;
-  for (const p of bundle.ourPitching) ensureRow(p.playerId, p.playerName).pitching = p;
+  for (const p of bundle.ourPitching) {
+    const { pitchByPitch, pitches } = pitchingCountsOf(p, bundle.importedPitching);
+    // An imported line has a pitch total but no strikes or balls: leave those blank, not 0.
+    ensureRow(p.playerId, p.playerName).pitching = pitchByPitch
+      ? p
+      : { ...p, totalPitches: pitches, strikes: undefined, balls: undefined };
+  }
   for (const f of bundle.ourFielding) {
     // Skip synthetic position placeholders — they aren't real players.
     if (f.playerId.startsWith(POSITION_PLACEHOLDER_PREFIX)) continue;
@@ -138,7 +141,7 @@ async function zipBundle(bundle: GameStatsBundle): Promise<GameExport> {
   const content = await zip.generateAsync({ type: 'arraybuffer' });
 
   return {
-    filename: `home-team-${slug(teamName)}-vs-${slug(opponent)}${date ? `-${date}` : ''}.zip`,
+    filename: `home-team-${fileSlug(teamName)}-vs-${fileSlug(opponent)}${date ? `-${date}` : ''}.zip`,
     content,
   };
 }

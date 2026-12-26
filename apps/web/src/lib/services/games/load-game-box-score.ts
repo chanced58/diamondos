@@ -10,6 +10,7 @@ import {
   type PitchingStats,
 } from '@baseball/shared';
 import { loadGameStats, type GameStatsBundle } from '@/lib/game-stats/load-game-stats';
+import { pitchingCountsOf, type ImportedPitchingCounts } from '@/lib/game-stats/pitching-counts';
 import type { FieldingStatRow } from '@/lib/game-stats/derive';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from './authorize';
@@ -90,11 +91,13 @@ function theirBatter(s: OppBattingRow): BoxScoreBatter {
   };
 }
 
-function pitcher(s: PitchingStats): BoxScorePitcher {
+/** The contract has no "unknown" count, so one an import lacks travels as 0. */
+function pitcher(s: PitchingStats, importedPitching: ImportedPitchingCounts): BoxScorePitcher {
+  const counts = pitchingCountsOf(s, importedPitching);
   return {
     playerId: s.playerId,
     name: s.playerName,
-    battersFaced: s.totalPAs,
+    battersFaced: counts.battersFaced ?? 0,
     inningsPitchedOuts: s.inningsPitchedOuts,
     h: s.hitsAllowed,
     r: s.runsAllowed,
@@ -103,8 +106,8 @@ function pitcher(s: PitchingStats): BoxScorePitcher {
     k: s.strikeouts,
     hbp: s.hitBatters,
     wp: s.wildPitches,
-    pitches: s.totalPitches,
-    strikePct: finite(s.strikePercentage),
+    pitches: counts.pitches ?? 0,
+    strikePct: counts.pitchByPitch ? finite(s.strikePercentage) : null,
     threeZeroCounts: s.threeZeroCountPAs,
     era: finite(s.era),
   };
@@ -143,14 +146,14 @@ export function toBoxScore(bundle: GameStatsBundle, isCoach: boolean): GameBoxSc
       batting: [...bundle.ourBatting]
         .sort((a, b) => b.plateAppearances - a.plateAppearances)
         .map((s) => ourBatter(s, bundle.baserunning)),
-      pitching: [...bundle.ourPitching].sort(byOuts).map(pitcher),
+      pitching: [...bundle.ourPitching].sort(byOuts).map((s) => pitcher(s, bundle.importedPitching)),
       fielding: [...bundle.ourFielding].sort(byChances).map(fielder),
     },
     them: {
       name: bundle.game.opponentName?.trim() || 'Opponent',
       ...(isHome ? away : home),
       batting: [...bundle.oppBatting].sort((a, b) => b.pa - a.pa).map(theirBatter),
-      pitching: [...bundle.oppPitching].sort(byOuts).map(pitcher),
+      pitching: [...bundle.oppPitching].sort(byOuts).map((s) => pitcher(s, bundle.importedPitching)),
       fielding: [...bundle.oppFielding].sort(byChances).map(fielder),
     },
     canExport: isCoach,

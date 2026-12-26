@@ -17,4 +17,9 @@ describe('computeLineScore — team errors', () => {
     ]);
     expect(line.homeErrors).toBe(0);
   });
+
+  it('should charge an overthrow, as the fielding table does', () => {
+    const line = computeLineScore([advance({ runnerId: 'r1', fromBase: 1, toBase: 3, reason: 'overthrow', errorBy: 5 })]);
+    expect(line.homeErrors).toBe(1);
+  });
 });

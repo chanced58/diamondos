@@ -1,4 +1,4 @@
-import { formatDate, type LeagueHomeStandingRow, type LeagueTeamPlayerTable } from '@baseball/shared';
+import { formatDate, type LeagueHomeStandingRow, type LeagueTeamPlayerTable, type LeagueTeamResponse } from '@baseball/shared';
 import type { StatColumn } from '../stats/StatTable';
 import { NAME_COLUMN_KEY } from '../stats/StatTable';
 import type { SortState } from '../stats/season-stats-model';
@@ -79,4 +79,34 @@ export function sortPlayerRows(rows: PlayerRow[], sort: SortState): PlayerRow[] 
 /** A season chip's label: its name, marked when the season is shown from imported history. */
 export function seasonChipLabel(season: string, importedSeasons: readonly string[] | undefined): string {
   return importedSeasons?.includes(season) ? `${season} (imported)` : season;
+}
+
+/**
+ * What a team page shows under the hero, as the web page decides: with `hasGames` and
+ * `statsShown` (current web) stats need shown stats and a game or a player row, and a
+ * team with neither says "No games this season"; older web deploys fall back to `hasTeamStats`.
+ */
+export function teamPageView(
+  page: Pick<LeagueTeamResponse, 'teamStats' | 'batting' | 'pitching' | 'hasGames' | 'statsShown'>,
+): { showStats: boolean; noGames: boolean } {
+  if (page.hasGames === undefined) return { showStats: hasTeamStats(page), noGames: false };
+  const noGames = !page.hasGames && page.batting.rows.length === 0;
+  return { showStats: page.statsShown !== false && !noGames, noGames };
+}
+
+/** Which stat sections a team page renders: each only when its data exists. */
+export function teamPageSections(
+  page: Pick<LeagueTeamResponse, 'teamStats' | 'batting' | 'pitching' | 'hasGames' | 'statsShown'>,
+): { statPanel: boolean; batting: boolean; pitching: boolean } {
+  const { showStats } = teamPageView(page);
+  return {
+    statPanel: showStats && page.teamStats.length > 0,
+    batting: showStats && page.batting.rows.length > 0,
+    pitching: showStats && page.pitching.rows.length > 0,
+  };
+}
+
+/** False for a league-owned team whose stats are hidden: no team stats and no player rows. */
+export function hasTeamStats(page: Pick<LeagueTeamResponse, 'teamStats' | 'batting' | 'pitching'>): boolean {
+  return page.teamStats.length > 0 || page.batting.rows.length > 0 || page.pitching.rows.length > 0;
 }

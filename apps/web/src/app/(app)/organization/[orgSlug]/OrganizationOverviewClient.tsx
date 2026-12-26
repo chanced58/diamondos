@@ -36,12 +36,15 @@ interface OrganizationOverviewClientProps {
   /** The league the Fields card acts through; null while the organization has none. */
   fieldsLeagueId: string | null;
   fields: PlayingField[];
+  /** Whether the Billing page is open to organization admins. */
+  showBilling: boolean;
 }
 
 export function OrganizationOverviewClient({
   overview,
   fieldsLeagueId,
   fields,
+  showBilling,
 }: OrganizationOverviewClientProps): JSX.Element {
   const { organization, leagues, admins } = overview;
   const router = useRouter();
@@ -186,15 +189,27 @@ export function OrganizationOverviewClient({
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-gray-900">{organization.name}</h1>
-        {/* An automatic (one-league) organization has no home page. */}
-        {!organization.autoCreated && (
-          <div className="flex gap-4 text-sm font-semibold">
-            <Link href={`/organization/${encodeURIComponent(orgSlug)}/home`} className="text-brand-700 hover:underline">
-              Home page
-            </Link>
-            <a href={`/o/${encodeURIComponent(orgSlug)}`} className="text-brand-700 hover:underline">
-              View public page →
-            </a>
+        {/* An automatic (one-league) organization has no home page, so without Billing no links. */}
+        {(showBilling || !organization.autoCreated) && (
+          <div className="flex flex-wrap gap-4 text-sm font-semibold">
+            {showBilling && (
+              <Link href={`/organization/${encodeURIComponent(orgSlug)}/billing`} className="text-brand-700 hover:underline">
+                Billing
+              </Link>
+            )}
+            {!organization.autoCreated && (
+              <>
+                <Link href={`/organization/${encodeURIComponent(orgSlug)}/home`} className="text-brand-700 hover:underline">
+                  Home page
+                </Link>
+                <Link href={`/organization/${encodeURIComponent(orgSlug)}/home/announcements`} className="text-brand-700 hover:underline">
+                  Announcements &amp; sponsors
+                </Link>
+                <a href={`/o/${encodeURIComponent(orgSlug)}`} className="text-brand-700 hover:underline">
+                  View public page →
+                </a>
+              </>
+            )}
           </div>
         )}
       </div>

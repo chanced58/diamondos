@@ -35,6 +35,8 @@ export function applyLineupSubstitutions(
     if (Boolean(p.isOpponentSubstitution) !== forOpponent) continue;
     // Position changes move a fielder, not a batting slot.
     if (p.substitutionType === SubstitutionType.POSITION_CHANGE) continue;
+    // A courtesy runner only runs; the player he ran for keeps the slot.
+    if (p.substitutionType === SubstitutionType.COURTESY_RUNNER) continue;
     const inId = p.inPlayerId;
     if (!inId) continue;
 
@@ -77,6 +79,8 @@ export function battingOrderHistory(
     const p = (event.payload ?? {}) as Partial<SubstitutionPayload>;
     if (Boolean(p.isOpponentSubstitution) !== forOpponent) continue;
     if (p.substitutionType === SubstitutionType.POSITION_CHANGE) continue;
+    // A courtesy runner only runs; the player he ran for keeps the slot.
+    if (p.substitutionType === SubstitutionType.COURTESY_RUNNER) continue;
     const inId = p.inPlayerId;
     if (!inId) continue;
 

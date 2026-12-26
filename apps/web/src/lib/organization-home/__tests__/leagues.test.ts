@@ -7,6 +7,7 @@ const league = (id: string, name: string, overrides: Partial<Parameters<typeof v
   setup_completed_at: '2026-01-01T00:00:00Z',
   logo_url: null,
   current_season: 'Spring 2027',
+  visibility: 'public',
   ...overrides,
 });
 
@@ -14,8 +15,8 @@ describe('visibleHomeLeagues', () => {
   it('should sort the shown leagues by name with their links and season', () => {
     const result = visibleHomeLeagues([league('b', 'Senior League'), league('a', 'Adult League', { logo_url: 'https://cdn.test/a.png' })], new Set());
     expect(result).toEqual([
-      { id: 'a', name: 'Adult League', slug: 'a-slug', logoUrl: 'https://cdn.test/a.png', currentSeason: 'Spring 2027' },
-      { id: 'b', name: 'Senior League', slug: 'b-slug', logoUrl: null, currentSeason: 'Spring 2027' },
+      { id: 'a', name: 'Adult League', slug: 'a-slug', logoUrl: 'https://cdn.test/a.png', currentSeason: 'Spring 2027', visibility: 'public', teams: null },
+      { id: 'b', name: 'Senior League', slug: 'b-slug', logoUrl: null, currentSeason: 'Spring 2027', visibility: 'public', teams: null },
     ]);
   });
 

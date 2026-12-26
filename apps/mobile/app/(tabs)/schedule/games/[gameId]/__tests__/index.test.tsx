@@ -27,6 +27,11 @@ jest.mock('../../../../../../src/features/games/use-game-detail', () => ({
   useGameActions: () => mockActions,
 }));
 
+const mockUseLocalGameImported = jest.fn();
+jest.mock('../../../../../../src/features/games/use-local-game-imported', () => ({
+  useLocalGameImported: (id: string) => mockUseLocalGameImported(id),
+}));
+
 const mockOpenOnWeb = jest.fn();
 jest.mock('../../../../../../src/lib/web-links', () => ({
   webUrl: () => 'https://app.example.com/',
@@ -78,6 +83,7 @@ function givenDetail(data: GameDetailResponse, role = 'player') {
 beforeEach(() => {
   jest.clearAllMocks();
   mockActions = { cancel: mutation(), reset: mutation(), recalculate: mutation(), override: mutation() };
+  mockUseLocalGameImported.mockReturnValue(false);
   mockUseGameRsvps.mockReturnValue({
     myPlayers: [], rsvpByKey: new Map(), savingKeys: new Set(), setRsvp: jest.fn(), error: null,
   });
@@ -189,6 +195,16 @@ it('should show takeaways and a reset for a coach on a completed game', () => {
   buttons.find((b) => b.text === 'Reset game')?.onPress?.();
   expect(mockActions.reset.mutate).toHaveBeenCalled();
   alert.mockRestore();
+});
+
+it('should offer no reset on a game whose synced log is a GameChanger import', () => {
+  mockUseLocalGameImported.mockReturnValue(true);
+  givenDetail(detail({ status: 'completed' }, true), 'head_coach');
+
+  render(<GameDetailScreen />);
+
+  expect(mockUseLocalGameImported).toHaveBeenCalledWith('game-1');
+  expect(screen.queryByText('Reset game')).toBeNull();
 });
 
 it('should not recalculate the stored score until the coach confirms', () => {

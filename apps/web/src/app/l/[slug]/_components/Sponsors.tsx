@@ -6,12 +6,15 @@ import { PromoSlideshow } from './PromoSlideshow';
 /**
  * "Our sponsors": the league's current sponsor ads as a grid, or one at a
  * time. Each photo is shown whole on white, never cropped; a linked ad opens
- * the sponsor's site in a new tab. Nothing without any.
+ * the sponsor's site in a new tab. Nothing without any. `narrow`: in a side
+ * column from the `lg` width, where the grid is one across.
  */
 export function Sponsors({
   block,
+  narrow = false,
 }: {
   block: LeagueHomePromotionBlock<LeagueHomeSponsorAd> | null;
+  narrow?: boolean;
 }): JSX.Element | null {
   if (!block || block.items.length === 0) return null;
   return (
@@ -27,7 +30,7 @@ export function Sponsors({
           ))}
         />
       ) : (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className={`grid grid-cols-2 gap-3 md:grid-cols-4${narrow ? ' lg:grid-cols-1' : ''}`}>
           {block.items.map((item) => (
             <SponsorTile key={item.id} item={item} />
           ))}

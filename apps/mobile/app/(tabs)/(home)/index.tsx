@@ -72,8 +72,8 @@ export default function HomeScreen() {
         <UpdateBanner />
         <TeamSwitcher />
         <View className="px-4 pt-5 pb-3">
-          <View className="flex-row items-center gap-3">
-            <TeamLogo uri={activeTeam.logoUrl} size={48} testID="home-team-logo" enlargeLabel={activeTeam.teamName} />
+          <View className="flex-row items-center gap-4">
+            <TeamLogo uri={activeTeam.logoUrl} size={96} testID="home-team-logo" name={activeTeam.teamName} enlargeLabel={activeTeam.teamName} />
             <View className="flex-1">
               <Text className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
                 {view === 'league' && dashboard?.league ? dashboard.league.name : 'Team dashboard'}

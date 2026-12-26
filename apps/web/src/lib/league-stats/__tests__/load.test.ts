@@ -52,6 +52,19 @@ function base(over: Record<string, unknown> = {}) {
   } as Parameters<typeof assembleLeagueStats>[0];
 }
 
+describe('assembleLeagueStats player team pages', () => {
+  it('marks a player on a league-owned team as having a team page, and one on a historical team as not', () => {
+    const playerSnap = [
+      player({ player_id: 'p1', team_id: null, opponent_team_id: 'ot1', team_name: 'Wolves' }),
+      player({ player_id: 'p2', team_id: null, opponent_team_id: 'hist', team_name: 'Old Timers' }),
+    ];
+    const result = assembleLeagueStats(base({ playerSnap, leagueOwnedIds: new Set(['ot1']) }));
+    const byId = Object.fromEntries(result.players.map((p) => [p.playerId, p]));
+    expect(byId.p1).toMatchObject({ teamId: 'ot1', hasTeamPage: true });
+    expect(byId.p2.hasTeamPage).toBe(false);
+  });
+});
+
 describe('assembleLeagueStats', () => {
   it('public viewers never receive opted-out players or counts influenced by them', () => {
     const playerSnap = [
@@ -177,6 +190,13 @@ describe('assembleLeagueStats', () => {
     const result = assembleLeagueStats(base({ standings }));
     expect(result.teams).toHaveLength(1);
     expect(result.teams[0].stats).toEqual({});
+  });
+
+  it("a league-owned row doesn't shift a platform team's rank", () => {
+    const owned = { ...standing('x', 'Aces', 0.9), team_id: null, opponent_team_id: 'o1' };
+    const result = assembleLeagueStats(base({ standings: [owned, standing('reds', 'Reds', 0.6), standing('jays', 'Jays', 0.4)], leagueOwnedIds: new Set(['o1']) }));
+    expect(result.teams.map((t) => t.teamId)).not.toContain('o1');
+    expect(result.teams.map((t) => [t.teamId, t.rank])).toEqual([['reds', 1], ['jays', 2]]);
   });
 
   it('teams tied on win pct are listed in rank order by name', () => {

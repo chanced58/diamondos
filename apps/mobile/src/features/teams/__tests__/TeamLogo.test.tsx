@@ -174,6 +174,25 @@ describe('TeamLogo', () => {
     expect(screen.queryByTestId('logo')).toBeNull();
   });
 
+  it('should show the initials of a named team without a logo, not tappable', () => {
+    render(<TeamLogo uri={null} size={48} testID="logo" name="Northside Huskies" enlargeLabel="Northside Huskies" />);
+    expect(screen.getByText('NH', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByTestId('logo')).toBeNull();
+    expect(screen.queryByRole('imagebutton')).toBeNull();
+  });
+
+  it('should show the initials while a logo has failed, and the logo again on reconnect', () => {
+    render(<TeamLogo uri="https://cdn.example.com/huskies.png" size={48} testID="logo" name="Huskies" />);
+    expect(screen.queryByText('HU', { includeHiddenElements: true })).toBeNull();
+    fireEvent(screen.UNSAFE_getByType(Image), 'error', { nativeEvent: { error: 'offline' } });
+    expect(screen.getByText('HU', { includeHiddenElements: true })).toBeTruthy();
+
+    network(false);
+    network(true);
+    expect(screen.getByTestId('logo')).toBeTruthy();
+    expect(screen.queryByText('HU', { includeHiddenElements: true })).toBeNull();
+  });
+
   it('should drop the chip once the image fails to load', () => {
     render(<TeamLogo uri="https://cdn.example.com/gone.png" size={20} testID="logo" />);
     fireEvent(screen.UNSAFE_getByType(Image), 'error', { nativeEvent: { error: 'offline' } });

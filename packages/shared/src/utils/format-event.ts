@@ -139,7 +139,10 @@ export function formatEventDescription(
     case EventType.BASERUNNER_ADVANCE: {
       const p = payload as BaserunnerMovePayload;
       const who = runnerName(resolveName, p);
-      const move = p.toBase === 4 ? 'scores' : `to ${BASE_NAMES[p.toBase] ?? 'next'}`;
+      const move =
+        p.toBase === 4 && p.afterThirdOut
+          ? 'crosses after the third out, no run'
+          : p.toBase === 4 ? 'scores' : `to ${BASE_NAMES[p.toBase] ?? 'next'}`;
       const dest = p.reason === 'error' && typeof p.errorBy === 'number' ? `${move} on E${p.errorBy}` : move;
       return who === '—' ? `Runner ${dest}` : `${who} ${dest}`;
     }

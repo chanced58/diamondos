@@ -650,7 +650,7 @@ The scorer must prepare a game report containing:
 6. Time of game, weather, attendance.
 7. Notes on any unusual plays.
 
-**App implementation.** Reports are rendered by the web dashboard (`apps/web/src/app/(app)/games/[gameId]/box`) and statisticians can export to MaxPreps CSV via the `maxpreps-export` edge function.
+**App implementation.** Reports are rendered by the web dashboard (`apps/web/src/app/(app)/games/[gameId]/box`) and coaches can export a finished game to MaxPreps' import file (`apps/web/src/lib/services/games/maxpreps-export.ts`).
 
 ### 9.03 Official Score Report — Additional Rules
 
@@ -734,6 +734,8 @@ The Game-Winning RBI statistic was an MLB official stat from 1980 to 1988, then 
 
 **App mapping.** `SACRIFICE_BUNT` and `SACRIFICE_FLY` events each (a) record the out, (b) advance runners per the sac model (bunt: everyone one base; fly: runner on 3rd scores), (c) auto-derive RBI if a runner scores, (d) count PA but not AB for the batter.
 
+On mobile, a runner thrown out on a sac bunt records the base he was put out at: an out at his first base of advancement means no sacrifice (the batter is charged an at bat), while a runner who reached that base and was tagged going for another leaves the sacrifice standing. When a runner out on a sacrifice makes the third out while runs cross, it is a time play (§5.08(a)): the scorer says, for each run, whether it scored before the out. A run that did is written before the runner out, so every replay counts it and the RBI; a run that didn't is recorded as an advance home with no `SCORE` (`afterThirdOut`), so no replay counts it. A sac fly needs at least one counted run (§9.08(b)), so with none the prompt refuses it (record the fly out, then the runner out); a sac bunt stands, with no RBI.
+
 ### 9.09 Putouts
 
 **9.09(a) — Credit a putout** to the fielder who:
@@ -754,7 +756,7 @@ The Game-Winning RBI statistic was an MLB official stat from 1980 to 1988, then 
 - A fielder takes a throw and retires a runner without throwing to another fielder (no assist, just a PO).
 - The play is entirely by one fielder (e.g., catching a line drive unassisted).
 
-**App mapping.** The `fieldingSequence` array on `HIT`, `OUT`, `BASERUNNER_OUT`, and `DROPPED_THIRD_STRIKE` events records the chain of fielders involved. The fielding-stats module (`fielding-stats.ts`) derives PO and A from this sequence: the last fielder gets the PO, all others get assists.
+**App mapping.** The `fieldingSequence` array on `HIT`, `OUT`, `BASERUNNER_OUT`, and `DROPPED_THIRD_STRIKE` events records the chain of fielders involved. The fielding-stats module (`fielding-stats.ts`) derives PO and A from this sequence: the last fielder gets the PO, all others get assists. On a single out (a rundown included) a fielder gets one assist however many throws he makes.
 
 ### 9.11 Double and Triple Plays
 
@@ -1038,7 +1040,7 @@ All app-level game events in `packages/shared/src/types/game-event.ts` map to sp
 | `CATCHER_INTERFERENCE` | §5.05(b)(3) | same as WALK; PA, no AB |
 | `DROPPED_THIRD_STRIKE` | §5.05(a)(2) | `deriveGameState` L186; K credited to pitcher regardless of reach/out |
 | `SACRIFICE_BUNT` | §9.08(a) | `deriveGameState` L206; PA but not AB. Entry: top-level "Sac Bunt" button (mobile) or in-play **Out → "was this a sacrifice?"** follow-up (mobile + web) |
-| `SACRIFICE_FLY` | §9.08(b) | `deriveGameState` L227; PA but not AB; scores runner from 3rd. Entry: top-level "Sac Fly" button (mobile) or in-play **Out → "was this a sacrifice?"** follow-up (mobile + web) |
+| `SACRIFICE_FLY` | §9.08(b) | `deriveGameState` (`applySacrificeRunners`); PA but not AB; scores runner from 3rd, others hold unless a linked runner outcome says otherwise (mobile prompt refuses an SF on which no run scores). Entry: top-level "Sac Fly" button (mobile) or in-play **Out → "was this a sacrifice?"** follow-up (mobile + web) |
 | `FIELD_ERROR` | §9.12 | `deriveGameState` L160; batter reaches; stats credit error to fielder |
 | `DOUBLE_PLAY` | §9.11(a) | `deriveGameState` L240; 2 outs |
 | `TRIPLE_PLAY` | §9.11(b) | `deriveGameState` L257; 3 outs |

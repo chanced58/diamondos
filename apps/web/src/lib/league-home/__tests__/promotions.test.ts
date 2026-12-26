@@ -1,14 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SubscriptionTier, DEFAULT_TIER_FEATURES } from '@baseball/shared';
-import { loadLeaguePromotions } from '../promotions';
+import { loadLeaguePromotions, loadTeamSponsorAds } from '../promotions';
 
 jest.mock('@/lib/features/effective-features', () => ({ loadLeagueFeatures: jest.fn(), loadOrganizationFeatures: jest.fn() }));
+jest.mock('@/lib/services/teams/team-sponsors', () => ({ teamSponsorsAllowed: jest.fn() }));
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
 const { loadLeagueFeatures, loadOrganizationFeatures } = jest.requireMock('@/lib/features/effective-features') as {
   loadLeagueFeatures: jest.Mock;
   loadOrganizationFeatures: jest.Mock;
 };
+const { teamSponsorsAllowed } = jest.requireMock('@/lib/services/teams/team-sponsors') as { teamSponsorsAllowed: jest.Mock };
 const { reportError } = jest.requireMock('@/lib/errors/report-error') as { reportError: jest.Mock };
 
 const LEAGUE_ID = '11111111-1111-4111-8111-111111111111';
@@ -309,3 +311,67 @@ describe("loadLeaguePromotions with the organization's items", () => {
   });
 });
 
+
+describe('loadTeamSponsorAds', () => {
+  const TEAM_ID = 'team-1';
+  const teamAd = (id: string, sortOrder: number, startsAt: string | null, endsAt: string | null, column = 'team_id'): Row => ({
+    ...ad(id, sortOrder, startsAt, endsAt),
+    image_path: `teams/${TEAM_ID}/ads/${id}.png`,
+    team_id: null,
+    opponent_team_id: null,
+    [column]: TEAM_ID,
+  });
+  const owner = { kind: 'team' as const, id: TEAM_ID };
+
+  beforeEach(() => {
+    teamSponsorsAllowed.mockReset().mockResolvedValue({ allowed: true, noLeague: false });
+  });
+
+  it('should return current ads only, in order, as a constant block', async () => {
+    const { db } = fakeDb({
+      team_sponsor_ads: [
+        teamAd('b', 2, null, null),
+        teamAd('scheduled', 0, '2027-05-02T00:00:00.000Z', null),
+        teamAd('ended', 1, null, '2027-04-01T00:00:00.000Z'),
+        teamAd('a', 3, '2027-04-01T00:00:00.000Z', '2027-07-01T00:00:00.000Z'),
+        { ...teamAd('other', 0, null, null), team_id: 'team-2' },
+      ],
+    });
+    const result = await loadTeamSponsorAds(db, owner, 'constant', NOW);
+    expect(result.sponsorAds?.display).toBe('constant');
+    expect(result.sponsorAds?.items.map((item) => item.id)).toEqual(['b', 'a']);
+    expect(result.sponsorAds?.items[0].imageUrl).toBe(`https://cdn.test/league-media/teams/${TEAM_ID}/ads/b.png`);
+    expect(result.promotionsChangeAt).toBe('2027-05-02T00:00:00.000Z');
+  });
+
+  it('should read a league-owned team by its opponent team column', async () => {
+    const { db, queried } = fakeDb({ team_sponsor_ads: [teamAd('o', 0, null, null, 'opponent_team_id')] });
+    const result = await loadTeamSponsorAds(db, { kind: 'opponent_team', id: TEAM_ID }, 'slideshow', NOW);
+    expect(result.sponsorAds?.items.map((item) => item.id)).toEqual(['o']);
+    expect(queried).toContain('team_sponsor_ads');
+  });
+
+  it('should return null for a hidden display without reading', async () => {
+    const { db, queried } = fakeDb({ team_sponsor_ads: [teamAd('a', 0, null, null)] });
+    expect(await loadTeamSponsorAds(db, owner, 'hidden', NOW)).toEqual({ sponsorAds: null, promotionsChangeAt: null });
+    expect(await loadTeamSponsorAds(db, owner, null, NOW)).toEqual({ sponsorAds: null, promotionsChangeAt: null });
+    expect(queried).toEqual([]);
+  });
+
+  it('should return null when the plan does not allow sponsors', async () => {
+    teamSponsorsAllowed.mockResolvedValue({ allowed: false, noLeague: false });
+    const { db, queried } = fakeDb({ team_sponsor_ads: [teamAd('a', 0, null, null)] });
+    expect(await loadTeamSponsorAds(db, owner, 'constant', NOW)).toEqual({ sponsorAds: null, promotionsChangeAt: null });
+    expect(queried).toEqual([]);
+  });
+
+  it('should report a failed read as team.sponsors and give null', async () => {
+    const { db } = fakeDb({ team_sponsor_ads: [teamAd('a', 0, null, null)] }, 'team_sponsor_ads');
+    expect(await loadTeamSponsorAds(db, owner, 'constant', NOW)).toEqual({ sponsorAds: null, promotionsChangeAt: null });
+    expect(reportError).toHaveBeenCalledWith(
+      'team.sponsors',
+      expect.anything(),
+      expect.objectContaining({ details: { ownerKind: 'team', ownerId: TEAM_ID, step: 'loadTeamSponsorAds' } }),
+    );
+  });
+});

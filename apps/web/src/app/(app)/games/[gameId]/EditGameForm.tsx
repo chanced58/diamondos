@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { utcToZonedDateTime } from '@baseball/shared';
 import { updateGameAction } from './actions';
-import { AddressAutocomplete } from '@/components/maps/AddressAutocomplete';
+import { AddressAutocomplete, type SavedPlace } from '@/components/maps/AddressAutocomplete';
 import { BrowserTimeZoneInput } from '@/components/game/BrowserTimeZoneInput';
 
 function SubmitButton() {
@@ -45,6 +45,8 @@ type Props = {
   defaultLocationType: string;
   defaultNeutralHomeTeam: string;
   defaultVenue: string;
+  /** The game's saved address and coordinates, kept unless the venue changes. */
+  savedPlace: SavedPlace;
   defaultNotes: string;
   opponentTeams?: OpponentTeamOption[];
   onCancel: () => void;
@@ -61,6 +63,7 @@ export function EditGameForm({
   defaultLocationType,
   defaultNeutralHomeTeam,
   defaultVenue,
+  savedPlace,
   defaultNotes,
   opponentTeams = [],
   onCancel,
@@ -216,7 +219,12 @@ export function EditGameForm({
       {/* Venue */}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">Venue / Field</label>
-        <AddressAutocomplete name="venue" defaultValue={defaultVenue} placeholder="e.g. Riverside Baseball Complex" />
+        <AddressAutocomplete
+          name="venue"
+          defaultValue={defaultVenue}
+          defaultPlace={savedPlace}
+          placeholder="e.g. Riverside Baseball Complex"
+        />
       </div>
 
       {/* Notes */}

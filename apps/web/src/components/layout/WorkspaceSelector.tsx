@@ -3,6 +3,7 @@ import type { CSSProperties, JSX, KeyboardEvent } from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Image from 'next/image';
 import { BrandMark } from '@/components/ui/BrandMark';
+import { TeamInitials } from '@/components/ui/TeamInitials';
 import { Icon } from '@/components/ui/icons';
 import {
   workspaceCount,
@@ -27,6 +28,8 @@ interface Display {
   sub: string;
   logoUrl: string | null;
   logoAlt: string;
+  /** A team with no logo shows its initials; anything else the brand mark. */
+  teamName?: string;
 }
 
 interface Choice {
@@ -60,6 +63,7 @@ function displayFor(workspace: Workspace | null, fallbackName: string, hasChoice
         sub: workspace.team.subtitle || (hasChoice ? 'Team' : NO_WORKSPACE_SUB),
         logoUrl: workspace.team.logoUrl,
         logoAlt: 'Team logo',
+        teamName: workspace.team.name,
       };
     case 'league': {
       const organizationName = workspace.league.organization_name;
@@ -136,7 +140,9 @@ function menuSections(options: WorkspaceOptions): MenuSection[] {
  * Light), carried by the image itself: the wrapper only drops `.sb-logo`'s
  * gradient, so Light stays as it was.
  */
-function WorkspaceLogo({ url, alt }: { url: string | null; alt: string }): JSX.Element {
+function WorkspaceLogo({ display }: { display: Display }): JSX.Element {
+  const { logoUrl: url, logoAlt: alt, teamName } = display;
+  if (!url && teamName) return <TeamInitials name={teamName} className="h-[34px] w-[34px] rounded-[10px] text-sm" />;
   if (!url) return <BrandMark />;
   return (
     <div className="sb-logo" style={{ padding: 0, background: 'transparent', boxShadow: 'none' }}>
@@ -217,7 +223,7 @@ export function WorkspaceSelector({
   if (!hasChoice) {
     return (
       <>
-        <WorkspaceLogo url={display.logoUrl} alt={display.logoAlt} />
+        <WorkspaceLogo display={display} />
         {!collapsed && <BrandText display={display} />}
       </>
     );
@@ -315,7 +321,7 @@ export function WorkspaceSelector({
         className="flex w-full min-w-0 items-center gap-[10px] rounded-[10px] border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         style={{ color: 'inherit', cursor: pending ? 'progress' : 'pointer' }}
       >
-        <WorkspaceLogo url={display.logoUrl} alt={display.logoAlt} />
+        <WorkspaceLogo display={display} />
         {!collapsed && (
           <>
             <BrandText display={display} />

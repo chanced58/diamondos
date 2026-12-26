@@ -4,6 +4,8 @@ const collator = new Intl.Collator('en');
 /** A minimal standings shape used for ranking and name→id mapping. */
 export interface RankStandingRow {
   team_id: string | null;
+  /** Set on a league-owned team's row (team_id is null there). */
+  opponent_team_id?: string | null;
   team_name?: string;
   wins: number;
   losses: number;
@@ -25,5 +27,5 @@ export function compareStandings(a: RankStandingRow, b: RankStandingRow): number
   } else if (a.team_name || b.team_name) {
     return a.team_name ? -1 : 1;
   }
-  return collator.compare(String(a.team_id), String(b.team_id));
+  return collator.compare(String(a.team_id ?? a.opponent_team_id), String(b.team_id ?? b.opponent_team_id));
 }

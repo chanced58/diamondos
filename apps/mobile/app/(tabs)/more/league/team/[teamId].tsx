@@ -12,10 +12,14 @@ import {
   nextPlayerSort,
   playerTableColumns,
   sortPlayerRows,
+  teamPageSections,
+  teamPageView,
 } from '../../../../../src/features/league/league-home-model';
 import { describeApiError, isApiError } from '../../../../../src/lib/api-client';
 import { useScopeTheme } from '../../../../../src/theme/ThemeScope';
 import { TeamLogo } from '../../../../../src/features/teams/TeamLogo';
+import { SponsorsBlock } from '../../../../../src/features/league/promotions/PromoBlocks';
+import { usePromotionRefresh } from '../../../../../src/features/league/promotions/use-promotion-refresh';
 
 /**
  * A team's stat page in its league (the web /l/:slug/team/:teamId page): its
@@ -26,6 +30,8 @@ import { TeamLogo } from '../../../../../src/features/teams/TeamLogo';
 export default function LeagueTeamScreen() {
   const { slug = '', teamId = '', season } = useLocalSearchParams<{ slug: string; teamId: string; season?: string }>();
   const query = useLeagueTeam(slug, teamId, season || undefined);
+  // Reload when a sponsor ad next starts or ends.
+  usePromotionRefresh(query.data?.promotionsChangeAt, query.refetch);
 
   const header = <Stack.Screen options={{ title: query.data?.team.name ?? 'Team' }} />;
   if (query.isPending) {
@@ -51,6 +57,8 @@ export default function LeagueTeamScreen() {
   }
 
   const page = query.data;
+  const view = teamPageView(page);
+  const sections = teamPageSections(page);
   return (
     <ScrollView
       className="flex-1 bg-gray-50"
@@ -60,7 +68,11 @@ export default function LeagueTeamScreen() {
       {header}
       <TeamHero page={page} />
 
-      {page.teamStats.length > 0 && (
+      {view.noGames && (
+        <Text className="px-4 mt-3 text-sm text-gray-500">No games this season</Text>
+      )}
+
+      {sections.statPanel && (
         <View className="px-4 mt-2">
           <SectionHeader title="Team stats" />
           <View className="flex-row flex-wrap gap-2">
@@ -74,12 +86,18 @@ export default function LeagueTeamScreen() {
         </View>
       )}
 
-      <View className="px-4 mt-2">
-        <SectionHeader title="Batting" />
-      </View>
-      <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
+      <SponsorsBlock block={page.sponsorAds} />
 
-      {page.pitching.rows.length > 0 && (
+      {sections.batting && (
+        <>
+          <View className="px-4 mt-2">
+            <SectionHeader title="Batting" />
+          </View>
+          <PlayerTable table={page.batting} nameHeader="Player" emptyText="No players yet for this season." />
+        </>
+      )}
+
+      {sections.pitching && (
         <>
           <View className="px-4 mt-2">
             <SectionHeader title="Pitching" />
@@ -111,7 +129,7 @@ function TeamHero({ page }: { page: LeagueTeamResponse }) {
         {page.season ? ` · ${page.season}` : ''}
       </Text>
       <View className="flex-row items-center gap-3 mt-1">
-        <TeamLogo uri={page.team.logoUrl} size={48} testID="league-team-logo" enlargeLabel={page.team.name} />
+        <TeamLogo uri={page.team.logoUrl} size={48} testID="league-team-logo" name={page.team.name} enlargeLabel={page.team.name} />
         <Text className="flex-1 text-2xl font-bold text-white">{page.team.name}</Text>
       </View>
       <Text className="text-lg font-semibold text-white mt-1">

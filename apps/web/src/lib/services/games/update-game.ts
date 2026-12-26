@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { updateGameInputSchema, leagueGameControlRefusal } from '@baseball/shared';
 import { ensureTournamentOpponentTeam } from '@/lib/games/tournament-opponent-team';
+import { resolveGameTimeZone } from '@/lib/games/game-time-zone';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import {
   isActiveTeamCoach,
@@ -27,7 +28,7 @@ export async function updateGame(
 
   const { data: game } = await db
     .from('games')
-    .select('team_id, status, time_zone, tournament_id, league_game_id')
+    .select('team_id, status, time_zone, tournament_id, league_game_id, latitude, longitude')
     .eq('id', input.gameId)
     .maybeSingle();
   if (!game) return serviceError('not_found', 'Game not found.');
@@ -65,7 +66,20 @@ export async function updateGame(
   }
 
   // Without new venue coordinates the game keeps the zone it was scheduled in.
-  const schedule = resolveGameSchedule(input, game.time_zone as string | null);
+  // While its place is unchanged, the typed time is read in the zone the edit
+  // form showed it in: the saved zone, else (a game saved before zones were
+  // recorded, which web and mobile show in the editor's zone) the device's. So
+  // an untouched save keeps the start time, and records the venue's zone.
+  const savedZone = game.time_zone as string | null;
+  const enteredIn = keepsSavedPlace(input.venue, game)
+    ? resolveGameTimeZone({
+        latitude: null,
+        longitude: null,
+        existingTimeZone: savedZone,
+        browserTimeZone: input.deviceTimeZone,
+      })
+    : undefined;
+  const schedule = resolveGameSchedule(input, savedZone, enteredIn);
   if (!schedule.ok) return schedule;
 
   const { error } = await db
@@ -88,4 +102,15 @@ export async function updateGame(
   }
 
   return serviceOk({ gameId: input.gameId });
+}
+
+/** Whether the submitted venue has the game's saved coordinates (or, like it, none). */
+function keepsSavedPlace(
+  venue: { latitude: number | null; longitude: number | null } | null,
+  game: { latitude?: unknown; longitude?: unknown },
+): boolean {
+  return (
+    (venue?.latitude ?? null) === (game.latitude ?? null) &&
+    (venue?.longitude ?? null) === (game.longitude ?? null)
+  );
 }

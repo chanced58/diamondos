@@ -4,6 +4,10 @@ export enum EventType {
   GAME_END = 'game_end',
   INNING_CHANGE = 'inning_change',
 
+  // Imported from another scorer (GameChanger): summary events, not plays
+  IMPORTED_GAME_SUMMARY = 'imported_game_summary',
+  IMPORTED_PLAYER_LINE = 'imported_player_line',
+
   // Pitching
   PITCH_THROWN = 'pitch_thrown',
   PICKOFF_ATTEMPT = 'pickoff_attempt',
@@ -290,7 +294,8 @@ export interface BaserunnerMovePayload {
   /** Set when the runner is an opponent_player. */
   isOpponentRunner?: boolean;
   fromBase: 1 | 2 | 3;
-  toBase: 2 | 3 | 4;  // 4 = home plate / scored
+  /** 4 = home plate / scored. 1 only for a runner held at 1st on a sac bunt. */
+  toBase: 1 | 2 | 3 | 4;
   /** Why the runner advanced (for BASERUNNER_ADVANCE events). */
   reason?: AdvanceReason;
   /** Fielder position number responsible for the error (1-9), when reason is error or overthrow. */
@@ -299,6 +304,12 @@ export interface BaserunnerMovePayload {
   relatedEventId?: string;
   /** Defensive play sequence as position numbers, e.g. [2, 6] for C-to-SS on a caught stealing. */
   fieldingSequence?: number[];
+  /**
+   * An advance home (toBase 4) that crossed after the third out of a time
+   * play (OBR 5.08(a)): no run, so no SCORE accompanies it. It only takes
+   * the runner off his base.
+   */
+  afterThirdOut?: boolean;
 }
 
 /** Payload for PICKOFF_ATTEMPT events.

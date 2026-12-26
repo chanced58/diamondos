@@ -85,3 +85,33 @@ describe('translateBookForSide', () => {
     expect(stats.get('p-7')?.hits).toBe(1);
   });
 });
+
+describe('translateBookForSide: whose substitution, pitching change or steal it was', () => {
+  // The home team kept the book: h1 is theirs, r1 is their roster record's row for our a1.
+  const { scoringSide, otherSide } = buildSideIdMaps({
+    scoringTeamPlayerIds: ['h1'],
+    rosterRecordPlayers: [{ id: 'r1', linkedPlayerId: 'a1', isPlaceholder: false, isFillIn: false }],
+    reverseLinks: new Map([['h1', 'q1']]),
+  });
+  const book = [
+    { event_type: 'pitching_change', payload: { newPitcherId: 'r1', isOpponentChange: true } },
+    { event_type: 'pitching_change', payload: { newPitcherId: 'h1' } },
+    { event_type: 'substitution', payload: { inPlayerId: 'r1', outPlayerId: 'r2', isOpponentSubstitution: true } },
+    { event_type: 'substitution', payload: { inPlayerId: 'their-guest', outPlayerId: 'h1', isOpponentSubstitution: false } },
+    { event_type: 'stolen_base', payload: { runnerId: 'r1', isOpponentRunner: true } },
+    { event_type: 'stolen_base', payload: { runnerId: 'h1' } },
+  ];
+  const isTheirs = (side: typeof scoringSide) =>
+    translateBookForSide(book, side).map(({ payload }) => {
+      const p = payload as Record<string, unknown>;
+      return (p.isOpponentChange ?? p.isOpponentSubstitution ?? p.isOpponentRunner) === true;
+    });
+
+  it("should turn the scorer's flags around for the team that did not score", () => {
+    expect(isTheirs(otherSide)).toEqual([false, true, false, true, false, true]);
+  });
+
+  it('should keep them for the team that did', () => {
+    expect(isTheirs(scoringSide)).toEqual([true, false, true, false, true, false]);
+  });
+});

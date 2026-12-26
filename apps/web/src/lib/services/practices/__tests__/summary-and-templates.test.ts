@@ -85,10 +85,12 @@ describe('practice summary', () => {
       'practices.select': practiceRow,
       'team_members.select': member('head_coach'),
       'players.select': { data: [{ id: SAM, first_name: 'Sam', last_name: 'Lee', jersey_number: 7 }] },
+      'teams.select': { data: { name: 'Northside', mascot: 'Huskies' } },
     });
     const result = await generatePracticeSummary(db, 'c', { practiceId: PRACTICE });
     if (!result.ok) throw new Error(result.error);
 
+    expect(mockSummarize).toHaveBeenCalledWith(expect.objectContaining({ teamName: 'Northside', mascot: 'Huskies' }));
     const saved = mockUpsertSummary.mock.calls[0][1].summary;
     expect(saved.standoutPlayers).toEqual([{ playerId: SAM, reason: 'Raked' }]);
     expect(saved.concerns).toEqual([{ playerId: null, note: 'Who?' }]);

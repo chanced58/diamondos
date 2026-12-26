@@ -64,6 +64,15 @@ describe('shouldRedirectToSetup', () => {
     expect(shouldRedirectToSetup({ hasActiveTeam: false, seats: [SET, UNSET] })).toBeNull();
   });
 
+  it('should let a password reset finish before sending to the wizard', () => {
+    expect(
+      shouldRedirectToSetup({ hasActiveTeam: false, seats: [UNSET], currentPath: '/settings/password' }),
+    ).toBeNull();
+    expect(
+      shouldRedirectToSetup({ hasActiveTeam: false, seats: [UNSET], currentPath: '/settings/appearance' }),
+    ).toBe(`/league/setup?leagueId=${UNSET.id}`);
+  });
+
   it('does not redirect someone with a team', () => {
     expect(shouldRedirectToSetup({ hasActiveTeam: true, seats: [UNSET] })).toBeNull();
   });

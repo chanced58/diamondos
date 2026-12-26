@@ -36,6 +36,7 @@ function input(over: Partial<Input> = {}): Input {
     isCertified: false,
     hasPlayerProfile: false,
     childProfiles: [],
+    showBilling: false,
     singleWorkspace: false,
     ...over,
   };
@@ -251,6 +252,7 @@ describe('buildSidebarMenu', () => {
     expect(hrefs(context)).toEqual([
       '/organization/boise',
       '/organization/boise/home',
+      '/organization/boise/home/announcements',
       '/organization/boise/registration',
       '/o/boise',
     ]);
@@ -262,18 +264,36 @@ describe('buildSidebarMenu', () => {
     ]);
   });
 
-  it('should put Registration right after Home page in the organization menu', () => {
+  it('should nest Announcements & sponsors under Home page, then Registration, in the organization menu', () => {
     const ws: Workspace = {
       kind: 'organization',
       organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
     };
     const { context } = buildSidebarMenu(input({ workspace: ws }));
     const h = hrefs(context);
-    expect(h[h.indexOf('/organization/boise/home') + 1]).toBe('/organization/boise/registration');
+    const homeIndex = h.indexOf('/organization/boise/home');
+    expect(h.slice(homeIndex + 1, homeIndex + 3)).toEqual(['/organization/boise/home/announcements', '/organization/boise/registration']);
+    expect(context.find((i) => i.type === 'link' && i.href === '/organization/boise/home/announcements')).toMatchObject({
+      label: 'Announcements & sponsors',
+      nested: true,
+    });
     expect(context.find((i) => i.type === 'link' && i.href === '/organization/boise/registration')).toMatchObject({
       label: 'Registration',
       icon: 'team',
     });
+  });
+
+  it('should put Billing right after Registration in the organization menu only when billing is open', () => {
+    const ws: Workspace = {
+      kind: 'organization',
+      organization: { id: 'o1', name: 'Boise', slug: 'boise', logoUrl: null, autoCreated: false },
+    };
+    const open = buildSidebarMenu(input({ workspace: ws, showBilling: true })).context;
+    const h = hrefs(open);
+    expect(h[h.indexOf('/organization/boise/registration') + 1]).toBe('/organization/boise/billing');
+    expect(labels(open)).toContain('Billing');
+    expect(labels(buildSidebarMenu(input({ workspace: ws })).context)).not.toContain('Billing');
+    expect(labels(buildSidebarMenu(input({ showBilling: true })).context)).not.toContain('Billing');
   });
 
   it('should list only the organization leagues the user holds a seat in', () => {
@@ -313,7 +333,7 @@ describe('buildSidebarMenu', () => {
     expect(hrefs(context)).not.toContain('/admin');
   });
 
-  it('should put Training, My Profile, Recruiting and Appearance in the always group', () => {
+  it('should put Training, My Profile, Recruiting, Appearance and Password in the always group', () => {
     const { always } = buildSidebarMenu(
       input({
         showTraining: true,
@@ -322,7 +342,7 @@ describe('buildSidebarMenu', () => {
       }),
     );
     expect(hrefs(always)).toEqual([
-      '/training', '/players/me', '/players/profile/u9', '/settings/appearance',
+      '/training', '/players/me', '/players/profile/u9', '/settings/appearance', '/settings/password',
     ]);
     expect(always[0]).toMatchObject({ badge: '!' });
     expect(labels(always)).toContain('Recruiting: Sam');
@@ -365,7 +385,7 @@ describe('buildSidebarMenu', () => {
         '/players/me',
         '/players/profile/u9',
         '/teams/t1/admin',
-        '/settings/appearance',
+        '/settings/appearance', '/settings/password',
       ]);
       expect(menu.always).toEqual([]);
     });
@@ -374,7 +394,7 @@ describe('buildSidebarMenu', () => {
       const menu = buildSidebarMenu(input({ singleWorkspace: true, isPlatformAdmin: true }));
       expect(kinds(menu.context)).toEqual([
         '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/roster', '/teams/t1/admin',
-        'divider', '/admin', '/settings/appearance',
+        'divider', '/admin', '/settings/appearance', '/settings/password',
       ]);
       expect(menu.always).toEqual([]);
     });
@@ -385,14 +405,14 @@ describe('buildSidebarMenu', () => {
       );
       expect(kinds(menu.context)).toEqual([
         '/dashboard', '/games', '/compliance', '/training', '/messages', '/tournaments', '/teams', '/admin',
-        '/settings/appearance',
+        '/settings/appearance', '/settings/password',
       ]);
       expect(menu.always).toEqual([]);
     });
 
     it('should keep the always group for a single league or organization workspace', () => {
       const menu = buildSidebarMenu(input({ singleWorkspace: true, workspace: leagueWs(), showTraining: true }));
-      expect(hrefs(menu.always)).toEqual(['/training', '/settings/appearance']);
+      expect(hrefs(menu.always)).toEqual(['/training', '/settings/appearance', '/settings/password']);
       expect(kinds(menu.context)).not.toContain('divider');
     });
   });
