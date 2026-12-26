@@ -51,6 +51,19 @@ describe('suggestFieldingSequences', () => {
     expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 2, firstFielder: null })).toEqual([]);
   });
 
+  it('should suggest an unassisted tag, never a throw to himself, when the fielder covers the base', () => {
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 1, firstFielder: 5 })).toEqual([[5]]);
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 3, firstFielder: 2 })).toEqual([[2]]);
+  });
+
+  it('should throw to the base the runner was put out at when it is known', () => {
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 1, atBase: 2, firstFielder: 1 })).toEqual([[1, 6], [1, 4]]);
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 1, atBase: 2, firstFielder: 6 })).toEqual([[6, 4], [6]]);
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 1, atBase: 2, firstFielder: 8 })).toEqual([[8, 6], [8, 4]]);
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 2, atBase: 3, firstFielder: 8 })).toEqual([[8, 5], [8, 6, 5]]);
+    expect(suggestFieldingSequences({ play: 'runner_thrown_out', fromBase: 1, atBase: 4, firstFielder: 1 })).toEqual([[1, 2]]);
+  });
+
   it('should suggest the caught-stealing plays for the base being stolen', () => {
     expect(suggestFieldingSequences({ play: 'caught_stealing', fromBase: 1 })).toEqual([[2, 4], [2, 6]]);
     expect(suggestFieldingSequences({ play: 'caught_stealing', fromBase: 2 })).toEqual([[2, 5], [2, 6]]);

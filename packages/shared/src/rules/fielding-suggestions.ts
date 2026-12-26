@@ -10,12 +10,14 @@ export type FieldingSuggestionInput =
   | { play: 'out'; outKind: OutKind | null; firstFielder: number | null }
   | { play: 'sac_fly' | 'sac_bunt' | 'double_play'; firstFielder: number | null }
   | { play: 'triple_play' }
-  | { play: 'runner_thrown_out'; fromBase: 1 | 2 | 3; firstFielder: number | null }
+  /** `atBase` is where he was put out, when known; without it, the usual base for a hit. */
+  | { play: 'runner_thrown_out'; fromBase: 1 | 2 | 3; atBase?: 2 | 3 | 4; firstFielder: number | null }
   | { play: 'caught_stealing' | 'runner_out'; fromBase: 1 | 2 | 3 };
 
 const FIRST_BASE = 3;
 const CATCHER = 2;
 const THIRD_BASE = 5;
+const MIDDLE_INFIELDERS = [6, 4];
 const OUTFIELDERS = [7, 8, 9];
 
 /** The standard ground-ball double play started by each fielder. */
@@ -53,10 +55,20 @@ function sacBunt(firstFielder: number | null): number[][] {
   return [[firstFielder, FIRST_BASE]];
 }
 
-function runnerThrownOut(fromBase: 1 | 2 | 3, firstFielder: number | null): number[][] {
+/** At 2nd either middle infielder covers; one who fielded the ball may tag the base himself. */
+function thrownOutAtSecond(firstFielder: number): number[][] {
+  const throws = MIDDLE_INFIELDERS.filter((fielder) => fielder !== firstFielder).map((fielder) => [firstFielder, fielder]);
+  return MIDDLE_INFIELDERS.includes(firstFielder) ? [...throws, [firstFielder]] : throws;
+}
+
+function runnerThrownOut(fromBase: 1 | 2 | 3, atBase: 2 | 3 | 4 | undefined, firstFielder: number | null): number[][] {
   if (firstFielder === null) return [];
-  // From 1st he is thrown out going to 3rd; from 2nd or 3rd, at home.
-  const baseFielder = fromBase === 1 ? THIRD_BASE : CATCHER;
+  // On a hit, a runner from 1st is thrown out going to 3rd; from 2nd or 3rd, at home.
+  const base = atBase ?? (fromBase === 1 ? 3 : 4);
+  if (base === 2) return thrownOutAtSecond(firstFielder);
+  const baseFielder = base === 3 ? THIRD_BASE : CATCHER;
+  // He covers the base himself: an unassisted tag, with no throw to credit.
+  if (firstFielder === baseFielder) return [[firstFielder]];
   const direct = [firstFielder, baseFielder];
   if (!OUTFIELDERS.includes(firstFielder)) return [direct];
   return [direct, [firstFielder, cutoffFor(firstFielder), baseFielder]];
@@ -79,7 +91,7 @@ function suggestionsFor(input: FieldingSuggestionInput): number[][] {
     case 'triple_play':
       return [];
     case 'runner_thrown_out':
-      return runnerThrownOut(input.fromBase, input.firstFielder);
+      return runnerThrownOut(input.fromBase, input.atBase, input.firstFielder);
     case 'caught_stealing':
     case 'runner_out':
       return STEAL_PLAYS_BY_BASE[input.fromBase];
