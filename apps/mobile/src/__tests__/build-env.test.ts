@@ -44,6 +44,21 @@ describe('assertBuildEnv', () => {
     expect(() => assertBuildEnv({ EAS_BUILD: 'true', ...COMPLETE })).not.toThrow();
   });
 
+  it('fails an Android EAS build without the Firebase config file, blank included', () => {
+    const android = { ...COMPLETE, EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'android' };
+    expect(() => assertBuildEnv(android)).toThrow(/GOOGLE_SERVICES_JSON/);
+    expect(() => assertBuildEnv({ ...android, GOOGLE_SERVICES_JSON: ' ' })).toThrow(/GOOGLE_SERVICES_JSON/);
+    expect(() =>
+      assertBuildEnv({ ...android, GOOGLE_SERVICES_JSON: '/tmp/google-services.json' }),
+    ).not.toThrow();
+  });
+
+  it('does not ask an iOS EAS build for the Firebase config file', () => {
+    expect(() =>
+      assertBuildEnv({ ...COMPLETE, EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'ios' }),
+    ).not.toThrow();
+  });
+
   it('leaves local runs alone, where .env.local may supply the values later or not at all', () => {
     expect(() => assertBuildEnv({})).not.toThrow();
     expect(() => assertBuildEnv({ EAS_BUILD: 'false' })).not.toThrow();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ErrorState } from '@baseball/ui';
@@ -12,6 +12,7 @@ import {
   useLeagueChannel,
   useLeagueChannelRealtime,
 } from '../../../../src/features/messaging/league-messaging-api';
+import { KeyboardAvoidingScreen } from '../../../../src/navigation/KeyboardAvoidingScreen';
 import { useKeyboardAppearance, useScopeTheme, useThemeColors } from '../../../../src/theme/ThemeScope';
 
 /**
@@ -78,7 +79,7 @@ export default function LeagueChannelScreen() {
   };
 
   return (
-    <KeyboardAvoidingView className="flex-1 bg-gray-50" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <KeyboardAvoidingScreen className="flex-1 bg-gray-50">
       {header}
       {channel.description && (
         <View className="bg-white border-b border-gray-200 px-4 py-2">
@@ -137,7 +138,7 @@ export default function LeagueChannelScreen() {
           <Text className="text-gray-400 text-sm text-center">Read-only. Only league staff can post here.</Text>
         </View>
       )}
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingScreen>
   );
 }
 

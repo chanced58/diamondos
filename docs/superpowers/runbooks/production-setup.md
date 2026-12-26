@@ -144,6 +144,28 @@ To change one later: `select vault.update_secret(id, '<new value>') from vault.s
 - [ ] After a deploy, confirm the function's settings show JWT verification off; with it on, the
       database jobs get 401 and the Jobs panel shows the failure.
 
+## Android push notifications (Firebase)
+
+Android pushes go web or edge function → Expo → Firebase Cloud Messaging (FCM) → phone. Firebase is
+used for nothing else. Do the first two steps before the next Android build: EAS refuses an Android
+build without `GOOGLE_SERVICES_JSON`. iPhones and iOS builds don't need any of this.
+
+- [ ] In the Firebase console, create a project (Analytics is not needed) and add an Android app with
+      package name `com.baseballcoachesapp`. Download its `google-services.json`; never commit it.
+- [ ] On expo.dev → the project → Environment variables, add `GOOGLE_SERVICES_JSON` as a **file**
+      variable in the `production` environment (both build profiles use it), uploading that file.
+- [ ] In Firebase → Project settings → Service accounts, generate a private key. Upload it on
+      expo.dev → the project → Credentials → Android → `com.baseballcoachesapp` → FCM V1 service
+      account key (or `eas credentials -p android`). It is a secret: never commit it or paste it in
+      chat, and delete the download afterwards.
+- [ ] Redeploy `push-notifications` with `verify_jwt` false (see **Edge-function secrets and deploy**).
+- [ ] Build (`eas build -p android --profile preview`), install it, sign in and allow notifications.
+      `push_tokens` then has an `android` row for that user.
+- [ ] Send a test push to that token from https://expo.dev/notifications and confirm it arrives with
+      the app closed. If it doesn't, look at the push **receipt** there: some FCM errors
+      (`InvalidCredentials`, `MismatchSenderId`) can appear only in the receipt, which the app's own
+      sending doesn't read. Errors in the immediate answer show on `/admin/errors` as `edge.push`.
+
 ## GitHub branch protection
 
 - [ ] On `main`, require the status checks `checks`, `edge-functions` and `database`
