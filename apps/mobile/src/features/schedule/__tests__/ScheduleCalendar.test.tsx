@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 /**
  * The month calendar. WatermelonDB can't run under Jest (its SQLite adapter is
@@ -20,10 +20,26 @@ const mockUseRole = jest.fn();
 jest.mock('../../../providers/RoleProvider', () => ({ useRole: () => mockUseRole() }));
 
 const mockGameRows: unknown[] = [];
-jest.mock('../../../db', () => ({
-  Game: class {},
-  database: { get: () => ({ query: () => ({ fetch: async () => mockGameRows }) }) },
-}));
+// The mirror's change feed: emits once on subscribing, then on every change.
+let mockEmitGames: () => void = () => {};
+jest.mock('../../../db', () => {
+  const { BehaviorSubject } = jest.requireActual('rxjs');
+  return {
+    Game: class {},
+    database: {
+      get: () => ({
+        query: () => ({
+          fetch: async () => [...mockGameRows],
+          observeWithColumns: () => {
+            const changes = new BehaviorSubject([]);
+            mockEmitGames = () => changes.next([]);
+            return changes;
+          },
+        }),
+      }),
+    },
+  };
+});
 
 const mockTables: Record<string, { data: unknown[]; error: unknown }> = {};
 jest.mock('../../../lib/supabase', () => ({
@@ -115,4 +131,19 @@ it('should say which source failed instead of showing an empty day', async () =>
   mockTables.team_events = { data: [], error: { message: 'offline' } };
   render(<ScheduleCalendar />);
   await waitFor(() => expect(screen.getByText("Events couldn't be loaded.")).toBeTruthy());
+});
+
+it('should show a game that syncs in while the calendar is open', async () => {
+  render(<ScheduleCalendar />);
+  await waitFor(() => expect(screen.getByText('Practice')).toBeTruthy());
+
+  mockGameRows.push({
+    remoteId: 'g2', teamId: 't1', opponentName: 'Hawks', scheduledAt: Date.UTC(2026, 9, 21, 20, 0),
+    timeZone: 'America/Boise', status: 'scheduled', tournamentId: null, locationType: 'home', neutralHomeTeam: null,
+  });
+  act(() => mockEmitGames());
+
+  // The agenda stays up while it refreshes, with no spinner in its place.
+  expect(screen.getByText('Practice')).toBeTruthy();
+  await waitFor(() => expect(screen.getByText('Game vs Hawks')).toBeTruthy());
 });

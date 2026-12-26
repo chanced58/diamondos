@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Text, TouchableOpacity, View } from 'react-native';
 import { Q } from '@nozbe/watermelondb';
 import { router, useFocusEffect } from 'expo-router';
+import { skip } from 'rxjs';
 import {
   buildMonthGrid,
   formatInTimeZone,
@@ -34,6 +35,10 @@ const DOT_CLASSES: Record<ScheduleItemKind, string> = {
   practice: 'bg-green-600',
   event: 'bg-amber-500',
 };
+/** What a game shows here; a change to any of them redraws the calendar. */
+const SHOWN_GAME_COLUMNS = [
+  'opponent_name', 'scheduled_at', 'time_zone', 'status', 'tournament_id', 'location_type', 'neutral_home_team',
+];
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
@@ -231,6 +236,17 @@ function ScheduleItemCard({ item }: { item: ScheduleItem }) {
   );
 }
 
+/** The team's mirrored games between two instants, earliest first. */
+function gamesInRange(teamId: string, range: { fromMs: number; toMs: number }) {
+  return database
+    .get<Game>('games')
+    .query(
+      Q.where('team_id', teamId),
+      Q.where('scheduled_at', Q.between(range.fromMs, range.toMs)),
+      Q.sortBy('scheduled_at', Q.asc),
+    );
+}
+
 /** Games (offline mirror), practices and team events between two instants. */
 function useScheduleRange(teamId: string | null, range: { fromMs: number; toMs: number }, isCoach: boolean) {
   const [items, setItems] = useState<ScheduleItem[]>([]);
@@ -239,28 +255,22 @@ function useScheduleRange(teamId: string | null, range: { fromMs: number; toMs: 
   const [partialError, setPartialError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet` keeps the current agenda up while it refreshes.
+  const load = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const requestId = ++requestIdRef.current;
     if (!teamId) {
       setItems([]);
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const fromIso = new Date(range.fromMs).toISOString();
       const toIso = new Date(range.toMs).toISOString();
 
       let games: ScheduleFetchOutcome<ScheduleGameRow>;
       try {
-        const rows = await database
-          .get<Game>('games')
-          .query(
-            Q.where('team_id', teamId),
-            Q.where('scheduled_at', Q.between(range.fromMs, range.toMs)),
-            Q.sortBy('scheduled_at', Q.asc),
-          )
-          .fetch();
+        const rows = await gamesInRange(teamId, range).fetch();
         games = {
           data: rows.map((g) => ({
             remoteId: g.remoteId,
@@ -322,17 +332,29 @@ function useScheduleRange(teamId: string | null, range: { fromMs: number; toMs: 
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [teamId, range.fromMs, range.toMs, isCoach]);
+  }, [teamId, range, isCoach]);
 
   // Reload on every return to the tab too, so a game or event added (or
-  // deleted) on another screen shows up without a manual refresh.
+  // deleted) on another screen shows up without a manual refresh. While
+  // the calendar is open, a game that syncs in or changes refreshes it too; the
+  // first emission is only the current rows, which load() reads itself.
   useFocusEffect(
     useCallback(() => {
+      const gameChanges = teamId
+        ? gamesInRange(teamId, range)
+            .observeWithColumns(SHOWN_GAME_COLUMNS)
+            .pipe(skip(1))
+            .subscribe({
+              next: () => void load({ quiet: true }),
+              error: (error) => console.warn('schedule games subscription failed', error),
+            })
+        : null;
       void load();
       return () => {
+        gameChanges?.unsubscribe();
         requestIdRef.current += 1;
       };
-    }, [load]),
+    }, [load, teamId, range]),
   );
 
   return { items, loading, fullPageError, partialError, reload: () => void load() };
