@@ -22,4 +22,12 @@ describe('computeLineScore — team errors', () => {
     const line = computeLineScore([advance({ runnerId: 'r1', fromBase: 1, toBase: 3, reason: 'overthrow', errorBy: 5 })]);
     expect(line.homeErrors).toBe(1);
   });
+
+  it('should charge one error when it moves two runners', () => {
+    const line = computeLineScore([
+      advance({ runnerId: 'r2', fromBase: 2, toBase: 3, reason: 'error', errorBy: 6 }),
+      advance({ runnerId: 'r1', fromBase: 1, toBase: 2, reason: 'error' }),
+    ]);
+    expect(line.homeErrors).toBe(1);
+  });
 });

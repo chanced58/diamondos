@@ -461,6 +461,41 @@ describe('deriveBattingStats — Quality At-Bats (QAB)', () => {
     expect(stats.get('p2')!.qab).toBe(1);
   });
 
+  describe('an advance after a pitch to the next batter', () => {
+    // p1 on 2nd, p2 pops up and he stays; then a pitch to p3.
+    const popupThenPitch = () => [
+      e(EventType.HIT, { batterId: 'p1', hitType: HitType.DOUBLE }),
+      e(EventType.OUT, { batterId: 'p2', outType: 'popout', trajectory: HitTrajectory.FLY_BALL }),
+      e(EventType.PITCH_THROWN, { batterId: 'p3', outcome: PitchOutcome.BALL }),
+    ];
+    const qabOfP2 = (events: Evt[]) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      deriveBattingStats(events as any, [...players, { id: 'p3', firstName: 'Cal', lastName: 'Third' }]).get('p2')!.qab;
+
+    it('does not make the last out productive when a runner moves up on a throw', () => {
+      expect(qabOfP2([
+        ...popupThenPitch(),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 2, toBase: 3, reason: 'on_play' }),
+      ])).toBe(0);
+    });
+
+    it('does not make it productive when that runner scores', () => {
+      expect(qabOfP2([
+        ...popupThenPitch(),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 2, toBase: 3, reason: 'on_play' }),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 3, toBase: 4, reason: 'on_play' }),
+        e(EventType.SCORE, { scoringPlayerId: 'p1', rbis: 0 }),
+      ])).toBe(0);
+    });
+
+    it('still credits an advance the scorer linked to the play', () => {
+      expect(qabOfP2([
+        ...popupThenPitch(),
+        e('baserunner_advance', { runnerId: 'p1', fromBase: 2, toBase: 3, reason: 'on_play', relatedEventId: 'in-play-pitch' }),
+      ])).toBe(1);
+    });
+  });
+
   it('does not credit productive-out QAB when the runner advanced on a wild pitch', () => {
     // Groundout with runner on 2nd, then wild-pitch advance. The advance
     // isn't caused by the at-bat so the OUT shouldn't earn a productive-out
