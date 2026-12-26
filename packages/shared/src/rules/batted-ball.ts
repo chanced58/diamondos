@@ -99,29 +99,48 @@ const UNDER_BALL_DISTANCE = 1;
 /** Where a circle lying under the ball moves toward: the middle of the field. */
 const FIELD_MIDDLE: FieldPoint = { x: 120, y: 120 };
 
-function clampToDrawing({ x, y }: FieldPoint): FieldPoint {
-  return {
-    x: Math.max(0, Math.min(SPRAY_FIELD.width, x)),
-    y: Math.max(0, Math.min(SPRAY_FIELD.height, y)),
-  };
+/** How far apart the directions tried around the ball are. */
+const TURN = Math.PI / 12;
+
+function distanceBetween(a: FieldPoint, b: FieldPoint): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** `spot`, moved straight away from the ball when it is closer than `clearance`. */
-function keepClearOfBall(spot: FieldPoint, ball: FieldPoint, clearance: number): FieldPoint {
-  const distance = Math.hypot(spot.x - ball.x, spot.y - ball.y);
-  if (distance >= clearance) return spot;
-  const toward = distance < UNDER_BALL_DISTANCE ? FIELD_MIDDLE : spot;
-  const scale = clearance / Math.hypot(toward.x - ball.x, toward.y - ball.y);
-  return clampToDrawing({
-    x: ball.x + (toward.x - ball.x) * scale,
-    y: ball.y + (toward.y - ball.y) * scale,
-  });
+function isInDrawing({ x, y }: FieldPoint): boolean {
+  return x >= 0 && x <= SPRAY_FIELD.width && y >= 0 && y <= SPRAY_FIELD.height;
+}
+
+/**
+ * A place `clearance` from the ball for the circle whose `spot` it covers: the
+ * one nearest straight away from the ball that is as far from every circle in
+ * `others`, or failing that the one farthest from them.
+ */
+function besideBall(spot: FieldPoint, ball: FieldPoint, clearance: number, others: FieldPoint[]): FieldPoint {
+  const toward = distanceBetween(spot, ball) < UNDER_BALL_DISTANCE ? FIELD_MIDDLE : spot;
+  const straightAway = Math.atan2(toward.y - ball.y, toward.x - ball.x);
+  let best = spot;
+  let bestRoom = Number.NEGATIVE_INFINITY;
+  for (let turns = 0; turns * TURN <= Math.PI; turns++) {
+    for (const side of [1, -1]) {
+      const angle = straightAway + side * turns * TURN;
+      const place = { x: ball.x + clearance * Math.cos(angle), y: ball.y + clearance * Math.sin(angle) };
+      if (!isInDrawing(place)) continue;
+      const room = Math.min(...others.map((other) => distanceBetween(place, other)));
+      if (room >= clearance) return place;
+      if (room > bestRoom) {
+        best = place;
+        bestRoom = room;
+      }
+    }
+  }
+  return best;
 }
 
 /**
  * Where to draw each position's circle, `markerSize` across, in drawing units:
  * the first fielder at the ball and everyone else at their spot, moved aside if
- * the ball is on top of them. Without a ball or first fielder nobody moves.
+ * the ball is on top of them, though never onto another fielder. Without a ball
+ * or first fielder nobody moves.
  */
 export function fielderMarkerPoints(
   ball: FieldPoint | null,
@@ -131,10 +150,20 @@ export function fielderMarkerPoints(
   const points: Record<number, FieldPoint> = {};
   for (let position = 1; position <= 9; position++) {
     const { sprayX, sprayY } = FIELDER_SPRAY_POSITIONS[position];
-    const spot = fieldPointFromSpray(sprayX, sprayY);
-    if (!ball || firstFielder === null) points[position] = spot;
-    else if (position === firstFielder) points[position] = { x: ball.x, y: ball.y };
-    else points[position] = keepClearOfBall(spot, ball, KEEP_CLEAR_OF_BALL * markerSize);
+    points[position] = fieldPointFromSpray(sprayX, sprayY);
+  }
+  if (!ball || firstFielder === null) return points;
+
+  points[firstFielder] = { x: ball.x, y: ball.y };
+  const clearance = KEEP_CLEAR_OF_BALL * markerSize;
+  const positions = Object.keys(points).map(Number);
+  const covered = positions.filter(
+    (position) => position !== firstFielder && distanceBetween(points[position], ball) < clearance,
+  );
+  const settled = positions.filter((position) => !covered.includes(position) && position !== firstFielder);
+  for (const position of covered) {
+    points[position] = besideBall(points[position], ball, clearance, settled.map((other) => points[other]));
+    settled.push(position);
   }
   return points;
 }
@@ -174,6 +203,15 @@ export function appendThrow(
   if (sequence.length >= max) return [...sequence];
   if (sequence[sequence.length - 1] === position) return [...sequence];
   return [...sequence, position];
+}
+
+/**
+ * The last fielder again, for a play where he made two putouts (tags a runner,
+ * then steps on the bag). Asked for outright, so a double tap can't add it.
+ */
+export function repeatThrow(sequence: readonly number[], max: number = MAX_FIELDING_SEQUENCE): number[] {
+  if (sequence.length === 0 || sequence.length >= max) return [...sequence];
+  return [...sequence, sequence[sequence.length - 1]];
 }
 
 /** The throw step's Undo. The first fielder came from the field pop-up and stays. */

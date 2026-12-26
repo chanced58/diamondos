@@ -7,6 +7,7 @@ import {
   hardHitField,
   likeliestOutKind,
   nearestFielder,
+  repeatThrow,
   SPRAY_FIELD,
   sprayFromDrop,
   sprayFromFieldPoint,
@@ -120,21 +121,32 @@ describe('fielderMarkerPoints', () => {
     expect(points[8].y).toBeCloseTo(spot.y + 21, 10);
   });
 
+  it('should not push a covered circle onto another fielder on a narrow phone', () => {
+    // A 40pt circle on a 296pt field, with the centre fielder dropped on left field.
+    const size = (40 * SPRAY_FIELD.width) / 296;
+    const points = fielderMarkerPoints(spotOf(7), 8, size);
+    expect(points[6]).toEqual(spotOf(6));
+    expect(Math.hypot(points[7].x - points[6].x, points[7].y - points[6].y)).toBeGreaterThanOrEqual(0.7 * size);
+  });
+
   it('should keep every circle reachable wherever the ball lands', () => {
     const failures: string[] = [];
-    for (const size of [28, 30.9]) {
-      for (let x = 45; x <= 195; x += 3) {
-        for (let y = 35; y <= 185; y += 3) {
-          for (let first = 1; first <= 9; first++) {
-            const points = Object.values(fielderMarkerPoints({ x, y }, first, size));
-            const inside = points.every(
-              (p) => p.x >= 0 && p.x <= SPRAY_FIELD.width && p.y >= 0 && p.y <= SPRAY_FIELD.height,
-            );
-            const apart = points.every((a, i) =>
-              points.slice(i + 1).every((b) => Math.hypot(a.x - b.x, a.y - b.y) >= 0.6 * size),
-            );
-            if (!inside || !apart) failures.push(`size ${size} ball ${x},${y} first ${first}`);
-          }
+    const balls = Object.keys(FIELDER_SPRAY_POSITIONS).map((position) => spotOf(Number(position)));
+    for (let x = 45; x <= 195; x += 3) {
+      for (let y = 35; y <= 185; y += 3) balls.push({ x, y });
+    }
+    // The web's circle, and a 40pt one on the fields of 375, 360 and 320pt phones.
+    for (const size of [28, 30.9, 32.5, 37.5]) {
+      for (const { x, y } of balls) {
+        for (let first = 1; first <= 9; first++) {
+          const points = Object.values(fielderMarkerPoints({ x, y }, first, size));
+          const inside = points.every(
+            (p) => p.x >= 0 && p.x <= SPRAY_FIELD.width && p.y >= 0 && p.y <= SPRAY_FIELD.height,
+          );
+          const apart = points.every((a, i) =>
+            points.slice(i + 1).every((b) => Math.hypot(a.x - b.x, a.y - b.y) >= 0.7 * size),
+          );
+          if (!inside || !apart) failures.push(`size ${size} ball ${x},${y} first ${first}`);
         }
       }
     }
@@ -188,6 +200,21 @@ describe('appendThrow', () => {
     const sequence = [6];
     appendThrow(sequence, 3);
     expect(sequence).toEqual([6]);
+  });
+});
+
+describe('repeatThrow', () => {
+  it('should give the last fielder another turn, for a second putout of his own', () => {
+    expect(repeatThrow([6, 3])).toEqual([6, 3, 3]);
+  });
+
+  it('should have nobody to repeat in an empty sequence', () => {
+    expect(repeatThrow([])).toEqual([]);
+  });
+
+  it('should stay within the cap', () => {
+    expect(repeatThrow([6, 4, 3, 4, 3])).toEqual([6, 4, 3, 4, 3]);
+    expect(repeatThrow([6, 4, 3, 4, 3], 8)).toEqual([6, 4, 3, 4, 3, 3]);
   });
 });
 
