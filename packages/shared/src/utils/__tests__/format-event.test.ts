@@ -35,6 +35,15 @@ describe('formatEventDescription', () => {
     ).toBe('Alice to third on E6');
   });
 
+  it('names the error on a runner advance on an overthrow', () => {
+    expect(
+      formatEventDescription(
+        { eventType: EventType.BASERUNNER_ADVANCE, payload: { runnerId: 'alice', fromBase: 1, toBase: 2, reason: 'overthrow', errorBy: 5 } },
+        resolve,
+      ),
+    ).toBe('Alice to second on E5');
+  });
+
   it('leaves other runner advances as they read today', () => {
     expect(
       formatEventDescription(
