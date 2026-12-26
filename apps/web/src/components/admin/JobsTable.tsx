@@ -3,8 +3,11 @@ import { formatUtcTimestamp } from '@/lib/format-utc-timestamp';
 import { describeJobResult } from '@/lib/services/errors/job-result';
 import type { JobHealth } from '@/lib/services/errors/load-job-health';
 
+/** Jobs the database calls as things happen, not on a schedule. */
+const CALLED_JOBS = new Set(['pitch-count-calculator', 'message-notifications']);
+
 function jobActivity(job: JobHealth): string {
-  if (job.job !== 'pitch-count-calculator') return '';
+  if (!CALLED_JOBS.has(job.job)) return '';
   return `${job.calls24h} calls, ${job.failures24h} failed in 24h`;
 }
 
