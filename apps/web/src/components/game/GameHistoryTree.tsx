@@ -13,7 +13,8 @@ import type {
   EventCategory,
 } from '@baseball/shared';
 import { replaceEventAction, insertCorrectionEventAction, insertCorrectionEventsBatchAction, voidEventAction, replayAtBatAction } from '@/app/(app)/games/[gameId]/actions';
-import type { GameEvent } from '@baseball/shared';
+import { hardHitAnswerFrom, hardHitField, type GameEvent, type HardHitAnswer } from '@baseball/shared';
+import { HardHitRow } from './HardHitRow';
 
 export type PlayerEntry = { id: string; name: string };
 
@@ -81,6 +82,7 @@ function ReplaceEventPanel({
   const [pendingResult, setPendingResult] = useState<string | null>(null);
   const [trajectory, setTrajectory] = useState<string | null>(null);
   const [fieldingSeq, setFieldingSeq] = useState<number[]>([]);
+  const [hardHit, setHardHit] = useState<HardHitAnswer>(() => hardHitAnswerFrom(originalEvent.payload));
 
   // Extract batter/pitcher from original event payload
   const origPayload = originalEvent.payload as Record<string, unknown>;
@@ -242,7 +244,7 @@ function ReplaceEventPanel({
   }
 
   function handleHitResult(hitType: string, selectedTrajectory?: string) {
-    submit('hit', { ...buildBatterPitcher(), hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined });
+    submit('hit', { ...buildBatterPitcher(), hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined, ...hardHitField(hitType === 'home_run' ? null : hardHit) });
   }
 
   function handleOutResult(eventType: string) {
@@ -252,6 +254,7 @@ function ReplaceEventPanel({
       outType,
       trajectory: trajectory ?? undefined,
       fieldingSequence: fieldingSeq.length > 0 ? fieldingSeq : undefined,
+      ...hardHitField(hardHit),
     });
   }
 
@@ -260,6 +263,7 @@ function ReplaceEventPanel({
       ...buildBatterPitcher(),
       errorBy,
       trajectory: trajectory ?? undefined,
+      ...hardHitField(hardHit),
     });
   }
 
@@ -449,6 +453,7 @@ function ReplaceEventPanel({
   if (step === 'trajectory' && pendingResult) {
     return (
       <div className="mt-2 p-3 bg-white rounded-lg border border-brand-200 shadow-sm space-y-3">
+        {pendingResult !== 'home_run' && <HardHitRow value={hardHit} onChange={setHardHit} />}
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">How was it hit?</p>
         <div className="grid grid-cols-3 gap-2">
           {[
@@ -1144,6 +1149,7 @@ function AddEventPanel({
   const [pendingResult, setPendingResult] = useState<string | null>(null);
   const [trajectory, setTrajectory] = useState<string | null>(null);
   const [fieldingSeq, setFieldingSeq] = useState<number[]>([]);
+  const [hardHit, setHardHit] = useState<HardHitAnswer>(null);
 
   // In top of inning: away team bats, home team pitches
   // isTopOfInning=true means opponent bats if we're tracking from the home team perspective
@@ -1197,7 +1203,7 @@ function AddEventPanel({
   }
 
   function handleHitResult(hitType: string, selectedTrajectory?: string) {
-    submitEvent('hit', { ...buildBatterPitcher(), hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined });
+    submitEvent('hit', { ...buildBatterPitcher(), hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined, ...hardHitField(hitType === 'home_run' ? null : hardHit) });
   }
 
   function handleOutResult(eventType: string) {
@@ -1207,6 +1213,7 @@ function AddEventPanel({
       outType,
       trajectory: trajectory ?? undefined,
       fieldingSequence: fieldingSeq.length > 0 ? fieldingSeq : undefined,
+      ...hardHitField(hardHit),
     });
   }
 
@@ -1215,6 +1222,7 @@ function AddEventPanel({
       ...buildBatterPitcher(),
       errorBy,
       trajectory: trajectory ?? undefined,
+      ...hardHitField(hardHit),
     });
   }
 
@@ -1342,6 +1350,7 @@ function AddEventPanel({
   if (step === 'trajectory' && pendingResult) {
     return (
       <div className="mt-2 p-3 bg-white rounded-lg border border-brand-200 shadow-sm space-y-3">
+        {pendingResult !== 'home_run' && <HardHitRow value={hardHit} onChange={setHardHit} />}
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">How was it hit?</p>
         <div className="grid grid-cols-3 gap-2">
           {[
@@ -2005,6 +2014,7 @@ function AddPitchButton({
   const [pendingResult, setPendingResult] = useState<string | null>(null);
   const [trajectory, setTrajectory] = useState<string | null>(null);
   const [fieldingSeq, setFieldingSeq] = useState<number[]>([]);
+  const [hardHit, setHardHit] = useState<HardHitAnswer>(null);
 
   function buildBatterPitcher(): Record<string, unknown> {
     const bp: Record<string, unknown> = {};
@@ -2090,7 +2100,7 @@ function AddPitchButton({
   }
 
   function handleHitResult(hitType: string, selectedTrajectory?: string) {
-    insertInPlayResult('hit', { hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined });
+    insertInPlayResult('hit', { hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined, ...hardHitField(hitType === 'home_run' ? null : hardHit) });
   }
 
   function handleOutResult(eventType: string) {
@@ -2099,11 +2109,12 @@ function AddPitchButton({
       outType,
       trajectory: trajectory ?? undefined,
       fieldingSequence: fieldingSeq.length > 0 ? fieldingSeq : undefined,
+      ...hardHitField(hardHit),
     });
   }
 
   function handleErrorWithFielder(errorBy: number) {
-    insertInPlayResult('field_error', { errorBy, trajectory: trajectory ?? undefined });
+    insertInPlayResult('field_error', { errorBy, trajectory: trajectory ?? undefined, ...hardHitField(hardHit) });
   }
 
   function handleDirectInPlayResult(eventType: string, extra: Record<string, unknown> = {}) {
@@ -2114,7 +2125,8 @@ function AddPitchButton({
     return (
       <button
         type="button"
-        onClick={() => setStep('pitch')}
+        // This button outlives each use, so every opening starts blank.
+        onClick={() => { setHardHit(null); setStep('pitch'); }}
         className="group flex items-center gap-1 py-0.5 text-[11px] text-gray-300 hover:text-brand-600 transition-colors"
         aria-label="Insert pitch"
       >
@@ -2182,6 +2194,7 @@ function AddPitchButton({
   if (step === 'trajectory' && pendingResult) {
     return (
       <div className="my-1 p-2 bg-white rounded-lg border border-brand-200 shadow-sm space-y-2">
+        {pendingResult !== 'home_run' && <HardHitRow value={hardHit} onChange={setHardHit} />}
         <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">How was it hit?</p>
         <div className="grid grid-cols-3 gap-1.5">
           {[
@@ -2457,6 +2470,7 @@ function ReplayAtBatPanel({
   const [pendingResult, setPendingResult] = useState<string | null>(null);
   const [trajectory, setTrajectory] = useState<string | null>(null);
   const [fieldingSeq, setFieldingSeq] = useState<number[]>([]);
+  const [hardHit, setHardHit] = useState<HardHitAnswer>(() => hardHitAnswerFrom(atBat.result?.event.payload));
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -2520,7 +2534,7 @@ function ReplayAtBatPanel({
   }
 
   function handleHitResult(hitType: string, selectedTrajectory?: string) {
-    submitReplay('hit', { hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined });
+    submitReplay('hit', { hitType, trajectory: selectedTrajectory ?? trajectory ?? undefined, ...hardHitField(hitType === 'home_run' ? null : hardHit) });
   }
 
   function handleOutResult(eventType: string) {
@@ -2529,11 +2543,12 @@ function ReplayAtBatPanel({
       outType,
       trajectory: trajectory ?? undefined,
       fieldingSequence: fieldingSeq.length > 0 ? fieldingSeq : undefined,
+      ...hardHitField(hardHit),
     });
   }
 
   function handleErrorWithFielder(errorBy: number) {
-    submitReplay('field_error', { errorBy, trajectory: trajectory ?? undefined });
+    submitReplay('field_error', { errorBy, trajectory: trajectory ?? undefined, ...hardHitField(hardHit) });
   }
 
   const { balls, strikes } = computeCount(pitches);
@@ -2594,6 +2609,7 @@ function ReplayAtBatPanel({
   if (resultStep === 'trajectory' && pendingResult) {
     return (
       <div className="mt-2 p-4 bg-white rounded-xl border border-brand-200 shadow-sm space-y-3">
+        {pendingResult !== 'home_run' && <HardHitRow value={hardHit} onChange={setHardHit} />}
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">How was it hit?</p>
         <div className="grid grid-cols-3 gap-2">
           {[
