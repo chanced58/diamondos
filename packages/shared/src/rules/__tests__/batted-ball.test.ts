@@ -2,9 +2,12 @@ import {
   appendThrow,
   FIELDER_SPRAY_POSITIONS,
   fieldPointFromSpray,
+  hardHitAnswerFrom,
+  hardHitField,
   likeliestOutKind,
   nearestFielder,
   sprayFromFieldPoint,
+  toggleHardHit,
   undoThrow,
 } from '../batted-ball';
 
@@ -119,5 +122,48 @@ describe('likeliestOutKind', () => {
   it('should call a ball near home or in foul ground a popout', () => {
     expect(likeliestOutKind(0.5, 0.02)).toBe('popout');
     expect(likeliestOutKind(0.05, 0.3)).toBe('popout');
+  });
+});
+
+describe('toggleHardHit', () => {
+  it('should take the tapped answer when nothing was answered', () => {
+    expect(toggleHardHit(null, true)).toBe(true);
+    expect(toggleHardHit(null, false)).toBe(false);
+  });
+
+  it('should clear the answer when the same button is tapped again', () => {
+    expect(toggleHardHit(true, true)).toBeNull();
+    expect(toggleHardHit(false, false)).toBeNull();
+  });
+
+  it('should switch to the other answer', () => {
+    expect(toggleHardHit(true, false)).toBe(false);
+    expect(toggleHardHit(false, true)).toBe(true);
+  });
+});
+
+describe('hardHitField', () => {
+  it('should write no key when unanswered', () => {
+    expect(hardHitField(null)).toEqual({});
+    expect(hardHitField(undefined)).toEqual({});
+  });
+
+  it('should write the answer, No included', () => {
+    expect(hardHitField(true)).toEqual({ hardHit: true });
+    expect(hardHitField(false)).toEqual({ hardHit: false });
+  });
+});
+
+describe('hardHitAnswerFrom', () => {
+  it('should read a boolean answer', () => {
+    expect(hardHitAnswerFrom({ hardHit: true })).toBe(true);
+    expect(hardHitAnswerFrom({ hardHit: false })).toBe(false);
+  });
+
+  it('should be null without a boolean answer', () => {
+    expect(hardHitAnswerFrom({ hardHit: 'yes' })).toBeNull();
+    expect(hardHitAnswerFrom({})).toBeNull();
+    expect(hardHitAnswerFrom(null)).toBeNull();
+    expect(hardHitAnswerFrom(undefined)).toBeNull();
   });
 });

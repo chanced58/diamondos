@@ -112,3 +112,22 @@ export function appendThrow(sequence: readonly number[], position: number): numb
 export function undoThrow(sequence: readonly number[]): number[] {
   return sequence.length <= 1 ? [...sequence] : sequence.slice(0, -1);
 }
+
+/** The scorer's answer to "Hard hit ball?"; null means unanswered. */
+export type HardHitAnswer = boolean | null;
+
+/** A tap on Yes or No: tapping the chosen answer again clears it. */
+export function toggleHardHit(current: HardHitAnswer, tapped: boolean): HardHitAnswer {
+  return current === tapped ? null : tapped;
+}
+
+/** The payload fields for an answer. An unanswered play writes no key. */
+export function hardHitField(answer: HardHitAnswer | undefined): { hardHit?: boolean } {
+  return typeof answer === 'boolean' ? { hardHit: answer } : {};
+}
+
+/** The answer a recorded event's payload holds. */
+export function hardHitAnswerFrom(payload: unknown): HardHitAnswer {
+  const answer = (payload as { hardHit?: unknown } | null | undefined)?.hardHit;
+  return typeof answer === 'boolean' ? answer : null;
+}
