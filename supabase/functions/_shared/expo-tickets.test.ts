@@ -24,7 +24,7 @@ Deno.test('counts an error without a code, and never keeps its message', () =>
   ));
 
 Deno.test('does not count a message with no ticket as sent', () => {
-  assertEquals(readExpoTickets(['a', 'b'], { data: [{ status: 'ok' }] }), {
+  assertEquals(readExpoTickets(['a', 'b'], { data: [{ status: 'ok', id: '1' }] }), {
     sent: ['a'],
     unregistered: [],
     errorCounts: { MissingTicket: 1 },
@@ -34,6 +34,27 @@ Deno.test('does not count a message with no ticket as sent', () => {
       sent: [],
       unregistered: [],
       errorCounts: { MissingTicket: 1 },
+    });
+  }
+});
+
+Deno.test('does not count an ok ticket without an id as sent', () => {
+  for (const ticket of [{ status: 'ok' }, { status: 'ok', id: '' }, { status: 'ok', id: 7 }]) {
+    assertEquals(readExpoTickets(['a'], { data: [ticket] }), {
+      sent: [],
+      unregistered: [],
+      errorCounts: { MalformedTicket: 1 },
+    });
+  }
+});
+
+Deno.test('does not mark a token unregistered without an error status', () => {
+  const details = { error: 'DeviceNotRegistered' };
+  for (const ticket of [{ details }, { status: 'unknown', details }, { status: 'ok', details }]) {
+    assertEquals(readExpoTickets(['a'], { data: [ticket] }), {
+      sent: [],
+      unregistered: [],
+      errorCounts: { MalformedTicket: 1 },
     });
   }
 });

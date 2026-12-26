@@ -32,8 +32,14 @@ export function readExpoTickets(tokens: string[], body: unknown): ExpoTicketResu
 /** The ticket's error code, or null when Expo accepted the message. */
 function ticketErrorCode(ticket: unknown): string | null {
   if (!ticket || typeof ticket !== 'object') return 'MissingTicket';
-  const { status, details } = ticket as { status?: unknown; details?: { error?: unknown } | null };
-  if (status === 'ok') return null;
+  const { status, id, details } = ticket as {
+    status?: unknown;
+    id?: unknown;
+    details?: { error?: unknown } | null;
+  };
+  // An accepted message always has a ticket id, and only an error ticket's code counts.
+  if (status === 'ok' && typeof id === 'string' && id) return null;
+  if (status !== 'error') return 'MalformedTicket';
   const code = details?.error;
   return typeof code === 'string' && code ? code.slice(0, MAX_CODE_LENGTH) : 'UnknownError';
 }
