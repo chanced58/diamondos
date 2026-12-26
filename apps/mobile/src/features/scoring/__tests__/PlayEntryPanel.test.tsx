@@ -45,6 +45,20 @@ describe('PlayEntryPanel', () => {
     expect(screen.getByTestId('suggestion-6-3')).toBeTruthy();
   });
 
+  it('should give the last fielder a second putout only when asked, and only on a play of several outs', () => {
+    const props = renderPanel({ sequence: [6, 3], canRepeatFielder: true });
+    fireEvent.press(screen.getByTestId('fielder-3'));
+    expect(props.onSequenceChange).toHaveBeenLastCalledWith([6, 3]);
+    expect(screen.getByText('1B again')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('play-repeat'));
+    expect(props.onSequenceChange).toHaveBeenLastCalledWith([6, 3, 3]);
+
+    screen.rerender(<PlayEntryPanel {...props} canRepeatFielder={false} />);
+    expect(screen.queryByTestId('play-repeat')).toBeNull();
+    screen.rerender(<PlayEntryPanel {...props} canRepeatFielder sequence={[6, 4, 3, 4, 3]} />);
+    expect(screen.queryByTestId('play-repeat')).toBeNull();
+  });
+
   it('should keep a locked first fielder on Undo', () => {
     const props = renderPanel();
     fireEvent.press(screen.getByTestId('play-undo'));

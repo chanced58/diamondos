@@ -1,9 +1,11 @@
 import { View, Text, TouchableOpacity } from 'react-native';
 import {
   FIELDING_POSITION_NUMBERS,
+  MAX_FIELDING_SEQUENCE,
   appendThrow,
   fieldingSequenceLabel,
   formatFieldingSequence,
+  repeatThrow,
   undoThrow,
   type OutKind,
 } from '@baseball/shared';
@@ -33,6 +35,8 @@ export interface PlayEntryPanelProps {
   showFielderGrid?: boolean;
   /** False where RecordPlayButton is pinned outside the panel. */
   showRecord?: boolean;
+  /** True for a play of two or three outs, where one fielder can make two putouts. */
+  canRepeatFielder?: boolean;
   suggestions: number[][];
   /** How one-fielder suggestions are written (F8, 3U). */
   labelKind?: OutKind | null;
@@ -57,12 +61,17 @@ export function PlayEntryPanel({
   hardHit,
   showFielderGrid = true,
   showRecord = true,
+  canRepeatFielder = false,
   suggestions,
   labelKind,
   onRecord,
   recordDisabled = false,
   sequenceIsGuess = false,
 }: PlayEntryPanelProps) {
+  const repeatable =
+    canRepeatFielder && sequence.length < MAX_FIELDING_SEQUENCE
+      ? FIELDING_POSITION_NUMBERS.find(({ number }) => number === sequence[sequence.length - 1])
+      : undefined;
   const undo = () => onSequenceChange(lockFirstFielder ? undoThrow(sequence) : sequence.slice(0, -1));
 
   return (
@@ -98,6 +107,17 @@ export function PlayEntryPanel({
         <Text testID="play-sequence-readout" className={`flex-1 text-score-2xl font-bold ${sequenceIsGuess ? 'text-slate-400' : 'text-gray-900'}`}>
           {sequence.length > 0 ? formatFieldingSequence(sequence) : '—'}
         </Text>
+        {repeatable && (
+          <TouchableOpacity
+            testID="play-repeat"
+            accessibilityRole="button"
+            accessibilityLabel={`${repeatable.label} made the next putout too`}
+            onPress={() => onSequenceChange(repeatThrow(sequence))}
+            className="px-3 py-1.5 mr-2 rounded-full bg-gray-100 border border-gray-200"
+          >
+            <Text className="text-score-xs font-semibold text-gray-700">{repeatable.abbr} again</Text>
+          </TouchableOpacity>
+        )}
         {sequence.length > 0 && (
           <TouchableOpacity
             testID="play-undo"

@@ -36,6 +36,11 @@ export function suggestionsForPlay(play: FieldPlay, firstFielder: number | null,
   return suggestFieldingSequences(input);
 }
 
+/** Whether a play has more than one out, so one fielder can make two putouts. */
+export function hasSeveralOuts(play: FieldPlay | undefined): boolean {
+  return play === 'double_play' || play === 'triple_play';
+}
+
 function labelKindForPlay(play: FieldPlay, kind: PlayKind | null): OutKind | null {
   if (play === 'sac_fly') return 'flyout';
   if (play !== 'out' || kind === 'other') return null;
@@ -179,6 +184,7 @@ export function FieldLocationModal({
                   lockFirstFielder
                   showFielderGrid={false}
                   showRecord={false}
+                  canRepeatFielder={hasSeveralOuts(play)}
                   outKind={play === 'out' ? { selected: kind, onSelect: changeKind } : null}
                   hardHit={hardHitAsked}
                   suggestions={suggestionsForPlay(play, firstFielder, kind)}

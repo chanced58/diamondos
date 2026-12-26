@@ -468,6 +468,22 @@ describe('FieldLocationModal for a batted out', () => {
     expect(onRecordPlay).toHaveBeenCalledWith(expect.objectContaining({ sequence: [6, 4, 3], outKind: null }));
   });
 
+  it('should record two putouts by one fielder on a double play', () => {
+    const onRecordPlay = jest.fn();
+    render(<FieldLocationModal visible play="double_play" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    tapFielder(3);
+    press(screen.getByTestId('play-repeat'));
+    press(screen.getByTestId('play-record'));
+    expect(onRecordPlay).toHaveBeenCalledWith(expect.objectContaining({ sequence: [6, 3, 3] }));
+  });
+
+  it('should not offer a second putout on a single out', () => {
+    render(<FieldLocationModal visible play="out" onRecordPlay={jest.fn()} onNext={jest.fn()} onSkip={jest.fn()} />);
+    tapField(99, 98);
+    expect(screen.queryByTestId('play-repeat')).toBeNull();
+  });
+
   it('should record once however fast a suggestion is tapped', () => {
     const onRecordPlay = jest.fn();
     render(<FieldLocationModal visible play="out" onRecordPlay={onRecordPlay} onNext={jest.fn()} onSkip={jest.fn()} />);
