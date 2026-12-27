@@ -10,12 +10,15 @@ const PEOPLE = {
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({ reportError: (...args: unknown[]) => mockReportError(...args) }));
 
-const mockLoadTeamFeatures = jest.fn();
-jest.mock('@/lib/features/effective-features', () => ({ loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args) }));
+const mockLoadFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({ loadFeaturesWithTier: (...args: unknown[]) => mockLoadFeatures(...args) }));
+/** The team's plan as read; a null tier is the fallback guess after a failed read. */
+const plan = (tier: SubscriptionTier, read = true) =>
+  mockLoadFeatures.mockResolvedValue(new Map([['team', { features: DEFAULT_TIER_FEATURES[tier], tier: read ? tier : null }]]));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER]);
+  plan(SubscriptionTier.STARTER);
 });
 
 it('should post to the oldest announcement channel when a team has several', async () => {
@@ -86,12 +89,12 @@ describe('when the post reaches no one', () => {
 });
 
 describe('for a team whose plan has no announcements', () => {
-  beforeEach(() => mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE]));
+  beforeEach(() => { plan(SubscriptionTier.FREE); });
 
   it('should keep the post for an upgrade, and say no one can see it', async () => {
     const { db, calls } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
     expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('plan');
-    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(db, 'team');
+    expect(mockLoadFeatures).toHaveBeenCalledWith(db, 'team', ['team']);
     expect(calls.find((c) => c.op === 'insert')?.payload).toMatchObject({ channel_id: 'all', body: 'Game moved' });
   });
 
@@ -102,12 +105,18 @@ describe('for a team whose plan has no announcements', () => {
 });
 
 describe('when the plan cannot be read', () => {
-  beforeEach(() => mockLoadTeamFeatures.mockRejectedValue(new Error('down')));
+  beforeEach(() => mockLoadFeatures.mockRejectedValue(new Error('down')));
 
   it('should say it is unconfirmed, not fail the saved change or claim success', async () => {
     const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
     expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
     expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
+  });
+
+  it.each([SubscriptionTier.FREE, SubscriptionTier.STARTER])('should not trust the fallback guess of a %s plan', async (tier) => {
+    plan(tier, false);
+    const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
   });
 
   it('should keep a reason it does know', async () => {

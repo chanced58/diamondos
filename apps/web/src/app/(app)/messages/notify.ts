@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Feature, type TeamAlertProblem } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
-import { loadTeamFeatures } from '@/lib/features/effective-features';
+import { loadFeaturesWithTier } from '@/lib/features/effective-features';
 
 /**
  * Posts an alert message to the team's announcement channel: its oldest for the
@@ -19,20 +19,27 @@ export async function postEventAlert(
 ): Promise<TeamAlertProblem | null> {
   const [problem, planHasAnnouncements] = await Promise.all([
     post(db, teamId, senderId, body),
-    // The change is saved: a plan that can't be read is reported, never thrown.
-    // Null is "unknown", which must not read as the team having been told.
-    loadTeamFeatures(db, teamId).then(
-      (features) => features.has(Feature.ANNOUNCEMENT_CHANNELS),
-      (error) => {
-        reportError('messages.alert', error, { teamId, userId: senderId });
-        return null;
-      },
-    ),
+    readsAnnouncements(db, teamId, senderId),
   ]);
   // Without announcements on the plan the channel is hidden: the post waits
   // there for an upgrade, and the plan is why no one was told.
   if (planHasAnnouncements === false) return 'plan';
   return problem ?? (planHasAnnouncements === null ? 'unconfirmed' : null);
+}
+
+/**
+ * Whether the team's plan shows it announcements; null when that couldn't be
+ * read (a null tier is a guess made after a failed read, already reported).
+ * Never throws: the change is saved, and unknown must not read as notified.
+ */
+async function readsAnnouncements(db: SupabaseClient, teamId: string, senderId: string): Promise<boolean | null> {
+  try {
+    const plan = (await loadFeaturesWithTier(db, 'team', [teamId])).get(teamId);
+    return plan && plan.tier !== null ? plan.features.has(Feature.ANNOUNCEMENT_CHANNELS) : null;
+  } catch (error) {
+    reportError('messages.alert', error, { teamId, userId: senderId });
+    return null;
+  }
 }
 
 async function post(db: SupabaseClient, teamId: string, senderId: string, body: string): Promise<TeamAlertProblem | null> {
