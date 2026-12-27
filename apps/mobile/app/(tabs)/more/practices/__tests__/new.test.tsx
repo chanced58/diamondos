@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderWithQuery } from '../../../../../src/__tests__/render-with-query';
 
@@ -39,6 +40,16 @@ describe('NewPracticeScreen', () => {
     await waitFor(() =>
       expect(mockReplace).toHaveBeenCalledWith({ pathname: '/(tabs)/more/practices/[practiceId]', params: { practiceId: 'p1' } }),
     );
+  });
+
+  it('should say when the practice was saved but the team was not notified', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockRole.mockReturnValue({ activeTeam: { teamId: TEAM, isCoach: true } });
+    mockCreate.mockResolvedValue({ practiceId: 'p1', teamAlertProblem: 'no_team_channel' });
+    renderWithQuery(<NewPracticeScreen />);
+    fireEvent.press(screen.getByText('Create practice'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+    expect(alert).toHaveBeenCalledWith('Your team was not notified', "Your change is saved, but there's no announcement channel for the whole team to post it in.");
   });
 
   it('should stop a bad duration before sending, and turn away non-coaches', async () => {

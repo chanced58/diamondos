@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { cancelGameInputSchema, formatDate, leagueGameControlRefusal } from '@baseball/shared';
+import { cancelGameInputSchema, formatDate, leagueGameControlRefusal, teamAlertResult, type TeamAlertProblem, type TeamAlertResult } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeGameCoach } from './authorize';
@@ -14,7 +14,7 @@ export async function cancelGame(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ gameId: string }>> {
+): Promise<ServiceResult<{ gameId: string } & TeamAlertResult>> {
   const parsed = cancelGameInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const { gameId, notifyTeam } = parsed.data;
@@ -35,10 +35,11 @@ export async function cancelGame(
   }
 
   const opponent = game.opponent_name?.trim();
+  let alertProblem: TeamAlertProblem | null = null;
   if (notifyTeam && opponent) {
     const msg = `⚠️ Game vs. ${opponent} on ${formatDate(game.scheduled_at, game.time_zone)} has been cancelled.`;
-    await postEventAlert(db, game.team_id, actorUserId, msg);
+    alertProblem = await postEventAlert(db, game.team_id, actorUserId, msg);
   }
 
-  return serviceOk({ gameId });
+  return serviceOk({ gameId, ...teamAlertResult(alertProblem) });
 }

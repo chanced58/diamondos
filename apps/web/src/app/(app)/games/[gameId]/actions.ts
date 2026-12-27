@@ -1,5 +1,6 @@
 'use server';
 
+import { withTeamAlert } from '@/lib/team-alert-url';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -56,7 +57,7 @@ export async function cancelGameAction(_prevState: string | null | undefined, fo
   });
   if (!result.ok) return result.error;
 
-  redirect('/games');
+  redirect(withTeamAlert('/games', result.data));
 }
 
 export async function startGameAction(_prevState: string | null | undefined, formData: FormData) {
@@ -312,7 +313,7 @@ export async function updateGameAction(
     ...gameFormFieldsFromFormData(formData),
   });
   if (!result.ok) return result.error;
-  redirect(`/games/${result.data.gameId}`);
+  redirect(withTeamAlert(`/games/${result.data.gameId}`, result.data));
 }
 
 export async function resetGameAction(

@@ -10,7 +10,7 @@ import {
   getOrganizationsForUser,
 } from '@baseball/database';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 import { resolveActiveTeam, type ActiveTeam } from '@/lib/active-team';
@@ -33,6 +33,7 @@ import {
   type WorkspaceTeam,
 } from '@/lib/workspace/resolve-workspace';
 import { buildSidebarMenu } from '@/lib/workspace/sidebar-menu';
+import { TeamAlertNotice } from '@/components/layout/TeamAlertNotice';
 import { isCoachRole } from '@baseball/shared';
 import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
 import { isBillingPageOpen } from '@/lib/billing/billing-gate';
@@ -309,6 +310,9 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
         isCertified={trainingProgress.isCertified}
       />
       <main className="main">
+        <Suspense fallback={null}>
+          <TeamAlertNotice />
+        </Suspense>
         {children}
       </main>
     </div>

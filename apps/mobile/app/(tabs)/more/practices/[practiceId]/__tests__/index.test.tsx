@@ -136,7 +136,7 @@ describe('PracticeScreen', () => {
 
   it('should cancel with the team notified, then go back', async () => {
     mockUsePractice.mockReturnValue(coachView);
-    mockCancel.mockResolvedValue({ practiceId: 'p1' });
+    mockCancel.mockResolvedValue({ practiceId: 'p1', teamAlertProblem: 'failed' });
     jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
       buttons?.find((b) => b.text === 'Cancel and notify team')?.onPress?.();
     });
@@ -147,6 +147,7 @@ describe('PracticeScreen', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(mockCancel).toHaveBeenCalledWith('p1', expect.objectContaining({ notifyTeam: true }));
+    await waitFor(() => expect(Alert.alert).toHaveBeenLastCalledWith('Your team was not notified', expect.any(String)));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
   });
 

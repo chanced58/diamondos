@@ -64,3 +64,4 @@ export * from './plan-features';
 export * from './registration';
 export * from './gamechanger-import';
 export * from './password';
+export * from './team-alert';

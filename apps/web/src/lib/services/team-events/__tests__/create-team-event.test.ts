@@ -128,6 +128,13 @@ describe('createTeamEvent', () => {
     consoleError.mockRestore();
   });
 
+  it('should say when there was no channel to notify the team in', async () => {
+    mockPostEventAlert.mockResolvedValueOnce('no_team_channel');
+    expect(await createTeamEvent(fakeDb().db, 'coach-1', { ...VALID_INPUT, notifyTeam: true })).toEqual({
+      ok: true, data: { eventId: 'event-1', teamAlertProblem: 'no_team_channel' },
+    });
+  });
+
   it('should still succeed when the announcement fails after the event is created', async () => {
     const { db } = fakeDb();
     mockPostEventAlert.mockRejectedValueOnce(new Error('channel insert failed'));
@@ -135,7 +142,7 @@ describe('createTeamEvent', () => {
 
     const result = await createTeamEvent(db, 'coach-1', { ...VALID_INPUT, notifyTeam: true });
 
-    expect(result).toEqual({ ok: true, data: { eventId: 'event-1' } });
+    expect(result).toEqual({ ok: true, data: { eventId: 'event-1', teamAlertProblem: 'failed' } });
     consoleError.mockRestore();
   });
 

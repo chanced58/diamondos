@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Stack, router } from 'expo-router';
+import { warnIfTeamNotNotified } from '../../../../src/features/messaging/team-alert';
 import { useMutation } from '@tanstack/react-query';
 import { Button, EmptyState, FormField, SegmentedControl } from '@baseball/ui';
 import { TEAM_EVENT_TYPES, utcToZonedDateTime } from '@baseball/shared';
@@ -38,7 +39,10 @@ export default function NewTeamEventScreen() {
 
   const create = useMutation({
     mutationFn: () => createTeamEvent(teamEventInput(teamId, values, deviceTimeZone())),
-    onSuccess: ({ eventId }) => router.replace({ pathname: '/(tabs)/schedule/events/[eventId]', params: { eventId } }),
+    onSuccess: (result) => {
+      router.replace({ pathname: '/(tabs)/schedule/events/[eventId]', params: { eventId: result.eventId } });
+      warnIfTeamNotNotified(result);
+    },
   });
 
   const header = <Stack.Screen options={{ title: 'Add team event' }} />;

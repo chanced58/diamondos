@@ -1,5 +1,6 @@
 'use server';
 
+import { withTeamAlert } from '@/lib/team-alert-url';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { isValidTimeZone, zonedDateTimeToUtc } from '@baseball/shared';
@@ -68,7 +69,7 @@ export async function createTeamEventAction(_prevState: string | null | undefine
 
   if (!result.ok) return result.error;
 
-  redirect(`/games/events/${result.data.eventId}`);
+  redirect(withTeamAlert(`/games/events/${result.data.eventId}`, result.data));
 }
 
 /** A form coordinate, or null when missing or not a finite number. */

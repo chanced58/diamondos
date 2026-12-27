@@ -1,5 +1,6 @@
 import { ActivityIndicator, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { warnIfTeamNotNotified } from '../../../../../src/features/messaging/team-alert';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState } from '@baseball/ui';
 import { useSyncContext } from '../../../../../src/providers/SyncProvider';
@@ -26,10 +27,11 @@ export default function EditGameScreen() {
 
   const save = useMutation({
     mutationFn: (values: GameFormValues) => updateGame(gameId, { notifyTeam: values.notifyTeam, ...gameFormFields(values) }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: gameDetailQueryKey(gameId) });
       void triggerSync();
       router.back();
+      warnIfTeamNotNotified(result);
     },
   });
 

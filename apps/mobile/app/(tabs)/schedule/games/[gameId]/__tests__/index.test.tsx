@@ -169,6 +169,11 @@ it('should cancel and notify the team only after the coach confirms', () => {
   const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
   buttons.find((b) => b.text === 'Cancel and notify team')?.onPress?.();
   expect(mockActions.cancel.mutate).toHaveBeenCalledWith(true, expect.any(Object));
+
+  // Saved, but nobody was told: say so.
+  const { onSuccess } = (mockActions.cancel.mutate as jest.Mock).mock.calls[0][1];
+  onSuccess({ gameId: 'g1', teamAlertProblem: 'no_team_channel' });
+  expect(Alert.alert).toHaveBeenLastCalledWith('Your team was not notified', expect.any(String));
   alert.mockRestore();
 });
 

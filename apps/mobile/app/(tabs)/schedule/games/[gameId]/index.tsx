@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { warnIfTeamNotNotified } from '../../../../../src/features/messaging/team-alert';
 import { Badge, Button, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
 import { formatDate, formatTime } from '@baseball/shared';
 import { useRole } from '../../../../../src/providers/RoleProvider';
@@ -75,7 +76,7 @@ export default function GameDetailScreen() {
 
   const confirmCancel = () => {
     const cancel = (notifyTeam: boolean) =>
-      actions.cancel.mutate(notifyTeam, { onError: showError('Could not cancel the game') });
+      actions.cancel.mutate(notifyTeam, { onSuccess: warnIfTeamNotNotified, onError: showError('Could not cancel the game') });
     Alert.alert('Cancel this game?', 'The game is marked cancelled. Its record is kept.', [
       { text: 'Keep game', style: 'cancel' },
       ...(opponentLabel(game) !== 'TBD'
