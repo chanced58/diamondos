@@ -1,13 +1,18 @@
 import { fakeDb } from '@/lib/services/__tests__/fake-db';
 import { postEventAlert } from '../notify';
 
+/** The channel holds the coach and a parent, both active on the team. */
+const PEOPLE = {
+  'channel_members.select': { data: [{ user_id: 'coach' }, { user_id: 'parent' }] },
+  'team_members.select': { data: [{ user_id: 'parent' }] },
+};
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({ reportError: (...args: unknown[]) => mockReportError(...args) }));
 
 beforeEach(() => jest.clearAllMocks());
 
 it('should post to the oldest announcement channel when a team has several', async () => {
-  const { db, calls } = fakeDb({ 'channels.select': { data: [{ id: 'first', membership: 'everyone' }, { id: 'second', membership: 'everyone' }] } });
+  const { db, calls } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'first', membership: 'everyone' }, { id: 'second', membership: 'everyone' }] } });
 
   expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
 
@@ -45,4 +50,30 @@ it.each([
   const { db } = fakeDb(results);
   await expect(postEventAlert(db, 'team', 'coach', 'Game moved')).resolves.toBe('failed');
   expect(mockReportError).toHaveBeenCalledWith('messages.alert', { message: 'down' }, { teamId: 'team', userId: 'coach' });
+});
+
+describe('when the post reaches no one', () => {
+  const channel = { 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } };
+
+  it.each([
+    ['only the sender is in the channel', { 'channel_members.select': { data: [{ user_id: 'coach' }] } }],
+    ['the others in it are not active on the team', { ...PEOPLE, 'team_members.select': { data: [] } }],
+  ])('should post it for people who join later, and say so, when %s', async (_name, people) => {
+    const { db, calls } = fakeDb({ ...channel, ...people });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('no_recipients');
+    expect(calls.find((c) => c.op === 'insert')?.payload).toMatchObject({ channel_id: 'all' });
+    expect(mockReportError).not.toHaveBeenCalled();
+  });
+
+  it('should look only for active members of the team other than the sender', async () => {
+    const { db, calls } = fakeDb({ ...channel, ...PEOPLE });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
+    expect(calls.find((c) => c.table === 'team_members')?.filters).toEqual({ team_id: 'team', is_active: true, user_id: ['parent'] });
+  });
+
+  it.each(['channel_members.select', 'team_members.select'])('should report, not warn, when %s fails: the post is up', async (read) => {
+    const { db } = fakeDb({ ...channel, ...PEOPLE, [read]: { error: { message: 'down' } } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
+    expect(mockReportError).toHaveBeenCalledWith('messages.alert', { message: 'down' }, { teamId: 'team', userId: 'coach' });
+  });
 });

@@ -43,5 +43,33 @@ export async function postEventAlert(
     reportError('messages.alert', insertError, { teamId, userId: senderId });
     return 'failed';
   }
-  return null;
+  return (await reachesSomeone(db, teamId, channel.id as string, senderId)) ? null : 'no_recipients';
+}
+
+/**
+ * Whether a post in the channel notifies anyone: someone in it, other than the
+ * sender, active on the team (the rule of the `message-notifications` function).
+ * The post is already up, so a failed read is reported and counts as reached.
+ */
+async function reachesSomeone(db: SupabaseClient, teamId: string, channelId: string, senderId: string): Promise<boolean> {
+  const { data: members, error } = await db.from('channel_members').select('user_id').eq('channel_id', channelId);
+  if (error) {
+    reportError('messages.alert', error, { teamId, userId: senderId });
+    return true;
+  }
+  const others = (members ?? []).map((member) => member.user_id as string).filter((id) => id !== senderId);
+  if (others.length === 0) return false;
+
+  const { data: active, error: activeError } = await db
+    .from('team_members')
+    .select('user_id')
+    .eq('team_id', teamId)
+    .eq('is_active', true)
+    .in('user_id', others)
+    .limit(1);
+  if (activeError) {
+    reportError('messages.alert', activeError, { teamId, userId: senderId });
+    return true;
+  }
+  return (active ?? []).length > 0;
 }
