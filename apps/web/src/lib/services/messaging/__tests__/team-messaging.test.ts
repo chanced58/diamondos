@@ -27,6 +27,32 @@ beforeEach(() => {
 });
 
 describe('loadChannel', () => {
+  const topic = {
+    'channel_members.select': { data: { can_post: true } },
+    'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: 'topic', name: 'Carpool', description: null, channel_members: [] } },
+  };
+
+  it('should close the channel to someone no longer on the team, and mark nothing read', async () => {
+    const { db, calls } = fakeDb({ ...topic, 'team_members.select': [{ data: null }, { data: [{ user_id: OTHER, role: 'head_coach' }] }] });
+    expect(await loadChannel(db, 'me', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'not_found' });
+    expect(calls.some((c) => c.op === 'update')).toBe(false);
+  });
+
+  it('should fail, not close the channel, when the seats cannot be read', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const { db } = fakeDb({ ...topic, 'team_members.select': { error: { message: 'down' } } });
+    expect(await loadChannel(db, 'me', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'failed' });
+  });
+
+  it('should open a channel to a platform admin with no seat, who manages its members', async () => {
+    const { db } = fakeDb({
+      ...topic,
+      'user_profiles.select': { data: { is_platform_admin: true } },
+      'team_members.select': [{ data: null }, { data: [] }],
+    });
+    expect(await loadChannel(db, 'me', { channelId: CHANNEL })).toMatchObject({ ok: true, data: { canManageMembers: true } });
+  });
+
   it("should give a member the channel, a DM named for the other person, and mark it read", async () => {
     const { db, calls } = fakeDb({
       'channel_members.select': { data: { can_post: true } },
@@ -50,6 +76,7 @@ describe('loadChannel', () => {
       canPost: true,
       isCoach: false,
       canDeleteChannel: false,
+      canManageMembers: false,
       memberRoles: { me: 'parent', [OTHER]: 'head_coach' },
     });
     const read = calls.find((c) => c.table === 'channel_members' && c.op === 'update')!;
@@ -61,7 +88,7 @@ describe('loadChannel', () => {
     const { db, calls } = fakeDb({
       'channel_members.select': { data: { can_post: true } },
       'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: 'topic', name: 'Carpool', description: null, channel_members: [] } },
-      'team_members.select': { data: [] },
+      'team_members.select': [role('player'), { data: [{ user_id: 'me', role: 'player' }] }],
     });
     expect(await loadChannel(db, 'me', { channelId: CHANNEL, markRead: false })).toMatchObject({ ok: true });
     expect(calls.some((c) => c.op === 'update')).toBe(false);
@@ -71,7 +98,7 @@ describe('loadChannel', () => {
     const announcement = {
       'channel_members.select': { data: { can_post: true } },
       'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: 'announcement', name: 'Announcements', description: null, channel_members: [] } },
-      'team_members.select': [role('head_coach'), { data: [] }],
+      'team_members.select': [role('head_coach'), { data: [{ user_id: 'me', role: 'head_coach' }] }],
     };
     mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
     const free = fakeDb(announcement);
@@ -114,41 +141,60 @@ describe('deleteMessage', () => {
 });
 
 describe('deleteChannel', () => {
+  const inChannel = { 'channel_members.select': { data: { user_id: 'coach-1' } } };
+  const channel = (type: string) => ({ 'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: type } } });
+
   it('should let a coach delete a topic channel but never a DM', async () => {
-    const topic = fakeDb({ 'channels.select': { data: { team_id: TEAM, channel_type: 'topic' } }, 'team_members.select': role('head_coach') });
+    const topic = fakeDb({ ...inChannel, ...channel('topic'), 'team_members.select': role('head_coach') });
     expect(await deleteChannel(topic.db, 'coach-1', { channelId: CHANNEL })).toEqual({ ok: true, data: { channelId: CHANNEL } });
     expect(topic.calls.find((c) => c.op === 'delete')?.filters).toEqual({ id: CHANNEL });
 
-    const dm = fakeDb({ 'channels.select': { data: { team_id: TEAM, channel_type: 'direct' } }, 'team_members.select': role('head_coach') });
+    const dm = fakeDb({ ...inChannel, ...channel('direct'), 'team_members.select': role('head_coach') });
     expect(await deleteChannel(dm.db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'conflict' });
   });
 
-  it('should refuse a player', async () => {
-    const { db } = fakeDb({ 'channels.select': { data: { team_id: TEAM, channel_type: 'topic' } }, 'team_members.select': role('player') });
-    expect(await deleteChannel(db, 'player-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'forbidden' });
+  it('should refuse a player, and a coach who is not in the channel', async () => {
+    const player = fakeDb({ ...inChannel, ...channel('topic'), 'team_members.select': role('player') });
+    expect(await deleteChannel(player.db, 'player-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'forbidden' });
+
+    const outside = fakeDb({ ...channel('topic'), 'team_members.select': role('assistant_coach') });
+    expect(await deleteChannel(outside.db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'not_found' });
+    expect(outside.calls.some((c) => c.op === 'delete')).toBe(false);
   });
 });
 
 describe('createTeamChannel', () => {
-  it('should add every active member, with only coaches posting in an announcement channel', async () => {
-    const { db, calls } = fakeDb({
-      'team_members.select': [
-        role('head_coach'),
-        { data: [{ user_id: 'coach-1', role: 'head_coach' }, { user_id: 'p1', role: 'player' }, { user_id: 'par1', role: 'parent' }] },
-      ],
-      'channels.insert': { data: { id: CHANNEL } },
+  it('should create the channel and its members in one database call', async () => {
+    const { db, calls } = fakeDb({ 'team_members.select': role('head_coach'), 'rpc.create_team_channel': { data: CHANNEL } });
+    const result = await createTeamChannel(db, 'coach-1', {
+      teamId: TEAM, channelType: 'topic', name: ' Pitchers ', description: '', membership: 'chosen', memberIds: [OTHER],
     });
-    const result = await createTeamChannel(db, 'coach-1', { teamId: TEAM, channelType: 'announcement', name: ' Field updates ', description: '' });
 
     expect(result).toEqual({ ok: true, data: { channelId: CHANNEL } });
-    expect(calls.find((c) => c.table === 'channels' && c.op === 'insert')?.payload).toEqual({
-      team_id: TEAM, channel_type: 'announcement', name: 'Field updates', description: null, created_by: 'coach-1',
+    expect(calls.at(-1)).toMatchObject({
+      table: 'rpc.create_team_channel',
+      payload: {
+        p_team_id: TEAM, p_channel_type: 'topic', p_name: 'Pitchers', p_description: null,
+        p_membership: 'chosen', p_member_ids: [OTHER], p_actor: 'coach-1',
+      },
     });
-    expect(calls.find((c) => c.table === 'channel_members')?.payload).toEqual([
-      { channel_id: CHANNEL, user_id: 'coach-1', can_post: true },
-      { channel_id: CHANNEL, user_id: 'p1', can_post: false },
-      { channel_id: CHANNEL, user_id: 'par1', can_post: false },
-    ]);
+    expect(calls.some((c) => c.op === 'insert')).toBe(false);
+  });
+
+  it('should be a whole-team channel for an app that sends no membership', async () => {
+    const { db, calls } = fakeDb({ 'team_members.select': role('head_coach'), 'rpc.create_team_channel': { data: CHANNEL } });
+    await createTeamChannel(db, 'coach-1', { teamId: TEAM, channelType: 'announcement', name: 'News' });
+    expect(calls.at(-1)?.payload).toMatchObject({ p_membership: 'everyone', p_member_ids: [] });
+  });
+
+  it('should explain a pick who has left the team', async () => {
+    const { db } = fakeDb({
+      'team_members.select': role('head_coach'),
+      'rpc.create_team_channel': { error: { code: 'P0001', hint: 'member_not_on_team' } },
+    });
+    expect(await createTeamChannel(db, 'coach-1', { teamId: TEAM, channelType: 'topic', name: 'X', membership: 'chosen', memberIds: [OTHER] })).toEqual({
+      ok: false, code: 'conflict', error: 'Only active members of the team can be added.',
+    });
   });
 
   it('should refuse a topic channel on a plan without them, and non-coaches', async () => {
@@ -171,20 +217,7 @@ describe('createTeamChannel', () => {
       code: 'forbidden',
       error: "This team's plan doesn't include Team announcements.",
     });
-    expect(calls.some((c) => c.op === 'insert')).toBe(false);
-  });
-
-  it("should not leave a channel nobody can see when members can't be added", async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
-    const { db, calls } = fakeDb({
-      'team_members.select': [role('head_coach'), { data: [] }],
-      'channels.insert': { data: { id: CHANNEL } },
-      'channel_members.insert': { error: { message: 'boom' } },
-    });
-    expect(await createTeamChannel(db, 'coach-1', { teamId: TEAM, channelType: 'announcement', name: 'X' })).toMatchObject({
-      ok: false, code: 'failed',
-    });
-    expect(calls.find((c) => c.table === 'channels' && c.op === 'delete')?.filters).toEqual({ id: CHANNEL });
+    expect(calls.some((c) => c.table === 'rpc.create_team_channel')).toBe(false);
   });
 });
 

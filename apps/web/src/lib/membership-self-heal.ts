@@ -129,7 +129,7 @@ export async function healMissingTeamMembership(
         .eq('id', invite.id);
     }
 
-    await addToTeamChannels(db, invite.team_id, user.id, invite.role);
+    await addToTeamChannels(db, invite.team_id, user.id);
   }
 
   // Backfill name and email on profile if missing
@@ -190,7 +190,7 @@ export async function ensureChannelMembership(
         .maybeSingle();
 
       if (membership) {
-        await addToTeamChannels(db, teamId, userId, membership.role);
+        await addToTeamChannels(db, teamId, userId);
       }
     }
   } catch (err) {

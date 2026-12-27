@@ -118,7 +118,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // Add to all team channels
-    await addToTeamChannels(serviceClient, teamId, existingUser.id, role);
+    await addToTeamChannels(serviceClient, teamId, existingUser.id);
 
     return new Response(JSON.stringify({ added: true, userId: existingUser.id }), {
       status: 200,
@@ -149,31 +149,12 @@ Deno.serve(async (req: Request) => {
   });
 });
 
+/** The database decides which channels a team member is in (as `lib/team-channels.ts` on the web). */
 async function addToTeamChannels(
   serviceClient: ReturnType<typeof createClient>,
   teamId: string,
   userId: string,
-  role: string,
 ): Promise<void> {
-  const isCoach = ['head_coach', 'assistant_coach'].includes(role);
-
-  // Get all channels for this team
-  const { data: channels } = await serviceClient
-    .from('channels')
-    .select('id, channel_type')
-    .eq('team_id', teamId)
-    .neq('channel_type', 'direct'); // Don't auto-add to direct channels
-
-  if (!channels) return;
-
-  const memberships = channels.map((channel: { id: string; channel_type: string }) => ({
-    channel_id: channel.id,
-    user_id: userId,
-    // Coaches can post in all channels; others can post in topic channels only
-    can_post: isCoach || channel.channel_type === 'topic',
-  }));
-
-  await serviceClient
-    .from('channel_members')
-    .upsert(memberships, { onConflict: 'channel_id,user_id' });
+  const { error } = await serviceClient.rpc('sync_team_channel_membership', { p_team_id: teamId, p_user_id: userId });
+  if (error) console.error(`[invite-member] channel sync failed team=${teamId} user=${userId}:`, error);
 }

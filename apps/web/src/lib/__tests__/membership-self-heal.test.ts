@@ -106,7 +106,7 @@ describe('healMissingTeamMembership', () => {
     });
     expect(writes).toContainEqual(expect.objectContaining({ table: 'team_invitations', op: 'update' }));
     expect(writes).toContainEqual({ table: 'user_profiles', op: 'update', values: { first_name: 'Sam' } });
-    expect(mockAddToTeamChannels).toHaveBeenCalledWith(db, 'team-1', 'user-2', 'parent');
+    expect(mockAddToTeamChannels).toHaveBeenCalledWith(db, 'team-1', 'user-2');
   });
 
   it('should heal nothing without a created team or an invite', async () => {
@@ -147,7 +147,7 @@ describe('ensureChannelMembership', () => {
   it('should join team channels only when the user belongs to no channel', async () => {
     const empty = fakeDb({ channel_members: [[]], team_members: [{ role: 'player' }] });
     await ensureChannelMembership(empty.db, 'user-1', ['team-1']);
-    expect(mockAddToTeamChannels).toHaveBeenCalledWith(empty.db, 'team-1', 'user-1', 'player');
+    expect(mockAddToTeamChannels).toHaveBeenCalledWith(empty.db, 'team-1', 'user-1');
 
     mockAddToTeamChannels.mockClear();
     const member = fakeDb({ channel_members: [[{ channel_id: 'ch-1' }]] });

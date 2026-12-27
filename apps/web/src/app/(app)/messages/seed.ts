@@ -24,7 +24,8 @@ export async function seedDefaultChannels(
   const { data: teamMembers } = await db
     .from('team_members')
     .select('user_id, role')
-    .eq('team_id', teamId);
+    .eq('team_id', teamId)
+    .eq('is_active', true);
 
   // Create "Team Announcements"
   const { data: announcementChannel } = await db
@@ -53,7 +54,7 @@ export async function seedDefaultChannels(
     .single();
 
   // Add existing team members to channels (platform admins are added separately
-  // by the caller via addToTeamChannels since they can't be in team_members).
+  // by the caller via addPlatformAdminToTeamChannels since they can't be in team_members).
   if (teamMembers && teamMembers.length > 0) {
     if (announcementChannel) {
       await db.from('channel_members').insert(
