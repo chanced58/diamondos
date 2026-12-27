@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(55);
+SELECT plan(63);
 
 -- Users: 1 head coach, 2 assistant, 3 athletic director, 4 player, 5 parent,
 -- 6 no longer on the team, 7 platform admin with no seat, 8 another team's player.
@@ -92,19 +92,19 @@ SELECT is(pg_temp.visible(pg_temp.u(6)), '0/0/0', 'a channel row without an acti
 DELETE FROM public.channel_members WHERE user_id = pg_temp.u(6);
 
 -- 4. Rejoining restores whole-team channels and the direct one, not a chosen one.
-SELECT lives_ok(format($$ SELECT public.update_channel_settings(%L, '{"membership":"chosen"}') $$, pg_temp.c(2)), 'a channel becomes chosen people');
+SELECT lives_ok(format($$ SELECT public.update_channel_settings(%L, '{"membership":"chosen"}', %L) $$, pg_temp.c(2), pg_temp.u(1)), 'a channel becomes chosen people');
 SELECT is((SELECT count(*)::int FROM public.channel_members WHERE channel_id = pg_temp.c(2)), 5, 'switching to chosen people changes no members');
 UPDATE public.team_members SET is_active = true WHERE team_id = pg_temp.team() AND user_id = pg_temp.u(4);
 SELECT is(pg_temp.seats(pg_temp.u(4)), '1r 3w', 'returning rejoins the whole-team channel only');
 SELECT is(split_part(pg_temp.visible(pg_temp.u(4)), '/', 3), '2', 'returning reopens the direct channel');
 
 -- 5. Adding.
-SELECT is(public.add_channel_members(pg_temp.c(2), ARRAY[pg_temp.u(4), pg_temp.u(5)]), 1, 'adding counts only the people who were not in it');
+SELECT is(public.add_channel_members(pg_temp.c(2), ARRAY[pg_temp.u(4), pg_temp.u(5)], pg_temp.u(1)), 1, 'adding counts only the people who were not in it');
 SELECT is(pg_temp.seats(pg_temp.u(4)), '1r 2w 3w', 'an added player posts in the topic');
-SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[])', pg_temp.c(2), pg_temp.u(8))), 'member_not_on_team', 'another team''s player is refused');
-SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L, %L]::uuid[])', pg_temp.c(2), pg_temp.u(5), pg_temp.u(6))), 'member_not_on_team', 'an inactive member is refused');
-SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[])', pg_temp.c(3), pg_temp.u(5))), 'channel_is_direct', 'nobody is added to a direct channel');
-SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[])', pg_temp.c(9), pg_temp.u(5))), 'channel_not_found', 'an unknown channel is refused');
+SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[], %L)', pg_temp.c(2), pg_temp.u(8), pg_temp.u(1))), 'member_not_on_team', 'another team''s player is refused');
+SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L, %L]::uuid[], %L)', pg_temp.c(2), pg_temp.u(5), pg_temp.u(6), pg_temp.u(1))), 'member_not_on_team', 'an inactive member is refused');
+SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[], %L)', pg_temp.c(3), pg_temp.u(5), pg_temp.u(1))), 'channel_is_direct', 'nobody is added to a direct channel');
+SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[], %L)', pg_temp.c(9), pg_temp.u(5), pg_temp.u(1))), 'channel_not_found', 'an unknown channel is refused');
 
 -- 6. Removing sticks in a whole-team channel.
 SELECT is(pg_temp.hint_of(format('SELECT public.remove_channel_member(%L, %L, %L)', pg_temp.c(1), pg_temp.u(1), pg_temp.u(2))), 'member_always_included', 'a head coach stays');
@@ -138,19 +138,19 @@ UPDATE public.team_members SET role = 'assistant_coach' WHERE team_id = pg_temp.
 SELECT public.remove_channel_member(pg_temp.c(1), pg_temp.u(5), pg_temp.u(1));
 SELECT public.remove_channel_member(pg_temp.c(2), pg_temp.u(5), pg_temp.u(1));
 SELECT is((SELECT count(*)::int FROM public.channel_removed_members), 1, 'only a whole-team channel remembers a removal');
-SELECT public.update_channel_settings(pg_temp.c(2), '{"description":"x"}');
+SELECT public.update_channel_settings(pg_temp.c(2), '{"description":"x"}', pg_temp.u(1));
 SELECT results_eq(
   format('SELECT name, description, membership FROM public.channels WHERE id = %L', pg_temp.c(2)),
   $$ VALUES ('General'::text, 'x'::text, 'chosen'::text) $$, 'editing the description leaves the rest');
 SELECT is(pg_temp.seats(pg_temp.u(5)), '', 'editing the description adds nobody');
-SELECT public.update_channel_settings(pg_temp.c(2), '{"membership":"everyone","description":null}');
+SELECT public.update_channel_settings(pg_temp.c(2), '{"membership":"everyone","description":null}', pg_temp.u(1));
 SELECT is(pg_temp.seats(pg_temp.u(5)), '2w', 'whole team adds everyone');
 SELECT is((SELECT description FROM public.channels WHERE id = pg_temp.c(2)), NULL, 'a null description clears it');
-SELECT public.update_channel_settings(pg_temp.c(1), '{"membership":"chosen"}');
-SELECT public.update_channel_settings(pg_temp.c(1), '{"membership":"everyone"}');
+SELECT public.update_channel_settings(pg_temp.c(1), '{"membership":"chosen"}', pg_temp.u(1));
+SELECT public.update_channel_settings(pg_temp.c(1), '{"membership":"everyone"}', pg_temp.u(1));
 SELECT is(pg_temp.seats(pg_temp.u(5)), '1r 2w', 'switching back to whole team adds the people removed before');
 SELECT is((SELECT count(*)::int FROM public.channel_removed_members), 0, 'and clears the removals');
-SELECT is(pg_temp.hint_of(format($$ SELECT public.update_channel_settings(%L, '{"name":"x"}') $$, pg_temp.c(3))), 'channel_is_direct', 'a direct channel has no settings');
+SELECT is(pg_temp.hint_of(format($$ SELECT public.update_channel_settings(%L, '{"name":"x"}', %L) $$, pg_temp.c(3), pg_temp.u(1))), 'channel_is_direct', 'a direct channel has no settings');
 
 -- 9. Leaving by deletion.
 DELETE FROM public.team_members WHERE team_id = pg_temp.team() AND user_id = pg_temp.u(5);
@@ -173,7 +173,18 @@ CREATE TEMP TABLE made_admin AS SELECT public.create_team_channel(
 SELECT is((SELECT count(*)::int FROM public.channel_members WHERE channel_id = (SELECT id FROM made_admin)), 5,
   'a whole-team channel holds the four active seats and the platform admin who made it');
 
--- 11. Signed-in users write no channel directly, and call none of the functions.
+-- 11. The database checks who is asking, in the same transaction as the change.
+SELECT is(pg_temp.hint_of(format('SELECT public.add_channel_members(%L, ARRAY[%L]::uuid[], %L)', (SELECT id FROM made), pg_temp.u(4), pg_temp.u(4))), 'channel_not_manageable', 'a player adds nobody');
+SELECT is(pg_temp.hint_of(format('SELECT public.remove_channel_member(%L, %L, %L)', (SELECT id FROM made), pg_temp.u(4), pg_temp.u(8))), 'channel_not_manageable', 'someone off the team removes nobody');
+SELECT is(pg_temp.hint_of(format('SELECT public.create_team_channel(%L, ''topic'', ''No'', NULL, ''everyone'', ''{}'', %L)', pg_temp.team(), pg_temp.u(4))), 'channel_not_manageable', 'a player creates no channel');
+SELECT public.remove_channel_member((SELECT id FROM made), pg_temp.u(2), pg_temp.u(1));
+SELECT is(pg_temp.hint_of(format($$ SELECT public.update_channel_settings(%L, '{"name":"x"}', %L) $$, (SELECT id FROM made), pg_temp.u(2))), 'channel_not_manageable', 'a coach outside the channel changes nothing');
+SELECT is(pg_temp.hint_of(format('SELECT public.delete_team_channel(%L, %L)', (SELECT id FROM made), pg_temp.u(2))), 'channel_not_manageable', 'nor deletes it');
+SELECT is(pg_temp.hint_of(format('SELECT public.delete_team_channel(%L, %L)', pg_temp.c(3), pg_temp.u(1))), 'channel_is_direct', 'a direct channel is never deleted');
+SELECT lives_ok(format('SELECT public.delete_team_channel(%L, %L)', (SELECT id FROM made), pg_temp.u(7)), 'a platform admin outside the channel deletes it');
+SELECT is((SELECT count(*)::int FROM public.channels WHERE id = (SELECT id FROM made)), 0, 'and it is gone');
+
+-- 12. Signed-in users write no channel directly, and call none of the functions.
 SELECT set_config('request.jwt.claim.sub', pg_temp.u(2)::text, true);
 SET LOCAL ROLE authenticated;
 SELECT throws_ok($$ INSERT INTO public.channels (team_id, channel_type, name, created_by)
@@ -184,10 +195,10 @@ RESET ROLE;
 SELECT is(
   (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
-     AND p.proname IN ('sync_team_channel_membership', 'create_team_channel', 'add_channel_members', 'remove_channel_member', 'update_channel_settings')
+     AND p.proname IN ('sync_team_channel_membership', 'create_team_channel', 'add_channel_members', 'remove_channel_member', 'update_channel_settings', 'delete_team_channel')
      AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE'))),
   0, 'signed-in users cannot call the membership functions');
-SELECT ok(has_function_privilege('service_role', 'public.add_channel_members(uuid, uuid[])', 'EXECUTE'), 'the service role can');
+SELECT ok(has_function_privilege('service_role', 'public.add_channel_members(uuid, uuid[], uuid)', 'EXECUTE'), 'the service role can');
 
 SELECT * FROM finish();
 ROLLBACK;

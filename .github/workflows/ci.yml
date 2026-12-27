@@ -75,3 +75,6 @@ jobs:
         run: supabase db start --workdir "$RUNNER_TEMP/db"
       - name: Run database tests
         run: supabase test db --workdir "$RUNNER_TEMP/db"
+      # Two real connections: commits fixtures, so it runs last.
+      - name: Run channel concurrency tests
+        run: node supabase/tests/channel-concurrency.mjs
