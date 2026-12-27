@@ -8,8 +8,10 @@
  *
  * Checked for EAS builds (`EAS_BUILD=true` on the build worker) and for
  * over-the-air updates, whose bundle is made on the publisher's machine:
- * `eas update --environment` turns `.env` files off (`EXPO_NO_DOTENV=1`) while
- * it bundles. Local `expo start` / Xcode runs read `.env.local`, and a
+ * `eas update --environment` runs `expo export` with `.env` files off
+ * (`EXPO_NO_DOTENV=1`). Both `eas build` and `eas update` first read the config
+ * with `expo config`, .env files off too, before they have the environment's
+ * variables, so that must pass without them. Local `expo start` / Xcode runs read `.env.local`, and a
  * developer without one should still be able to evaluate the config.
  */
 
@@ -26,9 +28,9 @@ const REQUIRED_BUILD_ENV = [
 // build worker. Without it an Android build works but can never get a push token.
 const REQUIRED_ANDROID_BUILD_ENV = ['GOOGLE_SERVICES_JSON'];
 
-function assertBuildEnv(env) {
+function assertBuildEnv(env, argv = process.argv) {
   const isBuild = env.EAS_BUILD === 'true';
-  const isUpdate = !isBuild && env.EXPO_NO_DOTENV === '1';
+  const isUpdate = !isBuild && env.EXPO_NO_DOTENV === '1' && argv.includes('export');
   if (!isBuild && !isUpdate) return;
 
   const required =
