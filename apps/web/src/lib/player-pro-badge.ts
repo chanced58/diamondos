@@ -16,3 +16,8 @@ export function proBadge(
   }
   return { label: 'Free', note: null };
 }
+
+/** A date in UTC, since the server doesn't know the viewer's zone. */
+export function formatProfileDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}

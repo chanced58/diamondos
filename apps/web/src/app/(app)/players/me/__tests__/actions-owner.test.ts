@@ -40,6 +40,17 @@ const PROFILE_ROW = {
   updated_at: '2026-12-01T00:00:00Z',
 };
 
+/** `player_pro_status` answering that the asked-for logins are Pro. */
+const PRO_RPC = {
+  'rpc.player_pro_status': (call: FakeCall) => ({
+    data: (call.payload as { p_user_ids: string[] }).p_user_ids.map((user_id) => ({
+      user_id, is_pro: true, source: 'own', source_name: null, grace_until: null,
+    })),
+  }),
+};
+const proAskedFor = () =>
+  mockDb.calls.filter((c) => c.table === 'rpc.player_pro_status').flatMap((c) => (c.payload as { p_user_ids: string[] }).p_user_ids);
+
 let mockDb: ReturnType<typeof fakeDb>;
 const mockStorage = {
   upload: jest.fn(),
@@ -83,6 +94,7 @@ beforeEach(() => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
   mockDb = fakeDb({
+    ...PRO_RPC,
     'player_profiles.select': [{ data: { user_id: OWNER } }],
     'player_profiles.update': { data: PROFILE_ROW },
     'player_profiles.insert': {},
@@ -139,7 +151,7 @@ describe('a linked parent editing a child’s profile', () => {
 
   it('should check Pro on the owner when publishing and record the parent as the editor', async () => {
     expect(await togglePublicAction(true, OWNER)).toEqual({ ok: true });
-    expect(mockGetPlayerPro).toHaveBeenCalledWith(OWNER);
+    expect(proAskedFor()).toEqual([OWNER]);
     const [update] = callsOn('player_profiles', 'update');
     expect(update.filters).toEqual({ user_id: OWNER });
     expect(update.payload).toMatchObject({ updated_by: PARENT, visibility: 'public', is_public: true });
@@ -174,9 +186,9 @@ describe('a linked parent editing a child’s profile', () => {
   });
 
   it('should create the owner’s profile with the owner’s Pro and the parent as the editor', async () => {
-    mockDb = fakeDb({ 'player_profiles.select': { data: null }, 'player_profiles.insert': {} });
+    mockDb = fakeDb({ ...PRO_RPC, 'player_profiles.select': { data: null }, 'player_profiles.insert': {} });
     expect(await createPlayerProfileAction(form({ ownerUserId: OWNER, handle: 'marcus' }))).toEqual({ ok: true });
-    expect(mockGetPlayerPro).toHaveBeenCalledWith(OWNER);
+    expect(proAskedFor()).toEqual([OWNER]);
     expect(callsOn('player_profiles', 'insert')[0].payload).toMatchObject({ user_id: OWNER, updated_by: PARENT });
   });
 });
@@ -253,6 +265,7 @@ describe('the player editing their own profile (no ownerUserId)', () => {
 
   it('should publish their existing profile with an update that needs no handle', async () => {
     mockDb = fakeDb({
+      ...PRO_RPC,
       'player_profiles.select': { data: { user_id: SELF } },
       'player_profiles.update': { data: { ...PROFILE_ROW, user_id: SELF } },
     });

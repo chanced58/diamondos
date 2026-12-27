@@ -1,4 +1,4 @@
-import { proBadge } from '../pro-badge';
+import { proBadge } from '../player-pro-badge';
 
 const format = (iso: string) => `date(${iso})`;
 
