@@ -1,6 +1,6 @@
 # Channel members: add, remove, and end access when someone leaves the team
 
-Status: awaiting approval. Lines marked **Call** were decided while designing, not by the user.
+Status: approved by the user on 2026-12-27. Lines marked **Call** were decided while designing, not by the user.
 
 ## Why
 
