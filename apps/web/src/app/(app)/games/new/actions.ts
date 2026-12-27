@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createGame } from '@/lib/services/games/create-game';
+import { withTeamAlert } from '@/lib/team-alert-url';
 import { gameFormFieldsFromFormData } from '@/lib/services/games/game-form-data';
 
 export async function createGameAction(_prevState: string | null | undefined, formData: FormData) {
@@ -24,5 +25,5 @@ export async function createGameAction(_prevState: string | null | undefined, fo
   });
   if (!result.ok) return result.error;
 
-  redirect(`/games/${result.data.gameId}`);
+  redirect(withTeamAlert(`/games/${result.data.gameId}`, result.data));
 }

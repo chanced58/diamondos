@@ -1,5 +1,6 @@
 'use server';
 
+import { withTeamAlert } from '@/lib/team-alert-url';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { zonedDateTimeToUtc } from '@baseball/shared';
@@ -57,5 +58,5 @@ export async function createPracticeAction(_prevState: string | null | undefined
   });
   if (!result.ok) return result.error;
 
-  redirect(`/practices/${result.data.practiceId}`);
+  redirect(withTeamAlert(`/practices/${result.data.practiceId}`, result.data));
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { gameDetailResponseSchema, type GameDetailResponse } from '@baseball/shared';
+import { gameDetailResponseSchema, type GameDetailResponse, teamAlertResultFields } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
 
 /**
@@ -20,7 +20,7 @@ export function fetchGameDetail(gameId: string, client: ApiClient = apiClient): 
 }
 
 export function cancelGame(gameId: string, notifyTeam: boolean, client: ApiClient = apiClient) {
-  return client.post(`${gamePath(gameId)}/cancel`, { notifyTeam }, gameIdResult);
+  return client.post(`${gamePath(gameId)}/cancel`, { notifyTeam }, gameIdResult.extend(teamAlertResultFields));
 }
 
 export function resetGame(gameId: string, deviceId: string, client: ApiClient = apiClient) {

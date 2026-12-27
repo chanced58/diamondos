@@ -80,12 +80,20 @@ describe('createPractice', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     mockPostEventAlert.mockRejectedValue(new Error('no channel'));
     const coach = fakeDb({ 'team_members.select': role('head_coach'), 'practices.insert': { data: { id: PRACTICE } } });
-    expect(await createPractice(coach.db, 'coach-1', input)).toMatchObject({ ok: true });
+    expect(await createPractice(coach.db, 'coach-1', input)).toMatchObject({ ok: true, data: { teamAlertProblem: 'failed' } });
   });
 });
 
 describe('cancelPractice', () => {
   const practiceRow = { data: { id: PRACTICE, team_id: TEAM, scheduled_at: '2026-10-25T23:00:00Z', status: 'scheduled', latitude: null, longitude: null } };
+
+  it('should say when the team was not notified of the cancellation', async () => {
+    mockPostEventAlert.mockResolvedValueOnce('no_team_channel');
+    const { db } = fakeDb({ 'practices.select': practiceRow, 'team_members.select': role('head_coach') });
+    expect(await cancelPractice(db, 'coach-1', { practiceId: PRACTICE, notifyTeam: true })).toEqual({
+      ok: true, data: { practiceId: PRACTICE, teamAlertProblem: 'no_team_channel' },
+    });
+  });
 
   it("should cancel for a coach of the practice's own team", async () => {
     const { db, calls } = fakeDb({ 'practices.select': practiceRow, 'team_members.select': role('head_coach') });

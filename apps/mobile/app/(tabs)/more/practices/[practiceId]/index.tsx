@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { warnIfTeamNotNotified } from '../../../../../src/features/messaging/team-alert';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
 import { Feature, formatDate, type PracticeDetailResponse } from '@baseball/shared';
@@ -241,10 +242,11 @@ function CancelButton({ practiceId, teamId, scheduledAt }: { practiceId: string;
   const queryClient = useQueryClient();
   const cancel = useMutation({
     mutationFn: (notifyTeam: boolean) => cancelPractice(practiceId, { notifyTeam, timeZone: deviceTimeZone() }),
-    onSuccess: () => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: practicesQueryKey(teamId) });
       void queryClient.invalidateQueries({ queryKey: practiceQueryKey(practiceId) });
       router.back();
+      warnIfTeamNotNotified(result);
     },
     onError: (error) => Alert.alert('Could not cancel the practice', describeApiError(error)),
   });

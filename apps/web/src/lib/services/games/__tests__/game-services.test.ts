@@ -274,6 +274,13 @@ describe('cancelGame', () => {
     expect(mockPostEventAlert).toHaveBeenCalledWith(db, 'team-1', 'coach-1', expect.stringContaining('Eagles'));
   });
 
+  it('should say when the team was not notified of the cancellation', async () => {
+    const { db } = fakeDb({});
+    mockPostEventAlert.mockResolvedValueOnce('no_team_channel');
+    expect(await cancelGame(db, 'coach-1', { gameId: GAME_ID, notifyTeam: true }))
+      .toEqual({ ok: true, data: { gameId: GAME_ID, teamAlertProblem: 'no_team_channel' } });
+  });
+
   it('should leave cancelling a league game to League Games', async () => {
     mockGetAuthorizedCoach.mockResolvedValue({ game: { ...authorizedGame, status: 'scheduled', league_game_id: 'lg-1' } });
     const { db, calls } = fakeDb({});

@@ -1,5 +1,6 @@
 'use server';
 
+import { withTeamAlert } from '@/lib/team-alert-url';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { PRACTICE_NOTE_CATEGORIES } from '@baseball/shared';
@@ -36,7 +37,7 @@ export async function cancelPracticeAction(_prevState: string | null | undefined
   });
   if (!result.ok) return result.error;
 
-  redirect('/practices');
+  redirect(withTeamAlert('/practices', result.data));
 }
 
 // ─── Coach: save overall, coach, and per-player categorical notes ─────────────

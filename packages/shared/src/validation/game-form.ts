@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { teamAlertResultFields } from './team-alert';
 
 /**
  * Contracts for creating and editing a game, shared by the web server actions
@@ -77,7 +78,7 @@ export const updateGameInputSchema = z
 export type UpdateGameFormInput = z.input<typeof updateGameInputSchema>;
 export type UpdateGameFormData = z.output<typeof updateGameInputSchema>;
 
-export const gameIdResultSchema = z.object({ gameId: z.string() });
+export const gameIdResultSchema = z.object({ gameId: z.string(), ...teamAlertResultFields });
 
 /** The opponent teams a coach may pick for a game: the team's own plus its league's. */
 export const gameFormOptionsSchema = z.object({

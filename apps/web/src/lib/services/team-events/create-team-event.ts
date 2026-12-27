@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createTeamEventSchema, formatDate, formatTime, isCoachRole } from '@baseball/shared';
+import { createTeamEventSchema, formatDate, formatTime, isCoachRole, teamAlertResult, type TeamAlertProblem, type TeamAlertResult } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { resolveGameTimeZone } from '@/lib/games/game-time-zone';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -20,7 +20,7 @@ export async function createTeamEvent(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ eventId: string }>> {
+): Promise<ServiceResult<{ eventId: string } & TeamAlertResult>> {
   const parsed = createTeamEventSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
@@ -67,6 +67,7 @@ export async function createTeamEvent(
     return serviceError('failed', `Failed to create event: ${error?.message ?? 'no row returned'}`);
   }
 
+  let alertProblem: TeamAlertProblem | null = null;
   if (input.notifyTeam) {
     // The server runs in UTC: word the time in the venue's zone, else the
     // submitter's, like game times (see GameTimeZone in CLAUDE.md).
@@ -81,11 +82,12 @@ export async function createTeamEvent(
     // The event already exists: a failed announcement must not turn into an
     // error the client retries, which would create the event twice.
     try {
-      await postEventAlert(db, input.teamId, actorUserId, msg);
+      alertProblem = await postEventAlert(db, input.teamId, actorUserId, msg);
     } catch (alertError) {
       console.error(`[createTeamEvent] event=${event.id} announcement failed:`, alertError);
+      alertProblem = 'failed';
     }
   }
 
-  return serviceOk({ eventId: event.id as string });
+  return serviceOk({ eventId: event.id as string, ...teamAlertResult(alertProblem) });
 }

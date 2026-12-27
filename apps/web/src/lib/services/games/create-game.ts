@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createGameInputSchema, formatDate, formatTime } from '@baseball/shared';
+import { createGameInputSchema, formatDate, formatTime, teamAlertResult, type TeamAlertProblem, type TeamAlertResult } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { provisionMirrorGame } from '@/lib/dual-scorekeeper/provision';
 import { ensureTournamentOpponentTeam } from '@/lib/games/tournament-opponent-team';
@@ -18,7 +18,7 @@ export async function createGame(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ gameId: string }>> {
+): Promise<ServiceResult<{ gameId: string } & TeamAlertResult>> {
   const parsed = createGameInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
@@ -99,12 +99,13 @@ export async function createGame(
 
   await provisionMirrorGame(db, game, actorUserId);
 
+  let alertProblem: TeamAlertProblem | null = null;
   // A TBD opponent isn't worth an announcement; coaches announce once it's known.
   if (input.notifyTeam && !input.opponentTbd) {
     const { scheduledAt, timeZone } = schedule.data;
     const msg = `📅 New game scheduled: vs. ${input.opponentName} — ${formatDate(scheduledAt, timeZone)} at ${formatTime(scheduledAt, timeZone)} (${LOCATION_LABELS[input.locationType]})`;
-    await postEventAlert(db, input.teamId, actorUserId, msg);
+    alertProblem = await postEventAlert(db, input.teamId, actorUserId, msg);
   }
 
-  return serviceOk({ gameId: game.id as string });
+  return serviceOk({ gameId: game.id as string, ...teamAlertResult(alertProblem) });
 }

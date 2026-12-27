@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Stack, router } from 'expo-router';
+import { warnIfTeamNotNotified } from '../../../../src/features/messaging/team-alert';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, FormField } from '@baseball/ui';
 import { utcToZonedDateTime } from '@baseball/shared';
@@ -33,9 +34,11 @@ export default function NewPracticeScreen() {
 
   const create = useMutation({
     mutationFn: () => createPractice(practiceInput(teamId, values, deviceTimeZone())),
-    onSuccess: ({ practiceId }) => {
+    onSuccess: (result) => {
+      const { practiceId } = result;
       void queryClient.invalidateQueries({ queryKey: practicesQueryKey(teamId) });
       router.replace({ pathname: '/(tabs)/more/practices/[practiceId]', params: { practiceId } });
+      warnIfTeamNotNotified(result);
     },
   });
 

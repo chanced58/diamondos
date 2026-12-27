@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { formatDate, formatTime, updateGameInputSchema, leagueGameControlRefusal } from '@baseball/shared';
+import { formatDate, formatTime, updateGameInputSchema, leagueGameControlRefusal, teamAlertResult, type TeamAlertProblem, type TeamAlertResult } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { ensureTournamentOpponentTeam } from '@/lib/games/tournament-opponent-team';
 import { resolveGameTimeZone } from '@/lib/games/game-time-zone';
@@ -23,7 +23,7 @@ export async function updateGame(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ gameId: string }>> {
+): Promise<ServiceResult<{ gameId: string } & TeamAlertResult>> {
   const parsed = updateGameInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
@@ -113,14 +113,15 @@ export async function updateGame(
     );
   // The saved row's status: the game may have been cancelled while it was being edited.
   const status = saved?.status ?? game.status;
+  let alertProblem: TeamAlertProblem | null = null;
   if (input.notifyTeam && moved && status === 'scheduled') {
     const venue = input.venue ? `, ${venueLabel(input.venue)}` : '';
     const matchup = input.opponentTbd ? 'Game (opponent TBD)' : `Game vs. ${input.opponentName}`;
     const msg = `📅 ${matchup} has changed: ${formatDate(scheduledAt, timeZone)} at ${formatTime(scheduledAt, timeZone)}${venue}`;
-    await postEventAlert(db, teamId, actorUserId, msg);
+    alertProblem = await postEventAlert(db, teamId, actorUserId, msg);
   }
 
-  return serviceOk({ gameId: input.gameId });
+  return serviceOk({ gameId: input.gameId, ...teamAlertResult(alertProblem) });
 }
 
 /** The venue with its address, which is what changed when a field keeps its name. */

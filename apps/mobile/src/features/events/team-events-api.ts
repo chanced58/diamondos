@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CreateTeamEventInput } from '@baseball/shared';
+import { teamAlertResultFields, type CreateTeamEventInput } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
 import { getSupabaseClient } from '../../lib/supabase';
 
@@ -51,7 +51,7 @@ export async function fetchTeamEvent(eventId: string): Promise<TeamEvent | null>
 const eventIdResult = z.object({ eventId: z.string() });
 
 export function createTeamEvent(input: CreateTeamEventInput, client: ApiClient = apiClient) {
-  return client.post('/team-events', input, eventIdResult);
+  return client.post('/team-events', input, eventIdResult.extend(teamAlertResultFields));
 }
 
 export function deleteTeamEvent(eventId: string, client: ApiClient = apiClient) {

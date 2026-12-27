@@ -11,6 +11,7 @@ import {
   type PracticesListResponse,
   type RunPracticeInput,
   type SavePracticeNotesInput,
+  teamAlertResultFields,
 } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
 import { liveRefetchInterval } from '../../lib/live-polling';
@@ -50,12 +51,12 @@ export function fetchPracticeRun(practiceId: string, client: ApiClient = apiClie
 /** Logs a practice for the input's team; resolves to the new practice's id. */
 export function createPractice(input: CreatePracticeInput, client: ApiClient = apiClient) {
   const { teamId, ...fields } = input;
-  return client.post(`/teams/${encodeURIComponent(teamId)}/practices`, fields, practiceIdResult);
+  return client.post(`/teams/${encodeURIComponent(teamId)}/practices`, fields, practiceIdResult.extend(teamAlertResultFields));
 }
 
 /** Cancels the practice, announcing it to the team when `notifyTeam` is set. */
 export function cancelPractice(practiceId: string, fields: WithoutPractice<CancelPracticeInput>, client: ApiClient = apiClient) {
-  return client.post(`${practicePath(practiceId)}/cancel`, fields, practiceIdResult);
+  return client.post(`${practicePath(practiceId)}/cancel`, fields, practiceIdResult.extend(teamAlertResultFields));
 }
 
 /** Saves the practice's plan text. */

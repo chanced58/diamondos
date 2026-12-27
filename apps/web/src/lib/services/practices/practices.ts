@@ -7,6 +7,9 @@ import {
   formatTime,
   practicesListInputSchema,
   type PracticesListResponse,
+  teamAlertResult,
+  type TeamAlertProblem,
+  type TeamAlertResult,
 } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { resolveGameTimeZone } from '@/lib/games/game-time-zone';
@@ -68,7 +71,7 @@ export async function createPractice(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ practiceId: string }>> {
+): Promise<ServiceResult<{ practiceId: string } & TeamAlertResult>> {
   const parsed = createPracticeInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
@@ -93,10 +96,11 @@ export async function createPractice(
     .single();
   if (error || !practice) return failed('createPractice', input.teamId, actorUserId, error);
 
+  let alertProblem: TeamAlertProblem | null = null;
   if (input.notifyTeam) {
     const timeZone = announcementTimeZone(input.latitude, input.longitude, input.timeZone);
     const locationSuffix = input.location ? ` @ ${input.location}` : '';
-    await announce(
+    alertProblem = await announce(
       db,
       input.teamId,
       actorUserId,
@@ -105,7 +109,7 @@ export async function createPractice(
     );
   }
 
-  return serviceOk({ practiceId: practice.id as string });
+  return serviceOk({ practiceId: practice.id as string, ...teamAlertResult(alertProblem) });
 }
 
 /** Cancels a practice for a coach of its own team, announcing it when asked; cancelling twice is a no-op. */
@@ -113,7 +117,7 @@ export async function cancelPractice(
   db: SupabaseClient,
   actorUserId: string,
   rawInput: unknown,
-): Promise<ServiceResult<{ practiceId: string }>> {
+): Promise<ServiceResult<{ practiceId: string } & TeamAlertResult>> {
   const parsed = cancelPracticeInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const { practiceId, notifyTeam, timeZone } = parsed.data;
@@ -132,9 +136,10 @@ export async function cancelPractice(
     .eq('id', practiceId);
   if (error) return failed('cancelPractice', practiceId, actorUserId, error);
 
+  let alertProblem: TeamAlertProblem | null = null;
   if (notifyTeam) {
     const zone = announcementTimeZone(practice.latitude, practice.longitude, timeZone);
-    await announce(
+    alertProblem = await announce(
       db,
       practice.team_id,
       actorUserId,
@@ -143,7 +148,7 @@ export async function cancelPractice(
     );
   }
 
-  return serviceOk({ practiceId });
+  return serviceOk({ practiceId, ...teamAlertResult(alertProblem) });
 }
 
 /** The server runs in UTC: word times in the venue's zone, else the submitter's (see GameTimeZone in CLAUDE.md). */
@@ -152,10 +157,11 @@ function announcementTimeZone(latitude: number | null, longitude: number | null,
 }
 
 /** The practice change already happened: a failed announcement must not become an error the client retries. */
-async function announce(db: SupabaseClient, teamId: string, actorUserId: string, message: string, service: string) {
+async function announce(db: SupabaseClient, teamId: string, actorUserId: string, message: string, service: string): Promise<TeamAlertProblem | null> {
   try {
-    await postEventAlert(db, teamId, actorUserId, message);
+    return await postEventAlert(db, teamId, actorUserId, message);
   } catch (alertError) {
     console.error(`[${service}] team=${teamId} announcement failed:`, alertError);
+    return 'failed';
   }
 }

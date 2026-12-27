@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderWithQuery } from '../../../../../src/__tests__/render-with-query';
 
@@ -71,6 +72,19 @@ it('should schedule the game with a picked opponent team, then open it', async (
     teamId: TEAM, opponentTeamId: OPP, opponentName: 'Eagles', opponentTbd: false, time: '16:00', notifyTeam: false,
   }));
   expect(mockTriggerSync).toHaveBeenCalled();
+});
+
+it('should say when the game was saved but the team was not notified', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockCreateGame.mockResolvedValue({ gameId: 'g1', teamAlertProblem: 'no_team_channel' });
+  renderWithQuery(<NewGameScreen />);
+  await waitFor(() => expect(screen.getByText('Schedule game')).toBeTruthy());
+  fireEvent.changeText(screen.getByLabelText('Opponent name'), 'Eagles');
+  await act(async () => {
+    fireEvent.press(screen.getByText('Schedule game'));
+  });
+  await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+  expect(alert).toHaveBeenCalledWith('Your team was not notified', "Your change is saved, but there's no announcement channel for the whole team to post it in.");
 });
 
 it("should show the server's reason when scheduling fails", async () => {

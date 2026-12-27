@@ -136,6 +136,14 @@ describe('createGame', () => {
     expect(mockPostEventAlert).toHaveBeenCalledTimes(1);
     expect(mockPostEventAlert.mock.calls[0][3]).toContain('vs. Eagles');
   });
+
+  it('should say when the team was not notified of a new game', async () => {
+    const results = { ...coach, 'games.insert': { data: { id: GAME } } };
+    mockPostEventAlert.mockResolvedValueOnce('no_team_channel');
+    expect(await createGame(fakeDb(results).db, 'coach', { teamId: TEAM, ...form, notifyTeam: true })).toMatchObject({
+      ok: true, data: { teamAlertProblem: 'no_team_channel' },
+    });
+  });
 });
 
 describe('updateGame', () => {
@@ -240,6 +248,11 @@ describe('updateGame', () => {
       return updateGame(db, 'coach', { gameId: GAME, ...form, venue: { name: 'Field 2' }, notifyTeam: true, ...changes });
     };
     const posted = () => mockPostEventAlert.mock.calls.map((call) => call[3]);
+
+    it('should say when the team was not notified of the change', async () => {
+      mockPostEventAlert.mockResolvedValueOnce('failed');
+      expect(await edit({ time: '19:30' })).toMatchObject({ ok: true, data: { teamAlertProblem: 'failed' } });
+    });
 
     it('should post a new time', async () => {
       expect(await edit({ time: '19:30' })).toEqual({ ok: true, data: { gameId: GAME } });

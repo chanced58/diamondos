@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { warnIfTeamNotNotified } from '../../../../src/features/messaging/team-alert';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState } from '@baseball/ui';
 import { useRole } from '../../../../src/providers/RoleProvider';
@@ -42,10 +43,12 @@ export default function NewGameScreen() {
   const create = useMutation({
     mutationFn: (values: GameFormValues) =>
       createGame({ teamId, tournamentId, notifyTeam: values.notifyTeam, ...gameFormFields(values) }),
-    onSuccess: ({ gameId }) => {
+    onSuccess: (result) => {
+      const { gameId } = result;
       // The Games list reads the offline mirror; pull the new game now.
       void triggerSync();
       router.replace({ pathname: '/(tabs)/schedule/games/[gameId]', params: { gameId } });
+      warnIfTeamNotNotified(result);
     },
   });
 
