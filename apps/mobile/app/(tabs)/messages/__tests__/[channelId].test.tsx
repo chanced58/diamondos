@@ -54,9 +54,11 @@ const mockMessage = {
 } as unknown as Message;
 
 const mockBack = jest.fn();
+const mockPush = jest.fn();
+let mockInsertError: { code: string; message: string } | null = null;
 jest.mock('expo-router', () => ({
   __esModule: true,
-  router: { back: () => mockBack() },
+  router: { back: () => mockBack(), push: (to: unknown) => mockPush(to) },
   // Render the header's right button so tests can press it.
   Stack: { Screen: ({ options }: { options?: { headerRight?: () => import('react').JSX.Element } }) => options?.headerRight?.() ?? null },
   useLocalSearchParams: () => ({ channelId: 'channel-123' }),
@@ -102,7 +104,7 @@ jest.mock('../../../../src/providers/AuthProvider', () => ({
 jest.mock('../../../../src/lib/supabase', () => ({
   getSupabaseClient: () => ({
     from: () => ({
-      insert: jest.fn().mockResolvedValue({ error: null }),
+      insert: async () => ({ error: mockInsertError }),
     }),
   }),
 }));
@@ -358,6 +360,64 @@ describe('MessageThread — channels the user may not open', () => {
     renderScreen();
     expect(screen.queryByText('Channel unavailable')).toBeNull();
     expect(screen.getByLabelText('Send message')).toBeTruthy();
+  });
+});
+
+describe('MessageThread — members', () => {
+  const answer = (extra: object) => mockUseChannelDetail.mockReturnValue({
+    data: {
+      channel: { id: 'channel-123', teamId: 'team-1', channelType: 'topic', displayName: 'Pitchers', description: null },
+      canPost: true, isCoach: true, canDeleteChannel: true, memberRoles: {}, ...extra,
+    },
+    refetch: jest.fn(),
+  });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMemberships = [];
+    mockMessages = [];
+    mockChannelData = mockChannel;
+  });
+
+  it('should open the member list for someone who manages the channel', () => {
+    answer({ canManageMembers: true });
+    renderScreen();
+    expect(screen.queryByLabelText('Delete channel')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Members'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/messages/manage/[channelId]/members', params: { channelId: 'channel-123' } });
+  });
+
+  it('should keep Delete with a web that has no member list', () => {
+    answer({});
+    renderScreen();
+    expect(screen.queryByLabelText('Members')).toBeNull();
+    expect(screen.getByLabelText('Delete channel')).toBeTruthy();
+  });
+
+  it("should follow the server's answer on posting over the phone's older copy", () => {
+    answer({ canPost: false });
+    renderScreen();
+    expect(screen.getByText('Read-only channel')).toBeTruthy();
+    expect(screen.queryByLabelText('Send message')).toBeNull();
+  });
+
+  it('should say a refused message was not sent, not that it will send later', async () => {
+    mockInsertError = { code: '42501', message: 'new row violates row-level security policy' };
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    answer({ canPost: true });
+    renderScreen();
+    fireEvent.changeText(screen.getByPlaceholderText('Type a message...'), 'Hello');
+    fireEvent.press(screen.getByLabelText('Send message'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Message not sent', "You can't post in this channel any more."));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('Hello')).toBeTruthy();
+    mockInsertError = null;
+  });
+
+  it('should offer neither to a player', () => {
+    answer({ isCoach: false, canDeleteChannel: false, canManageMembers: false });
+    renderScreen();
+    expect(screen.queryByLabelText('Members')).toBeNull();
+    expect(screen.queryByLabelText('Delete channel')).toBeNull();
   });
 });
 

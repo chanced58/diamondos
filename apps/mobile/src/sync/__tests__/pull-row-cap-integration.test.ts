@@ -14,10 +14,13 @@ type Row = Record<string, unknown>;
 const mockTables: Record<string, Row[]> = {};
 const mockStorage = new Map<string, string>();
 let mockLastPulledAt: number | null = null;
-let mockPulled: { changes: Record<string, { updated: Row[] }> } | undefined;
+let mockLocalChannels: Row[] = [];
+let mockLocalMessages: Row[] = [];
+let mockFailTable: string | null = null;
+let mockPulled: { changes: Record<string, { updated: Row[]; deleted: string[] }> } | undefined;
 
 jest.mock('../../db', () => ({ database: {
-  get: () => ({ query: () => ({ fetch: async () => [], unsafeFetchRaw: async () => [] }) }),
+  get: (table: string) => ({ query: () => ({ fetch: async () => (table === 'channels' ? mockLocalChannels : table === 'messages' ? mockLocalMessages : []), unsafeFetchRaw: async () => [] }) }),
   localStorage: {
     get: async (key: string) => mockStorage.get(key),
     set: async (key: string, value: string) => { mockStorage.set(key, value); },
@@ -48,12 +51,13 @@ function mockQuery(source: Row[], table: string) {
   let rows = [...source];
   let limit = SERVER_ROW_CAP;
   let missing: string | null = null;
+  let byParent = false;
   const orderBy: string[] = [];
   const check = (column: string) => { if (mockColumns[table] && !mockColumns[table].includes(column)) missing = column; };
   const keep = (test: (row: Row) => boolean) => { rows = rows.filter(test); return builder; };
   const builder = {
     select: () => builder,
-    in: (column: string, values: unknown[]) => keep((r) => values.includes(r[column])),
+    in: (column: string, values: unknown[]) => { byParent = true; return keep((r) => values.includes(r[column])); },
     eq: (column: string, value: unknown) => (column.includes('.') ? builder : keep((r) => r[column] === value)),
     gt: (column: string, value: string) => { check(column); return keep((r) => String(r[column]) > value); },
     // Only the two-column keyset form: a.gt.X,and(a.eq.X,b.gt.Y)
@@ -66,6 +70,7 @@ function mockQuery(source: Row[], table: string) {
     order: (column: string) => { check(column); orderBy.push(column); return builder; },
     limit: (n: number) => { limit = Math.min(n, SERVER_ROW_CAP); return builder; },
     then: (resolve: (value: unknown) => unknown) => {
+      if (table === mockFailTable && byParent) return Promise.resolve(resolve({ data: null, error: { message: 'offline' } }));
       if (missing) return Promise.resolve(resolve({ data: null, error: { code: '42703', message: `column ${table}.${missing} does not exist` } }));
       const key = (r: Row) => orderBy.map((column) => String(r[column])).join(' ');
       if (orderBy.length > 0) rows.sort((x, y) => (key(x) < key(y) ? -1 : 1));
@@ -77,7 +82,9 @@ function mockQuery(source: Row[], table: string) {
 jest.mock('../../lib/supabase', () => ({ getSupabaseClient: () => ({
   from: (table: string) => mockQuery(mockTables[table] ?? [], table),
   // league_player_identities returns players updated since p_since.
-  rpc: (name: string, args?: { p_since: string }) => (name === 'server_time'
+  rpc: (name: string, args?: { p_since: string }) => (name === 'readable_channel_ids'
+    ? Promise.resolve({ data: (mockTables.channels ?? []).map((r) => r.id), error: null })
+    : name === 'server_time'
     ? Promise.resolve({ data: '2026-12-24T18:00:00Z', error: null })
     : mockQuery((mockTables[name] ?? []).filter((r) => String(r.updated_at) >= args!.p_since), name)),
   auth: { getUser: async () => ({ data: { user: { id: 'coach' } } }) },
@@ -92,6 +99,9 @@ beforeEach(() => {
   mockStorage.clear();
   mockPulled = undefined;
   mockLastPulledAt = null;
+  mockLocalChannels = [];
+  mockLocalMessages = [];
+  mockFailTable = null;
   for (const key of Object.keys(mockTables)) delete mockTables[key];
   mockTables.team_members = [{ team_id: TEAM, user_id: 'coach', is_active: true }];
   mockTables.games = [{ id: GAME, team_id: TEAM, scheduled_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-10T00:00:00Z' }];
@@ -168,4 +178,49 @@ it('should re-read the players of league-owned opponent teams once on such a dev
 
   await syncWithSupabase();
   expect(mockPulled?.changes.opponent_players.updated).toHaveLength(0);
+});
+
+describe('a channel the user was added to after the checkpoint', () => {
+  // An older channel, touched when the person was added, so the pull returns
+  // it, but none of its earlier messages.
+  beforeEach(() => {
+    mockStorage.set('sync.knownTeamIds.v3', JSON.stringify([TEAM]));
+    mockLastPulledAt = CHECKPOINT;
+    mockLocalChannels = [{ id: 'old', syncedAt: 1 }];
+    mockTables.channels = [
+      { id: 'new', team_id: TEAM, channel_type: 'topic', name: 'Pitchers', updated_at: '2026-12-21T00:00:00Z', channel_members: [{ can_post: true }] },
+      { id: 'old', team_id: TEAM, channel_type: 'topic', name: 'General', updated_at: '2026-12-01T00:00:00Z', channel_members: [{ can_post: true }] },
+    ];
+    mockTables.messages = ['new', 'old'].map((channel) => ({
+      id: `m-${channel}`, channel_id: channel, sender_id: 'coach', body: 'hi', created_at: '2026-12-10T00:00:00Z', deleted_at: null,
+    }));
+  });
+  const pulled = (table: string) => (mockPulled?.changes[table].updated ?? []).map((row) => row.id);
+
+  it('should arrive with its earlier messages', async () => {
+    await syncWithSupabase();
+    expect(pulled('channels')).toEqual(['new']);
+    expect(pulled('messages')).toEqual(['m-new']);
+  });
+
+  it('should wait for the next sync when its messages could not be read', async () => {
+    mockFailTable = 'messages';
+    await syncWithSupabase();
+    expect(pulled('channels')).toEqual([]);
+
+    mockFailTable = null;
+    mockLastPulledAt = Date.parse('2026-12-24T18:00:00Z');
+    await syncWithSupabase();
+    expect(pulled('channels')).toEqual(['new']);
+    expect(pulled('messages')).toEqual(['m-new']);
+  });
+
+  it('should take a channel the user was removed from off the phone, messages included', async () => {
+    mockTables.channels = mockTables.channels.filter((r) => r.id === 'old');
+    mockLocalChannels = ['old', 'x', 'y', 'z'].map((id) => ({ id, syncedAt: 1 }));
+    mockLocalMessages = [{ id: 'm-x', channelRemoteId: 'x' }];
+    await syncWithSupabase();
+    expect(mockPulled?.changes.channels.deleted).toEqual(['x', 'y', 'z']);
+    expect(mockPulled?.changes.messages.deleted).toEqual(['m-x']);
+  });
 });

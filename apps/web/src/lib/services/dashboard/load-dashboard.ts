@@ -88,7 +88,8 @@ export async function loadDashboard(
       loadUpcoming(db, teamId, scopeTeamIds, view, teamNames),
       loadLiveGames(db, scopeTeamIds, teamNames),
       loadRecentGames(db, teamId, scopeTeamIds, view, teamNames),
-      loadAnnouncements(db, teamId),
+      // A platform admin can open any of the team's channels; everyone else reads the ones they are in.
+      loadAnnouncements(db, teamId, viewer.isCoach && viewer.role === null ? null : actorUserId),
       loadPendingSettlements(db, teamId),
     ]);
 
@@ -277,16 +278,38 @@ async function loadRecentGames(
 }
 
 /**
- * The latest posts in the team's announcement channels, with who posted them.
+ * The latest posts in the announcement channels the member is in (all of the
+ * team's for `null`), with who posted them, and the oldest they can post in.
  * None, and no channel to post in, for a team whose plan lacks announcements
  * (the channel and its posts are kept for an upgrade).
  */
-async function loadAnnouncements(db: SupabaseClient, teamId: string): Promise<{ items: DashboardAnnouncement[]; firstChannelId: string | null }> {
+async function loadAnnouncements(
+  db: SupabaseClient,
+  teamId: string,
+  memberUserId: string | null,
+): Promise<{ items: DashboardAnnouncement[]; firstChannelId: string | null }> {
   if (!(await loadTeamFeatures(db, teamId)).has(Feature.ANNOUNCEMENT_CHANNELS)) return { items: [], firstChannelId: null };
 
-  const { data: channels, error } = await db.from('channels').select('id, name').eq('team_id', teamId).eq('channel_type', 'announcement');
+  const { data: channels, error } = await db
+    .from('channels')
+    .select('id, name')
+    .eq('team_id', teamId)
+    .eq('channel_type', 'announcement')
+    .order('created_at');
   if (error) throw error;
-  const channelRows = (channels ?? []) as Array<{ id: string; name: string | null }>;
+  let channelRows = (channels ?? []) as Array<{ id: string; name: string | null }>;
+  let postable = new Set(channelRows.map((c) => c.id));
+  if (memberUserId !== null && channelRows.length > 0) {
+    const { data: seats, error: seatsError } = await db
+      .from('channel_members')
+      .select('channel_id, can_post')
+      .eq('user_id', memberUserId)
+      .in('channel_id', channelRows.map((c) => c.id));
+    if (seatsError) throw seatsError;
+    const canPostIn = new Map((seats ?? []).map((seat) => [seat.channel_id as string, seat.can_post === true]));
+    channelRows = channelRows.filter((c) => canPostIn.has(c.id));
+    postable = new Set(channelRows.filter((c) => canPostIn.get(c.id)).map((c) => c.id));
+  }
   if (channelRows.length === 0) return { items: [], firstChannelId: null };
 
   const { data: messages, error: messagesError } = await db
@@ -311,7 +334,7 @@ async function loadAnnouncements(db: SupabaseClient, teamId: string): Promise<{ 
 
   const channelNames = new Map(channelRows.map((c) => [c.id, c.name]));
   return {
-    firstChannelId: channelRows[0].id,
+    firstChannelId: channelRows.find((c) => postable.has(c.id))?.id ?? null,
     items: messageRows.map((m) => ({
       id: m.id,
       body: m.body,

@@ -130,7 +130,7 @@ async function healPendingInvitations(
         }
 
         // Add to team channels
-        await addToTeamChannels(db, teamId, userId, invite.role);
+        await addToTeamChannels(db, teamId, userId);
       }
 
       // Only mark pending invitations as accepted after successful team_members creation

@@ -4,7 +4,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam, type ActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
-import { addToTeamChannels } from '@/lib/team-channels';
+import { addPlatformAdminToTeamChannels, addToTeamChannels } from '@/lib/team-channels';
 import { teamsCreatorMayCoach } from '@/lib/membership-self-heal';
 import { seedDefaultChannels } from './seed';
 import { getLeagueForTeam, getLeagueChannelsForUser } from '@baseball/database';
@@ -128,7 +128,7 @@ async function selfHealMembership(
   }
 
   try {
-    await addToTeamChannels(db, invite.team_id, userId, invite.role);
+    await addToTeamChannels(db, invite.team_id, userId);
   } catch (e) {
     console.error('Self-heal: addToTeamChannels failed:', e);
     // Non-fatal — channel membership will be retried on next page load
@@ -253,7 +253,7 @@ export async function getChannelSidebarData(): Promise<ChannelSidebarData | null
   // Ensure they have channel_members rows for all non-DM channels on this team.
   if (isPlatformAdmin && db) {
     try {
-      await addToTeamChannels(db, activeTeam.id, user.id, 'head_coach');
+      await addPlatformAdminToTeamChannels(db, activeTeam.id, user.id);
     } catch {
       // Channels may not exist yet — will retry after seed below
     }
@@ -301,7 +301,7 @@ export async function getChannelSidebarData(): Promise<ChannelSidebarData | null
     // aren't in team_members, so add them explicitly after seeding.
     if (isPlatformAdmin) {
       try {
-        await addToTeamChannels(db, activeTeam.id, user.id, 'head_coach');
+        await addPlatformAdminToTeamChannels(db, activeTeam.id, user.id);
       } catch {
         // Non-fatal
       }

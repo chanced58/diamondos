@@ -110,7 +110,7 @@ export async function acceptInvitation(
     return;
   }
 
-  await addToTeamChannels(db, teamId, user.id, role);
+  await addToTeamChannels(db, teamId, user.id);
 
   const { data: profile } = await db
     .from('user_profiles')

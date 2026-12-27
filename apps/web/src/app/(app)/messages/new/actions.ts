@@ -18,6 +18,8 @@ export async function createChannelAction(_prevState: string | null | undefined,
     channelType: (formData.get('channelType') as string) || 'topic',
     name: (formData.get('name') as string | null) ?? '',
     description: (formData.get('description') as string | null) ?? null,
+    membership: formData.get('membership') ?? undefined,
+    memberIds: formData.getAll('memberIds'),
   });
   if (!result.ok) return result.error;
 

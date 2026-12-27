@@ -11,6 +11,9 @@ export default function MessagesLayout() {
       <Stack.Screen name="index" options={{ title: 'Messages' }} />
       <Stack.Screen name="new" options={{ title: 'New channel' }} />
       <Stack.Screen name="new-dm" options={{ title: 'New message' }} />
+      <Stack.Screen name="manage/[channelId]/members" options={{ title: 'Members' }} />
+      <Stack.Screen name="manage/[channelId]/add" options={{ title: 'Add people' }} />
+      <Stack.Screen name="manage/[channelId]/edit" options={{ title: 'Edit channel' }} />
       <Stack.Screen name="league/[channelId]" options={{ title: 'League channel' }} />
     </Stack>
   );
