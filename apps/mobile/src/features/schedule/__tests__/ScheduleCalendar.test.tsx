@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 /**
  * The month calendar. WatermelonDB can't run under Jest (its SQLite adapter is
@@ -20,18 +20,43 @@ const mockUseRole = jest.fn();
 jest.mock('../../../providers/RoleProvider', () => ({ useRole: () => mockUseRole() }));
 
 const mockGameRows: unknown[] = [];
-jest.mock('../../../db', () => ({
-  Game: class {},
-  database: { get: () => ({ query: () => ({ fetch: async () => mockGameRows }) }) },
-}));
+let mockGamesFail = false;
+// The mirror's change feed: emits once on subscribing, then on every change.
+let mockEmitGames: () => void = () => {};
+jest.mock('../../../db', () => {
+  const { BehaviorSubject } = jest.requireActual('rxjs');
+  return {
+    Game: class {},
+    database: {
+      get: () => ({
+        query: () => ({
+          fetch: async () => {
+            if (mockGamesFail) throw new Error('database locked');
+            return [...mockGameRows];
+          },
+          observeWithColumns: () => {
+            const changes = new BehaviorSubject([]);
+            mockEmitGames = () => changes.next([]);
+            return changes;
+          },
+        }),
+      }),
+    },
+  };
+});
 
-const mockTables: Record<string, { data: unknown[]; error: unknown }> = {};
+type TableResult = { data: unknown[] | null; error: unknown };
+const mockTables: Record<string, TableResult | Promise<TableResult>> = {};
+const mockReads: string[] = [];
 jest.mock('../../../lib/supabase', () => ({
   getSupabaseClient: () => ({
     from: (table: string) => {
       const builder: Record<string, unknown> = {};
       for (const method of ['select', 'eq', 'gte', 'lte']) builder[method] = () => builder;
-      builder.order = async () => mockTables[table] ?? { data: [], error: null };
+      builder.order = async () => {
+        mockReads.push(table);
+        return mockTables[table] ?? { data: [], error: null };
+      };
       return builder;
     },
   }),
@@ -48,6 +73,8 @@ beforeEach(() => {
   jest.useFakeTimers({ now: new Date('2026-10-21T18:00:00Z'), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   mockUseRole.mockReturnValue({ activeTeam: { teamId: 't1', isCoach: true }, loading: false });
   mockGameRows.length = 0;
+  mockReads.length = 0;
+  mockGamesFail = false;
   mockGameRows.push({
     remoteId: 'g1', teamId: 't1', opponentName: 'Eagles', scheduledAt: Date.UTC(2026, 9, 23, 0, 0),
     timeZone: 'America/Boise', status: 'scheduled', tournamentId: null, locationType: 'away', neutralHomeTeam: null,
@@ -115,4 +142,85 @@ it('should say which source failed instead of showing an empty day', async () =>
   mockTables.team_events = { data: [], error: { message: 'offline' } };
   render(<ScheduleCalendar />);
   await waitFor(() => expect(screen.getByText("Events couldn't be loaded.")).toBeTruthy());
+});
+
+const hawksToday = {
+  remoteId: 'g2', teamId: 't1', opponentName: 'Hawks', scheduledAt: Date.UTC(2026, 9, 21, 20, 0),
+  timeZone: 'America/Boise', status: 'scheduled', tournamentId: null, locationType: 'home', neutralHomeTeam: null,
+};
+const syncIn = (game: unknown) => act(async () => { mockGameRows.push(game); mockEmitGames(); });
+
+it('should show a game that syncs in while the calendar is open, without reading the server again', async () => {
+  render(<ScheduleCalendar />);
+  await waitFor(() => expect(screen.getByText('Practice')).toBeTruthy());
+  mockTables.practices = { data: null, error: { message: 'offline' } };
+  mockReads.length = 0;
+
+  await syncIn(hawksToday);
+
+  expect(screen.getByText('Game vs Hawks')).toBeTruthy();
+  expect(screen.getByText('Practice')).toBeTruthy();
+  expect(screen.queryByText("Practices couldn't be loaded.")).toBeNull();
+  expect(mockReads).toEqual([]);
+});
+
+it('should show games while practices and events are still loading', async () => {
+  mockTables.practices = new Promise(() => {});
+  render(<ScheduleCalendar />);
+
+  await syncIn(hawksToday);
+
+  expect(screen.getByText('Game vs Hawks')).toBeTruthy();
+});
+
+it('should keep the practices already shown when reloading them fails', async () => {
+  mockTables.team_events = { data: null, error: { message: 'offline' } };
+  render(<ScheduleCalendar />);
+  await waitFor(() => expect(screen.getByText('Try again')).toBeTruthy());
+  mockTables.practices = { data: null, error: { message: 'offline' } };
+
+  fireEvent.press(screen.getByText('Try again'));
+
+  await waitFor(() => expect(screen.getByText("Practices and Events couldn't be loaded.")).toBeTruthy());
+  expect(screen.getByText('Practice')).toBeTruthy();
+});
+
+it("should not show one team's practices under another", async () => {
+  const { rerender } = render(<ScheduleCalendar />);
+  await waitFor(() => expect(screen.getByText('Practice')).toBeTruthy());
+
+  mockTables.practices = new Promise(() => {});
+  mockUseRole.mockReturnValue({ activeTeam: { teamId: 't2', isCoach: true }, loading: false });
+  rerender(<ScheduleCalendar />);
+
+  await waitFor(() => expect(screen.queryByText('Practice')).toBeNull());
+});
+
+it('should keep the games already shown when reading them again fails', async () => {
+  render(<ScheduleCalendar />);
+  await syncIn(hawksToday);
+  expect(screen.getByText('Game vs Hawks')).toBeTruthy();
+
+  mockGamesFail = true;
+  await act(async () => mockEmitGames());
+
+  expect(screen.getByText("Games couldn't be loaded.")).toBeTruthy();
+  expect(screen.getByText('Game vs Hawks')).toBeTruthy();
+});
+
+it('should stay loading until the newest load ends, not an older one', async () => {
+  mockTables.practices = { data: [], error: null };
+  let answerFirst: (result: TableResult) => void = () => {};
+  mockTables.team_events = new Promise((resolve) => { answerFirst = resolve; });
+  render(<ScheduleCalendar />);
+  await act(async () => {});
+  const pending = mockTables.team_events;
+
+  // Away to another month and back, so a second load has the first one's month.
+  mockTables.team_events = new Promise(() => {});
+  fireEvent.press(screen.getByLabelText('Next month'));
+  fireEvent.press(screen.getByLabelText('Previous month'));
+  await act(async () => { answerFirst({ data: [], error: null }); await pending; });
+
+  expect(screen.queryByText('Nothing scheduled.')).toBeNull();
 });

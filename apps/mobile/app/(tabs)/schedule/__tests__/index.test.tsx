@@ -33,6 +33,10 @@ jest.mock('../../../../src/features/teams/TeamSwitcher', () => {
   const { Text } = jest.requireActual('react-native');
   return { TeamSwitcher: () => <Text>team switcher</Text> };
 });
+const mockUseScheduleSync = jest.fn();
+jest.mock('../../../../src/features/schedule/use-schedule-sync', () => ({
+  useScheduleSync: (teamId: string | null) => mockUseScheduleSync(teamId),
+}));
 const mockUseRole = jest.fn();
 jest.mock('../../../../src/providers/RoleProvider', () => ({ useRole: () => mockUseRole() }));
 
@@ -52,6 +56,12 @@ describe('schedule tab', () => {
     expect(screen.getByText('games list')).toBeTruthy();
     expect(screen.getByText('team switcher')).toBeTruthy();
     expect(screen.queryByText('calendar')).toBeNull();
+  });
+
+  it("keeps the active team's games in sync while open", () => {
+    render(<ScheduleTabScreen />);
+
+    expect(mockUseScheduleSync).toHaveBeenCalledWith('t1');
   });
 
   it('switches segments through the route param', () => {

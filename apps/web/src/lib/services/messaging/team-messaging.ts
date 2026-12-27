@@ -5,6 +5,7 @@ import {
   createTeamChannelInputSchema,
   dmCandidatesInputSchema,
   isCoachRole,
+  loadChannelInputSchema,
   messageIdInputSchema,
   startDirectMessageInputSchema,
   type ChannelDetailResponse,
@@ -31,9 +32,9 @@ export async function loadChannel(
   actorUserId: string,
   rawInput: unknown,
 ): Promise<ServiceResult<ChannelDetailResponse>> {
-  const parsed = channelIdInputSchema.safeParse(rawInput);
+  const parsed = loadChannelInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { channelId } = parsed.data;
+  const { channelId, markRead } = parsed.data;
 
   // Members only, like the web channel page; anyone else learns nothing.
   const { data: membership, error: membershipError } = await db
@@ -64,12 +65,13 @@ export async function loadChannel(
   const [viewer, rolesResult, readResult] = await Promise.all([
     resolveGameViewer(db, actorUserId, channel.team_id as string),
     db.from('team_members').select('user_id, role').eq('team_id', channel.team_id).eq('is_active', true),
-    // Opening a channel reads it, as on the web.
-    db
-      .from('channel_members')
-      .update({ last_read_at: new Date().toISOString() })
-      .eq('channel_id', channelId)
-      .eq('user_id', actorUserId),
+    markRead
+      ? db
+          .from('channel_members')
+          .update({ last_read_at: new Date().toISOString() })
+          .eq('channel_id', channelId)
+          .eq('user_id', actorUserId)
+      : { error: null },
   ]);
   if (rolesResult.error) return failed('loadChannel', channelId, actorUserId, rolesResult.error);
   if (readResult.error) console.warn(`[loadChannel] channel=${channelId} actor=${actorUserId} mark-read failed:`, readResult.error);

@@ -140,6 +140,7 @@ import {
   computeTableDeletion,
   orphanedWriteGameIds,
 } from './reconcile-deletions';
+import { offlineMessageRow } from './message-push';
 import { findDeletedGames, findGamesMissingOnServer } from './missing-games';
 import { dropRowsBeingDeleted } from './pull-changes-filter';
 
@@ -298,6 +299,11 @@ async function recordClockHeldEvents(held: readonly ClockHeldEvent[]): Promise<v
 // intended.
 const DELETION_RECONCILE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 let lastDeletionReconcileAt = 0;
+
+/** Makes the next sync look for deleted rows, whenever the last look was: something is known to be gone. */
+export function requestDeletionCheck(): void {
+  lastDeletionReconcileAt = 0;
+}
 
 /** Exported for tests; the cadence gate itself is pure. */
 export function shouldReconcileDeletions(
@@ -1680,13 +1686,7 @@ export async function syncWithSupabase(): Promise<void> {
       if (createdMessages.length > 0) {
         const { data: { user } } = await supabase.auth.getUser();
         const { error } = await supabase.from('messages').upsert(
-          createdMessages.map((m) => ({
-            id: m.remote_id as string,
-            channel_id: m.channel_remote_id as string,
-            sender_id: user?.id ?? '',
-            body: m.body as string,
-            parent_id: m.parent_id as string | undefined,
-          })),
+          createdMessages.map((m) => offlineMessageRow(m, user?.id ?? '')),
           { onConflict: 'id', ignoreDuplicates: true },
         );
         if (error) throw error;

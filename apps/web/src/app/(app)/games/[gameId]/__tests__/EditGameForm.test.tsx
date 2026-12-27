@@ -161,3 +161,10 @@ describe('EditGameForm venue', () => {
     });
   });
 });
+
+describe('EditGameForm notify team', () => {
+  it('should offer to tell the team, off until the coach asks', () => {
+    renderForm();
+    expect((screen.getByRole('checkbox', { name: /Notify team/ }) as HTMLInputElement).checked).toBe(false);
+  });
+});

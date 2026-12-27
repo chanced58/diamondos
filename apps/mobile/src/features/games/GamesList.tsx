@@ -14,6 +14,12 @@ import { sortGamesForList } from './sort-games-for-list';
 import { matchupLabel } from './game-detail-view';
 import { TournamentTag } from '../tournaments/TournamentTag';
 
+/** What a card shows; a change to any of them redraws the list. */
+const SHOWN_GAME_COLUMNS = [
+  'opponent_name', 'scheduled_at', 'time_zone', 'location_type', 'neutral_home_team', 'venue_name',
+  'status', 'home_score', 'away_score', 'current_inning', 'tournament_id',
+];
+
 interface GamesListProps {
   games: Game[];
 }
@@ -174,7 +180,8 @@ const GamesListEnhanced = withObservables(['teamId'], ({ teamId }: { teamId: str
   games: database
     .get<Game>('games')
     .query(Q.where('team_id', teamId), Q.sortBy('scheduled_at', Q.asc))
-    .observe()
+    // Plain observe() misses edits: a new time or status keeps the same rows.
+    .observeWithColumns(SHOWN_GAME_COLUMNS)
     .pipe(map(sortGamesForList)),
 }))((GamesListobs: { games: Game[] }) => <GamesList games={GamesListobs.games} />);
 

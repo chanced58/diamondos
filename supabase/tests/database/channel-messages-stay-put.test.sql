@@ -12,6 +12,9 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.teams (id, name, created_by) VALUES
   ('d2000000-0000-4000-8000-000000000001', 'Stay Put Huskies', 'd1000000-0000-4000-8000-000000000001');
+-- Posting takes an active seat on the team (20261231230000).
+INSERT INTO public.team_members (team_id, user_id, role) VALUES
+  ('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000002', 'player');
 INSERT INTO public.channels (id, team_id, channel_type, name, created_by) VALUES
   ('d3000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000001', 'topic', 'Chat', 'd1000000-0000-4000-8000-000000000001'),
   ('d3000000-0000-4000-8000-000000000002', 'd2000000-0000-4000-8000-000000000001', 'announcement', 'Announcements', 'd1000000-0000-4000-8000-000000000001');

@@ -25,7 +25,7 @@ export default function EditGameScreen() {
   });
 
   const save = useMutation({
-    mutationFn: (values: GameFormValues) => updateGame(gameId, gameFormFields(values)),
+    mutationFn: (values: GameFormValues) => updateGame(gameId, { notifyTeam: values.notifyTeam, ...gameFormFields(values) }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: gameDetailQueryKey(gameId) });
       void triggerSync();

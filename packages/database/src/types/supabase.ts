@@ -3115,6 +3115,7 @@ export type Database = {
         Row: {
           body: string
           channel_id: string
+          composed_at: string | null
           created_at: string
           deleted_at: string | null
           edited_at: string | null
@@ -3126,6 +3127,7 @@ export type Database = {
         Insert: {
           body: string
           channel_id: string
+          composed_at?: string | null
           created_at?: string
           deleted_at?: string | null
           edited_at?: string | null
@@ -3137,6 +3139,7 @@ export type Database = {
         Update: {
           body?: string
           channel_id?: string
+          composed_at?: string | null
           created_at?: string
           deleted_at?: string | null
           edited_at?: string | null
@@ -7686,6 +7689,11 @@ export type Database = {
         Args: { p_tournament_id: string; p_user_id: string }
         Returns: boolean
       }
+      can_post_in_channel: { Args: { p_channel_id: string }; Returns: boolean }
+      mark_channel_read: {
+        Args: { p_channel_id: string; p_message_id: string }
+        Returns: undefined
+      }
       set_tournament_mode_permission: {
         Args: { p_enabled: boolean; p_user_id: string }
         Returns: undefined
@@ -8162,6 +8170,15 @@ export type Database = {
       undo_league_player_merge: {
         Args: { p_actor: string; p_league_id: string; p_merge_id: string }
         Returns: undefined
+      }
+      unread_channel_counts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          channel_id: string
+          team_id: string
+          channel_type: string
+          unread: number
+        }[]
       }
       update_league_game: {
         Args: {
