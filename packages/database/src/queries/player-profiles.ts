@@ -214,6 +214,23 @@ function toRow(update: PlayerProfileUpdate): Record<string, unknown> {
   return row;
 }
 
+/**
+ * Updates an existing profile. With `expectedUpdatedAt` (the exact text read before) only a row
+ * unchanged since is written. Null when no row matched: none exists, or it changed.
+ */
+export async function updateProfile(
+  client: AnyClient,
+  userId: string,
+  update: PlayerProfileUpdate,
+  expectedUpdatedAt?: string,
+): Promise<PlayerProfile | null> {
+  let query = client.from('player_profiles').update(toRow(update)).eq('user_id', userId);
+  if (expectedUpdatedAt !== undefined) query = query.eq('updated_at', expectedUpdatedAt);
+  const { data, error } = await query.select(PROFILE_COLUMNS).maybeSingle();
+  if (error) throw error;
+  return data ? mapProfile(data as ProfileRow) : null;
+}
+
 export async function upsertProfile(
   client: AnyClient,
   userId: string,
