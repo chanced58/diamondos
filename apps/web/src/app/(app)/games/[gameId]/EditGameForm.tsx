@@ -239,6 +239,21 @@ export function EditGameForm({
         />
       </div>
 
+      {/* Notify team */}
+      <div className="border-t border-gray-100 pt-4">
+        <label className="flex items-center gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            name="notifyTeam"
+            className="rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+          />
+          <div>
+            <p className="text-sm font-medium text-gray-700">Notify team</p>
+            <p className="text-xs text-gray-400">Post a new time or place to the announcements channel.</p>
+          </div>
+        </label>
+      </div>
+
       {error && (
         <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
           {error}

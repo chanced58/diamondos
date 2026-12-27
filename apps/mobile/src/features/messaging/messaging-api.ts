@@ -25,9 +25,9 @@ const channelIdResult = z.object({ channelId: z.string() });
 export const channelDetailQueryKey = (channelId: string) => ['channels', channelId] as const;
 export const dmCandidatesQueryKey = (teamId: string) => ['teams', teamId, 'dm-candidates'] as const;
 
-/** Also marks the channel read, as opening it on the web does. */
+/** Leaves the channel unread: the thread marks the messages it shows (`useChannelOpen`). */
 export function fetchChannelDetail(channelId: string, client: ApiClient = apiClient): Promise<ChannelDetailResponse> {
-  return client.get(channelPath(channelId), channelDetailResponseSchema);
+  return client.get(`${channelPath(channelId)}?markRead=false`, channelDetailResponseSchema);
 }
 
 export function deleteChannel(channelId: string, client: ApiClient = apiClient) {

@@ -12,6 +12,8 @@ import { useCan, useRole } from '../../../src/providers/RoleProvider';
 import { TeamSwitcher } from '../../../src/features/teams/TeamSwitcher';
 import { OptionSheet } from '../../../src/features/opponents/OptionSheet';
 import { resolveChannelLabel, visibleChannels } from '../../../src/features/messaging/channel-label';
+import { UnreadDot } from '../../../src/features/messaging/UnreadDot';
+import { useUnread } from '../../../src/features/messaging/use-unread';
 import { useLeagueChannels } from '../../../src/features/messaging/league-messaging-api';
 import { LeagueChannelSection, type LeagueSectionState } from '../../../src/features/messaging/LeagueChannelSection';
 
@@ -23,6 +25,7 @@ interface ChannelWithMessages {
 interface ChannelListProps {
   channelsWithMessages: ChannelWithMessages[];
   currentUserId: string | null;
+  unreadChannelIds?: ReadonlySet<string>;
   league?: LeagueSectionState;
 }
 
@@ -32,7 +35,7 @@ const CHANNEL_TYPE_LABELS: Record<string, string> = {
   direct: '👤',
 };
 
-function ChannelList({ channelsWithMessages, currentUserId, league }: ChannelListProps) {
+function ChannelList({ channelsWithMessages, currentUserId, unreadChannelIds, league }: ChannelListProps) {
   const hasLeagueChannels = (league?.data?.channels.length ?? 0) > 0;
   if (channelsWithMessages.length === 0 && !hasLeagueChannels && !league?.error) {
     return (
@@ -59,10 +62,12 @@ function ChannelList({ channelsWithMessages, currentUserId, league }: ChannelLis
           })),
           currentUserId,
         });
+        const unread = unreadChannelIds?.has(channel.remoteId) ?? false;
 
         return (
           <TouchableOpacity
             className="bg-white rounded-xl border border-gray-200 px-4 py-3.5 mb-2 flex-row items-center"
+            accessibilityLabel={unread ? `${label}, unread messages` : undefined}
             onPress={() =>
               router.push({
                 pathname: '/(tabs)/messages/[channelId]',
@@ -84,6 +89,7 @@ function ChannelList({ channelsWithMessages, currentUserId, league }: ChannelLis
             {!channel.canPost && (
               <Text className="text-xs text-gray-400 ml-2">Read-only</Text>
             )}
+            {unread && <UnreadDot className="ml-2" />}
           </TouchableOpacity>
         );
       }}
@@ -107,6 +113,7 @@ const ChannelListEnhanced = withObservables(['teamId'], ({ teamId }: { teamId: s
   const canTopics = useCan(Feature.TOPIC_CHANNELS);
   const canDms = useCan(Feature.DIRECT_MESSAGES);
   const canAnnouncements = useCan(Feature.ANNOUNCEMENT_CHANNELS);
+  const { channelIds: unreadChannelIds } = useUnread();
   const league = useLeagueChannels(props.teamId);
   const channelsWithMessages: ChannelWithMessages[] = visibleChannels(props.channels, { canTopics, canDms, canAnnouncements }).map((channel) => ({
     channel,
@@ -117,6 +124,7 @@ const ChannelListEnhanced = withObservables(['teamId'], ({ teamId }: { teamId: s
     <ChannelList
       channelsWithMessages={channelsWithMessages}
       currentUserId={user?.id ?? null}
+      unreadChannelIds={unreadChannelIds}
       league={{ data: league.data, error: league.error, refetch: league.refetch }}
     />
   );

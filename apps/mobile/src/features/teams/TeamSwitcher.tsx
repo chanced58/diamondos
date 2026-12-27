@@ -1,5 +1,7 @@
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useRole } from '../../providers/RoleProvider';
+import { UnreadDot } from '../messaging/UnreadDot';
+import { useUnread } from '../messaging/use-unread';
 import { TournamentTag } from '../tournaments/TournamentTag';
 import { TeamLogo } from './TeamLogo';
 
@@ -11,6 +13,7 @@ import { TeamLogo } from './TeamLogo';
  */
 export function TeamSwitcher() {
   const { memberships, activeTeam, setActiveTeamId } = useRole();
+  const { teamIds: unreadTeamIds } = useUnread();
   if (memberships.length < 2) return null;
 
   return (
@@ -18,12 +21,14 @@ export function TeamSwitcher() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 12, gap: 8 }}>
         {memberships.map((team) => {
           const selected = team.teamId === activeTeam?.teamId;
+          const unread = unreadTeamIds.has(team.teamId);
+          const label = [team.teamName, team.isTournamentTeam && 'tournament team', unread && 'unread messages'].filter(Boolean).join(', ');
           return (
             <TouchableOpacity
               key={team.teamId}
               accessibilityRole="button"
               accessibilityState={{ selected }}
-              accessibilityLabel={team.isTournamentTeam ? `${team.teamName}, tournament team` : team.teamName}
+              accessibilityLabel={label}
               onPress={() => {
                 void setActiveTeamId(team.teamId);
               }}
@@ -36,6 +41,7 @@ export function TeamSwitcher() {
                 {team.teamName}
               </Text>
               {team.isTournamentTeam && <TournamentTag inverted={selected} />}
+              {unread && <UnreadDot />}
             </TouchableOpacity>
           );
         })}

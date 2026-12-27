@@ -22,7 +22,7 @@ import { render, screen } from '@testing-library/react-native';
  */
 
 const mockQuery = jest.fn(() => ({
-  observe: () => ({ pipe: () => 'OBSERVABLE' }),
+  observeWithColumns: () => ({ pipe: () => 'OBSERVABLE' }),
 }));
 const mockGet = jest.fn(() => ({ query: mockQuery }));
 

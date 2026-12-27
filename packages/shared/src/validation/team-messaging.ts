@@ -12,6 +12,12 @@ const uuid = (message: string) => z.string().uuid(message);
 export const channelIdInputSchema = z.object({ channelId: uuid('Missing channel.') });
 export type ChannelIdInput = z.input<typeof channelIdInputSchema>;
 
+export const loadChannelInputSchema = channelIdInputSchema.extend({
+  /** False from an app that marks the messages it shows itself; older ones count on opening. */
+  markRead: z.boolean().default(true),
+});
+export type LoadChannelInput = z.input<typeof loadChannelInputSchema>;
+
 export const messageIdInputSchema = z.object({ messageId: uuid('Missing message.') });
 export type MessageIdInput = z.input<typeof messageIdInputSchema>;
 

@@ -3,6 +3,8 @@ import { Image } from 'react-native';
 import { TeamSwitcher } from '../TeamSwitcher';
 
 jest.mock('../../../providers/RoleProvider', () => ({ useRole: jest.fn() }));
+let mockUnreadTeams: string[] = [];
+jest.mock('../../messaging/use-unread', () => ({ useUnread: () => ({ teamIds: new Set(mockUnreadTeams) }) }));
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { useRole } = require('../../../providers/RoleProvider');
 const mockUseRole = useRole as jest.Mock;
@@ -42,5 +44,14 @@ describe('TeamSwitcher', () => {
     render(<TeamSwitcher />);
     const logos = screen.UNSAFE_getAllByType(Image);
     expect(logos.map((image) => image.props.source)).toEqual([{ uri: 'https://cdn.example.com/huskies.png' }]);
+  });
+
+  it('marks a team with unread messages', () => {
+    mockUnreadTeams = ['cup-team'];
+    mockUseRole.mockReturnValue({ memberships: [huskies, natives], activeTeam: huskies, setActiveTeamId: jest.fn() });
+    render(<TeamSwitcher />);
+    expect(screen.getByRole('button', { name: 'Idaho Natives, tournament team, unread messages' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Huskies' })).toBeTruthy();
+    mockUnreadTeams = [];
   });
 });

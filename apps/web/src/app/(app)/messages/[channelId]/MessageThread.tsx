@@ -5,16 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createBrowserClient } from '@/lib/supabase/client';
 import { formatDate, formatTime } from '@baseball/shared';
 import { deleteMessageAction } from '../delete-actions';
-
-type MessageRow = {
-  id: string;
-  body: string;
-  sender_id: string;
-  created_at: string;
-  edited_at: string | null;
-  is_pinned: boolean;
-  user_profiles: { first_name: string; last_name: string } | null;
-};
+import type { MessageRow } from './load-latest-messages';
+import { useMarkRead } from './use-mark-read';
 
 type MemberProfile = { first_name: string; last_name: string };
 
@@ -72,6 +64,7 @@ export function MessageThread({
   const [sendError, setSendError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const supabase  = createBrowserClient();
+  useMarkRead(channelId, messages[messages.length - 1]?.id);
 
   // Subscribe to new messages via Supabase Realtime
   useEffect(() => {

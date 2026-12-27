@@ -7,10 +7,11 @@ const mockGetLastResponse = jest.fn();
 const mockDeleteEq = jest.fn();
 const mockCalls: string[] = [];
 const mockRequestPermissions = jest.fn();
-let mockForegroundHandler: { handleNotification: () => Promise<unknown> } | null = null;
+type ForegroundHandler = { handleNotification: (notification: unknown) => Promise<unknown> };
+let mockForegroundHandler: ForegroundHandler | null = null;
 
 jest.mock('expo-notifications', () => ({
-  setNotificationHandler: (handler: { handleNotification: () => Promise<unknown> }) => {
+  setNotificationHandler: (handler: ForegroundHandler) => {
     mockForegroundHandler = handler;
   },
   addNotificationResponseReceivedListener: (listener: (resp: unknown) => void) => {
@@ -28,7 +29,7 @@ jest.mock('expo-notifications', () => ({
   },
   AndroidImportance: { MAX: 5 },
 }));
-jest.mock('expo-router', () => ({ router: { push: (href: unknown) => mockPush(href) } }));
+jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
 jest.mock('expo-constants', () => ({}));
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(),
@@ -42,11 +43,27 @@ jest.mock('../supabase', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
+const { setOpenChannel } = require('../../features/messaging/open-channel');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { notificationHref, registerForPushNotifications, setupNotificationDeepLinks, unregisterPushToken } = require('../notifications');
 
+const notification = (data: Record<string, string>) => ({ request: { content: { data } } });
+
 describe('foreground notification handler', () => {
+  afterEach(() => setOpenChannel(null));
+
+  it('should stay quiet about the conversation on screen', async () => {
+    setOpenChannel('c1');
+    await expect(
+      mockForegroundHandler!.handleNotification(notification({ kind: 'message', channelId: 'c1' })),
+    ).resolves.toMatchObject({ shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false });
+    await expect(
+      mockForegroundHandler!.handleNotification(notification({ kind: 'message', channelId: 'c2' })),
+    ).resolves.toMatchObject({ shouldShowBanner: true, shouldPlaySound: true });
+  });
+
   it('should show a foreground notification as a banner and in the list, with sound and no badge', async () => {
-    await expect(mockForegroundHandler!.handleNotification()).resolves.toEqual({
+    await expect(mockForegroundHandler!.handleNotification(notification({ kind: 'game', gameId: 'g1' }))).resolves.toEqual({
       shouldShowBanner: true,
       shouldShowList: true,
       shouldPlaySound: true,
@@ -99,7 +116,7 @@ describe('setupNotificationDeepLinks', () => {
     setupNotificationDeepLinks();
     await flush();
 
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/schedule/games/[gameId]/score', params: { gameId: 'g1' } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/schedule/games/[gameId]/score', params: { gameId: 'g1' } }, { withAnchor: true });
   });
 
   it('should route a tap while running, and never open the same response twice', async () => {
@@ -115,7 +132,7 @@ describe('setupNotificationDeepLinks', () => {
     expect(mockPush).toHaveBeenLastCalledWith({
       pathname: '/(tabs)/more/practices/[practiceId]/card',
       params: { practiceId: 'p1' },
-    });
+    }, { withAnchor: true });
   });
 });
 
