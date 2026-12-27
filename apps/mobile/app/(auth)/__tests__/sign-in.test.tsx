@@ -289,3 +289,10 @@ describe('SignInScreen — magic link stays invite-only', () => {
     expect(await screen.findByText(/not registered on the platform/)).toBeTruthy();
   });
 });
+
+describe('SignInScreen version line', () => {
+  it('should show the app version, for someone who cannot sign in to reach About', () => {
+    render(<SignInScreen />);
+    expect(screen.getByText(/^Version \S+/)).toBeTruthy();
+  });
+});

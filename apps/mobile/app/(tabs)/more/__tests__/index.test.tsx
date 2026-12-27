@@ -70,4 +70,10 @@ describe('MoreScreen', () => {
     renderAs('head_coach');
     expect(shown(STAFF_ROWS)).toEqual(['Tournaments', 'Facilities']);
   });
+
+  it.each(['player', 'parent', 'head_coach', null])('should offer About to everyone (%s)', (role) => {
+    renderAs(role);
+    fireEvent.press(screen.getByText('About'));
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/more/about');
+  });
 });
