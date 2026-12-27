@@ -63,4 +63,8 @@ describe('visibilityState', () => {
   ] as const)('should offer the right action when %s with Pro %s', (visibility, isPro, action, canShare) => {
     expect(visibilityState({ visibility, isPublic: visibility === 'public' }, isPro)).toMatchObject({ action, canShare });
   });
+
+  it('should name an unlisted profile as unlisted when Pro has ended', () => {
+    expect(visibilityState({ visibility: 'unlisted', isPublic: false }, false).message).toContain('set to unlisted');
+  });
 });

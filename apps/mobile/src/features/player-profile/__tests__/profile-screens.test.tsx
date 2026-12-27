@@ -131,6 +131,14 @@ describe('Edit profile', () => {
     expect(mockClient.patch).toHaveBeenCalledWith('/players/u1/profile', expect.objectContaining({ bio: 'Lefty', expectedUpdatedAt: 'v1' }));
   });
 
+  it('should lock the fields while saving, so nothing typed meanwhile is lost', async () => {
+    mockClient.patch.mockReturnValue(new Promise(() => undefined));
+    renderWithQuery(<EditProfileScreen />);
+    fireEvent.changeText(await screen.findByLabelText('Bio'), 'Lefty');
+    fireEvent.press(screen.getByText('Save profile'));
+    await waitFor(() => expect(screen.getByLabelText('Bio').props.editable).toBe(false));
+  });
+
   it('should show a bad number or the server’s refusal and stay', async () => {
     mockClient.patch.mockRejectedValue(new ApiError('conflict', 'That handle is already taken.'));
     renderWithQuery(<EditProfileScreen />);

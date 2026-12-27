@@ -51,7 +51,7 @@ export function visibilityState(profile: Pick<PlayerProfileDetails, 'visibility'
       : { message: 'Your profile is private. Publishing it needs Player Pro.', action: null, canShare: false };
   }
   if (!isPro) {
-    return { message: "Your profile is set to public, but its page doesn't open without Player Pro.", action: 'make_private', canShare: false };
+    return { message: `Your profile is set to ${visibility}, but its page doesn't open without Player Pro.`, action: 'make_private', canShare: false };
   }
   const message =
     visibility === 'unlisted'

@@ -48,6 +48,8 @@ export function ProfileForm({ initialValues, saving, saveError, saved, onSubmit 
         className={`${inputClass} ${props.multiline ? 'min-h-[96px]' : ''}`}
         textAlignVertical={props.multiline ? 'top' : undefined}
         value={values[key]}
+        // Saving goes back to the profile, so text typed meanwhile would be lost.
+        editable={!saving}
         onChangeText={(text) => {
           setValidationError(null);
           setValues((current) => ({ ...current, [key]: text }));
