@@ -3,6 +3,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { SegmentedControl } from '@baseball/ui';
 import { GamesScreen } from '../../../src/features/games/GamesList';
 import { ScheduleCalendar } from '../../../src/features/schedule/ScheduleCalendar';
+import { useScheduleSync } from '../../../src/features/schedule/use-schedule-sync';
 import { TeamSwitcher } from '../../../src/features/teams/TeamSwitcher';
 import { useRole } from '../../../src/providers/RoleProvider';
 
@@ -22,6 +23,7 @@ const VIEW_OPTIONS = [
 export default function ScheduleTabScreen() {
   const params = useLocalSearchParams<{ view?: string }>();
   const { activeTeam } = useRole();
+  useScheduleSync(activeTeam?.teamId ?? null);
   // The route param is the only source of truth: the tab stays mounted, so a
   // later link (Home's cards) and a tap on the control both land here.
   const view: ScheduleView = params.view === 'all' ? 'all' : 'games';

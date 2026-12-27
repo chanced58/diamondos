@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Text, TouchableOpacity, View } from 'react-native';
 import { Q } from '@nozbe/watermelondb';
 import { router, useFocusEffect } from 'expo-router';
+import { skip } from 'rxjs';
 import {
   buildMonthGrid,
   formatInTimeZone,
@@ -19,7 +20,6 @@ import { deviceTimeZone } from '../games/game-form-model';
 import {
   buildScheduleState,
   scheduleItemDateKey,
-  SCHEDULE_FULL_PAGE_ERROR,
   type ScheduleEventRow,
   type ScheduleFetchOutcome,
   type ScheduleGameRow,
@@ -34,6 +34,10 @@ const DOT_CLASSES: Record<ScheduleItemKind, string> = {
   practice: 'bg-green-600',
   event: 'bg-amber-500',
 };
+/** What a game shows here; a change to any of them redraws the calendar. */
+const SHOWN_GAME_COLUMNS = [
+  'opponent_name', 'scheduled_at', 'time_zone', 'status', 'tournament_id', 'location_type', 'neutral_home_team',
+];
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
@@ -165,7 +169,7 @@ export function ScheduleCalendar() {
   return (
     <FlatList
       className="flex-1 bg-gray-50"
-      data={loading || fullPageError ? [] : dayItems}
+      data={dayItems}
       keyExtractor={(item) => item.id}
       ListHeaderComponent={
         <>
@@ -231,109 +235,175 @@ function ScheduleItemCard({ item }: { item: ScheduleItem }) {
   );
 }
 
-/** Games (offline mirror), practices and team events between two instants. */
-function useScheduleRange(teamId: string | null, range: { fromMs: number; toMs: number }, isCoach: boolean) {
-  const [items, setItems] = useState<ScheduleItem[]>([]);
+interface ScheduleRange {
+  fromMs: number;
+  toMs: number;
+}
+
+/** The team's mirrored games between two instants, earliest first. */
+function gamesInRange(teamId: string, range: ScheduleRange) {
+  return database
+    .get<Game>('games')
+    .query(
+      Q.where('team_id', teamId),
+      Q.where('scheduled_at', Q.between(range.fromMs, range.toMs)),
+      Q.sortBy('scheduled_at', Q.asc),
+    );
+}
+
+/** The mirrored games, or null when they can't be read. */
+async function loadGames(teamId: string, range: ScheduleRange): Promise<ScheduleGameRow[] | null> {
+  try {
+    const rows = await gamesInRange(teamId, range).fetch();
+    return rows.map((g) => ({
+      remoteId: g.remoteId,
+      teamId: g.teamId,
+      opponentName: g.opponentName,
+      scheduledAt: g.scheduledAt,
+      timeZone: g.timeZone ?? null,
+      status: g.status,
+      tournamentId: g.tournamentId ?? null,
+      locationType: g.locationType,
+      neutralHomeTeam: g.neutralHomeTeam ?? null,
+    }));
+  } catch (error) {
+    console.warn('schedule games fetch failed', error);
+    return null;
+  }
+}
+
+/** Practices and team events, which only the server has; null for one that can't be read. */
+async function loadOnline(teamId: string, range: ScheduleRange) {
+  const fromIso = new Date(range.fromMs).toISOString();
+  const toIso = new Date(range.toMs).toISOString();
+  const supabase = getSupabaseClient();
+  const [practices, events] = await Promise.all([
+    supabase
+      .from('practices')
+      .select('id, scheduled_at, location, run_status')
+      .eq('team_id', teamId)
+      .gte('scheduled_at', fromIso)
+      .lte('scheduled_at', toIso)
+      .order('scheduled_at'),
+    supabase
+      .from('team_events')
+      .select('id, starts_at, title, location')
+      .eq('team_id', teamId)
+      .gte('starts_at', fromIso)
+      .lte('starts_at', toIso)
+      .order('starts_at'),
+  ]);
+  if (practices.error || events.error) {
+    console.warn('schedule online fetch failed', {
+      practices: practices.error?.message,
+      events: events.error?.message,
+    });
+  }
+  return {
+    practices: practices.error ? null : ((practices.data ?? []) as SchedulePracticeRow[]),
+    events: events.error ? null : ((events.data ?? []) as ScheduleEventRow[]),
+  };
+}
+
+/** Each source as last loaded for one team and range. */
+interface ScheduleSources {
+  key: string;
+  games: ScheduleFetchOutcome<ScheduleGameRow>;
+  practices: ScheduleFetchOutcome<SchedulePracticeRow>;
+  events: ScheduleFetchOutcome<ScheduleEventRow>;
+}
+
+const NOTHING_LOADED = { data: [], failed: false };
+const emptySources = (key: string): ScheduleSources => ({
+  key,
+  games: NOTHING_LOADED,
+  practices: NOTHING_LOADED,
+  events: NOTHING_LOADED,
+});
+
+/** The rows a read returned, or the ones already shown when it failed (null). */
+function outcomeOf<T>(rows: T[] | null, shown: ScheduleFetchOutcome<T>): ScheduleFetchOutcome<T> {
+  return rows ? { data: rows, failed: false } : { data: shown.data, failed: true };
+}
+
+/**
+ * Games (offline mirror), practices and team events between two instants. The
+ * sources load apart: a game on the phone shows without waiting for the
+ * server, and a failed read keeps what it showed before.
+ */
+function useScheduleRange(teamId: string | null, range: ScheduleRange, isCoach: boolean) {
+  const key = `${teamId}:${range.fromMs}:${range.toMs}`;
+  const [stored, setStored] = useState(() => emptySources(key));
   const [loading, setLoading] = useState(true);
-  const [fullPageError, setFullPageError] = useState<string | null>(null);
-  const [partialError, setPartialError] = useState<string | null>(null);
-  const requestIdRef = useRef(0);
+  // Bumped by every newer read and on leaving, so a late answer is dropped.
+  const gamesRequestRef = useRef(0);
+  const onlineRequestRef = useRef(0);
+  const loadRequestRef = useRef(0);
 
-  const load = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    if (!teamId) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const fromIso = new Date(range.fromMs).toISOString();
-      const toIso = new Date(range.toMs).toISOString();
-
-      let games: ScheduleFetchOutcome<ScheduleGameRow>;
-      try {
-        const rows = await database
-          .get<Game>('games')
-          .query(
-            Q.where('team_id', teamId),
-            Q.where('scheduled_at', Q.between(range.fromMs, range.toMs)),
-            Q.sortBy('scheduled_at', Q.asc),
-          )
-          .fetch();
-        games = {
-          data: rows.map((g) => ({
-            remoteId: g.remoteId,
-            teamId: g.teamId,
-            opponentName: g.opponentName,
-            scheduledAt: g.scheduledAt,
-            timeZone: g.timeZone ?? null,
-            status: g.status,
-            tournamentId: g.tournamentId ?? null,
-            locationType: g.locationType,
-            neutralHomeTeam: g.neutralHomeTeam ?? null,
-          })),
-          failed: false,
-        };
-      } catch (error) {
-        console.warn('schedule games fetch failed', error);
-        games = { data: [], failed: true };
-      }
-
-      const supabase = getSupabaseClient();
-      const [practicesResult, eventsResult] = await Promise.all([
-        supabase
-          .from('practices')
-          .select('id, scheduled_at, location, run_status')
-          .eq('team_id', teamId)
-          .gte('scheduled_at', fromIso)
-          .lte('scheduled_at', toIso)
-          .order('scheduled_at'),
-        supabase
-          .from('team_events')
-          .select('id, starts_at, title, location')
-          .eq('team_id', teamId)
-          .gte('starts_at', fromIso)
-          .lte('starts_at', toIso)
-          .order('starts_at'),
-      ]);
-      if (practicesResult.error || eventsResult.error) {
-        console.warn('schedule online fetch failed', {
-          practices: practicesResult.error?.message,
-          events: eventsResult.error?.message,
-        });
-      }
-      const state = buildScheduleState({
-        games,
-        practices: { data: (practicesResult.data ?? []) as SchedulePracticeRow[], failed: Boolean(practicesResult.error) },
-        events: { data: (eventsResult.data ?? []) as ScheduleEventRow[], failed: Boolean(eventsResult.error) },
-        isCoach,
-      });
-      if (requestId !== requestIdRef.current) return;
-      setItems(state.items);
-      setFullPageError(state.fullPageError);
-      setPartialError(state.partialError);
-    } catch (error) {
-      console.warn('schedule fetch failed', error);
-      if (requestId !== requestIdRef.current) return;
-      setItems([]);
-      setFullPageError(SCHEDULE_FULL_PAGE_ERROR);
-      setPartialError(null);
-    } finally {
-      if (requestId === requestIdRef.current) setLoading(false);
-    }
-  }, [teamId, range.fromMs, range.toMs, isCoach]);
-
-  // Reload on every return to the tab too, so a game or event added (or
-  // deleted) on another screen shows up without a manual refresh.
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-      return () => {
-        requestIdRef.current += 1;
-      };
-    }, [load]),
+  const update = useCallback(
+    (change: (shown: ScheduleSources) => Partial<ScheduleSources>) =>
+      setStored((current) => {
+        const shown = current.key === key ? current : emptySources(key);
+        return { ...shown, ...change(shown) };
+      }),
+    [key],
   );
 
-  return { items, loading, fullPageError, partialError, reload: () => void load() };
+  const refreshGames = useCallback(async () => {
+    if (!teamId) return;
+    const requestId = ++gamesRequestRef.current;
+    const games = await loadGames(teamId, range);
+    if (requestId === gamesRequestRef.current) update((shown) => ({ games: outcomeOf(games, shown.games) }));
+  }, [teamId, range, update]);
+
+  const refreshOnline = useCallback(async () => {
+    if (!teamId) return;
+    const requestId = ++onlineRequestRef.current;
+    const online = await loadOnline(teamId, range).catch((error) => {
+      console.warn('schedule online fetch failed', error);
+      return { practices: null, events: null };
+    });
+    if (requestId !== onlineRequestRef.current) return;
+    update((shown) => ({
+      practices: outcomeOf(online.practices, shown.practices),
+      events: outcomeOf(online.events, shown.events),
+    }));
+  }, [teamId, range, update]);
+
+  const load = useCallback(async () => {
+    const requestId = ++loadRequestRef.current;
+    setLoading(true);
+    await Promise.all([refreshGames(), refreshOnline()]);
+    if (requestId === loadRequestRef.current) setLoading(false);
+  }, [refreshGames, refreshOnline]);
+
+  // Reload on every return to the tab too, so a game or event added (or
+  // deleted) on another screen shows up without a manual refresh. While
+  // the calendar is open, a game that syncs in or changes refreshes the games;
+  // the first emission is only the current rows, which load() reads itself.
+  useFocusEffect(
+    useCallback(() => {
+      const gameChanges = teamId
+        ? gamesInRange(teamId, range)
+            .observeWithColumns(SHOWN_GAME_COLUMNS)
+            .pipe(skip(1))
+            .subscribe({
+              next: () => void refreshGames(),
+              error: (error) => console.warn('schedule games subscription failed', error),
+            })
+        : null;
+      void load();
+      return () => {
+        gameChanges?.unsubscribe();
+        gamesRequestRef.current += 1;
+        onlineRequestRef.current += 1;
+        loadRequestRef.current += 1;
+      };
+    }, [load, refreshGames, teamId, range]),
+  );
+
+  // Another team's or month's rows never show, even for the first render.
+  const sources = stored.key === key ? stored : emptySources(key);
+  const state = useMemo(() => buildScheduleState({ ...sources, isCoach }), [sources, isCoach]);
+  return { ...state, loading: loading || stored.key !== key, reload: () => void load() };
 }
