@@ -1,6 +1,6 @@
 # My Profile in the mobile app, and a shorter More tab — design
 
-Date: 2026-12-27. Status: awaiting approval. Size: medium (web API + mobile; no migration, no new native module).
+Date: 2026-12-27. Status: approved. Size: medium (web API + mobile; no migration, no new native module).
 
 ## Why
 
