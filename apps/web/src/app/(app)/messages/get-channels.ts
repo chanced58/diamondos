@@ -293,13 +293,13 @@ export async function getChannelSidebarData(): Promise<ChannelSidebarData | null
     channels = (channelsData ?? []) as unknown as SidebarChannel[];
   }
 
-  // Seed defaults if first visit
-  if (channels.length === 0) {
-    await seedDefaultChannels(queryClient, activeTeam.id, user.id);
+  // Seed defaults if first visit. Only the service role may add channel members.
+  if (channels.length === 0 && db) {
+    await seedDefaultChannels(db, activeTeam.id, user.id);
 
     // seedDefaultChannels only adds team_members to channels — platform admins
     // aren't in team_members, so add them explicitly after seeding.
-    if (isPlatformAdmin && db) {
+    if (isPlatformAdmin) {
       try {
         await addToTeamChannels(db, activeTeam.id, user.id, 'head_coach');
       } catch {
