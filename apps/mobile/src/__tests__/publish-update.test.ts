@@ -60,7 +60,7 @@ describe('the environment an update is bundled in', () => {
     };
     expect(publishEnv(shell)).toEqual({ PATH: '/bin', EXPO_TOKEN: 'token' });
     // As eas update runs it when EAS holds none of them.
-    expect(() => assertBuildEnv({ ...publishEnv(shell), EXPO_NO_DOTENV: '1' })).toThrow(/EXPO_PUBLIC_SUPABASE_URL/);
+    expect(() => assertBuildEnv({ ...publishEnv(shell), EXPO_NO_DOTENV: '1' }, ['node', 'expo', 'export'])).toThrow(/EXPO_PUBLIC_SUPABASE_URL/);
   });
 });
 

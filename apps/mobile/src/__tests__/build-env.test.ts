@@ -60,12 +60,19 @@ describe('assertBuildEnv', () => {
   });
 
   // `eas update --environment` bundles on the publisher's machine with .env files off.
+  const expoCli = (command: string) => ['node', '/app/node_modules/expo/bin/cli', command, '--json'];
+
   it('fails an over-the-air update that is missing a variable, naming it', () => {
     const update = { ...COMPLETE, EXPO_NO_DOTENV: '1' };
-    expect(() => assertBuildEnv({ ...update, EXPO_PUBLIC_API_BASE_URL: undefined })).toThrow(
+    expect(() => assertBuildEnv({ ...update, EXPO_PUBLIC_API_BASE_URL: undefined }, expoCli('export'))).toThrow(
       /EAS update is missing.*EXPO_PUBLIC_API_BASE_URL/,
     );
-    expect(() => assertBuildEnv(update)).not.toThrow();
+    expect(() => assertBuildEnv(update, expoCli('export'))).not.toThrow();
+  });
+
+  it("lets eas read the config before it has the environment's variables", () => {
+    // `eas build` and `eas update` both start with `expo config`, .env files off.
+    expect(() => assertBuildEnv({ EXPO_NO_DOTENV: '1' }, expoCli('config'))).not.toThrow();
   });
 
   it('leaves local runs alone, where .env.local may supply the values later or not at all', () => {
