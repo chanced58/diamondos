@@ -7,7 +7,7 @@ jest.mock('@/lib/errors/report-error', () => ({ reportError: (...args: unknown[]
 beforeEach(() => jest.clearAllMocks());
 
 it('should post to the oldest announcement channel when a team has several', async () => {
-  const { db, calls } = fakeDb({ 'channels.select': { data: [{ id: 'first' }, { id: 'second' }] } });
+  const { db, calls } = fakeDb({ 'channels.select': { data: [{ id: 'first', membership: 'everyone' }, { id: 'second', membership: 'everyone' }] } });
 
   await postEventAlert(db, 'team', 'coach', 'Game moved');
 
@@ -16,6 +16,19 @@ it('should post to the oldest announcement channel when a team has several', asy
     { channel_id: 'first', sender_id: 'coach', body: 'Game moved' },
   ]);
   expect(mockReportError).not.toHaveBeenCalled();
+});
+
+it('should skip a chosen-people channel, which not everyone would hear', async () => {
+  const { db, calls } = fakeDb({ 'channels.select': { data: [{ id: 'coaches', membership: 'chosen' }, { id: 'all', membership: 'everyone' }] } });
+  await postEventAlert(db, 'team', 'coach', 'Game moved');
+  expect(calls.find((c) => c.op === 'insert')?.payload).toMatchObject({ channel_id: 'all' });
+});
+
+it('should report, and post nowhere, when every announcement channel is for chosen people', async () => {
+  const { db, calls } = fakeDb({ 'channels.select': { data: [{ id: 'coaches', membership: 'chosen' }] } });
+  await postEventAlert(db, 'team', 'coach', 'Game moved');
+  expect(calls.some((c) => c.op === 'insert')).toBe(false);
+  expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
 });
 
 it('should post nothing for a team with no announcement channel', async () => {
@@ -27,7 +40,7 @@ it('should post nothing for a team with no announcement channel', async () => {
 
 it.each([
   ['the channel read', { 'channels.select': { error: { message: 'down' } } }],
-  ['the post', { 'channels.select': { data: [{ id: 'first' }] }, 'messages.insert': { error: { message: 'down' } } }],
+  ['the post', { 'channels.select': { data: [{ id: 'first', membership: 'everyone' }] }, 'messages.insert': { error: { message: 'down' } } }],
 ])('should report %s failing without throwing', async (_name, results) => {
   const { db } = fakeDb(results);
   await expect(postEventAlert(db, 'team', 'coach', 'Game moved')).resolves.toBeUndefined();

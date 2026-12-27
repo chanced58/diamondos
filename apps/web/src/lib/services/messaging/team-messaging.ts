@@ -15,6 +15,7 @@ import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { planRefusal } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
+import { authorizeChannelManager, channelWriteRefusal, loadStanding } from './channel-members';
 
 /**
  * Team channel actions the web does with the service role — open a channel
@@ -62,21 +63,28 @@ export async function loadChannel(
     return serviceError('not_found', 'Channel not found.');
   }
 
-  const [viewer, rolesResult, readResult] = await Promise.all([
-    resolveGameViewer(db, actorUserId, channel.team_id as string),
+  const [standing, rolesResult] = await Promise.all([
+    loadStanding(db, actorUserId, channel.team_id as string),
     db.from('team_members').select('user_id, role').eq('team_id', channel.team_id).eq('is_active', true),
-    markRead
-      ? db
-          .from('channel_members')
-          .update({ last_read_at: new Date().toISOString() })
-          .eq('channel_id', channelId)
-          .eq('user_id', actorUserId)
-      : { error: null },
   ]);
+  // A failed read must not look like being taken off the team: the phone closes the thread on that.
+  if (standing.error) return failed('loadChannel', channelId, actorUserId, standing.error);
   if (rolesResult.error) return failed('loadChannel', channelId, actorUserId, rolesResult.error);
-  if (readResult.error) console.warn(`[loadChannel] channel=${channelId} actor=${actorUserId} mark-read failed:`, readResult.error);
+  // A channel row can outlast the seat (a DM's does); only a platform admin reads without one.
+  if (!standing.isAdmin && !standing.role) {
+    return serviceError('not_found', 'Channel not found.');
+  }
 
-  const isCoach = viewer?.isCoach ?? false;
+  if (markRead) {
+    const { error: readError } = await db
+      .from('channel_members')
+      .update({ last_read_at: new Date().toISOString() })
+      .eq('channel_id', channelId)
+      .eq('user_id', actorUserId);
+    if (readError) console.warn(`[loadChannel] channel=${channelId} actor=${actorUserId} mark-read failed:`, readError);
+  }
+
+  const isCoach = standing.isAdmin || (standing.role !== null && isCoachRole(standing.role));
   // user_profiles is many-to-one, so an object at runtime; PostgREST's inferred type says array.
   const row = channel as unknown as ChannelRow & {
     channel_members: { user_id: string; user_profiles: { first_name: string; last_name: string } | null }[];
@@ -92,6 +100,7 @@ export async function loadChannel(
     canPost: Boolean(membership.can_post),
     isCoach,
     canDeleteChannel: isCoach && row.channel_type !== 'direct',
+    canManageMembers: isCoach && row.channel_type !== 'direct',
     memberRoles: Object.fromEntries((rolesResult.data ?? []).map((m) => [m.user_id as string, m.role as string])),
   });
 }
@@ -106,7 +115,7 @@ function displayName(
   return other ? `${other.first_name} ${other.last_name}` : channel.name ?? 'Conversation';
 }
 
-/** Soft delete: the sender deletes their own message; a coach of the channel's team deletes any. */
+/** Soft delete: the sender deletes their own message; a coach in the channel deletes any. */
 export async function deleteMessage(
   db: SupabaseClient,
   actorUserId: string,
@@ -118,7 +127,7 @@ export async function deleteMessage(
 
   const { data: message, error } = await db
     .from('messages')
-    .select('sender_id, channel_id, channels(team_id)')
+    .select('sender_id, channel_id')
     .eq('id', messageId)
     .is('deleted_at', null)
     .maybeSingle();
@@ -126,9 +135,10 @@ export async function deleteMessage(
   if (!message) return serviceError('not_found', 'Message not found.');
 
   if (message.sender_id !== actorUserId) {
-    const teamId = (Array.isArray(message.channels) ? message.channels[0] : message.channels)?.team_id as string | undefined;
-    const viewer = teamId ? await resolveGameViewer(db, actorUserId, teamId) : null;
-    if (!viewer?.isCoach) return serviceError('forbidden', 'You can only delete your own messages.');
+    const authorized = await authorizeChannelManager(db, actorUserId, message.channel_id as string);
+    if (!authorized.ok) {
+      return authorized.code === 'failed' ? authorized : serviceError('forbidden', 'You can only delete your own messages.');
+    }
   }
 
   const { error: updateError } = await db
@@ -150,24 +160,20 @@ export async function deleteChannel(
   if (!parsed.success) return invalidInput(parsed.error);
   const { channelId } = parsed.data;
 
-  const { data: channel, error } = await db.from('channels').select('team_id, channel_type').eq('id', channelId).maybeSingle();
-  if (error) return failed('deleteChannel', channelId, actorUserId, error);
-  if (!channel) return serviceError('not_found', 'Channel not found.');
+  const authorized = await authorizeChannelManager(db, actorUserId, channelId);
+  if (!authorized.ok) return authorized;
+  if (authorized.data.channel_type === 'direct') return serviceError('conflict', 'Direct message channels cannot be deleted.');
 
-  const viewer = await resolveGameViewer(db, actorUserId, channel.team_id as string);
-  if (!viewer) return serviceError('not_found', 'Channel not found.');
-  if (!viewer.isCoach) return serviceError('forbidden', 'Only coaches can delete channels.');
-  if (channel.channel_type === 'direct') return serviceError('conflict', 'Direct message channels cannot be deleted.');
-
-  const { error: deleteError } = await db.from('channels').delete().eq('id', channelId);
-  if (deleteError) return failed('deleteChannel', channelId, actorUserId, deleteError);
+  const { error: deleteError } = await db.rpc('delete_team_channel', { p_channel_id: channelId, p_actor: actorUserId });
+  if (deleteError) return channelWriteRefusal(deleteError) ?? failed('deleteChannel', channelId, actorUserId, deleteError);
 
   return serviceOk({ channelId });
 }
 
 /**
  * A coach creates an announcement or topic channel; every active team member
- * joins, posting in an announcement only if they coach. Topic channels need a
+ * joins, or only the people picked (head coaches, athletic directors and the
+ * creator always do), posting in an announcement only if they coach. Topic channels need a
  * plan with topic channels, as on the web, and announcement channels one with
  * team announcements.
  */
@@ -178,7 +184,7 @@ export async function createTeamChannel(
 ): Promise<ServiceResult<{ channelId: string }>> {
   const parsed = createTeamChannelInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
-  const { teamId, channelType, name, description } = parsed.data;
+  const { teamId, channelType, name, description, membership, memberIds } = parsed.data;
 
   const viewer = await resolveGameViewer(db, actorUserId, teamId);
   if (!viewer) return serviceError('not_found', 'Team not found.');
@@ -190,39 +196,20 @@ export async function createTeamChannel(
     return planRefusal(Feature.ANNOUNCEMENT_CHANNELS);
   }
 
-  const { data: members, error: membersError } = await db
-    .from('team_members')
-    .select('user_id, role')
-    .eq('team_id', teamId)
-    .eq('is_active', true);
-  if (membersError) return failed('createTeamChannel', teamId, actorUserId, membersError);
-
-  const { data: channel, error } = await db
-    .from('channels')
-    .insert({ team_id: teamId, channel_type: channelType, name, description, created_by: actorUserId })
-    .select('id')
-    .single();
-  if (error || !channel) return failed('createTeamChannel', teamId, actorUserId, error ?? { message: 'no row returned' });
-
-  // The creator joins even without a seat (a platform admin), so they can open it.
-  const rows = new Map<string, { channel_id: string; user_id: string; can_post: boolean }>();
-  for (const m of members ?? []) {
-    rows.set(m.user_id as string, {
-      channel_id: channel.id as string,
-      user_id: m.user_id as string,
-      can_post: channelType === 'announcement' ? isCoachRole(m.role as string) : true,
-    });
-  }
-  if (!rows.has(actorUserId)) rows.set(actorUserId, { channel_id: channel.id as string, user_id: actorUserId, can_post: true });
-
-  const { error: joinError } = await db.from('channel_members').insert([...rows.values()]);
-  if (joinError) {
-    // Don't leave a channel nobody can see.
-    await db.from('channels').delete().eq('id', channel.id);
-    return failed('createTeamChannel', teamId, actorUserId, joinError);
+  const { data: channelId, error } = await db.rpc('create_team_channel', {
+    p_team_id: teamId,
+    p_channel_type: channelType,
+    p_name: name,
+    p_description: description,
+    p_membership: membership,
+    p_member_ids: membership === 'chosen' ? memberIds : [],
+    p_actor: actorUserId,
+  });
+  if (error || !channelId) {
+    return channelWriteRefusal(error ?? {}) ?? failed('createTeamChannel', teamId, actorUserId, error ?? { message: 'no id returned' });
   }
 
-  return serviceOk({ channelId: channel.id as string });
+  return serviceOk({ channelId: channelId as string });
 }
 
 /** Who a member can start a DM with: the team's other active members (the web New Direct Message page). */

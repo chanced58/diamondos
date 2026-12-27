@@ -76,7 +76,7 @@ describe('inviteStaff', () => {
     const added = setup({ 'team_members.select': { data: null } }, { existing: true });
     expect(await inviteStaff(added.db, ACTOR, { teamId: TEAM, email: 'Pat@Example.com', role: 'staff' })).toEqual({ ok: true, data: { outcome: 'added' } });
     expect(writes(added.calls, 'team_members')[0].payload).toMatchObject({ team_id: TEAM, user_id: ACCOUNT, role: 'staff', is_active: true });
-    expect(mockAddToTeamChannels).toHaveBeenCalledWith(added.db, TEAM, ACCOUNT, 'staff');
+    expect(mockAddToTeamChannels).toHaveBeenCalledWith(added.db, TEAM, ACCOUNT);
 
     const coach = setup({ 'team_members.select': { data: { role: 'head_coach', is_active: true } } }, { existing: true });
     expect(await inviteStaff(coach.db, ACTOR, { teamId: TEAM, email: 'pat@example.com', role: 'staff' })).toMatchObject({ code: 'conflict' });

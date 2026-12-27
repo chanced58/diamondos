@@ -21,7 +21,10 @@ import { describeSyncError } from './sync-error';
 // then recorded its teams as synced, leaving holes no later pull would fill.
 // They wrote 'sync.knownTeamIds'; a new name makes every device re-read its
 // teams once.
-export const KNOWN_TEAMS_KEY = 'sync.knownTeamIds.v2';
+// v3: earlier versions gave someone added to an existing channel the channel
+// without its older messages (see channel-backfill.ts), which one more full
+// read fills in.
+export const KNOWN_TEAMS_KEY = 'sync.knownTeamIds.v3';
 
 // PostgREST caps responses (1000 rows by default), so a whole team history
 // must be read in keyset pages rather than one request.

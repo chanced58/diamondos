@@ -24,7 +24,8 @@ export async function seedDefaultChannels(
   const { data: teamMembers } = await db
     .from('team_members')
     .select('user_id, role')
-    .eq('team_id', teamId);
+    .eq('team_id', teamId)
+    .eq('is_active', true);
 
   // Create "Team Announcements"
   const { data: announcementChannel } = await db
@@ -53,25 +54,29 @@ export async function seedDefaultChannels(
     .single();
 
   // Add existing team members to channels (platform admins are added separately
-  // by the caller via addToTeamChannels since they can't be in team_members).
+  // by the caller via addPlatformAdminToTeamChannels since they can't be in team_members).
   if (teamMembers && teamMembers.length > 0) {
     if (announcementChannel) {
-      await db.from('channel_members').insert(
+      await db.from('channel_members').upsert(
         teamMembers.map((m) => ({
           channel_id: announcementChannel.id,
           user_id: m.user_id,
           can_post: isCoachRole(m.role),
         })),
+        // Someone may have joined, and been added by the database, meanwhile.
+        { onConflict: 'channel_id,user_id', ignoreDuplicates: true },
       );
     }
 
     if (generalChannel) {
-      await db.from('channel_members').insert(
+      await db.from('channel_members').upsert(
         teamMembers.map((m) => ({
           channel_id: generalChannel.id,
           user_id: m.user_id,
           can_post: true,
         })),
+        // Someone may have joined, and been added by the database, meanwhile.
+        { onConflict: 'channel_id,user_id', ignoreDuplicates: true },
       );
     }
   }

@@ -191,7 +191,7 @@ async function addExistingAccount(
   if (error && isStaffLimitError(error)) return staffLimitRefusal();
   if (error) return failed('addExistingAccount', teamId, actorUserId, error);
 
-  await addToTeamChannels(db, teamId, accountId, role);
+  await addToTeamChannels(db, teamId, accountId);
   return serviceOk(null);
 }
 

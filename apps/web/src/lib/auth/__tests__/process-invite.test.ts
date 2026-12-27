@@ -47,7 +47,7 @@ describe('acceptInvitation', () => {
     await accept(db);
 
     expect(writes(calls, 'team_members')[0].payload).toEqual({ team_id: TEAM, user_id: 'u1', role: 'assistant_coach', is_active: true });
-    expect(mockAddToTeamChannels).toHaveBeenCalledWith(db, TEAM, 'u1', 'assistant_coach');
+    expect(mockAddToTeamChannels).toHaveBeenCalledWith(db, TEAM, 'u1');
     expect(writes(calls, 'team_invitations')[0]).toMatchObject({ payload: { status: 'accepted' }, filters: { id: 'inv1' } });
     expect(writes(calls, 'user_profiles')[0].payload).toEqual({ email: 'New.Coach@Example.com', first_name: 'Ana', last_name: 'Ruiz' });
   });

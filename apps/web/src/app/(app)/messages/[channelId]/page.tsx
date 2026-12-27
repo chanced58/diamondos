@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
@@ -33,13 +34,14 @@ export default async function ChannelPage({
   );
 
   // Verify user is a member of this channel
-  const { data: myMembership } = await db
+  const { data: myMembership, error: myMembershipError } = await db
     .from('channel_members')
     .select('can_post')
     .eq('channel_id', params.channelId)
     .eq('user_id', user.id)
     .maybeSingle();
 
+  if (myMembershipError) throw new Error(`Could not read the membership of channel ${params.channelId}: ${myMembershipError.message}`);
   if (!myMembership) redirect('/messages');
 
   // Fetch channel info + all member profiles (for Realtime sender lookup)
@@ -62,6 +64,18 @@ export default async function ChannelPage({
 
   const { isCoach } = await getUserAccess(channel.team_id, user.id);
 
+  // Active members' roles, for the badges beside names. A channel row can
+  // outlast the seat, and the service role skips the database's read rules, so
+  // someone off the team is sent away here (platform admins need no seat).
+  const { data: teamMembers, error: teamMembersError } = await db
+    .from('team_members')
+    .select('user_id, role')
+    .eq('team_id', channel.team_id)
+    .eq('is_active', true);
+  if (teamMembersError) throw new Error(`Could not read the team for channel ${params.channelId}: ${teamMembersError.message}`);
+  const memberRoles: Record<string, string> = Object.fromEntries((teamMembers ?? []).map((tm) => [tm.user_id, tm.role]));
+  if (!isCoach && !memberRoles[user.id]) redirect('/messages');
+
   // The thread marks these read once they are on screen (useMarkRead).
   const messages = await loadLatestMessages(db, params.channelId);
 
@@ -71,19 +85,6 @@ export default async function ChannelPage({
     const profile = m.user_profiles as unknown as { first_name: string; last_name: string } | null;
     if (profile) {
       memberProfiles[m.user_id] = profile;
-    }
-  }
-
-  // Fetch team member roles for role badges
-  const memberRoles: Record<string, string> = {};
-  if (channel.team_id) {
-    const { data: teamMembers } = await db
-      .from('team_members')
-      .select('user_id, role')
-      .eq('team_id', channel.team_id)
-      .eq('is_active', true);
-    for (const tm of teamMembers ?? []) {
-      memberRoles[tm.user_id] = tm.role;
     }
   }
 
@@ -100,7 +101,7 @@ export default async function ChannelPage({
   }
 
   const icon = CHANNEL_TYPE_ICONS[channel.channel_type] ?? '#';
-  const canDeleteChannel = isCoach && channel.channel_type !== 'direct';
+  const canManageChannel = isCoach && channel.channel_type !== 'direct';
 
   return (
     <div className="flex flex-col h-full">
@@ -113,8 +114,13 @@ export default async function ChannelPage({
             <p className="text-xs text-gray-400">{channel.description}</p>
           )}
         </div>
-        {canDeleteChannel && (
-          <DeleteChannelButton channelId={params.channelId} channelName={displayName} />
+        {canManageChannel && (
+          <>
+            <Link href={`/messages/${params.channelId}/members`} className="shrink-0 text-xs text-gray-600 hover:text-gray-900 px-2 py-1">
+              Members
+            </Link>
+            <DeleteChannelButton channelId={params.channelId} channelName={displayName} />
+          </>
         )}
       </div>
 
