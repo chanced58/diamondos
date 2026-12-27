@@ -25,7 +25,7 @@
 1. A profile that is `unlisted` (set by an admin or old data): reads as link-only, can be made private. (Task 5)
 2. Rate stats with no at-bats (`NaN`): show `---`, never `null` or a failed parse. (Task 3)
 3. A public profile whose Pro ended: `/p/` is a 404, so no Share, but Make private still works. (Task 5)
-4. Numbers typed badly ("6,9", "abc", SAT 1700): refused with the field's name, nothing cleared. (Tasks 1, 5)
+4. Numbers typed badly ("abc", SAT 1700): refused with the field's name, nothing cleared. (Tasks 1, 5)
 5. A parent saves on the web while the player's form is open: refused, nothing overwritten. (Task 2)
 
 ---
@@ -73,7 +73,7 @@ Limits are the column limits: GPA 0–5, SAT 400–1600, ACT 1–36, 60-yard und
 
 **Produces:** `isPlayerSomewhere(memberships)`, `showsTeamExtras(activeTeam)`; `visibilityState(profile, isPro) → { title, message, action, canShare }`.
 
-- [ ] Tests: More rows for player, parent, coach, scorekeeper, no team, player on another team; form model (blank is null, "6,9" and 1700 refused with the field's name, one item per line); screen states (loading failure, create, not on plan, no Pro, unlisted, public, Share); a save sends `expectedUpdatedAt`. Run, fail, implement, pass, commit.
+- [ ] Tests: More rows for player, parent, coach, scorekeeper, no team, player on another team; form model (blank is null, "6,9" reads as 6.9 for comma keyboards, "abc" and 1700 refused with the field's name, one item per line); screen states (loading failure, create, not on plan, no Pro, unlisted, public, Share); a save sends `expectedUpdatedAt`. Run, fail, implement, pass, commit.
 
 ### Task 6: Docs and verification
 

@@ -4,6 +4,7 @@ import { ListRow, SectionHeader } from '@baseball/ui';
 import { Feature, TRAINING_ROLES } from '@baseball/shared';
 import { useAuth } from '../../../src/providers/AuthProvider';
 import { useCan, useRole } from '../../../src/providers/RoleProvider';
+import { isPlayerSomewhere, showsStaffRows } from '../../../src/features/navigation/more-rows';
 import { ListGroup } from '../../../src/features/navigation/ListGroup';
 import { openOnWeb, webUrl } from '../../../src/lib/web-links';
 import { useDevelopmentPlayers } from '../../../src/features/player-development/development-api';
@@ -18,12 +19,13 @@ const LEAGUE_ROLE_LABELS = { league_admin: 'League admin', league_manager: 'Leag
  */
 export default function MoreScreen() {
   const { user, signOut } = useAuth();
-  const { leagueRoles, organizationRoles, memberships } = useRole();
+  const { leagueRoles, organizationRoles, memberships, activeTeam } = useRole();
   const isCoach = useCan('team.coach');
   // As on the web, training is for anyone with a coaching role on any team.
   const offersTraining = memberships.some((m) => TRAINING_ROLES.includes(m.role));
+  const offersStaffRows = showsStaffRows(activeTeam);
   // As on the web, the league page is on plans with league management.
-  const hasLeague = useCan(Feature.LEAGUE_MANAGEMENT);
+  const hasLeague = useCan(Feature.LEAGUE_MANAGEMENT) && offersStaffRows;
   // As the web sidebar, Practices is on plans with practice planning; scouting
   // cards come with opponent tracking.
   const hasPractices = useCan(Feature.PRACTICE_PLANNING);
@@ -36,6 +38,19 @@ export default function MoreScreen() {
 
   return (
     <ScrollView className="flex-1 bg-gray-50" contentContainerStyle={{ padding: 16, paddingTop: 0 }}>
+      {isPlayerSomewhere(memberships) && (
+        <>
+          <SectionHeader title="Player" />
+          <ListGroup>
+            <ListRow
+              title="My Profile"
+              subtitle="Recruiting page, measurables and career stats"
+              onPress={() => router.push('/(tabs)/more/profile')}
+            />
+          </ListGroup>
+        </>
+      )}
+
       <SectionHeader title="Team" />
       <ListGroup>
         <ListRow
@@ -57,16 +72,20 @@ export default function MoreScreen() {
             onPress={() => router.push('/(tabs)/more/league')}
           />
         )}
-        <ListRow
-          title="Tournaments"
-          subtitle="Tournament teams, games and stats"
-          onPress={() => router.push('/(tabs)/more/tournaments')}
-        />
-        <ListRow
-          title="Facilities"
-          subtitle="Cage, field and bullpen bookings"
-          onPress={() => router.push('/(tabs)/more/facilities')}
-        />
+        {offersStaffRows && (
+          <ListRow
+            title="Tournaments"
+            subtitle="Tournament teams, games and stats"
+            onPress={() => router.push('/(tabs)/more/tournaments')}
+          />
+        )}
+        {offersStaffRows && (
+          <ListRow
+            title="Facilities"
+            subtitle="Cage, field and bullpen bookings"
+            onPress={() => router.push('/(tabs)/more/facilities')}
+          />
+        )}
         {isCoach && (
           <ListRow
             title="Opponents"
