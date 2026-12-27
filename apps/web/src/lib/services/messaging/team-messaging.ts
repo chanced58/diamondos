@@ -4,7 +4,6 @@ import {
   channelIdInputSchema,
   createTeamChannelInputSchema,
   dmCandidatesInputSchema,
-  isCoachRole,
   loadChannelInputSchema,
   messageIdInputSchema,
   startDirectMessageInputSchema,

@@ -1,7 +1,10 @@
 'use client';
 import type { JSX } from 'react';
 
+import { useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
+import { CHANNEL_ALWAYS_INCLUDED, isHeadCoachOrAdRole, type ChannelMembership, type ChannelPerson } from '@baseball/shared';
+import { MembershipChoice, PeoplePicker } from '../MembershipFields';
 import { createChannelAction } from './actions';
 
 function SubmitButton() {
@@ -27,12 +30,17 @@ export function CreateChannelForm({
   teamId,
   allowTopic,
   allowAnnouncement,
+  people,
 }: {
   teamId: string;
   allowTopic: boolean;
   allowAnnouncement: boolean;
+  /** The team's other active members. */
+  people: ChannelPerson[];
 }): JSX.Element | null {
   const [error, formAction] = useFormState(createChannelAction, null);
+  const [membership, setMembership] = useState<ChannelMembership>('everyone');
+  const [picked, setPicked] = useState<string[]>([]);
 
   return (
     <form action={formAction} className="space-y-5">
@@ -82,6 +90,14 @@ export function CreateChannelForm({
           placeholder="What's this channel for?"
         />
       </div>
+
+      <MembershipChoice value={membership} onChange={setMembership} />
+      {membership === 'chosen' && (
+        <div className="space-y-2">
+          <p className="text-sm text-gray-500">{CHANNEL_ALWAYS_INCLUDED}</p>
+          <PeoplePicker people={people.filter((person) => !isHeadCoachOrAdRole(person.role))} selected={picked} onChange={setPicked} />
+        </div>
+      )}
 
       {error && (
         <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
