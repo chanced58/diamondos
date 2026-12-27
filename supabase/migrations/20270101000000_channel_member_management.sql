@@ -401,6 +401,8 @@ create policy "channel_members_read_messages"
 -- Channels are written by the functions above and the service role. Coaches could
 -- write any of their team's rows directly, membership included.
 drop policy if exists "coaches_manage_channels" on public.channels;
+-- Production carries this one outside the migrations.
+drop policy if exists "coaches_insert_channels" on public.channels;
 revoke insert, update, delete on public.channels from anon, authenticated;
 revoke delete on public.channel_members from anon, authenticated;
 
