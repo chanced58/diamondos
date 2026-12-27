@@ -78,9 +78,9 @@ describe('when the post reaches no one', () => {
     expect(calls.find((c) => c.table === 'team_members')?.filters).toEqual({ team_id: 'team', is_active: true, user_id: ['parent'] });
   });
 
-  it.each(['channel_members.select', 'team_members.select'])('should report, not warn, when %s fails: the post is up', async (read) => {
+  it.each(['channel_members.select', 'team_members.select'])('should say it is unconfirmed when %s fails: the post is up', async (read) => {
     const { db } = fakeDb({ ...channel, ...PEOPLE, [read]: { error: { message: 'down' } } });
-    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
     expect(mockReportError).toHaveBeenCalledWith('messages.alert', { message: 'down' }, { teamId: 'team', userId: 'coach' });
   });
 });
@@ -101,9 +101,17 @@ describe('for a team whose plan has no announcements', () => {
   });
 });
 
-it('should not turn a saved change into an error when the plan cannot be read', async () => {
-  mockLoadTeamFeatures.mockRejectedValue(new Error('down'));
-  const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
-  expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
-  expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
+describe('when the plan cannot be read', () => {
+  beforeEach(() => mockLoadTeamFeatures.mockRejectedValue(new Error('down')));
+
+  it('should say it is unconfirmed, not fail the saved change or claim success', async () => {
+    const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
+    expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
+  });
+
+  it('should keep a reason it does know', async () => {
+    const { db } = fakeDb({ 'channels.select': { data: [] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('no_team_channel');
+  });
 });

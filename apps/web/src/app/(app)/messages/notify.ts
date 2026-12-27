@@ -20,17 +20,19 @@ export async function postEventAlert(
   const [problem, planHasAnnouncements] = await Promise.all([
     post(db, teamId, senderId, body),
     // The change is saved: a plan that can't be read is reported, never thrown.
+    // Null is "unknown", which must not read as the team having been told.
     loadTeamFeatures(db, teamId).then(
       (features) => features.has(Feature.ANNOUNCEMENT_CHANNELS),
       (error) => {
         reportError('messages.alert', error, { teamId, userId: senderId });
-        return true;
+        return null;
       },
     ),
   ]);
   // Without announcements on the plan the channel is hidden: the post waits
   // there for an upgrade, and the plan is why no one was told.
-  return planHasAnnouncements ? problem : 'plan';
+  if (planHasAnnouncements === false) return 'plan';
+  return problem ?? (planHasAnnouncements === null ? 'unconfirmed' : null);
 }
 
 async function post(db: SupabaseClient, teamId: string, senderId: string, body: string): Promise<TeamAlertProblem | null> {
@@ -61,19 +63,21 @@ async function post(db: SupabaseClient, teamId: string, senderId: string, body: 
     reportError('messages.alert', insertError, { teamId, userId: senderId });
     return 'failed';
   }
-  return (await reachesSomeone(db, teamId, channel.id as string, senderId)) ? null : 'no_recipients';
+  const reached = await reachesSomeone(db, teamId, channel.id as string, senderId);
+  if (reached === null) return 'unconfirmed';
+  return reached ? null : 'no_recipients';
 }
 
 /**
  * Whether a post in the channel notifies anyone: someone in it, other than the
  * sender, active on the team (the rule of the `message-notifications` function).
- * The post is already up, so a failed read is reported and counts as reached.
+ * Null when that can't be read, which is reported.
  */
-async function reachesSomeone(db: SupabaseClient, teamId: string, channelId: string, senderId: string): Promise<boolean> {
+async function reachesSomeone(db: SupabaseClient, teamId: string, channelId: string, senderId: string): Promise<boolean | null> {
   const { data: members, error } = await db.from('channel_members').select('user_id').eq('channel_id', channelId);
   if (error) {
     reportError('messages.alert', error, { teamId, userId: senderId });
-    return true;
+    return null;
   }
   const others = (members ?? []).map((member) => member.user_id as string).filter((id) => id !== senderId);
   if (others.length === 0) return false;
@@ -87,7 +91,7 @@ async function reachesSomeone(db: SupabaseClient, teamId: string, channelId: str
     .limit(1);
   if (activeError) {
     reportError('messages.alert', activeError, { teamId, userId: senderId });
-    return true;
+    return null;
   }
   return (active ?? []).length > 0;
 }
