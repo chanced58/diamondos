@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { TeamAlertProblem } from '@baseball/shared';
+import { Feature, type TeamAlertProblem } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
+import { loadTeamFeatures } from '@/lib/features/effective-features';
 
 /**
  * Posts an alert message to the team's announcement channel: its oldest for the
@@ -16,6 +17,23 @@ export async function postEventAlert(
   senderId: string,
   body: string,
 ): Promise<TeamAlertProblem | null> {
+  const [problem, planHasAnnouncements] = await Promise.all([
+    post(db, teamId, senderId, body),
+    // The change is saved: a plan that can't be read is reported, never thrown.
+    loadTeamFeatures(db, teamId).then(
+      (features) => features.has(Feature.ANNOUNCEMENT_CHANNELS),
+      (error) => {
+        reportError('messages.alert', error, { teamId, userId: senderId });
+        return true;
+      },
+    ),
+  ]);
+  // Without announcements on the plan the channel is hidden: the post waits
+  // there for an upgrade, and the plan is why no one was told.
+  return planHasAnnouncements ? problem : 'plan';
+}
+
+async function post(db: SupabaseClient, teamId: string, senderId: string, body: string): Promise<TeamAlertProblem | null> {
   const { data: channels, error } = await db
     .from('channels')
     .select('id, membership')

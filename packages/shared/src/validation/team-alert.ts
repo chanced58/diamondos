@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 /**
- * Why a change saved with "Notify team" didn't notify it: the team has no
- * announcement channel everyone is in, no one else is in it, or posting to it failed.
+ * Why a change saved with "Notify team" didn't notify it: its plan has no
+ * announcements, it has no announcement channel everyone is in, no one else is
+ * in that channel, or posting to it failed.
  */
-export const teamAlertProblemSchema = z.enum(['no_team_channel', 'no_recipients', 'failed']);
+export const teamAlertProblemSchema = z.enum(['plan', 'no_team_channel', 'no_recipients', 'failed']);
 export type TeamAlertProblem = z.infer<typeof teamAlertProblemSchema>;
 
 /**
@@ -25,6 +26,7 @@ export function teamAlertResult(problem: TeamAlertProblem | null | undefined): T
 export const TEAM_NOT_NOTIFIED = 'Your team was not notified';
 
 const WARNINGS: Record<TeamAlertProblem, string> = {
+  plan: "Your change is saved, but your team's plan doesn't include announcements, so no one was notified.",
   no_team_channel: "Your change is saved, but there's no announcement channel for the whole team to post it in.",
   no_recipients: 'Your change is saved, but no one else is in the announcement channel to be notified.',
   failed: 'Your change is saved, but the announcement could not be posted. Let your team know another way.',

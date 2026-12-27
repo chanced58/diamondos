@@ -1,3 +1,4 @@
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { fakeDb } from '@/lib/services/__tests__/fake-db';
 import { postEventAlert } from '../notify';
 
@@ -9,7 +10,13 @@ const PEOPLE = {
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({ reportError: (...args: unknown[]) => mockReportError(...args) }));
 
-beforeEach(() => jest.clearAllMocks());
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({ loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args) }));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER]);
+});
 
 it('should post to the oldest announcement channel when a team has several', async () => {
   const { db, calls } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'first', membership: 'everyone' }, { id: 'second', membership: 'everyone' }] } });
@@ -76,4 +83,27 @@ describe('when the post reaches no one', () => {
     expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
     expect(mockReportError).toHaveBeenCalledWith('messages.alert', { message: 'down' }, { teamId: 'team', userId: 'coach' });
   });
+});
+
+describe('for a team whose plan has no announcements', () => {
+  beforeEach(() => mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE]));
+
+  it('should keep the post for an upgrade, and say no one can see it', async () => {
+    const { db, calls } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('plan');
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(db, 'team');
+    expect(calls.find((c) => c.op === 'insert')?.payload).toMatchObject({ channel_id: 'all', body: 'Game moved' });
+  });
+
+  it('should give the plan as the reason when there is no channel either', async () => {
+    const { db } = fakeDb({ 'channels.select': { data: [] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('plan');
+  });
+});
+
+it('should not turn a saved change into an error when the plan cannot be read', async () => {
+  mockLoadTeamFeatures.mockRejectedValue(new Error('down'));
+  const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+  expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
+  expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
 });
