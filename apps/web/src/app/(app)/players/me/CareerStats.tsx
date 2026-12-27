@@ -1,15 +1,9 @@
 import type { JSX } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { formatInningsPitched, formatBattingRate, formatBattingPct, formatPitchesThrown } from '@baseball/shared';
-import type { PitchingStats, BattingStats } from '@baseball/shared';
-import {
-  getCareerEventsForUser,
-  getPlayerIdsForUser,
-  getImportedPlayerStats,
-  type ImportedPlayerSeasonStats,
-} from '@baseball/database';
-import { buildLineupsByGameId } from '@/lib/stats/lineups';
-import { careerStatsGames, computeCareerStats } from '@/lib/stats/career-stats';
+import type { StatCell } from '@baseball/shared';
+import type { ImportedPlayerSeasonStats } from '@baseball/database';
+import { battingCells, pitchingCells } from '@/lib/stats/career-stat-cells';
+import { loadCareerStats } from '@/lib/stats/load-career-stats';
 
 interface Props {
   userId: string;
@@ -33,12 +27,8 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
   // page checks is_player_pro and is_public).
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey);
 
-  const [rows, playerIds] = await Promise.all([
-    getCareerEventsForUser(db, userId),
-    getPlayerIdsForUser(db, userId),
-  ]);
-
-  if (rows.length === 0) {
+  const { career, seasons, imported } = await loadCareerStats(db, userId, firstName, lastName);
+  if (!career && imported.length === 0) {
     return (
       <div className="bg-white border border-gray-200 rounded-xl px-5 py-8 text-center text-gray-500">
         <p className="text-sm">No career stats yet.</p>
@@ -49,34 +39,22 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
     );
   }
 
-  const playerIdSet = new Set(playerIds);
-  const [importedStats, lineupsByGameId] = await Promise.all([
-    getImportedPlayerStats(db, null, { playerIds }),
-    buildLineupsByGameId(db, careerStatsGames(rows), { strict: true }),
-  ]);
-
-  const { career, seasons } = computeCareerStats(
-    rows,
-    lineupsByGameId,
-    playerIdSet,
-    firstName,
-    lastName,
-  );
-
   return (
     <div className="space-y-8">
-      <section>
-        <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">
-          Career totals
-        </h3>
-        <div className="space-y-4">
-          {career.batting && <BattingGrid stats={career.batting} />}
-          {career.pitching && <PitchingGrid stats={career.pitching} />}
-          {!career.batting && !career.pitching && (
-            <div className="text-sm text-gray-400">No stats recorded yet.</div>
-          )}
-        </div>
-      </section>
+      {career && (
+        <section>
+          <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">
+            Career totals
+          </h3>
+          <div className="space-y-4">
+            {career.batting && <StatGrid cells={battingCells(career.batting)} />}
+            {career.pitching && <StatGrid cells={pitchingCells(career.pitching)} />}
+            {!career.batting && !career.pitching && (
+              <div className="text-sm text-gray-400">No stats recorded yet.</div>
+            )}
+          </div>
+        </section>
+      )}
 
       {seasons.length > 0 && (
         <section>
@@ -90,64 +68,25 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
                   <p className="text-sm font-semibold text-gray-900">{s.teamName}</p>
                   <p className="text-xs text-gray-500">{s.seasonName}</p>
                 </div>
-                {s.batting && <BattingGrid stats={s.batting} />}
-                {s.pitching && <div className="mt-3"><PitchingGrid stats={s.pitching} /></div>}
+                {s.batting && <StatGrid cells={battingCells(s.batting)} />}
+                {s.pitching && <div className="mt-3"><StatGrid cells={pitchingCells(s.pitching)} /></div>}
               </div>
             ))}
           </div>
         </section>
       )}
 
-      {importedStats.length > 0 && <ImportedStatsSection stats={importedStats} />}
+      {imported.length > 0 && <ImportedStatsSection stats={imported} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-function BattingGrid({ stats }: { stats: BattingStats }): JSX.Element {
+function StatGrid({ cells }: { cells: StatCell[] }): JSX.Element {
   return (
     <div className="grid grid-cols-4 md:grid-cols-6 gap-2">
-      {[
-        { label: 'AVG', value: formatBattingRate(stats.avg) },
-        { label: 'OBP', value: formatBattingRate(stats.obp) },
-        { label: 'SLG', value: formatBattingRate(stats.slg) },
-        { label: 'OPS', value: formatBattingRate(stats.ops) },
-        { label: 'G', value: stats.gamesAppeared.toString() },
-        { label: 'PA', value: stats.plateAppearances.toString() },
-        { label: 'AB', value: stats.atBats.toString() },
-        { label: 'H', value: stats.hits.toString() },
-        { label: '2B', value: stats.doubles.toString() },
-        { label: '3B', value: stats.triples.toString() },
-        { label: 'HR', value: stats.homeRuns.toString() },
-        { label: 'RBI', value: stats.rbi.toString() },
-        { label: 'BB', value: stats.walks.toString() },
-        { label: 'K', value: stats.strikeouts.toString() },
-        { label: 'K%', value: formatBattingPct(stats.kPct) },
-        { label: 'wOBA', value: formatBattingRate(stats.woba) },
-      ].map(({ label, value }) => (
-        <div key={label} className="bg-white border border-gray-200 rounded-lg p-2 text-center">
-          <p className="text-[10px] text-gray-400 mb-0.5 uppercase tracking-wide">{label}</p>
-          <p className="text-sm font-bold text-gray-900 tabular-nums">{value}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function PitchingGrid({ stats }: { stats: PitchingStats }): JSX.Element {
-  return (
-    <div className="grid grid-cols-4 md:grid-cols-6 gap-2">
-      {[
-        { label: 'IP', value: formatInningsPitched(stats.inningsPitchedOuts) },
-        { label: 'ERA', value: isFinite(stats.era) ? stats.era.toFixed(2) : '—' },
-        { label: 'WHIP', value: isFinite(stats.whip) ? stats.whip.toFixed(2) : '—' },
-        { label: 'K', value: stats.strikeouts.toString() },
-        { label: 'BB', value: stats.walksAllowed.toString() },
-        { label: 'H', value: stats.hitsAllowed.toString() },
-        { label: 'PC', value: formatPitchesThrown(stats) },
-        { label: 'STR%', value: isFinite(stats.strikePercentage) ? `${(stats.strikePercentage * 100).toFixed(0)}%` : '—' },
-      ].map(({ label, value }) => (
+      {cells.map(({ label, value }) => (
         <div key={label} className="bg-white border border-gray-200 rounded-lg p-2 text-center">
           <p className="text-[10px] text-gray-400 mb-0.5 uppercase tracking-wide">{label}</p>
           <p className="text-sm font-bold text-gray-900 tabular-nums">{value}</p>
@@ -176,8 +115,8 @@ function ImportedStatsSection({ stats }: { stats: ImportedPlayerSeasonStats[] })
                 {row.seasonLabel ?? row.seasonYear} · Imported
               </p>
             </div>
-            {row.batting && <BattingGrid stats={row.batting} />}
-            {row.pitching && <div className="mt-3"><PitchingGrid stats={row.pitching} /></div>}
+            {row.batting && <StatGrid cells={battingCells(row.batting)} />}
+            {row.pitching && <div className="mt-3"><StatGrid cells={pitchingCells(row.pitching)} /></div>}
           </div>
         ))}
       </div>

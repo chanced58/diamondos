@@ -59,6 +59,7 @@ export * from './league-schedule';
 export * from './roster-entry';
 export * from './subscription-plan';
 export * from './player-development';
+export * from './player-profile';
 export * from './plan-features';
 export * from './registration';
 export * from './gamechanger-import';

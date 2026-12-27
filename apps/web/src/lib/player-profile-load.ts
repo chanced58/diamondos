@@ -59,12 +59,14 @@ async function loadLastEditedBy(db: SupabaseClient, ownerUserId: string): Promis
  * Everything the recruiting page editor shows for the login `ownerUserId`, read with the service role
  * (`db`), for `/players/me` and the parent page `/players/profile/[userId]` alike. The caller must have
  * authorized the viewer first (`canEditRecruitingProfile`); this reads whatever it is asked for.
+ * `readStatus` lets a caller that must tell an outage from "no profile" pass a reader that throws.
  */
 export async function loadRecruitingProfileForEditor(
   db: SupabaseClient,
   ownerUserId: string,
+  readStatus: (ownerUserId: string) => Promise<PlayerProStatus> = getPlayerPro,
 ): Promise<RecruitingProfileForEditor> {
-  const [proStatus, owner] = await Promise.all([getPlayerPro(ownerUserId), loadName(db, ownerUserId)]);
+  const [proStatus, owner] = await Promise.all([readStatus(ownerUserId), loadName(db, ownerUserId)]);
   const { profile } = proStatus;
   if (!profile) {
     return { profile: null, highlights: [], photos: [], proStatus, ...owner, lastEditedBy: null };
