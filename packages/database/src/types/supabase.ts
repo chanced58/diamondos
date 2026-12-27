@@ -209,6 +209,35 @@ export type Database = {
           },
         ]
       }
+      channel_removed_members: {
+        Row: {
+          channel_id: string
+          removed_at: string
+          removed_by: string | null
+          user_id: string
+        }
+        Insert: {
+          channel_id: string
+          removed_at?: string
+          removed_by?: string | null
+          user_id: string
+        }
+        Update: {
+          channel_id?: string
+          removed_at?: string
+          removed_by?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_removed_members_channel_id_fkey"
+            columns: ["channel_id"]
+            isOneToOne: false
+            referencedRelation: "channels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       channels: {
         Row: {
           channel_type: Database["public"]["Enums"]["channel_type"]
@@ -216,6 +245,7 @@ export type Database = {
           created_by: string | null
           description: string | null
           id: string
+          membership: string
           name: string | null
           team_id: string
           updated_at: string
@@ -226,6 +256,7 @@ export type Database = {
           created_by?: string | null
           description?: string | null
           id?: string
+          membership?: string
           name?: string | null
           team_id: string
           updated_at?: string
@@ -236,6 +267,7 @@ export type Database = {
           created_by?: string | null
           description?: string | null
           id?: string
+          membership?: string
           name?: string | null
           team_id?: string
           updated_at?: string
@@ -7689,7 +7721,36 @@ export type Database = {
         Args: { p_tournament_id: string; p_user_id: string }
         Returns: boolean
       }
+      add_channel_members: {
+        Args: { p_channel_id: string; p_user_ids: string[] }
+        Returns: number
+      }
       can_post_in_channel: { Args: { p_channel_id: string }; Returns: boolean }
+      create_team_channel: {
+        Args: {
+          p_actor: string
+          p_channel_type: string
+          p_description: string | null
+          p_member_ids: string[]
+          p_membership: string
+          p_name: string
+          p_team_id: string
+        }
+        Returns: string
+      }
+      readable_channel_ids: { Args: never; Returns: string[] }
+      remove_channel_member: {
+        Args: { p_actor: string; p_channel_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      sync_team_channel_membership: {
+        Args: { p_team_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      update_channel_settings: {
+        Args: { p_changes: Json; p_channel_id: string }
+        Returns: undefined
+      }
       mark_channel_read: {
         Args: { p_channel_id: string; p_message_id: string }
         Returns: undefined
