@@ -1,3 +1,4 @@
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { fakeDb } from '@/lib/services/__tests__/fake-db';
 import { postEventAlert } from '../notify';
 
@@ -9,7 +10,16 @@ const PEOPLE = {
 const mockReportError = jest.fn();
 jest.mock('@/lib/errors/report-error', () => ({ reportError: (...args: unknown[]) => mockReportError(...args) }));
 
-beforeEach(() => jest.clearAllMocks());
+const mockLoadFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({ loadFeaturesWithTier: (...args: unknown[]) => mockLoadFeatures(...args) }));
+/** The team's plan as read; a null tier is the fallback guess after a failed read. */
+const plan = (tier: SubscriptionTier, read = true) =>
+  mockLoadFeatures.mockResolvedValue(new Map([['team', { features: DEFAULT_TIER_FEATURES[tier], tier: read ? tier : null }]]));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  plan(SubscriptionTier.STARTER);
+});
 
 it('should post to the oldest announcement channel when a team has several', async () => {
   const { db, calls } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'first', membership: 'everyone' }, { id: 'second', membership: 'everyone' }] } });
@@ -71,9 +81,46 @@ describe('when the post reaches no one', () => {
     expect(calls.find((c) => c.table === 'team_members')?.filters).toEqual({ team_id: 'team', is_active: true, user_id: ['parent'] });
   });
 
-  it.each(['channel_members.select', 'team_members.select'])('should report, not warn, when %s fails: the post is up', async (read) => {
+  it.each(['channel_members.select', 'team_members.select'])('should say it is unconfirmed when %s fails: the post is up', async (read) => {
     const { db } = fakeDb({ ...channel, ...PEOPLE, [read]: { error: { message: 'down' } } });
-    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBeNull();
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
     expect(mockReportError).toHaveBeenCalledWith('messages.alert', { message: 'down' }, { teamId: 'team', userId: 'coach' });
+  });
+});
+
+describe('for a team whose plan has no announcements', () => {
+  beforeEach(() => { plan(SubscriptionTier.FREE); });
+
+  it('should keep the post for an upgrade, and say no one can see it', async () => {
+    const { db, calls } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('plan');
+    expect(mockLoadFeatures).toHaveBeenCalledWith(db, 'team', ['team']);
+    expect(calls.find((c) => c.op === 'insert')?.payload).toMatchObject({ channel_id: 'all', body: 'Game moved' });
+  });
+
+  it('should give the plan as the reason when there is no channel either', async () => {
+    const { db } = fakeDb({ 'channels.select': { data: [] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('plan');
+  });
+});
+
+describe('when the plan cannot be read', () => {
+  beforeEach(() => mockLoadFeatures.mockRejectedValue(new Error('down')));
+
+  it('should say it is unconfirmed, not fail the saved change or claim success', async () => {
+    const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
+    expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
+  });
+
+  it.each([SubscriptionTier.FREE, SubscriptionTier.STARTER])('should not trust the fallback guess of a %s plan', async (tier) => {
+    plan(tier, false);
+    const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');
+  });
+
+  it('should keep a reason it does know', async () => {
+    const { db } = fakeDb({ 'channels.select': { data: [] } });
+    expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('no_team_channel');
   });
 });

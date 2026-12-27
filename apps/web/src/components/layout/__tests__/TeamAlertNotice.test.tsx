@@ -21,6 +21,12 @@ it('should warn on the page a change leads to, and go away when dismissed', () =
   expect(mockReplace).toHaveBeenCalledWith('/games?month=2027-01', { scroll: false });
 });
 
+it('should not claim the team missed it when that is only possible', () => {
+  mockUrl = withTeamAlert('/games', { teamAlertProblem: 'unconfirmed' });
+  render(<TeamAlertNotice />);
+  expect(screen.getByRole('alert').textContent).toContain('Your team may not have been notified.');
+});
+
 it('should show nothing when the team was notified, or for a made-up reason', () => {
   mockUrl = withTeamAlert('/games', {});
   expect(mockUrl).toBe('/games');
