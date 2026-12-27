@@ -19,6 +19,8 @@ interface Setup {
   failing?: string[];
   missing?: boolean;
   pushError?: unknown;
+  /** What push-notifications says it did. */
+  delivery?: { sent: number; failed: number };
 }
 
 function setup(options: Setup = {}) {
@@ -56,7 +58,7 @@ function setup(options: Setup = {}) {
     db,
     sendPush: (request: PushRequest) => {
       pushes.push(request);
-      return Promise.resolve({ error: options.pushError ?? null });
+      return Promise.resolve({ error: options.pushError ?? null, ...(options.delivery ?? { sent: 2, failed: 0 }) });
     },
     reportError: (_error: unknown, details: Record<string, unknown>) => {
       reported.push(details);
@@ -141,4 +143,15 @@ Deno.test('should report a push that fails', async () => {
 
 Deno.test('should push a message that waited a few minutes for signal', async () => {
   assertEquals((await call({ composedAt: '2027-04-10T19:50:00Z' })).pushes.length, 1);
+});
+
+Deno.test('should fail the job when Expo refused every push', async () => {
+  const { reported, result } = await call({ delivery: { sent: 0, failed: 2 } });
+  assertEquals([result.status, reported.length], [500, 1]);
+});
+
+Deno.test('should count as done when nobody has a phone registered, or only some pushes failed', async () => {
+  assertEquals((await call({ delivery: { sent: 0, failed: 0 } })).result.status, 200);
+  const partial = await call({ delivery: { sent: 1, failed: 1 } });
+  assertEquals([partial.result.status, partial.result.body.failed], [200, 1]);
 });

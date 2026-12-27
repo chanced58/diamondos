@@ -53,8 +53,11 @@ const calls = (name: string) => mockRpc.mock.calls.filter(([fn]) => fn === name)
 
 let answer: { data: unknown; error: unknown };
 let onAppState: (status: AppStateStatus) => void;
+// Jest's AppState has no current state of its own.
+const setAppState = (state: AppStateStatus) => { (AppState as { currentState: AppStateStatus }).currentState = state; };
 beforeEach(() => {
   jest.clearAllMocks();
+  setAppState('active');
   mockUser = { id: 'u1' };
   setOpenChannel(null);
   mockLocalChannels = ['a'];
@@ -103,29 +106,13 @@ it('should count again once for a burst of messages', async () => {
   expect(calls('mark_channel_read')).toBe(0);
 });
 
-it('should mark the open conversation read before counting again', async () => {
+it('should not badge the open conversation, whose messages are on screen', async () => {
   const { result } = live();
   await waitFor(() => expect(result.current.badge).toBe(2));
-  setOpenChannel('a');
-  mockRpc.mockClear();
-
-  act(() => mockListeners.messages());
-
-  await waitFor(() => expect(calls('unread_channel_counts')).toBe(1), { timeout: 3000 });
-  expect(mockRpc.mock.calls).toEqual([['mark_channel_read', { p_channel_id: 'a' }], ['unread_channel_counts']]);
-});
-
-it('should count again, without marking anything, when a channel is read elsewhere', async () => {
-  const { result } = live();
-  await waitFor(() => expect(result.current.badge).toBe(2));
-  setOpenChannel('a');
-  answer = { data: [], error: null };
-
-  act(() => mockListeners.channel_members());
-
-  await waitFor(() => expect(result.current.badge).toBe(0), { timeout: 3000 });
-  // Marking here would change the row again, and loop.
-  expect(calls('mark_channel_read')).toBe(0);
+  act(() => setOpenChannel('a'));
+  expect(result.current.badge).toBe(0);
+  act(() => setOpenChannel(null));
+  expect(result.current.badge).toBe(2);
 });
 
 it('should catch up on reconnecting and on returning to the app', async () => {
@@ -138,31 +125,53 @@ it('should catch up on reconnecting and on returning to the app', async () => {
   await waitFor(() => expect(calls('unread_channel_counts')).toBe(3), { timeout: 3000 });
 });
 
-it('should mark a channel read on opening it, and forget it on leaving', async () => {
-  const { unmount } = renderHook(() => useChannelOpen('a'), { wrapper });
+const marks = () => mockRpc.mock.calls.filter(([fn]) => fn === 'mark_channel_read').map(([, args]) => args.p_message_id);
 
-  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('mark_channel_read', { p_channel_id: 'a' }));
+it('should mark a conversation read up to the newest message shown, as more arrive', async () => {
+  const { rerender, unmount } = renderHook(({ newest }: { newest?: string }) => useChannelOpen('a', newest), {
+    wrapper, initialProps: { newest: 'm1' } as { newest?: string },
+  });
   expect(getOpenChannel()).toBe('a');
+  rerender({ newest: 'm2' });
+  await waitFor(() => expect(marks()).toEqual(['m1', 'm2']));
+  expect(mockRpc).toHaveBeenCalledWith('mark_channel_read', { p_channel_id: 'a', p_message_id: 'm2' });
   unmount();
   expect(getOpenChannel()).toBeNull();
 });
 
-it('should keep the newly opened channel when the one before it is left afterwards', () => {
-  const first = renderHook(() => useChannelOpen('a'), { wrapper });
-  renderHook(() => useChannelOpen('b'), { wrapper });
-  first.unmount();
-  expect(getOpenChannel()).toBe('b');
-});
-
-it('should mark a message read when the conversation is left right after it arrives', async () => {
-  const { result } = live();
-  await waitFor(() => expect(result.current.badge).toBe(2));
-  setOpenChannel('a');
+it('should mark nothing that arrives after the conversation is left', async () => {
+  live();
+  const { unmount } = renderHook(() => useChannelOpen('a', 'm1'), { wrapper });
+  await waitFor(() => expect(marks()).toEqual(['m1']));
 
   act(() => mockListeners.messages());
-  setOpenChannel(null);
+  unmount();
+  act(() => mockListeners.messages());
 
-  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('mark_channel_read', { p_channel_id: 'a' }), { timeout: 3000 });
+  await waitFor(() => expect(calls('unread_channel_counts')).toBeGreaterThan(1), { timeout: 3000 });
+  expect(marks()).toEqual(['m1']);
+});
+
+it('should mark nothing before a message is shown', () => {
+  renderHook(() => useChannelOpen('a', undefined), { wrapper });
+  expect(marks()).toEqual([]);
+});
+
+it('should wait for the app to come back before marking what arrived behind it', async () => {
+  setAppState('background');
+  renderHook(() => useChannelOpen('a', 'm1'), { wrapper });
+  expect(marks()).toEqual([]);
+
+  setAppState('active');
+  act(() => onAppState('active'));
+  await waitFor(() => expect(marks()).toEqual(['m1']));
+});
+
+it('should keep the newly opened channel when the one before it is left afterwards', () => {
+  const first = renderHook(() => useChannelOpen('a', 'm1'), { wrapper });
+  renderHook(() => useChannelOpen('b', 'm2'), { wrapper });
+  first.unmount();
+  expect(getOpenChannel()).toBe('b');
 });
 
 it('should bring in a conversation the phone does not have yet, once', async () => {

@@ -3,18 +3,63 @@
 --
 -- 0. messages.composed_at: when a message queued on a phone was written. The server
 --    stamps created_at when it arrives, so only this tells an old one.
--- 1. messages_notify calls the message-notifications edge function through pg_net
+-- 1. Who may post, since a post is now a push: only a member of the channel who is
+--    active on its team (or a platform admin), and no one grants themselves can_post.
+-- 2. messages_notify calls the message-notifications edge function through pg_net
 --    for every saved message, whichever client saved it. It never blocks a message.
--- 2. unread_channel_counts / mark_channel_read, over channel_members.last_read_at.
--- 3. Existing messages start as read.
--- 4. admin_job_health lists the job.
+-- 3. unread_channel_counts / mark_channel_read, over channel_members.last_read_at.
+-- 4. Existing messages start as read.
+-- 5. admin_job_health lists the job.
 
 -- 0. When it was written ----------------------------------------------------------
 set lock_timeout = '5s';
 alter table public.messages add column if not exists composed_at timestamptz;
 reset lock_timeout;
 
--- 1. Notify ----------------------------------------------------------------------
+-- 1. Who may post ----------------------------------------------------------------
+-- As 20261231225000 does: a member writes only their own read time.
+revoke insert, update on public.channel_members from anon, authenticated;
+grant update (last_read_at) on public.channel_members to authenticated;
+
+-- Taking someone off a team leaves their channel_members row, so can_post alone
+-- would let them go on posting. A platform admin has no seat on the teams whose
+-- channels they create. The service role (game alerts) isn't held to policies.
+create or replace function public.can_post_in_channel(p_channel_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.channel_members cm
+    join public.channels c on c.id = cm.channel_id
+    where cm.channel_id = p_channel_id
+      and cm.user_id = auth.uid()
+      and cm.can_post
+      and (
+        public.is_platform_admin()
+        or exists (
+          select 1 from public.team_members tm
+          where tm.team_id = c.team_id
+            and tm.user_id = cm.user_id
+            and tm.is_active
+        )
+      )
+  );
+$$;
+
+revoke all on function public.can_post_in_channel(uuid) from public, anon, authenticated;
+grant execute on function public.can_post_in_channel(uuid) to authenticated;
+
+drop policy if exists "channel_members_with_post_perm_insert_messages" on public.messages;
+create policy "channel_members_with_post_perm_insert_messages"
+  on public.messages for insert
+  to authenticated
+  with check (sender_id = auth.uid() and public.can_post_in_channel(channel_id));
+
+-- 2. Notify ----------------------------------------------------------------------
 create or replace function private.notify_message()
 returns trigger
 language plpgsql
@@ -62,7 +107,7 @@ create trigger messages_notify
   execute function private.notify_message();
 reset lock_timeout;
 
--- 2. Unread ----------------------------------------------------------------------
+-- 3. Unread ----------------------------------------------------------------------
 -- The caller's channels with unread messages. A member who has never opened a
 -- channel has read what came before they joined. Leaving a team ends its counts
 -- even while the channel_members row remains.
@@ -93,26 +138,31 @@ $$;
 revoke all on function public.unread_channel_counts() from public, anon, authenticated;
 grant execute on function public.unread_channel_counts() to authenticated;
 
--- By the server's clock, which is the one that stamps messages.
-create or replace function public.mark_channel_read(p_channel_id uuid)
+-- Reads a channel up to the newest message the caller was shown, so one that
+-- arrived unseen stays unread. Never moves back.
+create or replace function public.mark_channel_read(p_channel_id uuid, p_message_id uuid)
 returns void
 language sql
 security definer
 set search_path = ''
 as $$
-  update public.channel_members
-  set last_read_at = now()
-  where channel_id = p_channel_id
-    and user_id = auth.uid();
+  update public.channel_members cm
+  set last_read_at = m.created_at
+  from public.messages m
+  where m.id = p_message_id
+    and m.channel_id = p_channel_id
+    and cm.channel_id = p_channel_id
+    and cm.user_id = auth.uid()
+    and (cm.last_read_at is null or cm.last_read_at < m.created_at);
 $$;
 
-revoke all on function public.mark_channel_read(uuid) from public, anon, authenticated;
-grant execute on function public.mark_channel_read(uuid) to authenticated;
+revoke all on function public.mark_channel_read(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.mark_channel_read(uuid, uuid) to authenticated;
 
--- 3. Nobody opens the app to old messages marked unread --------------------------
+-- 4. Nobody opens the app to old messages marked unread --------------------------
 update public.channel_members set last_read_at = now();
 
--- 4. Health ----------------------------------------------------------------------
+-- 5. Health ----------------------------------------------------------------------
 create or replace function public.admin_job_health()
 returns table (
   job             text,

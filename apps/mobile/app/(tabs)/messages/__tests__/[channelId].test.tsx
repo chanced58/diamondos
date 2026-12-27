@@ -81,7 +81,7 @@ jest.mock('../../../../src/features/messaging/use-channel-realtime', () => ({
 
 const mockUseChannelOpen = jest.fn();
 jest.mock('../../../../src/features/messaging/use-unread', () => ({
-  useChannelOpen: (id: string) => mockUseChannelOpen(id),
+  useChannelOpen: (...args: unknown[]) => mockUseChannelOpen(...args),
 }));
 
 let mockMemberships: { teamId: string; tier: string | null; features: string[] }[] = [];
@@ -358,5 +358,21 @@ describe('MessageThread — channels the user may not open', () => {
     renderScreen();
     expect(screen.queryByText('Channel unavailable')).toBeNull();
     expect(screen.getByLabelText('Send message')).toBeTruthy();
+  });
+});
+
+describe('MessageThread — reading', () => {
+  it('reads up to the newest message that is on the server', () => {
+    mockUseChannelDetail.mockReturnValue({ data: undefined, error: null });
+    mockChannelData = mockChannel;
+    mockMessages = [
+      { ...mockMessage, id: 'q', remoteId: 'queued', syncedAt: undefined },
+      { ...mockMessage, id: 'n', remoteId: 'newest', syncedAt: 1 },
+      { ...mockMessage, id: 'o', remoteId: 'older', syncedAt: 1 },
+    ] as unknown as Message[];
+
+    renderScreen();
+
+    expect(mockUseChannelOpen).toHaveBeenCalledWith('channel-123', 'newest');
   });
 });

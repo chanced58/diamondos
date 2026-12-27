@@ -35,9 +35,16 @@ export interface PushRequest {
   data: Record<string, unknown>;
 }
 
+/** What push-notifications answered: how many phones Expo took it for, and how many it refused. */
+export interface PushOutcome {
+  error: unknown;
+  sent?: number;
+  failed?: number;
+}
+
 export interface MessageDeps {
   db: MessageClient;
-  sendPush(request: PushRequest): Promise<{ error: unknown }>;
+  sendPush(request: PushRequest): Promise<PushOutcome>;
   reportError(error: unknown, details: Record<string, unknown>): Promise<void>;
   nowMs: number;
 }
@@ -105,15 +112,17 @@ export async function handleMessageCall(body: unknown, deps: MessageDeps): Promi
   const userIds = userIdsOf(inChannel.data).filter((id) => id !== message.sender_id && active.has(id));
   if (userIds.length === 0) return skipped('no_recipients');
 
-  const { error: pushError } = await deps
+  const { error: pushError, sent, failed: refused = 0 } = await deps
     .sendPush({
       userIds,
       ...notificationText(message, fullName(sender.data)),
       data: { kind: 'message', channelId: channel.id },
     })
-    .catch((thrown: unknown) => ({ error: thrown ?? 'Push failed' }));
+    .catch((thrown: unknown): PushOutcome => ({ error: thrown ?? 'Push failed' }));
   if (pushError) return failed(pushError, 'push_invoke');
-  return { status: 200, body: { sent: true, recipients: userIds.length } };
+  // It answers 200 even when Expo refuses everything; without this the job would look healthy.
+  if (refused > 0 && !sent) return failed(`Expo refused all ${refused} pushes`, 'push_delivery');
+  return { status: 200, body: { sent: true, recipients: userIds.length, failed: refused } };
 }
 
 function userIdsOf(rows: unknown): string[] {

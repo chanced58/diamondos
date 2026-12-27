@@ -7689,7 +7689,11 @@ export type Database = {
         Args: { p_tournament_id: string; p_user_id: string }
         Returns: boolean
       }
-      mark_channel_read: { Args: { p_channel_id: string }; Returns: undefined }
+      can_post_in_channel: { Args: { p_channel_id: string }; Returns: boolean }
+      mark_channel_read: {
+        Args: { p_channel_id: string; p_message_id: string }
+        Returns: undefined
+      }
       set_tournament_mode_permission: {
         Args: { p_enabled: boolean; p_user_id: string }
         Returns: undefined

@@ -20,6 +20,8 @@ A coach scheduled a game and messaged a player. The player's phone holds a push 
 - A message written more than 6 hours ago (a phone's offline queue) sends no push. The phone sends when it was written as `messages.composed_at`, since the server stamps `created_at` on arrival.
 - **Call:** an announcement push is titled with the team name and reads "Sender: text"; a direct message is titled with the sender's name. Text is cut at 150 characters.
 - **Call:** no banner for the conversation already on screen.
+- Reading a channel reads it up to the newest message shown, so one that arrives unseen stays unread.
+- Only a channel member active on the team, or a platform admin, may post.
 - **Call:** the tab count covers all the user's teams, and a team switcher chip shows a dot when that team has unread messages, so a count is never unexplained.
 - **Call:** a member's messages from before they joined are read. Their own and deleted messages never count.
 - **Call:** Notify team on an edit defaults off, as on the other forms, and posts only when the start time or venue changed on a game still `scheduled`.

@@ -254,6 +254,31 @@ describe('updateGame', () => {
       expect(posted()[1]).toMatch(/6:00.PM[^,]*$/);
     });
 
+    it('should post nothing for a game cancelled while it was being edited', async () => {
+      const { db } = fakeDb({ ...coach, 'games.select': { data: saved }, 'games.update': { data: { status: 'cancelled' } } });
+      await updateGame(db, 'coach', { gameId: GAME, ...form, time: '19:30', notifyTeam: true });
+      expect(mockPostEventAlert).not.toHaveBeenCalled();
+    });
+
+    it('should give the new address when only the address changed', async () => {
+      await edit({ venue: { name: 'Field 2', address: '456 Main St' } }, { address: '123 Main St' });
+      expect(posted()[0]).toMatch(/, Field 2 \(456 Main St\)$/);
+    });
+
+    it('should not repeat an address that is the venue name', async () => {
+      await edit({ venue: { name: '456 Main St', address: '456 Main St' } });
+      expect(posted()[0]).toMatch(/, 456 Main St$/);
+    });
+
+    it('should post a moved pin, but not an untouched place', async () => {
+      const place = { latitude: 43.6, longitude: -116.2 };
+      const row = { ...place, address: '123 Main St', place_id: 'p1' };
+      await edit({ venue: { name: 'Field 2', address: '123 Main St', ...place, placeId: 'p1' } }, row);
+      expect(posted()).toEqual([]);
+      await edit({ venue: { name: 'Field 2', address: '123 Main St', ...place, latitude: 43.7, placeId: 'p1' } }, row);
+      expect(posted()).toHaveLength(1);
+    });
+
     it('should post a moved game whose opponent is not known yet', async () => {
       await edit({ time: '19:30', opponentName: null, opponentTbd: true });
       expect(posted()[0]).toMatch(/^📅 Game \(opponent TBD\) has changed: .* at 7:30.PM.*, Field 2$/);

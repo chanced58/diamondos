@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Q } from '@nozbe/watermelondb';
@@ -9,13 +9,13 @@ import { getSupabaseClient } from '../../lib/supabase';
 import { useAuth } from '../../providers/AuthProvider';
 import { useRole } from '../../providers/RoleProvider';
 import { useSyncContext } from '../../providers/SyncProvider';
-import { getOpenChannel, setOpenChannel } from './open-channel';
+import { getOpenChannel, setOpenChannel, subscribeOpenChannel } from './open-channel';
 import { summarizeUnread, type UnreadRow, type UnreadSummary } from './unread';
 
 /**
  * Unread messages come from the server's read times, not the offline mirror, so
  * reading a channel on the web clears the phone too. Nothing polls: Realtime,
- * returning to the app and opening a channel each ask for a fresh count.
+ * returning to the app and reading a channel each ask for a fresh count.
  */
 
 /** A burst of messages asks for one count. */
@@ -37,21 +37,26 @@ async function fetchUnread(): Promise<UnreadRow[]> {
   }));
 }
 
-/** Best-effort: a channel left unread keeps its badge until it is opened again. */
-async function markChannelRead(channelId: string): Promise<void> {
-  const { error } = await getSupabaseClient().rpc('mark_channel_read', { p_channel_id: channelId });
+/** Best-effort: a failure leaves the badge until the next message or visit. */
+async function markChannelRead(channelId: string, messageId: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('mark_channel_read', { p_channel_id: channelId, p_message_id: messageId });
   if (error) console.warn(`Could not mark channel ${channelId} read:`, error);
 }
 
+/** What is unread, apart from the conversation on screen. */
 export function useUnread(): UnreadSummary {
   const { user } = useAuth();
   const { memberships } = useRole();
+  const openChannelId = useSyncExternalStore(subscribeOpenChannel, getOpenChannel);
   const { data } = useQuery({
     queryKey: [...unreadQueryKey, user?.id],
     queryFn: fetchUnread,
     enabled: Boolean(user),
   });
-  return useMemo(() => summarizeUnread(data ?? [], memberships), [data, memberships]);
+  return useMemo(
+    () => summarizeUnread((data ?? []).filter((row) => row.channelId !== openChannelId), memberships),
+    [data, memberships, openChannelId],
+  );
 }
 
 /**
@@ -92,31 +97,20 @@ export function useUnreadRealtime(): void {
   useEffect(() => {
     if (!userId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let seenChannelId: string | null = null;
 
-    const refresh = async () => {
-      timer = undefined;
-      const channelId = seenChannelId;
-      seenChannelId = null;
-      if (channelId) await markChannelRead(channelId);
-      await queryClient.invalidateQueries({ queryKey: unreadQueryKey });
-    };
     const scheduleRefresh = () => {
-      timer ??= setTimeout(() => void refresh(), REFRESH_DELAY_MS);
-    };
-    // Whatever arrived in the conversation on screen has been seen, even if it
-    // is left before the count is asked for.
-    const onNewMessages = () => {
-      seenChannelId = getOpenChannel() ?? seenChannelId;
-      scheduleRefresh();
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        void queryClient.invalidateQueries({ queryKey: unreadQueryKey });
+      }, REFRESH_DELAY_MS);
     };
 
     const supabase = getSupabaseClient();
     const channel = supabase
       .channel(`unread-${userId}`)
       // RLS limits this to the user's channels. A deleted message is an update.
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onNewMessages)
-      // A channel read on another device. Only counts: marking would change the row again.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, scheduleRefresh)
+      // A channel read, here or on another device.
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'channel_members', filter: `user_id=eq.${userId}` },
@@ -124,10 +118,10 @@ export function useUnreadRealtime(): void {
       )
       .subscribe((status) => {
         // Also a reconnect, which may have missed messages.
-        if (status === 'SUBSCRIBED') onNewMessages();
+        if (status === 'SUBSCRIBED') scheduleRefresh();
       });
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') onNewMessages();
+      if (state === 'active') scheduleRefresh();
     });
 
     return () => {
@@ -138,19 +132,39 @@ export function useUnreadRealtime(): void {
   }, [queryClient, userId]);
 }
 
-/** Marks a channel read when its conversation opens, and as the one on screen until it is left. */
-export function useChannelOpen(channelId: string): void {
+/**
+ * For the open conversation: keeps it out of the badges, and marks it read up
+ * to the newest message it shows, on opening and as more arrive. Only while
+ * the app is in front, so what comes in behind it waits to be seen.
+ */
+export function useChannelOpen(channelId: string, newestMessageId: string | undefined): void {
   const queryClient = useQueryClient();
 
   useFocusEffect(
     useCallback(() => {
       if (!channelId) return;
       setOpenChannel(channelId);
-      void markChannelRead(channelId).then(() => queryClient.invalidateQueries({ queryKey: unreadQueryKey }));
       return () => {
         // Another conversation may have opened before this one was left.
         if (getOpenChannel() === channelId) setOpenChannel(null);
       };
-    }, [channelId, queryClient]),
+    }, [channelId]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!channelId || !newestMessageId) return;
+      let marked = false;
+      const mark = () => {
+        if (marked || AppState.currentState !== 'active') return;
+        marked = true;
+        void markChannelRead(channelId, newestMessageId).then(() =>
+          queryClient.invalidateQueries({ queryKey: unreadQueryKey }),
+        );
+      };
+      mark();
+      const appState = AppState.addEventListener('change', mark);
+      return () => appState.remove();
+    }, [channelId, newestMessageId, queryClient]),
   );
 }

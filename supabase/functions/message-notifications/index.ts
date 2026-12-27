@@ -36,11 +36,11 @@ Deno.serve(async (req: Request) => {
       await handleMessageCall(body, {
         db: supabase as unknown as MessageClient,
         sendPush: async (request) => {
-          const { error } = await supabase.functions.invoke('push-notifications', {
+          const { data, error } = await supabase.functions.invoke('push-notifications', {
             headers: internalHeaders(),
             body: request,
           });
-          return { error };
+          return { error, sent: data?.sent, failed: data?.failed };
         },
         reportError: (error, details) => {
           console.error('message-notifications', details, error);

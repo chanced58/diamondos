@@ -42,7 +42,8 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
   const detail = useChannelDetail(channelRemoteId);
   const { requestSync } = useChannelRealtime(channelRemoteId);
   const { memberships } = useRole();
-  useChannelOpen(channelRemoteId);
+  // Newest first; one still queued offline isn't on the server to be read up to.
+  useChannelOpen(channelRemoteId, messages.find((message) => message.syncedAt != null)?.remoteId);
 
   // A definitive refusal from the server, or a plan the device knows excludes
   // this kind of channel, closes the thread even when the device still holds
