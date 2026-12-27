@@ -1,5 +1,5 @@
 import { academicFacts, formatHeight, measurableFacts, visibilityState } from '../profile-display';
-import { formFromProfile, toProfileFields } from '../profile-form-model';
+import { formFromProfile, mergeDraft, toProfileFields } from '../profile-form-model';
 
 const profile = {
   userId: 'u1', handle: 'sam', isPublic: false, visibility: 'private' as const, headline: 'SS', bio: null, profilePhotoUrl: null,
@@ -37,6 +37,17 @@ describe('the profile form', () => {
     [{ handle: '' }, 'Handle must be 3–32 characters using lowercase letters, numbers, hyphen, or underscore.'],
   ])('should refuse %j, naming the field', (typed, error) => {
     expect(toProfileFields({ ...form, ...typed })).toEqual({ error });
+  });
+});
+
+describe('mergeDraft', () => {
+  it('should keep edited fields, take the latest for the rest and name those both changed', () => {
+    const draft = { ...form, bio: 'Mine', gpa: '3.8', headline: 'Same' };
+    const latest = { ...form, bio: 'Theirs', weightLbs: '185', headline: 'Same' };
+    expect(mergeDraft(form, draft, latest)).toEqual({
+      values: { ...form, bio: 'Mine', gpa: '3.8', headline: 'Same', weightLbs: '185' },
+      overlapping: ['Bio'],
+    });
   });
 });
 

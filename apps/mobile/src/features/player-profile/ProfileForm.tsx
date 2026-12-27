@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { Button, FormField, SectionHeader } from '@baseball/ui';
 import type { PlayerProfileFields } from '@baseball/shared';
 import { useKeyboardAppearance, useThemeColors } from '../../theme/ThemeScope';
 import { useDiscardGuard } from '../forms/use-discard-guard';
-import { toProfileFields, type ProfileFormValues } from './profile-form-model';
+import { mergeDraft, toProfileFields, type ProfileFormValues } from './profile-form-model';
 
 const inputClass = 'border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 bg-white text-base';
 
@@ -16,17 +16,23 @@ interface ProfileFormProps {
   /** Once saved, leaving no longer asks to discard. */
   saved: boolean;
   onSubmit: (fields: PlayerProfileFields) => void;
+  /** Given when the save was refused because the profile changed: fetches the latest, or null when it can't. */
+  loadLatest: (() => Promise<ProfileFormValues | null>) | null;
 }
 
 /** The recruiting profile's details, the web form's fields. */
-export function ProfileForm({ initialValues, saving, saveError, saved, onSubmit }: ProfileFormProps) {
+export function ProfileForm({ initialValues, saving, saveError, saved, onSubmit, loadLatest }: ProfileFormProps) {
+  // The saved version the draft started from; moves on when the latest is loaded.
+  const [opened, setOpened] = useState(initialValues);
   const [values, setValues] = useState(initialValues);
+  const [loadingLatest, setLoadingLatest] = useState(false);
+  const [mergeNote, setMergeNote] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<ProfileFormValues | null>(null);
   const keyboardAppearance = useKeyboardAppearance();
   const colors = useThemeColors();
 
-  useDiscardGuard(!saved && JSON.stringify(values) !== JSON.stringify(initialValues));
+  useDiscardGuard(!saved && JSON.stringify(values) !== JSON.stringify(opened));
 
   const submit = () => {
     const result = toProfileFields(values);
@@ -35,8 +41,27 @@ export function ProfileForm({ initialValues, saving, saveError, saved, onSubmit 
       return;
     }
     setValidationError(null);
+    setMergeNote(null);
     setSubmitted(values);
     onSubmit(result.fields);
+  };
+
+  const reconcile = async (load: () => Promise<ProfileFormValues | null>) => {
+    setLoadingLatest(true);
+    const latest = await load();
+    setLoadingLatest(false);
+    if (!latest) {
+      Alert.alert("Couldn't load the latest profile", 'Your edits are still here. Check your connection and try again.');
+      return;
+    }
+    const { values: merged, overlapping } = mergeDraft(opened, values, latest);
+    setOpened(latest);
+    setValues(merged);
+    setMergeNote(
+      overlapping.length === 0
+        ? 'Loaded the latest profile and kept your edits. Save when you’re ready.'
+        : `Loaded the latest profile and kept your edits. These were also changed by someone else, and saving replaces their version: ${overlapping.join(', ')}.`,
+    );
   };
 
   const field = (key: keyof ProfileFormValues, label: string, props: TextInputProps = {}, hint?: string) => (
@@ -49,7 +74,7 @@ export function ProfileForm({ initialValues, saving, saveError, saved, onSubmit 
         textAlignVertical={props.multiline ? 'top' : undefined}
         value={values[key]}
         // Saving goes back to the profile, so text typed meanwhile would be lost.
-        editable={!saving}
+        editable={!saving && !loadingLatest}
         onChangeText={(text) => {
           setValidationError(null);
           setValues((current) => ({ ...current, [key]: text }));
@@ -89,7 +114,17 @@ export function ProfileForm({ initialValues, saving, saveError, saved, onSubmit 
             <Text accessibilityRole="alert" className="text-sm text-red-700">{error}</Text>
           </View>
         )}
-        <Button label="Save profile" size="lg" loading={saving} onPress={submit} />
+        {error && loadLatest && !validationError && (
+          <View className="mb-3">
+            <Button label="Load the latest, keep my edits" variant="secondary" loading={loadingLatest} onPress={() => void reconcile(loadLatest)} />
+          </View>
+        )}
+        {mergeNote && (
+          <View className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+            <Text accessibilityRole="alert" className="text-sm text-amber-900">{mergeNote}</Text>
+          </View>
+        )}
+        <Button label="Save profile" size="lg" loading={saving} disabled={loadingLatest} onPress={submit} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

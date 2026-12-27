@@ -27,8 +27,8 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
   // page checks is_player_pro and is_public).
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey);
 
-  const stats = await loadCareerStats(db, userId, firstName, lastName);
-  if (!stats) {
+  const { career, seasons, imported } = await loadCareerStats(db, userId, firstName, lastName);
+  if (!career && imported.length === 0) {
     return (
       <div className="bg-white border border-gray-200 rounded-xl px-5 py-8 text-center text-gray-500">
         <p className="text-sm">No career stats yet.</p>
@@ -39,22 +39,22 @@ export async function CareerStats({ userId, firstName, lastName }: Props): Promi
     );
   }
 
-  const { career, seasons, imported } = stats;
-
   return (
     <div className="space-y-8">
-      <section>
-        <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">
-          Career totals
-        </h3>
-        <div className="space-y-4">
-          {career.batting && <StatGrid cells={battingCells(career.batting)} />}
-          {career.pitching && <StatGrid cells={pitchingCells(career.pitching)} />}
-          {!career.batting && !career.pitching && (
-            <div className="text-sm text-gray-400">No stats recorded yet.</div>
-          )}
-        </div>
-      </section>
+      {career && (
+        <section>
+          <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">
+            Career totals
+          </h3>
+          <div className="space-y-4">
+            {career.batting && <StatGrid cells={battingCells(career.batting)} />}
+            {career.pitching && <StatGrid cells={pitchingCells(career.pitching)} />}
+            {!career.batting && !career.pitching && (
+              <div className="text-sm text-gray-400">No stats recorded yet.</div>
+            )}
+          </div>
+        </section>
+      )}
 
       {seasons.length > 0 && (
         <section>

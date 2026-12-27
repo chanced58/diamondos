@@ -175,9 +175,17 @@ describe('setPlayerProfileVisibility', () => {
 
 describe('loadPlayerCareerStats', () => {
   it('should answer nothing for a player in no scored game', async () => {
-    mockLoadCareerStats.mockResolvedValue(null);
+    mockLoadCareerStats.mockResolvedValue({ career: null, seasons: [], imported: [] });
     expect(await loadPlayerCareerStats(setUp({}).db, PLAYER, { playerUserId: PLAYER })).toEqual({
       ok: true, data: { career: null, seasons: [], imported: [] },
+    });
+  });
+
+  it('should send imported seasons of a player in no scored game', async () => {
+    const imported = [{ key: 'p1|2024', playerName: 'Sam', seasonYear: 2024, seasonLabel: 'Fall', batting: null, pitching: null }];
+    mockLoadCareerStats.mockResolvedValue({ career: null, seasons: [], imported });
+    expect(await loadPlayerCareerStats(setUp({}).db, PLAYER, { playerUserId: PLAYER })).toMatchObject({
+      ok: true, data: { career: null, imported: [{ title: 'Sam', subtitle: 'Fall · Imported' }] },
     });
   });
 

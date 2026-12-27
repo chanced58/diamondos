@@ -19,13 +19,13 @@ export function CareerStatsSection({ userId }: { userId: string }) {
           <Text accessibilityRole="alert" className="text-sm text-gray-700 mb-3">{describeApiError(query.error)}</Text>
           <Button label="Load stats again" variant="secondary" size="sm" onPress={() => void query.refetch()} />
         </Card>
-      ) : !query.data.career ? (
+      ) : !query.data.career && query.data.imported.length === 0 ? (
         <Card>
           <Text className="text-sm text-gray-500">No career stats yet. They appear once your games are scored.</Text>
         </Card>
       ) : (
         <View className="gap-3">
-          <StatCard title="Career" line={query.data.career} />
+          {query.data.career && <StatCard title="Career" line={query.data.career} />}
           {[...query.data.seasons, ...query.data.imported].map((line) => (
             <StatCard key={line.key} title={line.title} subtitle={line.subtitle} line={line} />
           ))}

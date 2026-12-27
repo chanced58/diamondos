@@ -213,9 +213,8 @@ export async function loadPlayerCareerStats(
   try {
     // Names only label the lines, which the app doesn't show.
     const stats = await loadCareerStats(db, playerUserId, '', '');
-    if (!stats) return serviceOk({ career: null, seasons: [], imported: [] });
     return serviceOk({
-      career: toWireLine(stats.career),
+      career: stats.career && toWireLine(stats.career),
       seasons: stats.seasons.map((season) => ({
         key: season.key,
         title: season.teamName,

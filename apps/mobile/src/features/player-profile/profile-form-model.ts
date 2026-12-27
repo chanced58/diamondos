@@ -75,3 +75,39 @@ export function toProfileFields(values: ProfileFormValues): { fields: PlayerProf
   });
   return parsed.success ? { fields: parsed.data } : { error: parsed.error.issues[0]?.message ?? 'Check the form.' };
 }
+
+const FIELD_LABELS: Record<keyof ProfileFormValues, string> = {
+  handle: 'Handle',
+  headline: 'Headline',
+  bio: 'Bio',
+  heightInches: 'Height',
+  weightLbs: 'Weight',
+  gpa: 'GPA',
+  satScore: 'SAT',
+  actScore: 'ACT',
+  targetMajors: 'Target majors',
+  sixtyYardDashSeconds: '60-yard',
+  exitVelocityMph: 'Exit velo',
+  pitchVelocityMph: 'Pitch velo',
+  popTimeSeconds: 'Pop time',
+  achievements: 'Achievements',
+};
+
+/**
+ * Brings a draft up to the latest saved profile: fields edited here keep what was typed, the
+ * rest take the latest. `overlapping` names the fields both sides changed, to different values.
+ */
+export function mergeDraft(
+  opened: ProfileFormValues,
+  draft: ProfileFormValues,
+  latest: ProfileFormValues,
+): { values: ProfileFormValues; overlapping: string[] } {
+  const values = { ...latest };
+  const overlapping: string[] = [];
+  for (const key of Object.keys(FIELD_LABELS) as Array<keyof ProfileFormValues>) {
+    if (draft[key] === opened[key]) continue;
+    values[key] = draft[key];
+    if (latest[key] !== opened[key] && latest[key] !== draft[key]) overlapping.push(FIELD_LABELS[key]);
+  }
+  return { values, overlapping };
+}

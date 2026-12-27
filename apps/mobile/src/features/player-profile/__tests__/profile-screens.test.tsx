@@ -80,6 +80,15 @@ describe('My Profile', () => {
     expect(screen.getByText('Sam Rivera')).toBeTruthy();
   });
 
+  it('should show imported seasons when no game was scored', async () => {
+    const imported = [{ key: 'i', title: 'Sam Rivera (2024)', subtitle: 'Fall · Imported', batting: [{ label: 'AVG', value: '.300' }], pitching: null }];
+    mockClient.request.mockResolvedValue({ career: null, seasons: [], imported });
+    renderWithQuery(<MyProfileScreen />);
+    expect(await screen.findByText('.300')).toBeTruthy();
+    expect(screen.queryByText(/No career stats yet/)).toBeNull();
+    expect(screen.queryByText('Career')).toBeNull();
+  });
+
   it('should publish only after confirming', async () => {
     renderWithQuery(<MyProfileScreen />);
     fireEvent.press(await screen.findByText('Publish'));
@@ -131,6 +140,39 @@ describe('Edit profile', () => {
     expect(mockClient.patch).toHaveBeenCalledWith('/players/u1/profile', expect.objectContaining({ bio: 'Lefty', expectedUpdatedAt: 'v1' }));
   });
 
+  it('should recover from a stale save by loading the latest without losing the draft', async () => {
+    const stale = new ApiError('conflict', 'This changed since you opened it. Reload and try again.');
+    mockClient.patch.mockRejectedValueOnce(stale);
+    renderWithQuery(<EditProfileScreen />);
+    fireEvent.changeText(await screen.findByLabelText('Bio'), 'Lefty');
+    mockClient.get.mockResolvedValue({ ...response, profile: { ...profile, bio: 'Parent', weightLbs: 185, updatedAt: 'v2' } });
+    fireEvent.press(screen.getByText('Save profile'));
+
+    fireEvent.press(await screen.findByText('Load the latest, keep my edits'));
+    expect(await screen.findByText(/saving replaces their version: Bio\./)).toBeTruthy();
+    expect(screen.getByLabelText('Bio').props.value).toBe('Lefty');
+    expect(screen.getByLabelText('Weight (lb)').props.value).toBe('185');
+    expect(screen.queryByText(/This changed since you opened it/)).toBeNull();
+
+    fireEvent.press(screen.getByText('Save profile'));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockClient.patch).toHaveBeenLastCalledWith(
+      '/players/u1/profile',
+      expect.objectContaining({ bio: 'Lefty', weightLbs: 185, expectedUpdatedAt: 'v2' }),
+    );
+  });
+
+  it('should keep the draft when the latest can’t be loaded', async () => {
+    mockClient.patch.mockRejectedValueOnce(new ApiError('conflict', 'changed'));
+    renderWithQuery(<EditProfileScreen />);
+    fireEvent.changeText(await screen.findByLabelText('Bio'), 'Lefty');
+    mockClient.get.mockRejectedValue(new ApiError('offline', 'offline'));
+    fireEvent.press(screen.getByText('Save profile'));
+    fireEvent.press(await screen.findByText('Load the latest, keep my edits'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Couldn't load the latest profile", expect.any(String)));
+    expect(screen.getByLabelText('Bio').props.value).toBe('Lefty');
+  });
+
   it('should lock the fields while saving, so nothing typed meanwhile is lost', async () => {
     mockClient.patch.mockReturnValue(new Promise(() => undefined));
     renderWithQuery(<EditProfileScreen />);
@@ -149,6 +191,7 @@ describe('Edit profile', () => {
     fireEvent.changeText(screen.getByLabelText('SAT'), '1200');
     fireEvent.press(screen.getByText('Save profile'));
     expect(await screen.findByText('That handle is already taken.')).toBeTruthy();
+    expect(screen.queryByText('Load the latest, keep my edits')).toBeNull();
     expect(mockBack).not.toHaveBeenCalled();
   });
 });
