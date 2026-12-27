@@ -164,10 +164,18 @@ describe('deleteChannel', () => {
   it('should let a coach delete a topic channel but never a DM', async () => {
     const topic = fakeDb({ ...inChannel, ...channel('topic'), 'team_members.select': role('head_coach') });
     expect(await deleteChannel(topic.db, 'coach-1', { channelId: CHANNEL })).toEqual({ ok: true, data: { channelId: CHANNEL } });
-    expect(topic.calls.find((c) => c.op === 'delete')?.filters).toEqual({ id: CHANNEL });
+    expect(topic.calls.at(-1)).toMatchObject({ table: 'rpc.delete_team_channel', payload: { p_channel_id: CHANNEL, p_actor: 'coach-1' } });
 
     const dm = fakeDb({ ...inChannel, ...channel('direct'), 'team_members.select': role('head_coach') });
     expect(await deleteChannel(dm.db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'conflict' });
+  });
+
+  it('should refuse a coach who lost the channel after the first check', async () => {
+    const { db } = fakeDb({
+      ...inChannel, ...channel('topic'), 'team_members.select': role('head_coach'),
+      'rpc.delete_team_channel': { error: { code: 'P0001', hint: 'channel_not_manageable' } },
+    });
+    expect(await deleteChannel(db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'forbidden' });
   });
 
   it('should refuse a player, and a coach who is not in the channel', async () => {
@@ -176,7 +184,7 @@ describe('deleteChannel', () => {
 
     const outside = fakeDb({ ...channel('topic'), 'team_members.select': role('assistant_coach') });
     expect(await deleteChannel(outside.db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'not_found' });
-    expect(outside.calls.some((c) => c.op === 'delete')).toBe(false);
+    expect(outside.calls.some((c) => c.table === 'rpc.delete_team_channel')).toBe(false);
   });
 });
 

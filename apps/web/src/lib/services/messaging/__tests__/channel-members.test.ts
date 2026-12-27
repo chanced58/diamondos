@@ -111,7 +111,7 @@ describe('writes', () => {
   it('should add, remove and rename through the database functions', async () => {
     const add = setup();
     expect(await actions.addChannelMembers(add.db)).toEqual({ ok: true, data: { channelId: CHANNEL } });
-    expect(add.calls.at(-1)).toMatchObject({ table: 'rpc.add_channel_members', payload: { p_channel_id: CHANNEL, p_user_ids: [PERSON] } });
+    expect(add.calls.at(-1)).toMatchObject({ table: 'rpc.add_channel_members', payload: { p_channel_id: CHANNEL, p_user_ids: [PERSON], p_actor: 'me' } });
 
     const remove = setup();
     await actions.removeChannelMember(remove.db);
@@ -123,11 +123,11 @@ describe('writes', () => {
   it('should send only the fields that change', async () => {
     const { db, calls } = setup();
     await updateChannel(db, 'me', { channelId: CHANNEL, description: 'x' });
-    expect(calls.at(-1)?.payload).toEqual({ p_channel_id: CHANNEL, p_changes: { description: 'x' } });
+    expect(calls.at(-1)?.payload).toEqual({ p_channel_id: CHANNEL, p_changes: { description: 'x' }, p_actor: 'me' });
 
     const cleared = setup();
     await updateChannel(cleared.db, 'me', { channelId: CHANNEL, description: ' ', membership: 'everyone' });
-    expect(cleared.calls.at(-1)?.payload).toEqual({ p_channel_id: CHANNEL, p_changes: { description: null, membership: 'everyone' } });
+    expect(cleared.calls.at(-1)?.payload).toEqual({ p_channel_id: CHANNEL, p_changes: { description: null, membership: 'everyone' }, p_actor: 'me' });
 
     expect(await updateChannel(setup().db, 'me', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'invalid' });
   });
@@ -135,6 +135,7 @@ describe('writes', () => {
   it.each([
     [{ code: 'P0001', hint: 'member_not_on_team' }, 'conflict', 'Only active members of the team can be added.'],
     [{ code: 'P0001', hint: 'member_always_included' }, 'conflict', 'Head coaches and athletic directors are always included.'],
+    [{ code: 'P0001', hint: 'channel_not_manageable' }, 'forbidden', 'Only coaches in this channel can change it.'],
     [{ code: 'P0001', hint: 'channel_not_found' }, 'not_found', 'Channel not found.'],
     [{ code: '40P01' }, 'conflict', 'Someone else changed this at the same time. Try again.'],
   ])('should explain a refusal %j', async (error, code, message) => {

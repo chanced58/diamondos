@@ -19,8 +19,9 @@ import { concurrentWriteRefusal } from '../write-conflict';
 /**
  * Who is in an announcement or topic channel, and its settings, shared by the
  * web server actions and the mobile `/api/m/v1` routes. This decides who may
- * change a channel; the database functions it calls hold the rules about the
- * channel itself (`20270101000000`).
+ * change a channel, and says why not; the database functions it calls check
+ * the coach again as they write, and hold the rules about the channel itself
+ * (`20270101000001`).
  */
 
 const NO_DIRECT = "Direct messages don't have a member list.";
@@ -181,7 +182,7 @@ export async function addChannelMembers(
   const authorized = await authorizeMemberList(db, actorUserId, channelId);
   if (!authorized.ok) return authorized;
 
-  const { error } = await db.rpc('add_channel_members', { p_channel_id: channelId, p_user_ids: userIds });
+  const { error } = await db.rpc('add_channel_members', { p_channel_id: channelId, p_user_ids: userIds, p_actor: actorUserId });
   if (error) return channelWriteRefusal(error) ?? failed('addChannelMembers', channelId, actorUserId, error);
   return serviceOk({ channelId });
 }
@@ -217,7 +218,7 @@ export async function updateChannel(
   if (!authorized.ok) return authorized;
 
   const changes = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
-  const { error } = await db.rpc('update_channel_settings', { p_channel_id: channelId, p_changes: changes });
+  const { error } = await db.rpc('update_channel_settings', { p_channel_id: channelId, p_changes: changes, p_actor: actorUserId });
   if (error) return channelWriteRefusal(error) ?? failed('updateChannel', channelId, actorUserId, error);
   return serviceOk({ channelId });
 }
@@ -227,6 +228,9 @@ export function channelWriteRefusal<T = never>(error: { hint?: string | null }):
   switch (error.hint) {
     case 'channel_not_found':
       return serviceError('not_found', 'Channel not found.');
+    // The coach was demoted, or taken out of the channel, since the check here.
+    case 'channel_not_manageable':
+      return serviceError('forbidden', 'Only coaches in this channel can change it.');
     case 'channel_is_direct':
       return serviceError('conflict', NO_DIRECT);
     case 'member_not_on_team':

@@ -7722,7 +7722,7 @@ export type Database = {
         Returns: boolean
       }
       add_channel_members: {
-        Args: { p_channel_id: string; p_user_ids: string[] }
+        Args: { p_actor: string; p_channel_id: string; p_user_ids: string[] }
         Returns: number
       }
       can_post_in_channel: { Args: { p_channel_id: string }; Returns: boolean }
@@ -7738,6 +7738,10 @@ export type Database = {
         }
         Returns: string
       }
+      delete_team_channel: {
+        Args: { p_actor: string; p_channel_id: string }
+        Returns: undefined
+      }
       readable_channel_ids: { Args: never; Returns: string[] }
       remove_channel_member: {
         Args: { p_actor: string; p_channel_id: string; p_user_id: string }
@@ -7748,7 +7752,7 @@ export type Database = {
         Returns: undefined
       }
       update_channel_settings: {
-        Args: { p_changes: Json; p_channel_id: string }
+        Args: { p_actor: string; p_changes: Json; p_channel_id: string }
         Returns: undefined
       }
       mark_channel_read: {

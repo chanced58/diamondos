@@ -164,8 +164,8 @@ export async function deleteChannel(
   if (!authorized.ok) return authorized;
   if (authorized.data.channel_type === 'direct') return serviceError('conflict', 'Direct message channels cannot be deleted.');
 
-  const { error: deleteError } = await db.from('channels').delete().eq('id', channelId);
-  if (deleteError) return failed('deleteChannel', channelId, actorUserId, deleteError);
+  const { error: deleteError } = await db.rpc('delete_team_channel', { p_channel_id: channelId, p_actor: actorUserId });
+  if (deleteError) return channelWriteRefusal(deleteError) ?? failed('deleteChannel', channelId, actorUserId, deleteError);
 
   return serviceOk({ channelId });
 }

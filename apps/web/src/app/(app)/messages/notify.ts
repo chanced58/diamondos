@@ -3,7 +3,8 @@ import { reportError } from '@/lib/errors/report-error';
 
 /**
  * Posts an alert message to the team's announcement channel: its oldest for the
- * whole team, or its oldest when every one is for chosen people. Called when a coach opts in to "Notify team".
+ * whole team. Never one for chosen people: most of the team would miss it, and
+ * the sender may not be in it. A team with only those is reported. Called when a coach opts in to "Notify team".
  * Best-effort: the event is already saved, so a failure is reported, not
  * thrown. Does nothing if no announcement channel exists yet.
  */
@@ -24,8 +25,12 @@ export async function postEventAlert(
     return;
   }
 
-  const channel = channels?.find((c) => c.membership === 'everyone') ?? channels?.[0];
-  if (!channel) return;
+  if (!channels || channels.length === 0) return;
+  const channel = channels.find((c) => c.membership === 'everyone');
+  if (!channel) {
+    reportError('messages.alert', new Error('Team alert not sent: no announcement channel is for the whole team'), { teamId, userId: senderId });
+    return;
+  }
 
   const { error: insertError } = await db.from('messages').insert({
     channel_id: channel.id,
