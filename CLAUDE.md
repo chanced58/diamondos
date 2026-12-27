@@ -1,4 +1,4 @@
-# CLAUDE.md — Baseball Coaches App
+# CLAUDE.md — DiamondOS
 
 This file provides guidance for AI assistants (Claude and others) working on this repository. Keep it up-to-date as the project evolves.
 
@@ -6,13 +6,15 @@ This file provides guidance for AI assistants (Claude and others) working on thi
 
 ## Project Overview
 
-**baseballcoachesapp** is a full-stack coaching platform for high school and youth baseball. It covers five pillars:
+**DiamondOS** is a full-stack coaching platform for high school and youth baseball. It covers five pillars:
 
 1. **Scorekeeping** — offline-first pitch-by-pitch event logging with real-time live score streaming for parents
 2. **Communication** — tiered channels (announcement, topic, DM), push notifications, RSVP tracking
 3. **Practices** — drill library, drag-and-drop practice builder, multimedia CDN *(v2)*
 4. **Administration** — pitch count compliance (NFHS / Little League / NCAA rules), MaxPreps export, FERPA-compliant roster/user management
 5. **Statistics** — event-sourced aggregation, Quality At-Bats, spray charts, scouting reports *(v2)*
+
+The app's name is **DiamondOS** on every platform. Some identifiers keep the earlier name because changing them breaks installed apps or store and EAS links: the bundle id and Android package `com.baseballcoachesapp`, the `baseballcoaches://` link scheme and the EAS slug `baseball-coaches-app`.
 
 ---
 
@@ -227,7 +229,7 @@ Enforced at three layers: Supabase RLS (primary), edge function JWT verification
 ### Directory Structure
 
 ```
-baseballcoachesapp/
+diamondos/
 ├── CLAUDE.md
 ├── .env.example
 ├── package.json           # Root workspace (turbo, eslint, prettier)
@@ -426,6 +428,7 @@ Copy `.env.example` to `.env.local` in each app directory. Never commit `.env` f
 - Migration `20261231230000` (see **MessageAlert** and **UnreadBadge**) adds `messages.composed_at` and the `messages_notify` trigger, `unread_channel_counts()` and `mark_channel_read(channel, message)`, lets only channel members active on the team (or platform admins) post (`can_post_in_channel`), marks every existing channel read and lists `message-notifications` in `admin_job_health`: deploy the `message-notifications` edge function first, since the trigger calls it for every announcement and direct message, then apply it before shipping a mobile build that shows the badges (without it no badge shows and messages queued offline fail to upload)
 - Migration `20270101000000` (see **ChannelMembership**) ends channel access when someone leaves a team, adds `channels.membership`, `channel_removed_members` and the functions coaches' changes go through, stops signed-in users writing `channels`, and removes the announcement and topic rows of people no longer on the team: apply it before deploying the web code that calls the functions, and before shipping a mobile build with the Members screens (the web code live before it keeps working once it is applied)
 - Migration `20270101000001` (see **ChannelMembership**) changes the signatures of `add_channel_members` and `update_channel_settings` (each takes `p_actor`), adds `delete_team_channel` and makes creating a channel wait for people joining the team: apply it after `20270101000000` and before deploying the web code that calls them
+- Migration `20270102000000` renames the curated drills' source to "DiamondOS curated library" (shown on the drill page): data only, so it can be applied before or after deploying the web code
 - **Never** UPDATE or DELETE rows in `game_events` — the table is append-only by design
 - After changing `supabase/migrations/`, update `packages/database/src/types/supabase.ts` (or regenerate it)
 - The mobile WatermelonDB schema (`apps/mobile/src/db/schema.ts`) is versioned: **never** bump its `version` without adding a matching step in `apps/mobile/src/db/migrations.ts` — a bump without a migration wipes the device database, destroying unsynced offline game events
