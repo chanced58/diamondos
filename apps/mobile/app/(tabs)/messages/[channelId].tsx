@@ -15,6 +15,7 @@ import { getSupabaseClient } from '../../../src/lib/supabase';
 import { describeApiError } from '../../../src/lib/api-client';
 import { deleteChannel, deleteMessage, useChannelDetail } from '../../../src/features/messaging/messaging-api';
 import { useChannelRealtime } from '../../../src/features/messaging/use-channel-realtime';
+import { useChannelOpen } from '../../../src/features/messaging/use-unread';
 import { removeChannelLocally } from '../../../src/features/messaging/local-channel';
 import { roleBadge } from '../../../src/features/messaging/role-badges';
 import { channelUnavailableReason, type ChannelUnavailableReason } from '../../../src/features/messaging/channel-access';
@@ -41,6 +42,8 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
   const detail = useChannelDetail(channelRemoteId);
   const { requestSync } = useChannelRealtime(channelRemoteId);
   const { memberships } = useRole();
+  // Newest first; one still queued offline isn't on the server to be read up to.
+  useChannelOpen(channelRemoteId, messages.find((message) => message.syncedAt != null)?.remoteId);
 
   // A definitive refusal from the server, or a plan the device knows excludes
   // this kind of channel, closes the thread even when the device still holds

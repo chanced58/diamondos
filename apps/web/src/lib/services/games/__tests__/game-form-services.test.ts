@@ -229,6 +229,72 @@ describe('updateGame', () => {
     });
   });
 
+  describe('telling the team', () => {
+    // 18:00 MDT on October 22, at Field 2.
+    const saved = {
+      team_id: TEAM, status: 'scheduled', time_zone: 'America/Boise', tournament_id: null,
+      scheduled_at: '2026-10-23T00:00:00+00:00', venue_name: 'Field 2', address: null,
+    };
+    const edit = (changes: Record<string, unknown>, row: Record<string, unknown> = {}) => {
+      const { db } = fakeDb({ ...coach, 'games.select': { data: { ...saved, ...row } } });
+      return updateGame(db, 'coach', { gameId: GAME, ...form, venue: { name: 'Field 2' }, notifyTeam: true, ...changes });
+    };
+    const posted = () => mockPostEventAlert.mock.calls.map((call) => call[3]);
+
+    it('should post a new time', async () => {
+      expect(await edit({ time: '19:30' })).toEqual({ ok: true, data: { gameId: GAME } });
+      expect(mockPostEventAlert).toHaveBeenCalledWith(expect.anything(), TEAM, 'coach', expect.any(String));
+      expect(posted()[0]).toMatch(/^📅 Game vs\. Eagles has changed: .*Oct.*22.* at 7:30.PM.*, Field 2$/);
+    });
+
+    it('should post a new place, or none', async () => {
+      await edit({ venue: { name: 'Riverside' } });
+      await edit({ venue: null });
+      expect(posted()[0]).toMatch(/, Riverside$/);
+      expect(posted()[1]).toMatch(/6:00.PM[^,]*$/);
+    });
+
+    it('should post nothing for a game cancelled while it was being edited', async () => {
+      const { db } = fakeDb({ ...coach, 'games.select': { data: saved }, 'games.update': { data: { status: 'cancelled' } } });
+      await updateGame(db, 'coach', { gameId: GAME, ...form, time: '19:30', notifyTeam: true });
+      expect(mockPostEventAlert).not.toHaveBeenCalled();
+    });
+
+    it('should give the new address when only the address changed', async () => {
+      await edit({ venue: { name: 'Field 2', address: '456 Main St' } }, { address: '123 Main St' });
+      expect(posted()[0]).toMatch(/, Field 2 \(456 Main St\)$/);
+    });
+
+    it('should not repeat an address that is the venue name', async () => {
+      await edit({ venue: { name: '456 Main St', address: '456 Main St' } });
+      expect(posted()[0]).toMatch(/, 456 Main St$/);
+    });
+
+    it('should post a moved pin, but not an untouched place', async () => {
+      const place = { latitude: 43.6, longitude: -116.2 };
+      const row = { ...place, address: '123 Main St', place_id: 'p1' };
+      await edit({ venue: { name: 'Field 2', address: '123 Main St', ...place, placeId: 'p1' } }, row);
+      expect(posted()).toEqual([]);
+      await edit({ venue: { name: 'Field 2', address: '123 Main St', ...place, latitude: 43.7, placeId: 'p1' } }, row);
+      expect(posted()).toHaveLength(1);
+    });
+
+    it('should post a moved game whose opponent is not known yet', async () => {
+      await edit({ time: '19:30', opponentName: null, opponentTbd: true });
+      expect(posted()[0]).toMatch(/^📅 Game \(opponent TBD\) has changed: .* at 7:30.PM.*, Field 2$/);
+    });
+
+    it.each([
+      ['only the notes changed', { notes: 'Bring water' }, {}],
+      ['the coach did not ask', { time: '19:30', notifyTeam: false }, {}],
+      ['an older app sends no choice', { time: '19:30', notifyTeam: undefined }, {}],
+      ['the game has started', { time: '19:30' }, { status: 'in_progress' }],
+    ])('should post nothing when %s', async (_name, changes, row) => {
+      expect(await edit(changes, row)).toMatchObject({ ok: true });
+      expect(mockPostEventAlert).not.toHaveBeenCalled();
+    });
+  });
+
   it("should send a league game's edits to League Games without touching the row", async () => {
     const { db, calls } = fakeDb({
       ...coach,

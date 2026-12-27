@@ -3,20 +3,26 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { router, type Href } from 'expo-router';
 import { Platform } from 'react-native';
+import { getOpenChannel } from '../features/messaging/open-channel';
 import { getSupabaseClient } from './supabase';
 
 // The Expo push token this device registered, so sign-out can remove it.
 const PUSH_TOKEN_KEY = 'diamondos.pushToken';
 
-// Configure how notifications are shown when the app is in the foreground
+// Configure how notifications are shown when the app is in the foreground. The
+// conversation on screen already shows its new messages, so it stays quiet.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    // expo-notifications 0.31 replaced shouldShowAlert with these two.
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const data = notification.request.content.data as NotificationData | undefined;
+    const onScreen = data?.kind === 'message' && data.channelId != null && data.channelId === getOpenChannel();
+    return {
+      // expo-notifications 0.31 replaced shouldShowAlert with these two.
+      shouldShowBanner: !onScreen,
+      shouldShowList: !onScreen,
+      shouldPlaySound: !onScreen,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 /**
@@ -162,7 +168,9 @@ function routeNotificationResponse(resp: Notifications.NotificationResponse): vo
   if (routedResponseKeys.has(key)) return;
   routedResponseKeys.add(key);
   const href = notificationHref(resp.notification.request.content.data as NotificationData | undefined);
-  if (href) router.push(href);
+  // withAnchor puts the tab's list under the screen, so there is a way back even
+  // when that tab hasn't been opened yet.
+  if (href) router.push(href, { withAnchor: true });
 }
 
 /**

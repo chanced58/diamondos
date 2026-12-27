@@ -308,6 +308,7 @@ export async function updateGameAction(
 
   const result = await updateGame(supabase, user.id, {
     gameId: formData.get('gameId'),
+    notifyTeam: formData.get('notifyTeam') === 'on',
     ...gameFormFieldsFromFormData(formData),
   });
   if (!result.ok) return result.error;

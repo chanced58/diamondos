@@ -6,18 +6,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { getTeamFeatures } from '@/lib/features/effective-features';
 import { Feature } from '@baseball/shared';
+import { loadLatestMessages } from './load-latest-messages';
 import { MessageThread } from './MessageThread';
 import { DeleteChannelButton } from './DeleteChannelButton';
-
-type MessageRow = {
-  id: string;
-  body: string;
-  sender_id: string;
-  created_at: string;
-  edited_at: string | null;
-  is_pinned: boolean;
-  user_profiles: { first_name: string; last_name: string } | null;
-};
 
 export const metadata: Metadata = { title: 'Channel' };
 
@@ -71,24 +62,8 @@ export default async function ChannelPage({
 
   const { isCoach } = await getUserAccess(channel.team_id, user.id);
 
-  // Fetch initial 50 messages (oldest first) with sender profiles
-  const { data: messages } = await db
-    .from('messages')
-    .select(`
-      id, body, sender_id, created_at, edited_at, is_pinned,
-      user_profiles(first_name, last_name)
-    `)
-    .eq('channel_id', params.channelId)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: true })
-    .limit(50);
-
-  // Mark channel as read
-  await db
-    .from('channel_members')
-    .update({ last_read_at: new Date().toISOString() })
-    .eq('channel_id', params.channelId)
-    .eq('user_id', user.id);
+  // The thread marks these read once they are on screen (useMarkRead).
+  const messages = await loadLatestMessages(db, params.channelId);
 
   // Build member profiles map for Realtime incoming messages
   const memberProfiles: Record<string, { first_name: string; last_name: string }> = {};
@@ -147,15 +122,7 @@ export default async function ChannelPage({
       <MessageThread
         channelId={params.channelId}
         channelType={channel.channel_type}
-        initialMessages={(messages ?? []).map((m): MessageRow => ({
-          id: m.id,
-          body: m.body,
-          sender_id: m.sender_id,
-          created_at: m.created_at,
-          edited_at: m.edited_at,
-          is_pinned: m.is_pinned,
-          user_profiles: Array.isArray(m.user_profiles) ? (m.user_profiles[0] ?? null) : (m.user_profiles ?? null),
-        }))}
+        initialMessages={messages}
         canPost={myMembership.can_post}
         currentUserId={user.id}
         memberProfiles={memberProfiles}

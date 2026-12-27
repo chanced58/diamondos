@@ -139,20 +139,23 @@ export function GameForm({
         />
       </FormField>
 
-      {mode === 'create' && (
-        <View className="flex-row items-center justify-between bg-white border border-gray-200 rounded-lg px-3 py-2.5 mb-4">
-          <View className="flex-1 mr-3">
-            <Text className="text-base text-gray-900">Notify team</Text>
-            <Text className="text-xs text-gray-500">Post the new game to the announcements channel.</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Notify team"
-            value={values.notifyTeam}
-            disabled={values.opponentMode === 'tbd'}
-            onValueChange={(notifyTeam) => set({ notifyTeam })}
-          />
+      <View className="flex-row items-center justify-between bg-white border border-gray-200 rounded-lg px-3 py-2.5 mb-4">
+        <View className="flex-1 mr-3">
+          <Text className="text-base text-gray-900">Notify team</Text>
+          <Text className="text-xs text-gray-500">
+            {mode === 'create'
+              ? 'Post the new game to the announcements channel.'
+              : 'Post a new time or place to the announcements channel.'}
+          </Text>
         </View>
-      )}
+        <Switch
+          accessibilityLabel="Notify team"
+          value={values.notifyTeam}
+          // A new game against nobody yet isn't news; one that moved is.
+          disabled={mode === 'create' && values.opponentMode === 'tbd'}
+          onValueChange={(notifyTeam) => set({ notifyTeam })}
+        />
+      </View>
 
       {(validationError ?? submitError) && (
         <View className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">

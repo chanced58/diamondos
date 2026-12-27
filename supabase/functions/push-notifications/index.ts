@@ -97,6 +97,8 @@ Deno.serve(async (req: Request) => {
   const CHUNK_SIZE = 100;
   const sentTokens: string[] = [];
   const unregisteredTokens: string[] = [];
+  // Refused by Expo or never accepted; a device without the app isn't a failure.
+  let failed = 0;
   for (let i = 0; i < messages.length; i += CHUNK_SIZE) {
     const chunk = messages.slice(i, i + CHUNK_SIZE);
     const response = await fetch(EXPO_PUSH_URL, {
@@ -112,6 +114,7 @@ Deno.serve(async (req: Request) => {
     });
 
     if (!response.ok) {
+      failed += chunk.length;
       // Expo can echo push tokens in error bodies: keep only the status and error codes.
       const codes = await expoErrorCodes(response);
       const summary = `Expo push failed (${response.status})${codes.length ? `: ${codes.join(', ')}` : ''}`;
@@ -126,6 +129,7 @@ Deno.serve(async (req: Request) => {
       sentTokens.push(...tickets.sent);
       unregisteredTokens.push(...tickets.unregistered);
 
+      failed += Object.values(tickets.errorCounts).reduce((total, count) => total + count, 0);
       const codes = Object.keys(tickets.errorCounts);
       if (codes.length > 0) {
         const summary = `Expo refused some pushes: ${codes.join(', ')}`;
@@ -164,7 +168,7 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  return new Response(JSON.stringify({ sent: sentTokens.length }), {
+  return new Response(JSON.stringify({ sent: sentTokens.length, failed }), {
     status: 200,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });

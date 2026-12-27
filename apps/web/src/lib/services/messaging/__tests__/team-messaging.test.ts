@@ -57,6 +57,16 @@ describe('loadChannel', () => {
     expect(read.payload).toHaveProperty('last_read_at');
   });
 
+  it('should leave the channel unread for an app that marks what it shows', async () => {
+    const { db, calls } = fakeDb({
+      'channel_members.select': { data: { can_post: true } },
+      'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: 'topic', name: 'Carpool', description: null, channel_members: [] } },
+      'team_members.select': { data: [] },
+    });
+    expect(await loadChannel(db, 'me', { channelId: CHANNEL, markRead: false })).toMatchObject({ ok: true });
+    expect(calls.some((c) => c.op === 'update')).toBe(false);
+  });
+
   it('should hide an announcement channel when the team’s plan lacks announcements', async () => {
     const announcement = {
       'channel_members.select': { data: { can_post: true } },
