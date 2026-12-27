@@ -24,6 +24,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import type { Database as RemoteDatabase, Json } from '@baseball/database';
 import { pushTournamentEventQueue, reconcilePendingSequences, type TournamentSyncRejection } from './tournament-event-sync';
 import { pushEventsHoldingClockAhead, type ClockHeldEvent } from './clock-hold';
+import { EMPTY_CHANNEL_BACKFILL, loadChannelBackfill } from './channel-backfill';
 import { deletedMessagesSince, splitDeletedMessages } from './message-deletions';
 import { pushOpponentPlayers } from './opponent-player-push';
 import { guestRows, pushGuestPlayers } from './guest-player-push';
@@ -1134,8 +1135,23 @@ export async function syncWithSupabase(): Promise<void> {
       const pulledGameRows = mergeRowsById(backfill.games, gameRows);
       const pulledEventRows = mergeRowsById(backfill.gameEvents, eventRows);
       const pulledPlayerRows = mergeRowsById(backfill.players, playerRows);
-      const pulledChannelRows = mergeRowsById(backfill.channels, channelRows);
-      const pulledMessageRows = mergeRowsById(backfill.messages, messageRows);
+      // Likewise for a channel the user was added to: its messages predate the
+      // window (see channel-backfill.ts). A first pull reads everything anyway.
+      const channelBackfill = lastPulledAt
+        ? await loadChannelBackfill(supabase as unknown as BackfillClient, {
+            userId,
+            localChannelIds: (await database.get<Channel>('channels').query().fetch()).map((channel) => channel.id),
+            pulledChannelIds: channelRows.map((row) => row.id as string),
+            skipChannelIds: backfill.channels.map((row) => row.id as string),
+          })
+        : EMPTY_CHANNEL_BACKFILL;
+      const heldChannelIds = new Set(channelBackfill.failedChannelIds);
+
+      const pulledChannelRows = mergeRowsById(
+        [...backfill.channels, ...channelBackfill.channels],
+        channelRows.filter((row) => !heldChannelIds.has(row.id as string)),
+      );
+      const pulledMessageRows = mergeRowsById([...backfill.messages, ...channelBackfill.messages], messageRows);
       const pulledLineupRows = mergeRowsById(backfill.gameLineups, lineupRows);
       const pulledOppPlayerRows = mergeRowsById(backfill.opponentPlayers, oppPlayerRows);
 
