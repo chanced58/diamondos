@@ -146,20 +146,32 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
         options={{
           title,
           headerShown: true,
-          headerRight: detail.data?.canDeleteChannel
+          headerRight: detail.data?.canManageMembers
             ? () => (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="Delete channel"
-                  accessibilityState={{ disabled: removeChannel.isPending }}
-                  disabled={removeChannel.isPending}
+                  accessibilityLabel="Members"
                   hitSlop={8}
-                  onPress={confirmDeleteChannel}
+                  onPress={() => router.push({ pathname: '/(tabs)/messages/manage/[channelId]/members', params: { channelId: channelRemoteId } })}
                 >
-                  <Text className={`text-white text-base font-semibold ${removeChannel.isPending ? 'opacity-40' : ''}`}>Delete</Text>
+                  <Text className="text-white text-base font-semibold">Members</Text>
                 </TouchableOpacity>
               )
-            : undefined,
+            : // A web deploy from before member lists: deleting stays here.
+              detail.data?.canDeleteChannel
+                ? () => (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete channel"
+                      accessibilityState={{ disabled: removeChannel.isPending }}
+                      disabled={removeChannel.isPending}
+                      hitSlop={8}
+                      onPress={confirmDeleteChannel}
+                    >
+                      <Text className={`text-white text-base font-semibold ${removeChannel.isPending ? 'opacity-40' : ''}`}>Delete</Text>
+                    </TouchableOpacity>
+                  )
+                : undefined,
         }}
       />
 

@@ -54,9 +54,10 @@ const mockMessage = {
 } as unknown as Message;
 
 const mockBack = jest.fn();
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   __esModule: true,
-  router: { back: () => mockBack() },
+  router: { back: () => mockBack(), push: (to: unknown) => mockPush(to) },
   // Render the header's right button so tests can press it.
   Stack: { Screen: ({ options }: { options?: { headerRight?: () => import('react').JSX.Element } }) => options?.headerRight?.() ?? null },
   useLocalSearchParams: () => ({ channelId: 'channel-123' }),
@@ -358,6 +359,43 @@ describe('MessageThread — channels the user may not open', () => {
     renderScreen();
     expect(screen.queryByText('Channel unavailable')).toBeNull();
     expect(screen.getByLabelText('Send message')).toBeTruthy();
+  });
+});
+
+describe('MessageThread — members', () => {
+  const answer = (extra: object) => mockUseChannelDetail.mockReturnValue({
+    data: {
+      channel: { id: 'channel-123', teamId: 'team-1', channelType: 'topic', displayName: 'Pitchers', description: null },
+      canPost: true, isCoach: true, canDeleteChannel: true, memberRoles: {}, ...extra,
+    },
+  });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMemberships = [];
+    mockMessages = [];
+    mockChannelData = mockChannel;
+  });
+
+  it('should open the member list for someone who manages the channel', () => {
+    answer({ canManageMembers: true });
+    renderScreen();
+    expect(screen.queryByLabelText('Delete channel')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Members'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/messages/manage/[channelId]/members', params: { channelId: 'channel-123' } });
+  });
+
+  it('should keep Delete with a web that has no member list', () => {
+    answer({});
+    renderScreen();
+    expect(screen.queryByLabelText('Members')).toBeNull();
+    expect(screen.getByLabelText('Delete channel')).toBeTruthy();
+  });
+
+  it('should offer neither to a player', () => {
+    answer({ isCoach: false, canDeleteChannel: false, canManageMembers: false });
+    renderScreen();
+    expect(screen.queryByLabelText('Members')).toBeNull();
+    expect(screen.queryByLabelText('Delete channel')).toBeNull();
   });
 });
 

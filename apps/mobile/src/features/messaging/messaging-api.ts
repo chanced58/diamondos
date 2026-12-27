@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import { useQuery } from '@tanstack/react-query';
 import {
+  channelCandidatesResponseSchema,
   channelDetailResponseSchema,
+  channelMembersResponseSchema,
   dmCandidatesResponseSchema,
   type ChannelDetailResponse,
+  type ChannelMembersResponse,
   type CreateTeamChannelInput,
   type DmCandidatesResponse,
+  type UpdateChannelInput,
 } from '@baseball/shared';
 import { apiClient, type ApiClient } from '../../lib/api-client';
 
@@ -16,6 +20,7 @@ import { apiClient, type ApiClient } from '../../lib/api-client';
  * WatermelonDB: these change the server, then a sync brings the change in.
  */
 
+export type ChannelChanges = Omit<UpdateChannelInput, 'channelId'>;
 export type NewChannelFields = Omit<CreateTeamChannelInput, 'teamId'>;
 
 const channelPath = (channelId: string) => `/channels/${encodeURIComponent(channelId)}`;
@@ -23,6 +28,8 @@ const teamPath = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
 const channelIdResult = z.object({ channelId: z.string() });
 
 export const channelDetailQueryKey = (channelId: string) => ['channels', channelId] as const;
+/** Under the channel's own key, so refreshing the channel refreshes its members. */
+export const channelMembersQueryKey = (channelId: string) => [...channelDetailQueryKey(channelId), 'members'] as const;
 export const dmCandidatesQueryKey = (teamId: string) => ['teams', teamId, 'dm-candidates'] as const;
 
 /** Leaves the channel unread: the thread marks the messages it shows (`useChannelOpen`). */
@@ -62,6 +69,40 @@ export function useDmCandidates(teamId: string | undefined) {
   return useQuery({
     queryKey: dmCandidatesQueryKey(teamId ?? ''),
     queryFn: () => fetchDmCandidates(teamId ?? ''),
+    enabled: Boolean(teamId),
+  });
+}
+
+/** Who is in a channel and who could be added; only for the coaches in it. */
+export function fetchChannelMembers(channelId: string, client: ApiClient = apiClient): Promise<ChannelMembersResponse> {
+  return client.get(`${channelPath(channelId)}/members`, channelMembersResponseSchema);
+}
+
+export function addChannelMembers(channelId: string, userIds: string[], client: ApiClient = apiClient) {
+  return client.post(`${channelPath(channelId)}/members`, { userIds }, channelIdResult);
+}
+
+export function removeChannelMember(channelId: string, userId: string, client: ApiClient = apiClient) {
+  return client.delete(`${channelPath(channelId)}/members/${encodeURIComponent(userId)}`, channelIdResult);
+}
+
+export function updateChannel(channelId: string, changes: ChannelChanges, client: ApiClient = apiClient) {
+  return client.patch(channelPath(channelId), changes, channelIdResult);
+}
+
+export function useChannelMembers(channelId: string) {
+  return useQuery({
+    queryKey: channelMembersQueryKey(channelId),
+    queryFn: () => fetchChannelMembers(channelId),
+    enabled: channelId.length > 0,
+  });
+}
+
+/** The people a coach picks from for a new channel. */
+export function useChannelCandidates(teamId: string | undefined) {
+  return useQuery({
+    queryKey: ['teams', teamId ?? '', 'channel-candidates'],
+    queryFn: () => apiClient.get(`${teamPath(teamId ?? '')}/channel-candidates`, channelCandidatesResponseSchema),
     enabled: Boolean(teamId),
   });
 }

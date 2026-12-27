@@ -11,7 +11,7 @@ const inputClass =
 export type ChannelChanges = Omit<UpdateChannelInput, 'channelId'>;
 
 export function EditChannelForm({
-  channel,
+  channel: current,
   pending,
   onSave,
   onCancel,
@@ -21,6 +21,8 @@ export function EditChannelForm({
   onSave: (changes: ChannelChanges) => void;
   onCancel: () => void;
 }): JSX.Element {
+  // What the form opened with: a refresh meanwhile must not read as this coach's edit.
+  const [channel] = useState(current);
   const [name, setName] = useState(channel.name);
   const [description, setDescription] = useState(channel.description ?? '');
   const [membership, setMembership] = useState(channel.membership);

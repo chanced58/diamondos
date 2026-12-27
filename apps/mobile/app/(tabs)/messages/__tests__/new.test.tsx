@@ -15,6 +15,12 @@ jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () 
 const mockCreate = jest.fn();
 jest.mock('../../../../src/features/messaging/messaging-api', () => ({
   createChannel: (...args: unknown[]) => mockCreate(...args),
+  useChannelCandidates: () => ({
+    data: { people: [
+      { userId: 'ad', firstName: 'Ada', lastName: 'Dean', role: 'athletic_director' },
+      { userId: 'kid', firstName: 'Alex', lastName: 'Kim', role: 'player' },
+    ] },
+  }),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -44,13 +50,31 @@ describe('NewChannelScreen', () => {
     mockCreate.mockResolvedValue({ channelId: 'c1' });
     renderWithQuery(<NewChannelScreen />);
 
-    expect(screen.getByText('Coaches post; the whole team reads.')).toBeTruthy();
+    expect(screen.getByText('Coaches post; everyone else in it reads.')).toBeTruthy();
     fireEvent.changeText(screen.getByLabelText('Channel name'), 'News');
     await act(async () => {
       fireEvent.press(screen.getByText('Create channel'));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(mockCreate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ channelType: 'announcement' }));
+  });
+
+  it('should create a channel for the people picked', async () => {
+    allow('team.coach', 'topic_channels');
+    mockCreate.mockResolvedValue({ channelId: 'c1' });
+    renderWithQuery(<NewChannelScreen />);
+    expect(screen.queryByLabelText('Alex Kim, Player')).toBeNull();
+
+    fireEvent.press(screen.getByText('Chosen people'));
+    expect(screen.queryByLabelText(/Ada Dean/)).toBeNull();
+    expect(screen.getByText('Head coaches and athletic directors are always included.')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Alex Kim, Player'));
+    fireEvent.changeText(screen.getByLabelText('Channel name'), 'Pitchers');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Create channel'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockCreate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ membership: 'chosen', memberIds: ['kid'] }));
   });
 
   it('should offer nothing to create on a plan with neither', () => {

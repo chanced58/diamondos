@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
-import { Button, EmptyState, FormField, SegmentedControl } from '@baseball/ui';
-import { Feature } from '@baseball/shared';
+import { Button, EmptyState, ErrorState, FormField, SegmentedControl } from '@baseball/ui';
+import { CHANNEL_ALWAYS_INCLUDED, CHANNEL_MEMBERSHIP_OPTIONS, Feature, isHeadCoachOrAdRole, type ChannelMembership } from '@baseball/shared';
 import { useCan, useRole } from '../../../src/providers/RoleProvider';
 import { useSyncContext } from '../../../src/providers/SyncProvider';
-import { createChannel, type NewChannelFields } from '../../../src/features/messaging/messaging-api';
+import { createChannel, useChannelCandidates, type NewChannelFields } from '../../../src/features/messaging/messaging-api';
+import { PeoplePicker } from '../../../src/features/messaging/PeoplePicker';
 import { describeApiError } from '../../../src/lib/api-client';
 import { useKeyboardAppearance, useThemeColors } from '../../../src/theme/ThemeScope';
 
@@ -15,8 +16,8 @@ const inputClass = 'border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 
 /**
  * A coach adds a channel to the active team (the web New Channel form):
  * announcements, coach-posted, need a plan with team announcements; topic
- * channels, open to everyone, a plan with topic channels. Every active member
- * joins.
+ * channels, open to everyone, a plan with topic channels. The whole
+ * team joins, or only the people picked.
  */
 export default function NewChannelScreen() {
   const colors = useThemeColors();
@@ -32,6 +33,9 @@ export default function NewChannelScreen() {
   const channelType = !canTopics ? 'announcement' : !canAnnouncements ? 'topic' : chosenType;
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [membership, setMembership] = useState<ChannelMembership>('everyone');
+  const [picked, setPicked] = useState<string[]>([]);
+  const candidates = useChannelCandidates(isCoach && membership === 'chosen' ? activeTeam?.teamId : undefined);
   const [problem, setProblem] = useState<string | null>(null);
 
   const create = useMutation({
@@ -72,7 +76,7 @@ export default function NewChannelScreen() {
       return;
     }
     setProblem(null);
-    create.mutate({ channelType, name: name.trim(), description: description.trim() || null });
+    create.mutate({ channelType, name: name.trim(), description: description.trim() || null, membership, memberIds: membership === 'chosen' ? picked : [] });
   };
 
   return (
@@ -86,8 +90,8 @@ export default function NewChannelScreen() {
         )}
         <Text className="text-sm text-gray-500 mb-4">
           {channelType === 'announcement'
-            ? 'Coaches post; the whole team reads.'
-            : 'Open discussion — everyone on the team can post.'}
+            ? 'Coaches post; everyone else in it reads.'
+            : 'Open discussion — everyone in it can post.'}
         </Text>
         <FormField label="Name" required>
           <TextInput
@@ -113,6 +117,25 @@ export default function NewChannelScreen() {
             maxLength={300}
           />
         </FormField>
+        <FormField label="Who joins" hint={CHANNEL_MEMBERSHIP_OPTIONS.find((option) => option.value === membership)?.hint}>
+          <SegmentedControl options={CHANNEL_MEMBERSHIP_OPTIONS} value={membership} onChange={setMembership} testID="channel-membership" />
+        </FormField>
+        {membership === 'chosen' && (
+          <View className="mb-4">
+            <Text className="text-sm text-gray-500 mb-2">{CHANNEL_ALWAYS_INCLUDED}</Text>
+            {candidates.data ? (
+              <PeoplePicker
+                people={candidates.data.people.filter((person) => !isHeadCoachOrAdRole(person.role))}
+                selected={picked}
+                onChange={setPicked}
+              />
+            ) : candidates.error ? (
+              <ErrorState message={describeApiError(candidates.error)} onRetry={() => void candidates.refetch()} />
+            ) : (
+              <ActivityIndicator />
+            )}
+          </View>
+        )}
         {(problem ?? create.error) && (
           <Text accessibilityRole="alert" className="text-sm text-red-700 mb-3">
             {problem ?? describeApiError(create.error)}
