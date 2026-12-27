@@ -15,11 +15,12 @@ const mockTables: Record<string, Row[]> = {};
 const mockStorage = new Map<string, string>();
 let mockLastPulledAt: number | null = null;
 let mockLocalChannels: Row[] = [];
+let mockLocalMessages: Row[] = [];
 let mockFailTable: string | null = null;
-let mockPulled: { changes: Record<string, { updated: Row[] }> } | undefined;
+let mockPulled: { changes: Record<string, { updated: Row[]; deleted: string[] }> } | undefined;
 
 jest.mock('../../db', () => ({ database: {
-  get: (table: string) => ({ query: () => ({ fetch: async () => (table === 'channels' ? mockLocalChannels : []), unsafeFetchRaw: async () => [] }) }),
+  get: (table: string) => ({ query: () => ({ fetch: async () => (table === 'channels' ? mockLocalChannels : table === 'messages' ? mockLocalMessages : []), unsafeFetchRaw: async () => [] }) }),
   localStorage: {
     get: async (key: string) => mockStorage.get(key),
     set: async (key: string, value: string) => { mockStorage.set(key, value); },
@@ -81,7 +82,9 @@ function mockQuery(source: Row[], table: string) {
 jest.mock('../../lib/supabase', () => ({ getSupabaseClient: () => ({
   from: (table: string) => mockQuery(mockTables[table] ?? [], table),
   // league_player_identities returns players updated since p_since.
-  rpc: (name: string, args?: { p_since: string }) => (name === 'server_time'
+  rpc: (name: string, args?: { p_since: string }) => (name === 'readable_channel_ids'
+    ? Promise.resolve({ data: (mockTables.channels ?? []).map((r) => r.id), error: null })
+    : name === 'server_time'
     ? Promise.resolve({ data: '2026-12-24T18:00:00Z', error: null })
     : mockQuery((mockTables[name] ?? []).filter((r) => String(r.updated_at) >= args!.p_since), name)),
   auth: { getUser: async () => ({ data: { user: { id: 'coach' } } }) },
@@ -97,6 +100,7 @@ beforeEach(() => {
   mockPulled = undefined;
   mockLastPulledAt = null;
   mockLocalChannels = [];
+  mockLocalMessages = [];
   mockFailTable = null;
   for (const key of Object.keys(mockTables)) delete mockTables[key];
   mockTables.team_members = [{ team_id: TEAM, user_id: 'coach', is_active: true }];
@@ -209,5 +213,14 @@ describe('a channel the user was added to after the checkpoint', () => {
     await syncWithSupabase();
     expect(pulled('channels')).toEqual(['new']);
     expect(pulled('messages')).toEqual(['m-new']);
+  });
+
+  it('should take a channel the user was removed from off the phone, messages included', async () => {
+    mockTables.channels = mockTables.channels.filter((r) => r.id === 'old');
+    mockLocalChannels = ['old', 'x', 'y', 'z'].map((id) => ({ id, syncedAt: 1 }));
+    mockLocalMessages = [{ id: 'm-x', channelRemoteId: 'x' }];
+    await syncWithSupabase();
+    expect(mockPulled?.changes.channels.deleted).toEqual(['x', 'y', 'z']);
+    expect(mockPulled?.changes.messages.deleted).toEqual(['m-x']);
   });
 });

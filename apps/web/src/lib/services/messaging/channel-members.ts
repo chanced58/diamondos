@@ -35,7 +35,7 @@ export interface ManagedChannel {
 }
 
 /** The actor's standing on a team, telling "no" from "couldn't be read". */
-async function loadStanding(
+export async function loadStanding(
   db: SupabaseClient,
   actorUserId: string,
   teamId: string,

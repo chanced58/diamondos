@@ -83,6 +83,16 @@ it('should ask before opening the channel to the whole team', async () => {
   expect(mockUpdate).toHaveBeenCalledWith('c1', { membership: 'everyone' });
 });
 
+it('should keep the panel open while a change is being saved', async () => {
+  let finish: (value: null) => void = () => {};
+  mockRemove.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  render(<ChannelMembersClient data={data} />);
+  await press('Remove Alex Kim');
+  expect((screen.getByRole('button', { name: 'Edit channel' }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => { finish(null); });
+  expect((screen.getByRole('button', { name: 'Edit channel' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
 it('should show why a change was refused', async () => {
   mockRemove.mockResolvedValue('Channel not found.');
   render(<ChannelMembersClient data={data} />);

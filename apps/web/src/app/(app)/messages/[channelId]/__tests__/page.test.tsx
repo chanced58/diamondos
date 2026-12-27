@@ -36,3 +36,9 @@ it('should open for an active member, and for a platform admin with no seat', as
   await expect(open({ data: [{ user_id: 'me', role: 'player' }] })).resolves.toBeTruthy();
   await expect(open({ data: [] }, true)).resolves.toBeTruthy();
 });
+
+it('should fail, not send a member away, when their membership cannot be read', async () => {
+  mockAccess.mockResolvedValue({ isCoach: false });
+  mockDb = fakeDb({ 'channel_members.select': { error: { message: 'down' } } }).db;
+  await expect(ChannelPage({ params: { channelId: 'c1' } })).rejects.toThrow(/could not read/i);
+});

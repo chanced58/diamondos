@@ -34,13 +34,14 @@ export default async function ChannelPage({
   );
 
   // Verify user is a member of this channel
-  const { data: myMembership } = await db
+  const { data: myMembership, error: myMembershipError } = await db
     .from('channel_members')
     .select('can_post')
     .eq('channel_id', params.channelId)
     .eq('user_id', user.id)
     .maybeSingle();
 
+  if (myMembershipError) throw new Error(`Could not read the membership of channel ${params.channelId}: ${myMembershipError.message}`);
   if (!myMembership) redirect('/messages');
 
   // Fetch channel info + all member profiles (for Realtime sender lookup)

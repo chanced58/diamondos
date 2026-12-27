@@ -29,7 +29,10 @@ function fakeClient(tables: Record<string, Row[]>, fail: string[] = []) {
 
 const messages = (channelId: string, count: number): Row[] =>
   Array.from({ length: count }, (_, i) => ({ id: `${channelId}-${String(i).padStart(5, '0')}`, channel_id: channelId }));
-const input = { userId: 'me', localChannelIds: ['old'], pulledChannelIds: [] as string[], skipChannelIds: [] as string[] };
+const input = {
+  userId: 'me', localChannelIds: ['old'], pulledChannelIds: [] as string[], skipChannelIds: [] as string[],
+  listChannelIds: async (): Promise<string[]> => ['new', 'old'],
+};
 
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { jest.restoreAllMocks(); });
@@ -43,11 +46,13 @@ it('should read a channel the phone lacks with every message in it, past the row
   expect(result.channels.map((c) => c.id)).toEqual(['new']);
   expect(result.messages).toHaveLength(1500);
   expect(result.failedChannelIds).toEqual([]);
+  expect(result.goneChannelIds).toEqual([]);
 });
 
 it('should read no messages when the phone has every channel, or a team backfill just read them', async () => {
-  const has = fakeClient({ channels: [{ id: 'old' }] });
-  expect(await loadChannelBackfill(has.client, input)).toEqual({ channels: [], messages: [], failedChannelIds: [] });
+  const has = fakeClient({});
+  expect(await loadChannelBackfill(has.client, { ...input, listChannelIds: async () => ['old'] }))
+    .toEqual({ channels: [], messages: [], failedChannelIds: [], goneChannelIds: [] });
   expect(has.reads).not.toContain('messages');
 
   const skipped = fakeClient({ channels: [{ id: 'new' }] });
@@ -57,5 +62,21 @@ it('should read no messages when the phone has every channel, or a team backfill
 it.each([['channels'], ['messages']])('should hold a new channel back when reading %s fails, not throw', async (table) => {
   const { client } = fakeClient({ channels: [{ id: 'new' }, { id: 'old' }], messages: messages('new', 1) }, [table]);
   const result = await loadChannelBackfill(client, { ...input, pulledChannelIds: ['new', 'old'] });
-  expect(result).toEqual({ channels: [], messages: [], failedChannelIds: ['new'] });
+  expect(result).toEqual({ channels: [], messages: [], failedChannelIds: ['new'], goneChannelIds: [] });
+});
+
+it('should name every channel the user is no longer in, however many', async () => {
+  const { client } = fakeClient({});
+  const result = await loadChannelBackfill(client, { ...input, localChannelIds: ['a', 'b', 'c', 'old'], listChannelIds: async () => ['old'] });
+  expect(result.goneChannelIds).toEqual(['a', 'b', 'c']);
+});
+
+it('should name none when the list fails or may be cut short', async () => {
+  const { client } = fakeClient({});
+  const failed = await loadChannelBackfill(client, { ...input, pulledChannelIds: ['new'], listChannelIds: async () => { throw new Error('offline'); } });
+  expect(failed).toEqual({ channels: [], messages: [], failedChannelIds: ['new'], goneChannelIds: [] });
+
+  const full = Array.from({ length: 1000 }, (_, i) => `c${i}`);
+  const capped = await loadChannelBackfill(client, { ...input, localChannelIds: [...full, 'old'], listChannelIds: async () => full });
+  expect(capped.goneChannelIds).toEqual([]);
 });

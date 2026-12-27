@@ -44,6 +44,16 @@ describe('loadChannel', () => {
     expect(await loadChannel(db, 'me', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'failed' });
   });
 
+  it('should fail, not close the channel, when the profile cannot be read', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const { db } = fakeDb({
+      ...topic,
+      'user_profiles.select': { error: { message: 'down' } },
+      'team_members.select': [{ data: null }, { data: [] }],
+    });
+    expect(await loadChannel(db, 'me', { channelId: CHANNEL })).toMatchObject({ ok: false, code: 'failed' });
+  });
+
   it('should open a channel to a platform admin with no seat, who manages its members', async () => {
     const { db } = fakeDb({
       ...topic,
@@ -131,10 +141,17 @@ describe('deleteMessage', () => {
   });
 
   it("should let a coach delete anyone's message, and no one else", async () => {
-    const coach = fakeDb({ ...message(OTHER), 'team_members.select': role('assistant_coach') });
+    const channel = { 'channels.select': { data: { id: CHANNEL, team_id: TEAM, channel_type: 'topic' } } };
+    const coach = fakeDb({
+      ...message(OTHER), ...channel, 'team_members.select': role('assistant_coach'), 'channel_members.select': { data: { user_id: 'coach-1' } },
+    });
     expect(await deleteMessage(coach.db, 'coach-1', { messageId: MESSAGE })).toMatchObject({ ok: true });
 
-    const parent = fakeDb({ ...message(OTHER), 'team_members.select': role('parent') });
+    const outside = fakeDb({ ...message(OTHER), ...channel, 'team_members.select': role('assistant_coach') });
+    expect(await deleteMessage(outside.db, 'coach-2', { messageId: MESSAGE })).toMatchObject({ ok: false, code: 'forbidden' });
+    expect(outside.calls.some((c) => c.op === 'update')).toBe(false);
+
+    const parent = fakeDb({ ...message(OTHER), ...channel, 'team_members.select': role('parent'), 'channel_members.select': { data: { user_id: 'parent-1' } } });
     expect(await deleteMessage(parent.db, 'parent-1', { messageId: MESSAGE })).toMatchObject({ ok: false, code: 'forbidden' });
     expect(parent.calls.some((c) => c.op === 'update')).toBe(false);
   });

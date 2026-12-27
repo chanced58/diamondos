@@ -3,7 +3,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { ErrorState } from '@baseball/ui';
 import type { ChannelMembersResponse } from '@baseball/shared';
-import { describeApiError } from '../../lib/api-client';
+import { describeApiError, isApiError } from '../../lib/api-client';
 import { useSyncContext } from '../../providers/SyncProvider';
 import { channelDetailQueryKey, useChannelMembers } from './messaging-api';
 
@@ -16,7 +16,9 @@ export function ChannelMembersGate({
   children: (data: ChannelMembersResponse) => ReactElement;
 }) {
   const query = useChannelMembers(channelId);
-  if (query.data) return children(query.data);
+  // A list loaded earlier stays up offline, not once the server says it isn't this user's to see.
+  const refused = isApiError(query.error) && ['unauthenticated', 'forbidden', 'not_found'].includes(query.error.kind);
+  if (query.data && !refused) return children(query.data);
   return (
     <View className="flex-1 bg-gray-50 justify-center">
       {query.isPending ? (

@@ -18,6 +18,12 @@ it('should post to the oldest announcement channel when a team has several', asy
   expect(mockReportError).not.toHaveBeenCalled();
 });
 
+it('should skip a chosen-people channel, which not everyone would hear', async () => {
+  const { db, calls } = fakeDb({ 'channels.select': { data: [{ id: 'coaches', membership: 'chosen' }, { id: 'all', membership: 'everyone' }] } });
+  await postEventAlert(db, 'team', 'coach', 'Game moved');
+  expect(calls.find((c) => c.op === 'insert')?.payload).toMatchObject({ channel_id: 'all' });
+});
+
 it('should post nothing for a team with no announcement channel', async () => {
   const { db, calls } = fakeDb({ 'channels.select': { data: [] } });
   await postEventAlert(db, 'team', 'coach', 'Game moved');

@@ -19,6 +19,7 @@ import { useChannelOpen } from '../../../src/features/messaging/use-unread';
 import { removeChannelLocally } from '../../../src/features/messaging/local-channel';
 import { roleBadge } from '../../../src/features/messaging/role-badges';
 import { channelUnavailableReason, type ChannelUnavailableReason } from '../../../src/features/messaging/channel-access';
+import { MESSAGE_REFUSED } from '../../../src/sync/message-push';
 import { useRole } from '../../../src/providers/RoleProvider';
 import { formatTime } from '@baseball/shared';
 import { KeyboardAvoidingScreen } from '../../../src/navigation/KeyboardAvoidingScreen';
@@ -56,9 +57,9 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
     memberships,
   });
 
-  // The device's copy decides posting offline; a channel just created or
-  // opened before its first sync falls back to the server's answer.
-  const canPost = channel?.canPost ?? detail.data?.canPost ?? false;
+  // The server's answer first: a role change can leave the device's copy
+  // behind. Offline, the device's copy decides.
+  const canPost = detail.data?.canPost ?? channel?.canPost ?? false;
   const title = detail.data?.channel.displayName ?? channel?.name ?? 'Channel';
 
   const removeMessage = useMutation({
@@ -94,6 +95,13 @@ function MessageThread({ channelRemoteId, messages, channel }: MessageThreadProp
       setText('');
       requestSync();
     } catch (err) {
+      // Refused, not offline: queued, it would only be refused again.
+      if ((err as { code?: unknown } | null)?.code === MESSAGE_REFUSED) {
+        Alert.alert('Message not sent', "You can't post in this channel any more.");
+        void detail.refetch();
+        requestSync();
+        return;
+      }
       console.warn('Message send failed; queueing offline message', err);
       await database.write(async () => {
         // Assign the decorated (camelCase) properties — raw column names set

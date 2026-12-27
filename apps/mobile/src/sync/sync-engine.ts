@@ -141,7 +141,7 @@ import {
   computeTableDeletion,
   orphanedWriteGameIds,
 } from './reconcile-deletions';
-import { offlineMessageRow } from './message-push';
+import { offlineMessageRow, pushMessagesHoldingRefused } from './message-push';
 import { findDeletedGames, findGamesMissingOnServer } from './missing-games';
 import { dropRowsBeingDeleted } from './pull-changes-filter';
 
@@ -1143,6 +1143,12 @@ export async function syncWithSupabase(): Promise<void> {
             localChannelIds: (await database.get<Channel>('channels').query().fetch()).map((channel) => channel.id),
             pulledChannelIds: channelRows.map((row) => row.id as string),
             skipChannelIds: backfill.channels.map((row) => row.id as string),
+            // Only a signed-in user may call it, so a lost session is an error, not an empty list.
+            listChannelIds: async () => {
+              const { data, error } = await supabase.rpc('readable_channel_ids');
+              if (error) throw error;
+              return (data ?? []) as string[];
+            },
           })
         : EMPTY_CHANNEL_BACKFILL;
       const heldChannelIds = new Set(channelBackfill.failedChannelIds);
@@ -1308,6 +1314,23 @@ export async function syncWithSupabase(): Promise<void> {
             err,
           );
         }
+      }
+
+      // Channels the user is out of go now, whatever the reconciliation's
+      // interval and ceiling: the server listed theirs. Unsent messages in them
+      // go too, as they can never be delivered.
+      const goneChannelIds = channelBackfill.goneChannelIds;
+      if (goneChannelIds.length > 0) {
+        const goneMessages = await database.get<Message>('messages').query(Q.where('channel_remote_id', Q.oneOf(goneChannelIds))).fetch();
+        const gone = new Set(goneChannelIds);
+        deletions = {
+          ...deletions,
+          channels: [...new Set([...deletions.channels, ...goneChannelIds])],
+          messages: [...new Set([
+            ...deletions.messages,
+            ...goneMessages.filter((message) => gone.has(message.channelRemoteId)).map((message) => message.id),
+          ])],
+        };
       }
 
       // Soft-deleted messages come off the device instead of arriving blank,
@@ -1699,13 +1722,16 @@ export async function syncWithSupabase(): Promise<void> {
       // 5. Messages use stable IDs and duplicate-ignore inserts, so rejected
       // tournament queues cannot block delivery or duplicate messages on retry.
       const createdMessages = tableChanges.messages?.created ?? [];
+      const heldMessageIds: string[] = [];
       if (createdMessages.length > 0) {
         const { data: { user } } = await supabase.auth.getUser();
-        const { error } = await supabase.from('messages').upsert(
+        const { refusedIds, error } = await pushMessagesHoldingRefused(
           createdMessages.map((m) => offlineMessageRow(m, user?.id ?? '')),
-          { onConflict: 'id', ignoreDuplicates: true },
+          (rows) => supabase.from('messages').upsert(rows, { onConflict: 'id', ignoreDuplicates: true }),
         );
         if (error) throw error;
+        const refused = new Set(refusedIds);
+        heldMessageIds.push(...createdMessages.filter((m) => refused.has(String(m.remote_id))).map((m) => String(m.id)));
       }
       if (deferredErrors.length > 0) {
         throw new Error(`sync: deferred push failures — ${deferredErrors.join('; ')}`);
@@ -1713,7 +1739,7 @@ export async function syncWithSupabase(): Promise<void> {
       // Keep held and refused events (and the refused games' lineup edits)
       // unsynced so the next cycle offers them again.
       if (clockHeld.length === 0 && refusedEventIds.size === 0
-        && heldLineupIds.length === 0 && heldOppLineupIds.length === 0) return;
+        && heldLineupIds.length === 0 && heldOppLineupIds.length === 0 && heldMessageIds.length === 0) return;
       const heldIds = new Set([...clockHeld.map((event) => event.eventId), ...refusedEventIds]);
       return { experimentalRejectedIds: {
         game_events: orderedCreatedEvents
@@ -1721,6 +1747,7 @@ export async function syncWithSupabase(): Promise<void> {
           .map((event) => String(event.id)),
         ...(heldLineupIds.length > 0 ? { game_lineups: heldLineupIds } : {}),
         ...(heldOppLineupIds.length > 0 ? { opponent_game_lineups: heldOppLineupIds } : {}),
+        ...(heldMessageIds.length > 0 ? { messages: heldMessageIds } : {}),
       } };
     },
 

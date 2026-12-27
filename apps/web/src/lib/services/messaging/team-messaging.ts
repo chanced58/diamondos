@@ -4,6 +4,7 @@ import {
   channelIdInputSchema,
   createTeamChannelInputSchema,
   dmCandidatesInputSchema,
+  isCoachRole,
   loadChannelInputSchema,
   messageIdInputSchema,
   startDirectMessageInputSchema,
@@ -14,7 +15,7 @@ import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { planRefusal } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
-import { authorizeChannelManager, channelWriteRefusal } from './channel-members';
+import { authorizeChannelManager, channelWriteRefusal, loadStanding } from './channel-members';
 
 /**
  * Team channel actions the web does with the service role — open a channel
@@ -62,13 +63,15 @@ export async function loadChannel(
     return serviceError('not_found', 'Channel not found.');
   }
 
-  const [viewer, rolesResult] = await Promise.all([
-    resolveGameViewer(db, actorUserId, channel.team_id as string),
+  const [standing, rolesResult] = await Promise.all([
+    loadStanding(db, actorUserId, channel.team_id as string),
     db.from('team_members').select('user_id, role').eq('team_id', channel.team_id).eq('is_active', true),
   ]);
+  // A failed read must not look like being taken off the team: the phone closes the thread on that.
+  if (standing.error) return failed('loadChannel', channelId, actorUserId, standing.error);
   if (rolesResult.error) return failed('loadChannel', channelId, actorUserId, rolesResult.error);
   // A channel row can outlast the seat (a DM's does); only a platform admin reads without one.
-  if (!viewer?.isCoach && !(rolesResult.data ?? []).some((m) => m.user_id === actorUserId)) {
+  if (!standing.isAdmin && !standing.role) {
     return serviceError('not_found', 'Channel not found.');
   }
 
@@ -81,7 +84,7 @@ export async function loadChannel(
     if (readError) console.warn(`[loadChannel] channel=${channelId} actor=${actorUserId} mark-read failed:`, readError);
   }
 
-  const isCoach = viewer?.isCoach ?? false;
+  const isCoach = standing.isAdmin || (standing.role !== null && isCoachRole(standing.role));
   // user_profiles is many-to-one, so an object at runtime; PostgREST's inferred type says array.
   const row = channel as unknown as ChannelRow & {
     channel_members: { user_id: string; user_profiles: { first_name: string; last_name: string } | null }[];
@@ -112,7 +115,7 @@ function displayName(
   return other ? `${other.first_name} ${other.last_name}` : channel.name ?? 'Conversation';
 }
 
-/** Soft delete: the sender deletes their own message; a coach of the channel's team deletes any. */
+/** Soft delete: the sender deletes their own message; a coach in the channel deletes any. */
 export async function deleteMessage(
   db: SupabaseClient,
   actorUserId: string,
@@ -124,7 +127,7 @@ export async function deleteMessage(
 
   const { data: message, error } = await db
     .from('messages')
-    .select('sender_id, channel_id, channels(team_id)')
+    .select('sender_id, channel_id')
     .eq('id', messageId)
     .is('deleted_at', null)
     .maybeSingle();
@@ -132,9 +135,10 @@ export async function deleteMessage(
   if (!message) return serviceError('not_found', 'Message not found.');
 
   if (message.sender_id !== actorUserId) {
-    const teamId = (Array.isArray(message.channels) ? message.channels[0] : message.channels)?.team_id as string | undefined;
-    const viewer = teamId ? await resolveGameViewer(db, actorUserId, teamId) : null;
-    if (!viewer?.isCoach) return serviceError('forbidden', 'You can only delete your own messages.');
+    const authorized = await authorizeChannelManager(db, actorUserId, message.channel_id as string);
+    if (!authorized.ok) {
+      return authorized.code === 'failed' ? authorized : serviceError('forbidden', 'You can only delete your own messages.');
+    }
   }
 
   const { error: updateError } = await db

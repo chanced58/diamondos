@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(54);
+SELECT plan(55);
 
 -- Users: 1 head coach, 2 assistant, 3 athletic director, 4 player, 5 parent,
 -- 6 no longer on the team, 7 platform admin with no seat, 8 another team's player.
@@ -122,8 +122,12 @@ UPDATE public.team_members SET is_active = true WHERE team_id = pg_temp.team() A
 SELECT is(pg_temp.seats(pg_temp.u(4)), '3w', 'rejoining does not put them back');
 
 -- 7. Role changes: posting follows the role, and leaders join everything.
+UPDATE public.channels SET updated_at = '2020-01-01' WHERE team_id = pg_temp.team();
 UPDATE public.team_members SET role = 'parent' WHERE team_id = pg_temp.team() AND user_id = pg_temp.u(2);
 SELECT is(pg_temp.seats(pg_temp.u(2)), '1r 2w', 'an assistant who becomes a parent stops posting announcements');
+SELECT results_eq(
+  $$ SELECT right(id::text, 1) FROM public.channels WHERE team_id = pg_temp.team() AND updated_at > '2020-01-02' $$,
+  $$ VALUES ('1'::text) $$, 'phones pull a channel whose posting changed, and only that one');
 UPDATE public.team_members SET role = 'head_coach' WHERE team_id = pg_temp.team() AND user_id = pg_temp.u(4);
 SELECT is(pg_temp.seats(pg_temp.u(4)), '1w 2w 3w', 'a new head coach joins every channel, removals and chosen ones included');
 SELECT is((SELECT count(*)::int FROM public.channel_removed_members WHERE user_id = pg_temp.u(4)), 0, 'their removals are cleared');

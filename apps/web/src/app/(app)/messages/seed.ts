@@ -57,22 +57,26 @@ export async function seedDefaultChannels(
   // by the caller via addPlatformAdminToTeamChannels since they can't be in team_members).
   if (teamMembers && teamMembers.length > 0) {
     if (announcementChannel) {
-      await db.from('channel_members').insert(
+      await db.from('channel_members').upsert(
         teamMembers.map((m) => ({
           channel_id: announcementChannel.id,
           user_id: m.user_id,
           can_post: isCoachRole(m.role),
         })),
+        // Someone may have joined, and been added by the database, meanwhile.
+        { onConflict: 'channel_id,user_id', ignoreDuplicates: true },
       );
     }
 
     if (generalChannel) {
-      await db.from('channel_members').insert(
+      await db.from('channel_members').upsert(
         teamMembers.map((m) => ({
           channel_id: generalChannel.id,
           user_id: m.user_id,
           can_post: true,
         })),
+        // Someone may have joined, and been added by the database, meanwhile.
+        { onConflict: 'channel_id,user_id', ignoreDuplicates: true },
       );
     }
   }

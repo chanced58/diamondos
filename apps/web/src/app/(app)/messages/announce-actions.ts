@@ -50,6 +50,16 @@ export async function postAnnouncementAction(
     return planRefusalMessage(Feature.ANNOUNCEMENT_CHANNELS);
   }
 
+  // The channels this coach can post in: a private one they aren't in, or were
+  // taken out of, is not theirs to post to.
+  const { data: seats, error: seatsError } = await db
+    .from('channel_members')
+    .select('channel_id')
+    .eq('user_id', user.id)
+    .eq('can_post', true);
+  if (seatsError) return 'Something went wrong. Please try again.';
+  const postable = new Set((seats ?? []).map((seat) => seat.channel_id as string));
+
   // Resolve and validate target channel
   let targetChannelId = channelId;
   if (targetChannelId) {
@@ -63,17 +73,17 @@ export async function postAnnouncementAction(
       .maybeSingle();
 
     if (!channel) return 'Invalid announcement channel for this team.';
+    if (!postable.has(targetChannelId)) return "You can't post in this channel.";
   } else {
-    // Fall back to first announcement channel for the team
-    const { data: channel } = await db
+    // Fall back to the team's oldest announcement channel the coach can post in
+    const { data: channels } = await db
       .from('channels')
       .select('id')
       .eq('team_id', teamId)
       .eq('channel_type', 'announcement')
-      .order('created_at')
-      .limit(1)
-      .maybeSingle();
+      .order('created_at');
 
+    const channel = (channels ?? []).find((c) => postable.has(c.id));
     if (!channel) return 'No announcement channel found for this team.';
     targetChannelId = channel.id;
   }

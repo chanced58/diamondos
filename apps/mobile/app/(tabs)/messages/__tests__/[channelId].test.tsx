@@ -55,6 +55,7 @@ const mockMessage = {
 
 const mockBack = jest.fn();
 const mockPush = jest.fn();
+let mockInsertError: { code: string; message: string } | null = null;
 jest.mock('expo-router', () => ({
   __esModule: true,
   router: { back: () => mockBack(), push: (to: unknown) => mockPush(to) },
@@ -103,7 +104,7 @@ jest.mock('../../../../src/providers/AuthProvider', () => ({
 jest.mock('../../../../src/lib/supabase', () => ({
   getSupabaseClient: () => ({
     from: () => ({
-      insert: jest.fn().mockResolvedValue({ error: null }),
+      insert: async () => ({ error: mockInsertError }),
     }),
   }),
 }));
@@ -368,6 +369,7 @@ describe('MessageThread — members', () => {
       channel: { id: 'channel-123', teamId: 'team-1', channelType: 'topic', displayName: 'Pitchers', description: null },
       canPost: true, isCoach: true, canDeleteChannel: true, memberRoles: {}, ...extra,
     },
+    refetch: jest.fn(),
   });
   beforeEach(() => {
     jest.clearAllMocks();
@@ -389,6 +391,26 @@ describe('MessageThread — members', () => {
     renderScreen();
     expect(screen.queryByLabelText('Members')).toBeNull();
     expect(screen.getByLabelText('Delete channel')).toBeTruthy();
+  });
+
+  it("should follow the server's answer on posting over the phone's older copy", () => {
+    answer({ canPost: false });
+    renderScreen();
+    expect(screen.getByText('Read-only channel')).toBeTruthy();
+    expect(screen.queryByLabelText('Send message')).toBeNull();
+  });
+
+  it('should say a refused message was not sent, not that it will send later', async () => {
+    mockInsertError = { code: '42501', message: 'new row violates row-level security policy' };
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    answer({ canPost: true });
+    renderScreen();
+    fireEvent.changeText(screen.getByPlaceholderText('Type a message...'), 'Hello');
+    fireEvent.press(screen.getByLabelText('Send message'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Message not sent', "You can't post in this channel any more."));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('Hello')).toBeTruthy();
+    mockInsertError = null;
   });
 
   it('should offer neither to a player', () => {

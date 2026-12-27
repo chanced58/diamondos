@@ -36,6 +36,9 @@ export default function NewChannelScreen() {
   const [membership, setMembership] = useState<ChannelMembership>('everyone');
   const [picked, setPicked] = useState<string[]>([]);
   const candidates = useChannelCandidates(isCoach && membership === 'chosen' ? activeTeam?.teamId : undefined);
+  const people = (candidates.data?.people ?? []).filter((person) => !isHeadCoachOrAdRole(person.role));
+  // Only people still on the list: the active team can change under the form.
+  const picks = picked.filter((id) => people.some((person) => person.userId === id));
   const [problem, setProblem] = useState<string | null>(null);
 
   const create = useMutation({
@@ -76,7 +79,7 @@ export default function NewChannelScreen() {
       return;
     }
     setProblem(null);
-    create.mutate({ channelType, name: name.trim(), description: description.trim() || null, membership, memberIds: membership === 'chosen' ? picked : [] });
+    create.mutate({ channelType, name: name.trim(), description: description.trim() || null, membership, memberIds: membership === 'chosen' ? picks : [] });
   };
 
   return (
@@ -125,8 +128,8 @@ export default function NewChannelScreen() {
             <Text className="text-sm text-gray-500 mb-2">{CHANNEL_ALWAYS_INCLUDED}</Text>
             {candidates.data ? (
               <PeoplePicker
-                people={candidates.data.people.filter((person) => !isHeadCoachOrAdRole(person.role))}
-                selected={picked}
+                people={people}
+                selected={picks}
                 onChange={setPicked}
               />
             ) : candidates.error ? (

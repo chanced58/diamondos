@@ -54,8 +54,8 @@ export function ChannelMembersClient({ data }: { data: ChannelMembersResponse })
         <p className="flex-1 text-sm text-gray-500">
           {membershipLabel} · {data.members.length} {data.members.length === 1 ? 'member' : 'members'}
         </p>
-        <button type="button" className={secondaryButton} onClick={() => setPanel(panel === 'add' ? null : 'add')}>Add people</button>
-        <button type="button" className={secondaryButton} onClick={() => setPanel(panel === 'edit' ? null : 'edit')}>Edit channel</button>
+        <button type="button" className={secondaryButton} disabled={pending} onClick={() => setPanel(panel === 'add' ? null : 'add')}>Add people</button>
+        <button type="button" className={secondaryButton} disabled={pending} onClick={() => setPanel(panel === 'edit' ? null : 'edit')}>Edit channel</button>
       </div>
 
       {error && (

@@ -13,14 +13,14 @@ jest.mock('../../../../src/providers/RoleProvider', () => ({
 }));
 jest.mock('../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ triggerSync: jest.fn() }) }));
 const mockCreate = jest.fn();
+const PEOPLE = [
+  { userId: 'ad', firstName: 'Ada', lastName: 'Dean', role: 'athletic_director' },
+  { userId: 'kid', firstName: 'Alex', lastName: 'Kim', role: 'player' },
+];
+let mockPeople = PEOPLE;
 jest.mock('../../../../src/features/messaging/messaging-api', () => ({
   createChannel: (...args: unknown[]) => mockCreate(...args),
-  useChannelCandidates: () => ({
-    data: { people: [
-      { userId: 'ad', firstName: 'Ada', lastName: 'Dean', role: 'athletic_director' },
-      { userId: 'kid', firstName: 'Alex', lastName: 'Kim', role: 'player' },
-    ] },
-  }),
+  useChannelCandidates: () => ({ data: { people: mockPeople } }),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -28,7 +28,10 @@ const NewChannelScreen = require('../new').default;
 
 const allow = (...capabilities: string[]) => mockUseCan.mockImplementation((c: string) => capabilities.includes(c));
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPeople = PEOPLE;
+});
 
 describe('NewChannelScreen', () => {
   it('should create a topic channel when announcements are not on the plan', async () => {
@@ -75,6 +78,21 @@ describe('NewChannelScreen', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(mockCreate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ membership: 'chosen', memberIds: ['kid'] }));
+  });
+
+  it('should leave out someone picked who is no longer on the list, as after a team switch', async () => {
+    allow('team.coach', 'topic_channels');
+    mockCreate.mockResolvedValue({ channelId: 'c1' });
+    renderWithQuery(<NewChannelScreen />);
+    fireEvent.press(screen.getByText('Chosen people'));
+    fireEvent.press(screen.getByLabelText('Alex Kim, Player'));
+    mockPeople = [];
+    fireEvent.changeText(screen.getByLabelText('Channel name'), 'Pitchers');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Create channel'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockCreate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ memberIds: [] }));
   });
 
   it('should offer nothing to create on a plan with neither', () => {

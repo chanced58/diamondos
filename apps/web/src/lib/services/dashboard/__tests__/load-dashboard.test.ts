@@ -59,6 +59,7 @@ function dashboardDb(overrides: Record<string, unknown> = {}) {
     'practices.select': { data: [{ id: 'p1', scheduled_at: soon(1), location: null, duration_minutes: 90 }] },
     'team_events.select': { data: [{ id: 'e1', title: 'Team dinner', event_type: 'other', starts_at: soon(5) }] },
     'channels.select': { data: [{ id: 'ann', name: 'Announcements' }] },
+    'channel_members.select': { data: [{ channel_id: 'ann', can_post: true }] },
     'messages.select': { data: [{ id: 'm1', body: 'Bring water', created_at: soon(-1), channel_id: 'ann', sender_id: 'coach' }] },
     ...overrides,
   } as never);
@@ -97,6 +98,36 @@ describe('loadDashboard', () => {
     const { db } = dashboardDb({ 'team_members.select': { data: { role: 'assistant_coach' } } });
     const result = await loadDashboard(db, 'coach', { teamId: TEAM });
     expect(result).toMatchObject({ ok: true, data: { announcementChannelId: 'ann' } });
+  });
+
+  describe('with an announcement channel only some people are in', () => {
+    const channels = { 'channels.select': { data: [{ id: 'coaches', name: 'Coaches' }, { id: 'ann', name: 'Announcements' }] } };
+    const readFrom = (calls: FakeCall[]) => calls.find((c) => c.table === 'messages')?.filters.channel_id;
+
+    it('should read only the channels the viewer is in, and post in one they can', async () => {
+      const { db, calls } = dashboardDb({ ...channels, 'team_members.select': { data: { role: 'assistant_coach' } } });
+      const result = await loadDashboard(db, 'coach', { teamId: TEAM });
+      expect(readFrom(calls)).toEqual(['ann']);
+      expect(calls.find((c) => c.table === 'channel_members')?.filters).toMatchObject({ user_id: 'coach' });
+      expect(result).toMatchObject({ ok: true, data: { announcementChannelId: 'ann' } });
+    });
+
+    it('should show nothing to someone in none of them', async () => {
+      const { db, calls } = dashboardDb({ ...channels, 'channel_members.select': { data: [] } });
+      expect(await loadDashboard(db, 'parent', { teamId: TEAM })).toMatchObject({ ok: true, data: { announcements: [], announcementChannelId: null } });
+      expect(readFrom(calls)).toBeUndefined();
+    });
+
+    it('should show a platform admin all of them', async () => {
+      const { db, calls } = dashboardDb({
+        ...channels,
+        'user_profiles.select': (call: FakeCall) => (Array.isArray(call.filters.id) ? { data: [] } : { data: { is_platform_admin: true } }),
+        'team_members.select': { data: null },
+        'channel_members.select': { data: [] },
+      });
+      await loadDashboard(db, 'admin', { teamId: TEAM });
+      expect(readFrom(calls)).toEqual(['coaches', 'ann']);
+    });
   });
 
   it('should show no announcements and no channel to post in for a team without them on its plan', async () => {

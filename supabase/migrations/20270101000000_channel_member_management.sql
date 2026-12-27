@@ -55,15 +55,18 @@ begin
     return;
   end if;
 
-  -- A settings change holds its channel for update; wait for it, and read what it left.
+  -- Hold the seat, then the channels: every function here locks in that order. The
+  -- seat first, so this can't act on one that is being ended or changed; then the
+  -- channels, to wait for a settings change and read what it left.
+  select tm.role::text into v_role
+  from public.team_members tm
+  where tm.team_id = p_team_id and tm.user_id = p_user_id and tm.is_active
+  for share;
+
   perform 1 from public.channels c
   where c.team_id = p_team_id and c.channel_type::text <> 'direct'
   order by c.id
-  for share;
-
-  select tm.role::text into v_role
-  from public.team_members tm
-  where tm.team_id = p_team_id and tm.user_id = p_user_id and tm.is_active;
+  for no key update;
 
   if v_role is null then
     -- A platform admin holds no seat, and is in the channels they opened.
@@ -105,14 +108,21 @@ begin
     )
   on conflict (channel_id, user_id) do nothing;
 
-  update public.channel_members cm
-  set can_post = v_coaches or c.channel_type::text = 'topic'
-  from public.channels c
-  where c.id = cm.channel_id
-    and c.team_id = p_team_id
-    and c.channel_type::text <> 'direct'
-    and cm.user_id = p_user_id
-    and cm.can_post is distinct from (v_coaches or c.channel_type::text = 'topic');
+  -- Phones pull channels changed since their last sync, and hold whether they can post.
+  with changed as (
+    update public.channel_members cm
+    set can_post = v_coaches or c.channel_type::text = 'topic'
+    from public.channels c
+    where c.id = cm.channel_id
+      and c.team_id = p_team_id
+      and c.channel_type::text <> 'direct'
+      and cm.user_id = p_user_id
+      and cm.can_post is distinct from (v_coaches or c.channel_type::text = 'topic')
+    returning cm.channel_id
+  )
+  update public.channels c set updated_at = now()
+  from changed
+  where c.id = changed.channel_id;
 end;
 $$;
 
@@ -159,7 +169,7 @@ as $$
 declare
   v_channel public.channels;
 begin
-  select * into v_channel from public.channels c where c.id = p_channel_id for update;
+  select * into v_channel from public.channels c where c.id = p_channel_id for no key update;
   if not found then
     raise exception 'Channel not found' using errcode = 'P0001', hint = 'channel_not_found';
   end if;
@@ -184,16 +194,17 @@ declare
   v_seats integer;
   v_added integer;
 begin
-  v_channel := private.lock_managed_channel(p_channel_id);
   v_ids := array(select distinct x from unnest(p_user_ids) as x where x is not null);
 
-  -- Hold the seats: someone being taken off the team now is either refused here
-  -- or removed again by the trigger, never left in.
+  -- Hold the seats, then the channel (a channel's team never changes): someone
+  -- being taken off the team now is either refused here or removed again by the
+  -- trigger, never left in.
   perform 1 from public.team_members tm
-  where tm.team_id = v_channel.team_id and tm.user_id = any (v_ids) and tm.is_active
+  where tm.team_id = (select c.team_id from public.channels c where c.id = p_channel_id) and tm.user_id = any (v_ids) and tm.is_active
   order by tm.id
   for share;
   get diagnostics v_seats = row_count;
+  v_channel := private.lock_managed_channel(p_channel_id);
   if v_seats <> cardinality(v_ids) then
     raise exception 'Only active members of the team can be added' using errcode = 'P0001', hint = 'member_not_on_team';
   end if;
@@ -256,6 +267,13 @@ as $$
 declare
   v_channel public.channels;
 begin
+  -- Whole team adds every seat, so hold them before the channel, as the others do.
+  if p_changes ->> 'membership' = 'everyone' then
+    perform 1 from public.team_members tm
+    where tm.team_id = (select c.team_id from public.channels c where c.id = p_channel_id) and tm.is_active
+    order by tm.id
+    for share;
+  end if;
   v_channel := private.lock_managed_channel(p_channel_id);
 
   update public.channels
@@ -273,8 +291,6 @@ begin
              or tm.role::text in ('head_coach', 'assistant_coach', 'athletic_director')
     from public.team_members tm
     where tm.team_id = v_channel.team_id and tm.is_active
-    order by tm.id
-    for share
     on conflict (channel_id, user_id) do nothing;
   end if;
 end;

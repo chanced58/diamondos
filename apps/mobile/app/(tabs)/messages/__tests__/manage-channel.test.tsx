@@ -77,6 +77,17 @@ describe('Members', () => {
     renderWithQuery(<MembersScreen />);
     expect(screen.getByText('Only coaches can manage channels.')).toBeTruthy();
   });
+
+  it('should close a list it had once the server refuses it, but not when offline', () => {
+    mockMembers.mockReturnValue({ data, isPending: false, error: new ApiError('not_found', 'Channel not found.'), refetch: jest.fn() });
+    renderWithQuery(<MembersScreen />);
+    expect(screen.queryByText('Alex Kim')).toBeNull();
+    screen.unmount();
+
+    mockMembers.mockReturnValue({ data, isPending: false, error: new ApiError('offline', 'You are offline.'), refetch: jest.fn() });
+    renderWithQuery(<MembersScreen />);
+    expect(screen.getByText('Alex Kim')).toBeTruthy();
+  });
 });
 
 describe('Add people', () => {
