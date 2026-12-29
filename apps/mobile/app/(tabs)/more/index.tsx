@@ -174,6 +174,11 @@ export default function MoreScreen() {
           subtitle={appearanceLabel(themePreference)}
           onPress={() => router.push('/(tabs)/more/appearance')}
         />
+        <ListRow
+          title="About"
+          subtitle="App version, sync status and support"
+          onPress={() => router.push('/(tabs)/more/about')}
+        />
       </ListGroup>
 
       <SectionHeader title="Account" />

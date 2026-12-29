@@ -11,6 +11,7 @@ export default function MoreLayout() {
     <Stack screenOptions={brandStackOptions(theme)}>
       <Stack.Screen name="index" options={{ title: 'More' }} />
       <Stack.Screen name="appearance" options={{ title: 'Appearance' }} />
+      <Stack.Screen name="about" options={{ title: 'About' }} />
       <Stack.Screen name="password" options={{ title: 'Password' }} />
       <Stack.Screen name="profile/index" options={{ title: 'My Profile' }} />
       <Stack.Screen name="profile/edit" options={{ title: 'Edit profile' }} />
