@@ -22,8 +22,8 @@ Date: 2026-12-29. Status: plan for review; nothing here has been done.
 
 ## Rules for the move
 
-1. **Never redirect `/api/*` on the old domain.** Installed apps send signed-in requests there, and a redirect to another host can drop the sign-in header. Games could then fail to finalize.
-2. **Redirect pages, including `/auth/*`, in the same deploy that changes `NEXT_PUBLIC_APP_URL`.** `/auth/callback` sends people on to that address, so without the redirect the session cookie would be set on the old domain and they would land signed out on the new one.
+1. **Never redirect `/api/*` on either domain.** Installed apps send signed-in requests there, and a redirect to another host can drop the sign-in header. Games could then fail to finalize.
+2. **One address is canonical at any time, and pages on every other address we own redirect to it, in both directions.** The canonical address is `NEXT_PUBLIC_APP_URL`. `/auth/callback` uses up a one-time token and sets the session cookie on the host that received it, then sends people to the canonical address. If those differ, they land signed out with a spent link. So the redirect has to happen before the callback runs, for old links after the switch and for new links after a rollback.
 3. **Don't send from the new domain until Resend and Zoho both show it verified.**
 4. **Keep `diamondos.app` registered and its mail working** for as long as any app build made before the move is in use, and at least a year.
 
@@ -53,25 +53,35 @@ Expect everyone on the web to sign in once more, because sessions don't carry ac
 - [ ] Google Cloud: add `https://www.inninglink.com/*` to the referrers of the browser Maps key.
 
 **Check (Claude)**
-- [ ] `https://www.inninglink.com` serves the site with a valid certificate, and `inninglink.com` leads to `www`.
+- [ ] `https://www.inninglink.com/api/health` answers with a valid certificate, and `inninglink.com` leads to `www`. Pages on the new domain redirect to `www.diamondos.app` once PR B is deployed and until switch day, which is expected.
 
 ## Phase 2: code (Claude, two pull requests)
 
-**PR A: the InningLink rename** (this branch, already committed). Apply migration `20270102000000` with it. It doesn't depend on the domain. Rename the text in the [About page PR](https://github.com/chanced58/diamondos/pull/396) as well.
+**PR A: the InningLink rename** ([#397](https://github.com/chanced58/diamondos/pull/397)). It doesn't depend on the domain. Rename the text in the [About page PR](https://github.com/chanced58/diamondos/pull/396) as well.
+
+Rollout, when it merges:
+- [ ] **Claude, with your OK:** apply migration `20270102000000` and redeploy `team-calendar-ics`.
+- [ ] **You:** update the sign-in and invitation emails in the Supabase dashboard. Supabase sends these from its own settings, so merging the code doesn't change them.
+  - Authentication → Emails → SMTP Settings: sender name `InningLink`. **Keep the current sender address.**
+  - Authentication → Emails → Templates: replace the old name in the subject and body of every template (magic link, invitation, password reset, and any others in use). `docs/auth/magic-link-email-template.md` has the wording. **Keep the links as they are**: `{{ .SiteURL }}`, `{{ .TokenHash }}` and the callback path don't change here.
+- [ ] **You:** send yourself a magic link, an invitation and a password reset. Check that the sender, subject and body say InningLink, and that each link still signs you in.
 
 **PR B: the domain**
-- [ ] Old-domain redirect in `apps/web/src/middleware.ts`, with the rule in its own tested file. For `GET` and `HEAD` requests whose `Host` is `diamondos.app` or `www.diamondos.app`, redirect to the same path and query on `getAppOrigin()`. Skip `/api/*` and static files. Do nothing while `getAppOrigin()` is still an old host, so it is safe to deploy early. Use a temporary redirect (307) first.
-- [ ] Tests: path and query kept, `/api/*` untouched, `POST` untouched, `/auth/callback` redirected with its token, no redirect loop, nothing happens before the switch.
+- [ ] Canonical-address redirect in `apps/web/src/middleware.ts`, with the rule in its own tested file. The owned hosts are `diamondos.app`, `www.diamondos.app`, `inninglink.com` and `www.inninglink.com`. For a `GET` or `HEAD` request whose `Host` is an owned host other than the one in `getAppOrigin()`, redirect to the same path and query there. It must run before the Supabase session refresh and before `/auth/callback`. Skip `/api/*` and static files. Do nothing when `getAppOrigin()` isn't an owned host (local, preview) or the `Host` isn't one (the `onrender.com` address). Use a temporary redirect (307), since the direction can change.
+- [ ] Tests, each run with the old and then the new address as canonical:
+  - path and query are kept; `/api/*`, `POST` and unknown hosts are untouched; the canonical host never redirects, so there is no loop
+  - **after the switch:** a `www.diamondos.app/auth/callback?token_hash=…` link redirects to the new domain with its token unused
+  - **after a rollback:** magic link, invitation and recovery links issued on `www.inninglink.com` redirect to `www.diamondos.app` with their full query, and `verifyOtp` isn't called on the first host
 - [ ] One shared file for the sales, support and sender addresses, used by `api/leads/route.ts`, `registration-email.ts` and the About page.
 - [ ] `admin/setup`: change the hardcoded admin address. Merge it only alongside the login change in Phase 3, because that page's cleanup finds the account to keep by this address. Until then, don't run it.
 - [ ] Update `CLAUDE.md`, the production runbook and the email template guide.
 
 ## Phase 3: switch day (about one sitting, away from game times)
 
-Do these in order.
+PR B's redirect must already be deployed. Do these in order.
 
-1. [ ] **You:** Render → set `NEXT_PUBLIC_APP_URL` (and `APP_URL`, if set) to `https://www.inninglink.com`, then rebuild. This value is built in, so a restart alone isn't enough. It also turns on the redirect.
-2. [ ] **You:** Supabase → Site URL → `https://www.inninglink.com`. Check the email templates and sender say InningLink, with the sender on the new domain.
+1. [ ] **You:** Render → set `NEXT_PUBLIC_APP_URL` (and `APP_URL`, if set) to `https://www.inninglink.com`, then rebuild. This value is built in, so a restart alone isn't enough. It also turns the redirect around to point at the new domain.
+2. [ ] **You:** Supabase → Site URL → `https://www.inninglink.com`. Change the sender address to the new domain (its name and the templates already say InningLink from PR A).
 3. [ ] **You:** Supabase edge function secret `APP_URL` → the new address, if it is set.
 4. [ ] **Claude, with your OK:** Vault `job_web_base_url` → the new address.
 5. [ ] **Claude:** merge the new email addresses (needs Phase 1 mail verified).
@@ -86,19 +96,27 @@ Do these in order.
 - [ ] A venue search on the web shows the map.
 - [ ] `/admin/status` shows the next scheduled jobs succeeding, and `/admin/errors` has nothing new.
 
-**If something goes wrong:** set `NEXT_PUBLIC_APP_URL` and the Supabase Site URL back and rebuild. That also turns the redirect off. The old domain is still attached, and temporary redirects aren't remembered by browsers for long.
+**If something goes wrong, roll back:**
+1. [ ] **You:** Render → `NEXT_PUBLIC_APP_URL` (and `APP_URL`, if set) back to `https://www.diamondos.app`, then rebuild. The redirect turns around with it.
+2. [ ] **You:** Supabase → Site URL back to `https://www.diamondos.app`. Put the sender address back if mail is the problem.
+3. [ ] **You:** Supabase edge function secret `APP_URL` back to `https://www.diamondos.app`, if it was changed.
+4. [ ] **Claude, with your OK:** Vault `job_web_base_url` back to `https://www.diamondos.app`.
+5. [ ] Keep `inninglink.com` attached in Render and in Supabase's redirect URLs, so links already sent keep working.
+6. [ ] Check that a magic link and a password reset **sent before the rollback**, on the new domain, still sign you in on the old one. Then check a freshly sent link, and that a scheduled job succeeds.
+
+If the new domain itself is down (DNS or certificate), links already sent to it can't be rescued. Those people need to request a new one.
 
 ## Phase 4: phone app 1.4.0
 
 - [ ] **You or Claude:** set `EXPO_PUBLIC_API_BASE_URL` to `https://www.inninglink.com` in the EAS `production` environment.
-- [ ] **You:** supply the new icon, splash and notification artwork first, so one build carries the name, logo and address.
-- [ ] **Claude, with your OK:** if artwork changes the native record, re-record it, then build iOS and Android.
+- [x] New icon, splash and notification artwork (in PR A), so one build carries the name, logo and address.
+- [ ] **Claude, with your OK:** build iOS and Android.
 - [ ] Test the 1.4.0 build: sign in, sync, score and finalize a game, and tap a notification.
 - [ ] **You:** update the store listings: name, support and privacy links, and screenshots.
 
 ## Phase 5: afterwards
 
-- [ ] After about two weeks without problems, make the redirect permanent (308).
+- [ ] After about two weeks without problems, make the redirect permanent (308). Browsers remember it, so rolling back is no longer safe after this.
 - [ ] Raise `MIN_SUPPORTED_MOBILE_VERSION` once 1.4.0 is available to everyone.
 - [ ] Update the address with vendors: MaxPreps, Google, Apple, Expo and Zoho.
 - [ ] Optional: rename the GitHub repository and the Render and Supabase projects. Users never see them.
