@@ -1,6 +1,6 @@
 {
-  "name": "DiamondOS",
-  "short_name": "DiamondOS",
+  "name": "InningLink",
+  "short_name": "InningLink",
   "description": "Baseball coaching platform — scorekeeping, stats, communication.",
   "start_url": "/dashboard",
   "display": "standalone",

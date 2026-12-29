@@ -37,7 +37,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: { plan
     <div className="p-8 max-w-6xl">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">Leads</h1>
       <p className="text-gray-500 mb-6">
-        People who asked about DiamondOS on the home page or the contact page, most recent activity first (up to {LEADS_PAGE_SIZE}). A repeat contact-page submission shows as a follow-up and never changes the lead's details.
+        People who asked about InningLink on the home page or the contact page, most recent activity first (up to {LEADS_PAGE_SIZE}). A repeat contact-page submission shows as a follow-up and never changes the lead's details.
       </p>
 
       <div className="flex flex-wrap gap-2 mb-6 text-sm">

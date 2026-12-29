@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DiamondOS — Baseball Coaching Platform</title>
+<title>InningLink — Baseball Coaching Platform</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -14,7 +14,7 @@
     --primary: #1e3a8a;
     --secondary: #1d4ed8;
     --accent: #eff6ff;
-    --site-name: 'DiamondOS';
+    --site-name: 'InningLink';
 
     --gray-50: #f9fafb; --gray-100: #f3f4f6; --gray-200: #e5e7eb;
     --gray-300: #d1d5db; --gray-400: #9ca3af; --gray-500: #6b7280;
@@ -218,7 +218,7 @@
   <div class="nav-inner">
     <a href="#" class="nav-brand">
       <span class="nav-logo-placeholder" id="nav-logo">D</span>
-      <span class="nav-brand-name" id="nav-brand-name">DiamondOS</span>
+      <span class="nav-brand-name" id="nav-brand-name">InningLink</span>
     </a>
     <button class="btn-primary" onclick="alert('This would navigate to /login')">Sign In</button>
   </div>
@@ -276,7 +276,7 @@
     <div class="demo-header">
       <div class="label">Try It</div>
       <h2>Score an At-Bat</h2>
-      <p>Record pitches and outcomes for 3 batters using the real <span id="demo-site-name">DiamondOS</span> game engine.</p>
+      <p>Record pitches and outcomes for 3 batters using the real <span id="demo-site-name">InningLink</span> game engine.</p>
     </div>
     <div class="demo-card" id="demo"></div>
   </div>
@@ -308,7 +308,7 @@
         <input type="email" id="lead-email" placeholder="you@email.com" required />
         <button type="submit" class="btn-primary btn-primary-lg" id="cta-btn">Get Early Access</button>
       </form>
-      <p class="lead-privacy" id="lead-privacy">We'll never sell or share your email. It's only used to keep you updated on DiamondOS.</p>
+      <p class="lead-privacy" id="lead-privacy">We'll never sell or share your email. It's only used to keep you updated on InningLink.</p>
     </div>
   </div>
 </section>
@@ -318,7 +318,7 @@
   <div class="footer-inner">
     <span class="footer-brand">
       <img id="footer-logo" src="" alt="" style="display:none" />
-      <span id="footer-name">DiamondOS</span>
+      <span id="footer-name">InningLink</span>
     </span>
     <span>&copy; 2026</span>
   </div>
@@ -377,7 +377,7 @@
   <!-- Messaging -->
   <div class="config-field">
     <label>Site Name</label>
-    <input type="text" value="DiamondOS" oninput="updateText('site_name', this.value)" />
+    <input type="text" value="InningLink" oninput="updateText('site_name', this.value)" />
   </div>
   <div class="config-field">
     <label>Hero Headline</label>
@@ -761,7 +761,7 @@ function dot(filled, colorClass) {
 
 function render() {
   var el = document.getElementById('demo');
-  var siteName = document.getElementById('nav-brand-name').textContent || 'DiamondOS';
+  var siteName = document.getElementById('nav-brand-name').textContent || 'InningLink';
 
   if (demoComplete) {
     el.innerHTML =

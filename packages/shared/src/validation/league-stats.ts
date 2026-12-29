@@ -21,7 +21,7 @@ const leagueSchema = z.object({ id: z.string(), name: z.string() });
 export const leagueStatsResponseSchema = z.object({
   teamId: z.string(),
   league: leagueSchema,
-  /** DiamondOS teams in the league. */
+  /** InningLink teams in the league. */
   teamCount: count,
   /** Their completed and in-progress games. */
   gameCount: count,
@@ -39,7 +39,7 @@ export type LeagueStatsResponse = z.infer<typeof leagueStatsResponseSchema>;
 export const teamComparisonRowSchema = z.object({
   teamId: z.string(),
   teamName: z.string(),
-  /** A league opponent team, seen from the games DiamondOS teams played against it. */
+  /** A league opponent team, seen from the games InningLink teams played against it. */
   isOpponentTeam: z.boolean(),
   gamesPlayed: count,
   wins: count,

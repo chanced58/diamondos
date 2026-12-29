@@ -52,7 +52,7 @@ export interface SummarizePracticeResult {
   };
 }
 
-const SYSTEM_PROMPT = `You are a baseball coaching assistant writing a post-practice summary for a high school or youth team on the DiamondOS platform. The coach will read the full summary; players will see their own per-player paragraph.
+const SYSTEM_PROMPT = `You are a baseball coaching assistant writing a post-practice summary for a high school or youth team on the InningLink platform. The coach will read the full summary; players will see their own per-player paragraph.
 
 OUTPUT
 - coachRecap: 2–4 short paragraphs (keep under 300 words total). What was covered, how it went, what to carry into the next practice. No filler.

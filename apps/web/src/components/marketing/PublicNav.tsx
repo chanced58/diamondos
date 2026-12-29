@@ -28,7 +28,7 @@ export function PublicNav({ isLoggedIn }: { isLoggedIn: boolean }): JSX.Element 
       >
         <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'var(--app-fg)' }}>
           <BrandMark size={32} />
-          <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>DiamondOS</span>
+          <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>InningLink</span>
         </Link>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <Link href="/pricing" className="btn btn-ghost btn-sm">Pricing</Link>
@@ -62,7 +62,7 @@ export function PublicFooter(): JSX.Element {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <BrandMark size={20} />
-          <span>DiamondOS</span>
+          <span>InningLink</span>
         </div>
         <div style={{ display: 'flex', gap: 16 }}>
           <Link href="/pricing" style={{ color: 'inherit' }}>Pricing</Link>

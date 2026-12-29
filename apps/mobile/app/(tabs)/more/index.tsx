@@ -117,7 +117,7 @@ export default function MoreScreen() {
         {offersTraining && (
           <ListRow
             title="Training"
-            subtitle="Learn DiamondOS and get Certified"
+            subtitle="Learn InningLink and get Certified"
             onPress={() => router.push('/(tabs)/more/training')}
           />
         )}
@@ -159,7 +159,7 @@ export default function MoreScreen() {
           <SectionHeader title="On the web" />
           <ListGroup>
             <ListRow
-              title="Open DiamondOS on the web"
+              title="Open InningLink on the web"
               subtitle="Player profiles, branding, league setup and more"
               onPress={() => void openOnWeb('/dashboard')}
             />

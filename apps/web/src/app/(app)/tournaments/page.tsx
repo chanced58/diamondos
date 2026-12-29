@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 
-export const metadata: Metadata = { title: 'Tournaments — DiamondOS' };
+export const metadata: Metadata = { title: 'Tournaments — InningLink' };
 
 export default async function TournamentsPage(): Promise<JSX.Element> {
   const client = createServerClient();

@@ -1,9 +1,9 @@
 import type { JSX } from 'react';
 
+/** The app's logo mark. Decorative: the name is written beside it wherever it shows. */
 export function BrandMark({ size = 34 }: { size?: number }): JSX.Element {
   return (
-    <div className="sb-logo" style={{ width: size, height: size, fontSize: size * 0.52 }}>
-      <span style={{ transform: 'translateY(-1px)' }}>◆</span>
-    </div>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/icons/brand-mark.png" alt="" width={size} height={size} style={{ flexShrink: 0 }} />
   );
 }

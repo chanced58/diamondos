@@ -56,7 +56,7 @@ export function ModuleQuiz({ slug, quiz, submitAction }: ModuleQuizProps): JSX.E
       }
       setSubmitMsg(
         res.certifiedNow
-          ? 'Module complete — you are now DiamondOS Certified!'
+          ? 'Module complete — you are now InningLink Certified!'
           : 'Module complete.',
       );
       if (res.nextSlug) {

@@ -49,7 +49,7 @@ VALUES ('c7a70000-0000-4000-8000-000000000001', 'c7a60000-0000-4000-8000-0000000
 --   1 scheduled, 02:00 UTC on June 2 is 21:00 on June 1 in Chicago
 --   2 in progress
 --   3 a tournament game
---   4 scheduled with a play scored in DiamondOS
+--   4 scheduled with a play scored in InningLink
 --   5 a league game with a hand-entered result
 --   6 scheduled with no season
 --   7 scheduled: a play, then a game_reset
@@ -378,8 +378,8 @@ SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-0000
   'game_not_importable: Tournament games can''t be imported from GameChanger yet.',
   'a tournament game is refused');
 SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000004'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000004''))'),
-  'game_not_importable: This game has plays scored in DiamondOS, so it can''t be imported.',
-  'a game scored in DiamondOS is refused');
+  'game_not_importable: This game has plays scored in InningLink, so it can''t be imported.',
+  'a game scored in InningLink is refused');
 SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000005'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000005''))'),
   'game_not_importable: This league game has a hand-entered result. Remove it first.',
   'a league game with a hand-entered result is refused');
@@ -482,7 +482,7 @@ SELECT ok(
                 AND player_id = 'c7a40000-0000-4000-8000-000000000003' AND innings_caught = 4),
   'the import follows the reset, and a former player of the team is credited');
 SELECT is(pg_temp.error_of('SELECT pg_temp.import(''c7a50000-0000-4000-8000-000000000008'', pg_temp.stamp(''c7a50000-0000-4000-8000-000000000008''))'),
-  'game_not_importable: This game has plays scored in DiamondOS, so it can''t be imported.',
+  'game_not_importable: This game has plays scored in InningLink, so it can''t be imported.',
   'a play recorded after the last reset makes the game refuse an import');
 
 -- ── H. Access ────────────────────────────────────────────────────────────────

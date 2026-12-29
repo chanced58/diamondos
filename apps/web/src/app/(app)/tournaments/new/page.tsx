@@ -6,7 +6,7 @@ import { getTournamentTeamOptions } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { CreateTournamentForm } from './CreateTournamentForm';
 
-export const metadata: Metadata = { title: 'New Tournament — DiamondOS' };
+export const metadata: Metadata = { title: 'New Tournament — InningLink' };
 
 export default async function NewTournamentPage(): Promise<JSX.Element> {
   const client = createServerClient();

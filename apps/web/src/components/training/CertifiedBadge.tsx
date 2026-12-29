@@ -9,8 +9,8 @@ interface CertifiedBadgeProps {
 export function CertifiedBadge({ size = 'sm', showLabel = true }: CertifiedBadgeProps): JSX.Element {
   return (
     <span
-      title="DiamondOS Certified"
-      aria-label="DiamondOS Certified"
+      title="InningLink Certified"
+      aria-label="InningLink Certified"
       style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
     >
       <Badge tone="safe" dot>

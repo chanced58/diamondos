@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A coach imports one GameChanger-scored game (its result and every player's batting, pitching and fielding line) into a game on their DiamondOS schedule, and it counts everywhere a scored game counts, including pitch-count rest rules.
+**Goal:** A coach imports one GameChanger-scored game (its result and every player's batting, pitching and fielding line) into a game on their InningLink schedule, and it counts everywhere a scored game counts, including pitch-count rest rules.
 
 **Architecture:** Imported lines are appended to the game's own `game_events` log as two new event types (`imported_game_summary`, `imported_player_line`) that the shared stat functions count, so every stats reader picks them up. One service-role SQL function writes an import (or removes one) atomically under the game row's lock, with a guard trigger that refuses later plays for an imported game. League games credit each team only from its own book when one book is an import.
 
@@ -15,7 +15,7 @@
 - `game_events` is append-only: never UPDATE or DELETE it; replace and remove go through a `game_reset` event.
 - Event type strings: `imported_game_summary`, `imported_player_line`; payload `source` is `'gamechanger'`.
 - Importers: head coach, assistant coach, athletic director of the game's team (`authorizeGameCoach`); every plan; web only.
-- Refused games: in progress, plays recorded in DiamondOS, tournament games, league games with a hand-entered result.
+- Refused games: in progress, plays recorded in InningLink, tournament games, league games with a hand-entered result.
 - No file is stored; uploads are at most 1 MB (`GAMECHANGER_MAX_FILE_BYTES = 1_000_000`).
 - Pitch counts and catcher innings are written only when the game has a `season_id`.
 - Imported lines add no pitch-level data: no `totalPitches`, `strikes`, `balls`, `totalPAs`, QAB or hard-hit counts (their rates must not move).
@@ -172,7 +172,7 @@ Mapping (copy exactly):
   - `gameImportRefusal(game: { status: string; tournamentId: string | null }, log: { hasPlays: boolean; isImport: boolean }, hasManualResult: boolean): string | null` with exact copy:
     - in progress → `"This game is in progress. Finish or reset it before importing."`
     - tournament → `"Tournament games can't be imported from GameChanger yet."`
-    - plays → `"This game has plays scored in DiamondOS, so it can't be imported."`
+    - plays → `"This game has plays scored in InningLink, so it can't be imported."`
     - manual result → `"This league game has a hand-entered result. Remove it first."`
     - otherwise `null` (a completed game whose log is an import is allowed: importing again replaces it).
 - [ ] **Step 1: Write the failing tests** for each schema refusal and each refusal message above.

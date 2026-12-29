@@ -6,7 +6,7 @@ Date: 2026-12-05
 
 A league's home page (`/l/<slug>`) is the league's public face: anyone with the
 link should see standings and leaders without signing in. Visitors should also
-be able to find every past season, both the seasons played in DiamondOS and the
+be able to find every past season, both the seasons played in InningLink and the
 seasons a league admin imported from Home Team Online, in one list. The page
 shows the league's current season by default and moves on only when a league
 admin starts the next season.
@@ -38,7 +38,7 @@ admin starts the next season.
 ## Goals
 
 1. One season picker on the league home (and the league stats page, which
-   shares `resolveSeason`) listing every DiamondOS season and every imported
+   shares `resolveSeason`) listing every InningLink season and every imported
    season, newest first by date.
 2. Imported seasons show standings (when the import had team records), team
    stats and player leaderboards, through the same pages as played seasons:

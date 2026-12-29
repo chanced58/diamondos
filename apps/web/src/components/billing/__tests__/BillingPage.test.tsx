@@ -97,9 +97,9 @@ describe('BillingPage', () => {
     show(page({ state: { kind: 'managed' }, current: { tier: PRO, period: 'monthly', playerProfiles: true } }));
     expect(yourPlan()).toContain('Pro');
     expect(yourPlan()).toContain('with player profiles');
-    expect(yourPlan()).toContain('This plan is managed by DiamondOS. Contact us to change it.');
+    expect(yourPlan()).toContain('This plan is managed by InningLink. Contact us to change it.');
     // Hand-set prices vary, so only the other plans show the list price.
-    expect(card('Pro').textContent).toBe('ProCurrent planYour price was set with DiamondOS.');
+    expect(card('Pro').textContent).toBe('ProCurrent planYour price was set with InningLink.');
     expect(card('Starter').textContent).toContain('$71.88 per month');
     expect(screen.getByRole('region', { name: 'Player profiles' }).textContent).toContain('Your plan includes them.');
     expect(screen.getByRole('region', { name: 'Player profiles' }).textContent).not.toContain('$');
@@ -275,7 +275,7 @@ describe('BillingPage', () => {
     expect(card('Free').textContent).not.toContain('would go to');
   });
 
-  it('should send a team held back by its own paid plan to DiamondOS', () => {
+  it('should send a team held back by its own paid plan to InningLink', () => {
     show(team({ kind: 'held_back', by: 'Valley League', tier: PRO, canUseLeaguePlan: false }, STARTER));
     expect(yourPlan()).toContain('Your own Starter plan is holding you back.');
     expect(yourPlan()).toContain("Contact us to switch to Valley League's plan.");

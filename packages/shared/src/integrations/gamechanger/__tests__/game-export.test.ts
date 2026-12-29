@@ -126,7 +126,7 @@ describe('parseGameChangerGameExport', () => {
     const csv = Papa.unparse(rows.map((cells) => cells.filter((_, i) => i !== pitchingRuns)));
     expect(parseGameChangerGameExport(csv)).toEqual({
       ok: false,
-      error: 'This export is missing columns DiamondOS needs: Pitching R.',
+      error: 'This export is missing columns InningLink needs: Pitching R.',
     });
   });
 

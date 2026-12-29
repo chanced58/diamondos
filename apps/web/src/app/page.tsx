@@ -11,7 +11,7 @@ import { BrandMark } from '@/components/ui/BrandMark';
 import { DiamondField } from '@/components/ui/DiamondField';
 
 export const metadata: Metadata = {
-  title: 'DiamondOS — Coach like you mean it',
+  title: 'InningLink — Coach like you mean it',
   description:
     'Pitch-by-pitch scorekeeping, real-time stats, team communication, and pitch count compliance for baseball coaches.',
 };
@@ -31,7 +31,7 @@ interface SiteSettings {
 
 const DEFAULTS: SiteSettings = {
   logo_url: null,
-  site_name: 'DiamondOS',
+  site_name: 'InningLink',
   primary_color: '#1e3a8a',
   secondary_color: '#1d4ed8',
   accent_color: '#eff6ff',
@@ -332,7 +332,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             Every at-bat, every pitch, every play — portable across every team a player joins.&rdquo;
           </p>
           <div style={{ marginTop: 18, color: 'var(--turf-200)', fontSize: 13, letterSpacing: 0.14, textTransform: 'uppercase', fontWeight: 700 }}>
-            The DiamondOS promise
+            The InningLink promise
           </div>
         </div>
       </section>

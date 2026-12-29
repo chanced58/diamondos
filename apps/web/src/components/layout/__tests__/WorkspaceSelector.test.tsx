@@ -60,7 +60,7 @@ const leagueWorkspace: Workspace = { kind: 'league', league: valley, automaticOr
 
 function renderSelector(props: Partial<Parameters<typeof WorkspaceSelector>[0]> = {}) {
   return render(
-    <WorkspaceSelector workspace={teamWorkspace} options={options} collapsed={false} fallbackName="DiamondOS" {...props} />,
+    <WorkspaceSelector workspace={teamWorkspace} options={options} collapsed={false} fallbackName="InningLink" {...props} />,
   );
 }
 
@@ -81,7 +81,7 @@ describe('WorkspaceSelector markup', () => {
         workspace={teamWorkspace}
         options={{ teams: [lions], organizations: [], leagueGroups: [] }}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(markup).not.toContain('<button');
@@ -98,7 +98,7 @@ describe('WorkspaceSelector markup', () => {
         workspace={teamWorkspace}
         options={{ teams: [lions], organizations: [], leagueGroups: [] }}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(markup).toMatch(/<img[^>]*class="logo-chip rounded-\[10px\] object-contain"/);
@@ -115,7 +115,7 @@ describe('WorkspaceSelector markup', () => {
         }}
         options={options}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(league).toMatch(/<img[^>]*alt="League logo"[^>]*class="logo-chip /);
@@ -124,7 +124,7 @@ describe('WorkspaceSelector markup', () => {
         workspace={{ kind: 'organization', organization: { ...boise, logoUrl: '/boise.png' } }}
         options={options}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(organization).toMatch(/<img[^>]*alt="Organization logo"[^>]*class="logo-chip /);
@@ -136,7 +136,7 @@ describe('WorkspaceSelector markup', () => {
         workspace={{ kind: 'team', team: tigers }}
         options={{ teams: [tigers], organizations: [], leagueGroups: [] }}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(markup).toMatch(/data-team-initials=""[^>]*>TI</);
@@ -150,12 +150,12 @@ describe('WorkspaceSelector markup', () => {
         workspace={{ kind: 'league', league: seat('L3', 'Hill League', null, null), automaticOrganization: null }}
         options={options}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
-    expect(markup).toContain('class="sb-logo"');
+    expect(markup).toContain('src="/icons/brand-mark.png"');
     expect(markup).not.toContain('logo-chip');
-    expect(markup).not.toContain('<img');
+    expect(markup.match(/<img/g)).toHaveLength(1);
   });
 
   it("should keep today's Coach dashboard sub-line for a sole team with no subtitle", () => {
@@ -164,7 +164,7 @@ describe('WorkspaceSelector markup', () => {
         workspace={{ kind: 'team', team: tigers }}
         options={{ teams: [tigers], organizations: [], leagueGroups: [] }}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(markup).toMatch(/class="sb-team-sub">Coach dashboard</);
@@ -176,12 +176,12 @@ describe('WorkspaceSelector markup', () => {
         workspace={null}
         options={{ teams: [], organizations: [], leagueGroups: [] }}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(markup).not.toContain('<button');
-    expect(markup).toContain('DiamondOS');
-    expect(markup).toContain('class="sb-logo"');
+    expect(markup).toContain('InningLink');
+    expect(markup).toContain('src="/icons/brand-mark.png"');
   });
 
   it('should render Teams, Organizations and Leagues sections with the current one checked', () => {
@@ -223,7 +223,7 @@ describe('WorkspaceSelector markup', () => {
 
   it('should show League · Boise Mens Baseball under a league', () => {
     const markup = renderToStaticMarkup(
-      <WorkspaceSelector workspace={leagueWorkspace} options={options} collapsed={false} fallbackName="DiamondOS" />,
+      <WorkspaceSelector workspace={leagueWorkspace} options={options} collapsed={false} fallbackName="InningLink" />,
     );
     expect(markup).toContain('League · Boise Mens Baseball');
   });
@@ -234,13 +234,13 @@ describe('WorkspaceSelector markup', () => {
         workspace={{ kind: 'league', league: river, automaticOrganization: null }}
         options={options}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(riverMarkup).toMatch(/class="sb-team-sub">League</);
     expect(riverMarkup).not.toContain('League ·');
     const tigersMarkup = renderToStaticMarkup(
-      <WorkspaceSelector workspace={{ kind: 'team', team: tigers }} options={options} collapsed={false} fallbackName="DiamondOS" />,
+      <WorkspaceSelector workspace={{ kind: 'team', team: tigers }} options={options} collapsed={false} fallbackName="InningLink" />,
     );
     expect(tigersMarkup).toMatch(/class="sb-team-sub">Team</);
     const orgMarkup = renderToStaticMarkup(
@@ -248,7 +248,7 @@ describe('WorkspaceSelector markup', () => {
         workspace={{ kind: 'organization', organization: boise }}
         options={options}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />,
     );
     expect(orgMarkup).toMatch(/class="sb-team-sub">Organization</);
@@ -351,7 +351,7 @@ describe('WorkspaceSelector behavior', () => {
         workspace={teamWorkspace}
         options={options}
         collapsed={false}
-        fallbackName="DiamondOS"
+        fallbackName="InningLink"
       />
     );
     mockPathname = '/games';

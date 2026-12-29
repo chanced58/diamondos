@@ -45,7 +45,7 @@ describe('gameImportRefusal', () => {
   });
   it('refuses a game with scored plays', () => {
     expect(gameImportRefusal(ok, { hasPlays: true, isImport: false }, false)).toBe(
-      'This game has plays scored in DiamondOS, so it can\'t be imported.',
+      'This game has plays scored in InningLink, so it can\'t be imported.',
     );
   });
   it('allows replacing an earlier import', () => {

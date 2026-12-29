@@ -12,9 +12,9 @@ import { MediaPlaceholder } from './sections/MediaPlaceholder';
 import { RecruitingFacts } from './sections/RecruitingFacts';
 
 export const metadata: Metadata = {
-  title: 'Player profile preview — DiamondOS',
+  title: 'Player profile preview — InningLink',
   description:
-    'See what a DiamondOS player profile looks like for college recruiters and pro scouts: lifetime stats, measurables, character highlights, and AI-powered scouting summary.',
+    'See what an InningLink player profile looks like for college recruiters and pro scouts: lifetime stats, measurables, character highlights, and AI-powered scouting summary.',
 };
 
 export default function PlayerProfileDemoPage(): JSX.Element {
@@ -48,7 +48,7 @@ export default function PlayerProfileDemoPage(): JSX.Element {
         <p className="text-xs text-gray-400">
           Built on{' '}
           <Link href="/" className="hover:underline text-gray-500">
-            DiamondOS
+            InningLink
           </Link>{' '}
           — player-owned recruiting profiles.
         </p>

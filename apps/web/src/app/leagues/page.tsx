@@ -7,8 +7,8 @@ import { listPublicLeagues } from '@/lib/league-home/load';
 import { LeagueDirectory } from './_components/LeagueDirectory';
 
 export const metadata: Metadata = {
-  title: 'Leagues — DiamondOS',
-  description: 'Browse public baseball leagues on DiamondOS — standings, stats, and highlights for every league.',
+  title: 'Leagues — InningLink',
+  description: 'Browse public baseball leagues on InningLink — standings, stats, and highlights for every league.',
 };
 
 /**
@@ -48,7 +48,7 @@ export default async function LeaguesPage(): Promise<JSX.Element> {
         >
           <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'var(--app-fg)' }}>
             <BrandMark size={32} />
-            <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>DiamondOS</span>
+            <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>InningLink</span>
           </Link>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Link href={isLoggedIn ? '/dashboard' : '/login'} className="btn btn-ghost btn-sm">
@@ -99,7 +99,7 @@ export default async function LeaguesPage(): Promise<JSX.Element> {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BrandMark size={20} />
-            <span>DiamondOS</span>
+            <span>InningLink</span>
           </div>
           <span>&copy; {new Date().getFullYear()}</span>
         </div>

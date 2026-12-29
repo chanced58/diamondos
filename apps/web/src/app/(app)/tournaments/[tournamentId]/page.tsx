@@ -10,7 +10,7 @@ import { loadTournamentPlayerStats } from '@/lib/tournament-player-stats';
 import { BattingStatsTable } from '../../compliance/BattingStatsTable';
 import { PitchingStatsTable } from '../../compliance/PitchingStatsTable';
 
-export const metadata: Metadata = { title: 'Tournament — DiamondOS' };
+export const metadata: Metadata = { title: 'Tournament — InningLink' };
 
 function statTierForTeamLevel(level: string | null | undefined): StatTier {
   if (level === 'youth' || level === 'middle_school') return 'youth';

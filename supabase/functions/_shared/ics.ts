@@ -46,7 +46,7 @@ export interface BuildIcsInput {
 
 const DEFAULT_PRACTICE_MINUTES = 90;
 const DEFAULT_GAME_MINUTES = 150;
-const PRODID = '-//DiamondOS//Team Calendar//EN';
+const PRODID = '-//InningLink//Team Calendar//EN';
 
 /** Escape a text value per RFC 5545 §3.3.11. */
 export function escapeIcsText(value: string): string {

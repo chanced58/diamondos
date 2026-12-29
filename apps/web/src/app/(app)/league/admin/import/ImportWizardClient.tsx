@@ -491,7 +491,7 @@ export function ImportWizardClient(props: Props): JSX.Element {
           <h1 className="text-2xl font-semibold text-gray-900">Import historical data</h1>
           <p className="text-sm text-gray-500">
             Bring a league&apos;s past seasons over from another platform. Imported stats are kept apart from games
-            scored in DiamondOS, and each import can be undone.
+            scored in InningLink, and each import can be undone.
           </p>
         </div>
         <Link href={props.backHref} className="text-sm text-blue-600 hover:underline whitespace-nowrap">

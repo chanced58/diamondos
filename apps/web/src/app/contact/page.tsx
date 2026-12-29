@@ -6,8 +6,8 @@ import { LEAD_PLAN_LABELS, parseLeadPlan } from '@/lib/leads/lead-input';
 import { ContactForm } from './ContactForm';
 
 export const metadata: Metadata = {
-  title: 'Contact us — DiamondOS',
-  description: 'Ask about DiamondOS plans for your team, school or league.',
+  title: 'Contact us — InningLink',
+  description: 'Ask about InningLink plans for your team, school or league.',
 };
 
 export default async function ContactPage({
@@ -27,7 +27,7 @@ export default async function ContactPage({
         <div style={{ maxWidth: 640, margin: '0 auto', textAlign: 'center' }}>
           <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))', marginBottom: 14 }}>Contact us</div>
           <h1 className="display" style={{ fontSize: 'clamp(36px, 5vw, 52px)', letterSpacing: '-0.02em', lineHeight: 1.05, margin: 0 }}>
-            {plan && plan !== 'other' ? `Get started with ${LEAD_PLAN_LABELS[plan]}` : 'Bring DiamondOS to your team'}
+            {plan && plan !== 'other' ? `Get started with ${LEAD_PLAN_LABELS[plan]}` : 'Bring InningLink to your team'}
           </h1>
           <p style={{ fontSize: 16, color: 'var(--app-fg-muted)', lineHeight: 1.55, margin: '16px auto 0' }}>
             Tell us about your program and we&apos;ll set up your team and plan with you.

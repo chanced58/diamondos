@@ -11,7 +11,7 @@ Dashboard → Authentication → Email Templates.
 ## Magic Link
 
 ```html
-<h2>Sign in to Diamond OS</h2>
+<h2>Sign in to InningLink</h2>
 <p>
   <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=magiclink">
     Sign in
@@ -22,7 +22,7 @@ Dashboard → Authentication → Email Templates.
 ## Invite user
 
 ```html
-<h2>You've been invited to Diamond OS</h2>
+<h2>You've been invited to InningLink</h2>
 <p>
   <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=invite">
     Accept invitation

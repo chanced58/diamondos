@@ -11,7 +11,7 @@ import { describeApiError } from '../../../src/lib/api-client';
 
 /**
  * Every team in the league side by side (the web Team Comparison page), best
- * record first; your team is tinted. Opponent teams without DiamondOS are seen
+ * record first; your team is tinted. Opponent teams without InningLink are seen
  * from the games against them.
  */
 export default function TeamComparisonScreen() {
@@ -71,7 +71,7 @@ export default function TeamComparisonScreen() {
       </View>
       {rows.some((r) => r.isOpponentTeam) && (
         <Text className="text-xs text-gray-400 mt-2">
-          "opp." teams aren't on DiamondOS; their numbers come from games league teams played against them.
+          "opp." teams aren't on InningLink; their numbers come from games league teams played against them.
         </Text>
       )}
     </ScrollView>

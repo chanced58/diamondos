@@ -23,15 +23,15 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: 'DiamondOS',
-    template: '%s | DiamondOS',
+    default: 'InningLink',
+    template: '%s | InningLink',
   },
   description: 'Coaching platform for roster management, scorekeeping, and team communication.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'DiamondOS',
+    title: 'InningLink',
   },
   formatDetection: {
     telephone: false,

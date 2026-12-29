@@ -8,9 +8,9 @@ import { PLAYER_PRO_PRICE, PRICE_PLACEHOLDER_LABEL, type PlanPrice } from '@/lib
 import type { PricingCell, PricingPlanCard, PricingSection } from '@/lib/pricing/pricing-plans';
 
 export const metadata: Metadata = {
-  title: 'Pricing — DiamondOS',
+  title: 'Pricing — InningLink',
   description:
-    'DiamondOS plans for baseball teams: Free for roster, schedule, scoring and stats; Starter and Pro for messaging, practices, compliance, scouting and league management.',
+    'InningLink plans for baseball teams: Free for roster, schedule, scoring and stats; Starter and Pro for messaging, practices, compliance, scouting and league management.',
 };
 
 // The tier map can change at /admin/plans; re-read it every few minutes.

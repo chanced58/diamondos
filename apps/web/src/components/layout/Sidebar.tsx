@@ -213,7 +213,7 @@ export function Sidebar({
             workspace={workspace}
             options={workspaceOptions}
             collapsed={collapsed}
-            fallbackName={teamName ?? 'DiamondOS'}
+            fallbackName={teamName ?? 'InningLink'}
           />
         )}
         <button

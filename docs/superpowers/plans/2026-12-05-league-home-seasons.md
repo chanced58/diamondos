@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The public league home lists every DiamondOS and imported season in one date-ordered picker, shows the league's current season by default, and gives league admins a Start new season action that rolls every member team onto that season.
+**Goal:** The public league home lists every InningLink and imported season in one date-ordered picker, shows the league's current season by default, and gives league admins a Start new season action that rolls every member team onto that season.
 
 **Architecture:** Imported Home Team Online seasons are written into the existing four `league_*_snapshot` tables with `source = 'import'`; live writers only touch `source = 'live'`. A `league_snapshot_seasons` SQL function plus a pure chooser decide each page's season and which source it reads ("played wins"). Start new season is a `lib/services/league-admin` service behind a server action, shown as a Season card on the league admin and platform admin league pages.
 

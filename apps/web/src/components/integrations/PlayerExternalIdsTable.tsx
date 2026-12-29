@@ -17,7 +17,7 @@ export function PlayerExternalIdsTable({ rows }: Props): JSX.Element {
     <section className="bg-white border border-gray-200 rounded-xl p-5">
       <h3 className="font-semibold text-gray-900">Linked player IDs</h3>
       <p className="text-sm text-gray-500 mt-1 mb-4">
-        DiamondOS players linked to accounts in external services (Rapsodo, Blast,
+        InningLink players linked to accounts in external services (Rapsodo, Blast,
         HitTrax, …). These links are populated automatically when you import data from
         those services in a later release.
       </p>

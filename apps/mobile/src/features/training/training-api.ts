@@ -8,7 +8,7 @@ import {
 import { apiClient, type ApiClient } from '../../lib/api-client';
 
 /**
- * DiamondOS training through `/api/m/v1` (online-only). The modules and
+ * InningLink training through `/api/m/v1` (online-only). The modules and
  * quizzes ship in the app (`TRAINING_MODULES`); the server keeps completions
  * and certification.
  */

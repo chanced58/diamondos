@@ -46,7 +46,7 @@ function keptProfiles({ from, playerProfilesFrom }: Review, planBy: string | nul
 export function effectiveText(review: Review): string {
   if (review.takesEffect === 'now') return 'Right away';
   if (review.takesEffect === 'on_payment') return 'When payment succeeds';
-  if (review.takesEffect === 'by_diamondos') return 'When DiamondOS makes the change';
+  if (review.takesEffect === 'by_us') return 'When InningLink makes the change';
   return isPeriodSwitch(review) ? 'At the end of the paid year' : 'At the end of the paid period';
 }
 
@@ -73,7 +73,7 @@ export function billingText(review: Review): string {
 
 /** A plan set by hand has a price and payments we don't have on record, so nothing is said about either. */
 function managedText({ kind, fallback }: Review): string {
-  if (kind !== 'cancel') return 'Your price was set with DiamondOS. Contact us for the new price.';
+  if (kind !== 'cancel') return 'Your price was set with InningLink. Contact us for the new price.';
   const next = fallback
     ? `${fallback.by}'s plan covers your team from then on, so there's nothing more for you to pay.`
     : "There's nothing to pay on the Free plan.";

@@ -172,7 +172,7 @@ export default async function LeagueHomePage({
         // Custom boards are surfaced inside the Special tab of the Leaders section.
         return null;
       case 'recent':
-        // An imported season has no games in DiamondOS to show.
+        // An imported season has no games in InningLink to show.
         if (data.isImported) return null;
         return (
           <section key="recent">

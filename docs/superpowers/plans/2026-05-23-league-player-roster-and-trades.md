@@ -1960,7 +1960,7 @@ gh pr create --title "feat(league): player roster + trades" --body "..."
 
 - [ ] **Step 2: Trigger CodeRabbit review**
 
-Per `CLAUDE.md` DiamondOS Context: "Always run coderabbit review after implementing a feature." Wait for CodeRabbit's comments, then address them in a follow-up commit on the same branch.
+Per `CLAUDE.md` InningLink Context: "Always run coderabbit review after implementing a feature." Wait for CodeRabbit's comments, then address them in a follow-up commit on the same branch.
 
 ---
 

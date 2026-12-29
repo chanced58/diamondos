@@ -52,7 +52,7 @@ export function UpdateBanner() {
     <View className="mx-4 mt-3 flex-row items-center bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
       <View className="flex-1">
         <Text className="text-amber-900 text-sm">
-          This version of DiamondOS is out of date. Update to keep everything working.
+          This version of InningLink is out of date. Update to keep everything working.
         </Text>
         <Pressable
           accessibilityRole="button"

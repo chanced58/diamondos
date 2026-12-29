@@ -113,7 +113,7 @@ export function AppearanceSettingsClient(): JSX.Element {
     <>
       <Section<ThemePreference>
         title="Theme"
-        description="Choose how DiamondOS looks when you're signed in. System follows your device's light or dark setting."
+        description="Choose how InningLink looks when you're signed in. System follows your device's light or dark setting."
         value={themePreference}
         set={setThemePreference}
         options={[

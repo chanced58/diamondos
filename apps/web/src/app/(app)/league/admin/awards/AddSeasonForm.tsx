@@ -4,7 +4,7 @@ import { useState, type JSX } from 'react';
 import { addAwardSeasonAction } from './actions';
 import { secondaryButton, textInput, type PerformAction } from './award-ui';
 
-/** Add an earlier season DiamondOS has no data for, e.g. "2015 Summer". */
+/** Add an earlier season InningLink has no data for, e.g. "2015 Summer". */
 export function AddSeasonForm({
   leagueId,
   readOnly,

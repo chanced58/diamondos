@@ -64,9 +64,9 @@ team only, one line per player.
   BattersStruckOut, HitBatter, WildPitches, NumberOfPitches.
 - A player who didn't pitch has blank pitching values; a column nobody has is left out. Imported
   games take pitch counts from the import.
-- Win, loss and save aren't recorded in DiamondOS, so the coach adds them on MaxPreps.
+- Win, loss and save aren't recorded in InningLink, so the coach adds them on MaxPreps.
 - The name is always `import.txt`: another stats vendor reports MaxPreps now requires it.
-- `MAXPREPS_STAT_SUPPLIER_ID` (optional): when set, it is the first line, crediting DiamondOS.
+- `MAXPREPS_STAT_SUPPLIER_ID` (optional): when set, it is the first line, crediting InningLink.
   MaxPreps' sample shows a file without it is valid.
 
 **Who:** head coaches, assistant coaches, athletic directors and platform admins, on a team with

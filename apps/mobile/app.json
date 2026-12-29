@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "DiamondOS",
+    "name": "InningLink",
     "slug": "baseball-coaches-app",
     "owner": "cd5813s-team",
-    "version": "1.3.9",
+    "version": "1.4.0",
     "updates": {
       "url": "https://u.expo.dev/574b8cd7-1f4e-4da7-9fdf-a7fd793eba01"
     },
@@ -28,7 +28,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#F6F8FA"
+        "backgroundColor": "#0B1A2E"
       },
       "package": "com.baseballcoachesapp"
     },
@@ -53,8 +53,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "DiamondOS uses your photos to upload player documents, like a signed waiver.",
-          "cameraPermission": "DiamondOS uses the camera to photograph player documents, like a signed waiver.",
+          "photosPermission": "InningLink uses your photos to upload player documents, like a signed waiver.",
+          "cameraPermission": "InningLink uses the camera to photograph player documents, like a signed waiver.",
           "microphonePermission": false
         }
       ],

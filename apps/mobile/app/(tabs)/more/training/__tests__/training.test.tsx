@@ -115,7 +115,7 @@ describe('TrainingModuleScreen', () => {
     fireEvent.press(screen.getByText('Complete module'));
 
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(tabs)/more/training'));
-    expect(alertSpy).toHaveBeenCalledWith('DiamondOS Certified', 'Module complete — you are now DiamondOS Certified!');
+    expect(alertSpy).toHaveBeenCalledWith('InningLink Certified', 'Module complete — you are now InningLink Certified!');
   });
 
   it('should show why completion failed', async () => {

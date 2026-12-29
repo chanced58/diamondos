@@ -60,14 +60,14 @@ async function notifySales(input: LeadInput, returning: boolean): Promise<void> 
   }
   const rows = leadSummaryRows(input, new Date());
   const intro = input.plan
-    ? `${returning ? 'A returning prospect' : 'A new prospect'} asked about DiamondOS plans.`
-    : 'A new prospect submitted their info on the DiamondOS landing page.';
+    ? `${returning ? 'A returning prospect' : 'A new prospect'} asked about InningLink plans.`
+    : 'A new prospect submitted their info on the InningLink landing page.';
   const subjectPrefix = input.plan ? `${returning ? 'Returning lead' : 'New lead'} (${rows.find(([label]) => label === 'Plan')?.[1]})` : 'New lead';
 
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
     const { error: sendError } = await resend.emails.send({
-      from: 'DiamondOS <noreply@diamondos.app>',
+      from: 'InningLink <noreply@diamondos.app>',
       to: SALES_EMAIL,
       replyTo: input.email,
       subject: `${subjectPrefix}: ${input.name} — ${input.organization} (${input.state})`,

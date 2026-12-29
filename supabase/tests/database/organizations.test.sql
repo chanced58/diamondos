@@ -80,18 +80,18 @@ SELECT is((SELECT count(*)::int FROM public.organizations), 1, 'org admin sees t
 SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000003', true);
 SELECT is((SELECT count(*)::int FROM public.organizations), 0, 'an unrelated user sees none');
 
--- Only DiamondOS moves a league into or out of an organization: the coach is
+-- Only InningLink moves a league into or out of an organization: the coach is
 -- league admin of league 2 (in the organization) and league 3 (not in one).
 SELECT set_config('request.jwt.claim.sub', '71000000-0000-4000-8000-000000000002', true);
 SELECT throws_ok(
   $$UPDATE public.leagues SET organization_id = '72000000-0000-4000-8000-000000000001'
     WHERE id = '73000000-0000-4000-8000-000000000003'$$,
-  'P0001', 'Only DiamondOS can move a league into or out of an organization.',
+  'P0001', 'Only InningLink can move a league into or out of an organization.',
   'a league admin cannot move their league into an organization');
 SELECT throws_ok(
   $$UPDATE public.leagues SET organization_id = NULL
     WHERE id = '73000000-0000-4000-8000-000000000002'$$,
-  'P0001', 'Only DiamondOS can move a league into or out of an organization.',
+  'P0001', 'Only InningLink can move a league into or out of an organization.',
   'a league admin cannot take their league out of an organization');
 RESET ROLE;
 
