@@ -94,10 +94,10 @@ export function aboutSections(input: AboutInput, now: number): AboutSection[] {
 
 export function aboutText(sections: AboutSection[]): string {
   const lines = sections.flatMap((section) => section.rows.map((row) => `${row.label}: ${row.sharedValue ?? row.value}`));
-  return ['DiamondOS details', ...lines].join('\n');
+  return ['InningLink details', ...lines].join('\n');
 }
 
 export function supportEmailUrl(details: string): string {
   const body = `What happened?\n\n\n\n---\n${details}`;
-  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('DiamondOS help')}&body=${encodeURIComponent(body)}`;
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('InningLink help')}&body=${encodeURIComponent(body)}`;
 }
