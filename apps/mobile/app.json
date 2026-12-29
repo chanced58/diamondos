@@ -28,7 +28,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#F6F8FA"
+        "backgroundColor": "#0B1A2E"
       },
       "package": "com.baseballcoachesapp"
     },

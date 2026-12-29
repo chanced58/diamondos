@@ -311,6 +311,10 @@ diamondos/
 - Sanitize and validate all user-provided data before using it in queries or responses
 - Follow the principle of least privilege for database access and API permissions
 
+### Logo files
+
+The supplied artwork is in `store-assets/brand/` (`app-icon-source.jpg`, `logo-source.jpg`, `logo-transparent.png`). `BrandMark` (`components/ui/`) shows `/icons/brand-mark.png`. `apps/mobile/assets/` holds the app icon (square and opaque: the stores round it), the Android foreground (mark inside the safe zone, on navy), the splash mark and the white notification icon; changing them changes the native record. The web build copies only `public/icons` and `public/manifest.json` into the standalone output, so any other file added to `public/` answers 404 in production. The service worker (`sw.js`) is left out on purpose: production has never served it.
+
 ### Theming (dark mode)
 
 Web and mobile, from one palette in `packages/shared/src/theme/`. On the web, `<html data-theme="light|dark|dugout">` is set by the pre-paint bootstrap (`apps/web/src/lib/theme/bootstrap-script.ts`) and `ThemeProvider` on every route, public pages and `(auth)` included (default System, anonymous visitors too). On mobile, `ThemeProvider` and `ThemeScope` (below) do the same job. The bullets below are web unless they say mobile; the mobile ones are grouped at the end of the section. See `docs/superpowers/specs/2026-11-02-dark-mode-design.md` and `2026-12-07-public-dark-mode-design.md`.

@@ -153,9 +153,9 @@ describe('WorkspaceSelector markup', () => {
         fallbackName="InningLink"
       />,
     );
-    expect(markup).toContain('class="sb-logo"');
+    expect(markup).toContain('src="/icons/brand-mark.png"');
     expect(markup).not.toContain('logo-chip');
-    expect(markup).not.toContain('<img');
+    expect(markup.match(/<img/g)).toHaveLength(1);
   });
 
   it("should keep today's Coach dashboard sub-line for a sole team with no subtitle", () => {
@@ -181,7 +181,7 @@ describe('WorkspaceSelector markup', () => {
     );
     expect(markup).not.toContain('<button');
     expect(markup).toContain('InningLink');
-    expect(markup).toContain('class="sb-logo"');
+    expect(markup).toContain('src="/icons/brand-mark.png"');
   });
 
   it('should render Teams, Organizations and Leagues sections with the current one checked', () => {

@@ -1,3 +1,4 @@
+import { BrandMark } from '@/components/ui/BrandMark';
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -41,6 +42,9 @@ export default async function LoginPage({
       <HashRedirect />
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
+          <div className="mb-3 flex justify-center">
+            <BrandMark size={64} />
+          </div>
           <h1 className="text-3xl font-bold text-brand-700">InningLink</h1>
           <p className="text-gray-500 mt-2">Sign in to your coaching dashboard</p>
         </div>

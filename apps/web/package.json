@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3001",
-    "build": "next build && cp -r .next/static .next/standalone/apps/web/.next/static",
+    "build": "next build && cp -r .next/static .next/standalone/apps/web/.next/static && mkdir -p .next/standalone/apps/web/public && cp -r public/icons public/manifest.json .next/standalone/apps/web/public/",
     "start": "next start -p ${PORT:-3000}",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
