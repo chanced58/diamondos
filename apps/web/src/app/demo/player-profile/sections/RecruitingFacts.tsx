@@ -68,7 +68,7 @@ export function RecruitingFacts({ player }: Props): JSX.Element {
       </div>
 
       <p className="text-xs text-gray-500 leading-relaxed">
-        DiamondOS verifies stats against scored game events, surfaces every coach who&apos;s entered character notes, and lets recruiters request direct contact through the platform.
+        InningLink verifies stats against scored game events, surfaces every coach who&apos;s entered character notes, and lets recruiters request direct contact through the platform.
       </p>
     </section>
   );

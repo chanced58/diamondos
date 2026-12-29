@@ -6,7 +6,7 @@ Status: draft, awaiting approval (builder check done)
 ## Why
 
 Recreational programs register players today with a Google Form or a paper
-form. Someone then retypes every child into a spreadsheet and into DiamondOS
+form. Someone then retypes every child into a spreadsheet and into InningLink
 by hand. This feature replaces that: a family fills out one public form, and
 the league ends up with its players in League Players, routed to the right
 age league, with fee status tracked, and nothing retyped.
@@ -20,7 +20,7 @@ the tools that exist today.
 
 - **Registrants**: a parent or guardian registering one or more children, or
   an adult registering themselves in an adult rec league. They have **no
-  DiamondOS account** and need none (accounts stay invite-only; see
+  InningLink account** and need none (accounts stay invite-only; see
   **InviteOnlySignupTrigger**).
 - **Organization admins** open and configure a registration period for the
   organization.

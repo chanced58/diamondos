@@ -17,7 +17,7 @@ import { rowsOf } from './rows-of';
 import { loadLeagueStatInnings } from './stat-innings';
 
 export interface LeaguePlayerStats {
-  /** Platform (DiamondOS) teams in the league. */
+  /** Platform (InningLink) teams in the league. */
   teamCount: number;
   /** Their completed and in-progress games. */
   gameCount: number;

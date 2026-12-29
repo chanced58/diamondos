@@ -13,7 +13,7 @@ import {
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 
 /**
- * DiamondOS training (the web /training pages), shared with the mobile routes:
+ * InningLink training (the web /training pages), shared with the mobile routes:
  * a user's completions in the current curriculum version and their
  * certification, and recording a module as complete. Each user reads and
  * writes only their own rows, through the service role (the web action's

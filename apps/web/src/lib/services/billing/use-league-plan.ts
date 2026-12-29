@@ -27,7 +27,7 @@ function hintOf(error: unknown): string | undefined {
 /**
  * Lets a team use its league's plan: a hand-set Free record of its own replaces
  * the better plan its league gives, so that record is closed. Only a Free record
- * is ever closed here; a paid one is changed by DiamondOS.
+ * is ever closed here; a paid one is changed by InningLink.
  *
  * The review is worked out again first and must match what the coach was shown,
  * and the database closes the record only while it is still the Free record that

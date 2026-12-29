@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Contracts for DiamondOS training on the phone (`GET /api/m/v1/training`,
+ * Contracts for InningLink training on the phone (`GET /api/m/v1/training`,
  * `POST /api/m/v1/training/:slug/complete`). The modules themselves —
  * sections and quizzes — ship in `TRAINING_MODULES`; the server keeps each
  * user's completions for the current curriculum version and their certification.

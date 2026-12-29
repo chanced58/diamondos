@@ -21,10 +21,10 @@ describe('createTournamentSchema', () => {
   it('accepts a tournament team selection with optional organization details', () => {
     const input = {
       ...base,
-      team: { type: 'new', name: 'Tournament Team', organization: 'DiamondOS', stateCode: 'tx' },
+      team: { type: 'new', name: 'Tournament Team', organization: 'InningLink', stateCode: 'tx' },
     };
     expect(createTournamentSchema.parse(input).team).toEqual({
-      type: 'new', name: 'Tournament Team', organization: 'DiamondOS', stateCode: 'TX',
+      type: 'new', name: 'Tournament Team', organization: 'InningLink', stateCode: 'TX',
     });
   });
 

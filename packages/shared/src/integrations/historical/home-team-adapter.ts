@@ -16,7 +16,7 @@
  * compares against its own arithmetic, and ERA also fills in a missing ER
  * (`era-basis.ts`).
  *
- * The same adapter reads the single-game files DiamondOS's game export writes
+ * The same adapter reads the single-game files InningLink's game export writes
  * (`home-team-export.ts`): one file with batting and pitching side by side,
  * pitching under distinct headers (HA, RA, BBA, KA, HBPP).
  */

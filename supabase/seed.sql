@@ -30,7 +30,7 @@ insert into public.teams (id, name, organization, state_code, created_by)
 values (
   '5eed0000-0000-0000-0000-000000000001',
   'Tier 5 Test Lions',
-  'DiamondOS Dev',
+  'InningLink Dev',
   'CA',
   '5eed0000-0000-0000-0000-0000000000cc'
 )

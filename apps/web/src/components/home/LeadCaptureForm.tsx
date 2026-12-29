@@ -16,7 +16,7 @@ interface LeadCaptureFormProps {
 export function LeadCaptureForm({
   ctaText = 'Get Early Access',
   primaryColor,
-  siteName = 'DiamondOS',
+  siteName = 'InningLink',
 }: LeadCaptureFormProps): JSX.Element {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');

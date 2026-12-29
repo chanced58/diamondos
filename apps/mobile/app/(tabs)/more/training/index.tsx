@@ -8,7 +8,7 @@ import { progressLabel, totalMinutes } from '../../../../src/features/training/q
 import { describeApiError } from '../../../../src/lib/api-client';
 
 /**
- * DiamondOS training (the web /training page): five short modules, each with
+ * InningLink training (the web /training page): five short modules, each with
  * a quiz, and the Certified badge once every quiz is passed. Progress is the
  * same on the web and the phone.
  */
@@ -50,7 +50,7 @@ export default function TrainingScreen() {
         {progress.isCertified && <Badge label="Certified" variant="safe" />}
       </View>
       <Text className="text-sm text-gray-600 mt-2">
-        Five short modules that walk you through how to use DiamondOS — navigation, rosters, scoring, pitch-count compliance, and messaging.
+        Five short modules that walk you through how to use InningLink — navigation, rosters, scoring, pitch-count compliance, and messaging.
         Complete every module's quiz to earn the Certified badge. Total time: about {totalMinutes()} minutes.
       </Text>
 

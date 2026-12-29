@@ -6,7 +6,7 @@ import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../re
 import { concurrentWriteRefusal } from '../write-conflict';
 
 /**
- * What DiamondOS (platform admins) does with organizations: create one with
+ * What InningLink (platform admins) does with organizations: create one with
  * its first admin, list them, and move leagues between them. Moving a league
  * runs the organization's admin-seat sync in the database; one whose only
  * admins came from its organization can't move.

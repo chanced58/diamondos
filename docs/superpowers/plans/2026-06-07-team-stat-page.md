@@ -1239,7 +1239,7 @@ git add CLAUDE.md
 git commit -m "docs: document team stat page in glossary"
 ```
 
-- [ ] **Step 6: Run coderabbit review** (per DiamondOS workflow in CLAUDE.md)
+- [ ] **Step 6: Run coderabbit review** (per InningLink workflow in CLAUDE.md)
 
 Run the configured coderabbit review on the branch and address findings before opening the PR.
 

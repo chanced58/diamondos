@@ -2,7 +2,7 @@
 const plugin = require('../../plugins/with-ios-pod-build-fixes');
 
 // The post_install block `expo prebuild` generates for SDK 57.
-const PODFILE = `target 'DiamondOS' do
+const PODFILE = `target 'InningLink' do
   use_expo_modules!
 
   post_install do |installer|

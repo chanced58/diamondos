@@ -68,7 +68,7 @@ export async function sendRegistrationConfirmation(input: RegistrationConfirmati
 
   const resend = new Resend(process.env.RESEND_API_KEY);
   const { error } = await resend.emails.send({
-    from: 'DiamondOS <noreply@diamondos.app>',
+    from: 'InningLink <noreply@diamondos.app>',
     to: input.to,
     replyTo: input.replyTo,
     subject: `${input.organizationName}: registration received for ${input.seasonName}`,

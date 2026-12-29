@@ -25,7 +25,7 @@ describe('parseTournamentFormData', () => {
     const form = baseForm();
     form.set('teamType', 'new');
     form.set('teamName', 'Tournament Team');
-    form.set('organization', 'DiamondOS');
+    form.set('organization', 'InningLink');
     form.set('stateCode', 'tx');
     form.set('allowExpanded', 'on');
     form.set('maxBatters', '12');
@@ -33,7 +33,7 @@ describe('parseTournamentFormData', () => {
     const parsed = parseTournamentFormData(form);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.team).toEqual({ type: 'new', name: 'Tournament Team', organization: 'DiamondOS', stateCode: 'TX' });
+      expect(parsed.data.team).toEqual({ type: 'new', name: 'Tournament Team', organization: 'InningLink', stateCode: 'TX' });
       expect(parsed.data.lineup).toEqual({ allowExpanded: true, maxBatters: 12, allowMidGameChanges: true });
     }
   });

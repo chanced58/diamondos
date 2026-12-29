@@ -106,7 +106,7 @@ export default async function DashboardPage({
     return (
       <div className="page">
         <CardHero style={{ padding: 32 }}>
-          <div className="eyebrow" style={{ color: 'var(--turf-200)' }}>Welcome to DiamondOS</div>
+          <div className="eyebrow" style={{ color: 'var(--turf-200)' }}>Welcome to InningLink</div>
           <div className="display" style={{ fontSize: 44, color: 'white', marginTop: 8 }}>
             Let&apos;s build your <em className="display-it" style={{ color: 'var(--turf-200)' }}>team</em>
           </div>

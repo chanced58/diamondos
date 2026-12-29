@@ -2,7 +2,7 @@ import type { TrainingModule } from '../types';
 
 export const gettingStarted: TrainingModule = {
   slug: 'getting-started',
-  title: 'Getting Started with DiamondOS',
+  title: 'Getting Started with InningLink',
   estimatedMinutes: 6,
   summary:
     'Orient yourself in the app: navigation, switching teams, and what each section is for.',
@@ -11,7 +11,7 @@ export const gettingStarted: TrainingModule = {
       kind: 'prose',
       heading: 'Welcome',
       body:
-        'DiamondOS is a baseball coaching platform built around five pillars: scoring, communication, practices, administration, and statistics. This module walks you through the layout so you know where each tool lives before you need it.',
+        'InningLink is a baseball coaching platform built around five pillars: scoring, communication, practices, administration, and statistics. This module walks you through the layout so you know where each tool lives before you need it.',
     },
     {
       kind: 'list',

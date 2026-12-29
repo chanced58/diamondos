@@ -16,7 +16,7 @@ payment details and move up or down a plan, which fully explains what either cha
    scheduled change.
 3. Before any change, a review step listing what is gained, lost and kept, what happens to existing data, when
    it takes effect and what is charged, worked out for that customer.
-4. A paid plan turns features on, and an ended one turns them off, with nobody at DiamondOS involved.
+4. A paid plan turns features on, and an ended one turns them off, with nobody at InningLink involved.
 
 ## Non-goals
 
@@ -28,11 +28,11 @@ payment details and move up or down a plan, which fully explains what either cha
 
 ## Anti-goals
 
-- Card numbers must never reach DiamondOS.
+- Card numbers must never reach InningLink.
 - Nobody changes a plan without passing the review step.
 - Nobody pays for a plan that gives them less than they already have, or pays twice for one team.
 - The page must never state a consequence the app doesn't carry out.
-- A customer must never keep being charged by Zoho with no trace in DiamondOS, or pay and get nothing.
+- A customer must never keep being charged by Zoho with no trace in InningLink, or pay and get nothing.
 - Shipping this changes no existing customer's plan or features.
 
 ## Decisions (made with Chance)
@@ -114,7 +114,7 @@ left its organization); **card expiring** before the next charge.
 |---|---|
 | Plan billed through Zoho | Everything above |
 | Own plan lower than the league's | "<league> already gives you Pro. Your own <plan> is holding you back." Zoho-billed: cancel now, unused time not refunded. Hand-set Free: "Use the league's plan". Hand-set paid: contact us |
-| Paid plan set by hand | Plan and consequences; "This plan is managed by DiamondOS. Contact us to change it." Its own card shows no price: "Your price was set with DiamondOS." Its review quotes no bill and no paid period: "Your price was set with DiamondOS. Contact us for the new price.", taking effect "When DiamondOS makes the change"; to Free, that there is nothing to pay there and to contact us about anything already paid |
+| Paid plan set by hand | Plan and consequences; "This plan is managed by InningLink. Contact us to change it." Its own card shows no price: "Your price was set with InningLink." Its review quotes no bill and no paid period: "Your price was set with InningLink. Contact us for the new price.", taking effect "When InningLink makes the change"; to Free, that there is nothing to pay there and to contact us about anything already paid |
 | Trial set by hand | Its end date ("Trial end date was …" once it is past, since nothing ends a trial by itself); plans can be bought and replace the trial |
 | Team covered by its league or organization | "Your plan comes from <name>, so there's nothing for you to pay.", and its card "Included with <name>" (a plan set by hand may be free, so the page never says the league pays). <name> is whose plan it is, the league or its organization. Only a higher plan can be bought, and never the player profiles that plan already includes |
 | No plan, or a hand-set Free record | Free is current; Starter and Pro can be bought |
@@ -156,7 +156,7 @@ paying for its own plan inside a larger organization gets a card with update car
 
 A change of both plan and period follows the plan: up is immediate, down waits. Pro to Starter also ends player
 profiles, since the add-on needs Pro. Someone on a price set by hand is told to contact us for the new price. A trial
-ended early takes effect when DiamondOS makes the change.
+ended early takes effect when InningLink makes the change.
 Our page never quotes a prorated amount, since Zoho's API documents no preview of one.
 
 **Losing player profiles** says how many players lose Player Pro and that they keep it for the plan's grace period

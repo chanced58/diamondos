@@ -6,7 +6,7 @@ Project 1 of 3 for adult-league support (2 = schedule generator and editor, 3 = 
 
 ## Why
 
-DiamondOS should be able to run an adult league end to end: a public league home, standings, leaders, a full stats page and team pages, all fed by the scorekeeper. The pages exist, but scored games don't reach them correctly. Today:
+InningLink should be able to run an adult league end to end: a public league home, standings, leaders, a full stats page and team pages, all fed by the scorekeeper. The pages exist, but scored games don't reach them correctly. Today:
 
 - A game between two league teams is not one game. Each team owns its own copy, the other side is a typed name or an opponent record, and the New Game picker doesn't even offer member teams.
 - In the usual adult-league night, one dugout scores. The other team's win/loss then never reaches the standings, and the other team's players get no stats: their at-bats are logged against unlinked `opponent_players` rows, not their real `players` rows.

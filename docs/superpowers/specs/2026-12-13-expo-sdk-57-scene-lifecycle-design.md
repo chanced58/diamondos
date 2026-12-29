@@ -1,6 +1,6 @@
 # Expo SDK 57 and the UIKit scene life cycle — design
 
-Date: 2026-12-13. Branch: `claude/dugout-os-sdk-upgrade-6601ed`.
+Date: 2026-12-13.
 
 ## Intent
 

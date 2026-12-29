@@ -6,14 +6,14 @@ Status: draft for review
 ## Intent
 
 Some teams score games in GameChanger. A coach should be able to take the
-export of one game scored there and fill that game in DiamondOS: the result
+export of one game scored there and fill that game in InningLink: the result
 and every player's batting, pitching and fielding line. The imported game
-should then count everywhere a game scored in DiamondOS counts: season and
+should then count everywhere a game scored in InningLink counts: season and
 career stats, roster and player pages, the league snapshot (standings,
 leaders, league player pages), the box score, the phones, and pitch-count
 rest rules and the bullpen planner.
 
-This is a per-game import into a game already on the team's DiamondOS
+This is a per-game import into a game already on the team's InningLink
 schedule. It is not the league historical import (**HistoricalImport**),
 which brings a league's past seasons in from Home Team Online, a different
 vendor.
@@ -23,7 +23,7 @@ vendor.
 - **What it imports:** the game result and per-game box score lines, from
   GameChanger's team Stats page filtered to one game, then Export (a CSV).
 - **Which games:** a team's own games and league games. The coach selects
-  the game from their team's DiamondOS schedule as part of the import (the
+  the game from their team's InningLink schedule as part of the import (the
   file names no date, opponent or game).
 - **Pitch counts count:** an imported pitcher's pitch count feeds pitch-count
   rest rules and the bullpen planner.
@@ -33,7 +33,7 @@ vendor.
 - **Unmatched players:** the coach matches each file row to a roster player
   or adds the player to the roster from the file's name and number.
 - **Existing data:** importing again replaces the earlier import of that
-  game. A game already scored in DiamondOS (plays recorded) is refused.
+  game. A game already scored in InningLink (plays recorded) is refused.
 - **Platform:** web only. Phones show the imported results and stats
   through their normal sync but don't run the import.
 - **League and paired games: own side only.** An imported book counts for
@@ -52,7 +52,7 @@ vendor.
 
 - One game's GameChanger export becomes that game's result and lines in a
   few clicks, with a review step that shows what will be saved.
-- Imported games count in every stat DiamondOS shows, through the shared
+- Imported games count in every stat InningLink shows, through the shared
   stat functions rather than per-page special cases (the few readers that
   find a player's games by event type learn the new types).
 - Mistakes are recoverable: the coach can import again or remove the import.
@@ -197,7 +197,7 @@ game, and either:
   importing again replaces it.
 
 Refused with a clear message: a game in progress, a game with plays
-recorded in DiamondOS, a tournament game, and a league game with a
+recorded in InningLink, a tournament game, and a league game with a
 hand-entered result (**ManualResult**; "Remove the hand-entered result
 first"), since a scorebook would otherwise silently replace it. A league
 game whose row shows a result written from the other team's book

@@ -293,7 +293,7 @@ Cron, and `apps/web/vercel.json` is deleted.
 - `apiClient` sends `X-App-Version` on every request (from `expo-constants`; no new native
   module). The server records it on client error reports and otherwise ignores it.
 - When the running version is below the minimum, Home shows a banner above its content:
-  "This version of DiamondOS is out of date. Update to keep everything working." with an
+  "This version of InningLink is out of date. Update to keep everything working." with an
   **Update** button opening `appUpdateUrl` (TestFlight) and a dismiss control.
   Dismissal lasts until the app is next cold-started. The banner never appears in the scorer.
 - Builds already installed do not have this code and show nothing; the warning takes effect from
