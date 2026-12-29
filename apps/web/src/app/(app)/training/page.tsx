@@ -31,7 +31,7 @@ export default async function TrainingPage(): Promise<JSX.Element> {
       </header>
 
       <p style={{ margin: 0, opacity: 0.75, maxWidth: 720 }}>
-        Five short modules that walk you through how to use DiamondOS — navigation, rosters,
+        Five short modules that walk you through how to use InningLink — navigation, rosters,
         scoring, pitch-count compliance, and messaging. Complete every module&apos;s quiz to earn
         the Certified badge. Total time: ~{totalMin} minutes.
       </p>

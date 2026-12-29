@@ -26,7 +26,7 @@ export default function TrainingModuleScreen() {
     onSuccess: (data) => {
       queryClient.setQueryData(trainingProgressQueryKey, data.progress);
       // The screen is replaced below, so certification is announced in an alert that outlives it.
-      if (data.certifiedNow) Alert.alert('DiamondOS Certified', 'Module complete — you are now DiamondOS Certified!');
+      if (data.certifiedNow) Alert.alert('InningLink Certified', 'Module complete — you are now InningLink Certified!');
       if (data.nextSlug) router.replace({ pathname: '/(tabs)/more/training/[slug]', params: { slug: data.nextSlug } });
       else router.replace('/(tabs)/more/training');
     },

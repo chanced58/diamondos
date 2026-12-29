@@ -636,7 +636,7 @@ git add CLAUDE.md
 git commit -m "docs: note sortable team tables in glossary"
 ```
 
-- [ ] **Step 6: Run coderabbit review** (per DiamondOS workflow in CLAUDE.md)
+- [ ] **Step 6: Run coderabbit review** (per InningLink workflow in CLAUDE.md)
 
 Push and let the configured CodeRabbit review run on the PR; address findings before merge.
 

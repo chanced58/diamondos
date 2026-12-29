@@ -9,7 +9,7 @@
 import type { TrainingSessionInsert, TrainingSessionService } from '../types/training-session';
 
 /** Context passed into `normalizeRow` so the adapter can resolve a vendor-side
- *  player identifier to a DiamondOS player UUID. Backed by the SQL RPC
+ *  player identifier to an InningLink player UUID. Backed by the SQL RPC
  *  `match_player_by_external_id(service, external_id)` in production. */
 export interface IntegrationAdapterContext {
   teamId: string;

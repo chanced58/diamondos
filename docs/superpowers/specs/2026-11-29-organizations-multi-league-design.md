@@ -6,7 +6,7 @@ Status: draft for review
 ## Intent
 
 An organization such as Boise Little League runs one league per age division
-(T-Ball, 9-10, 11-12, ...). Today each league in DiamondOS stands alone: its
+(T-Ball, 9-10, 11-12, ...). Today each league in InningLink stands alone: its
 own staff, its own player list, its own bill. The organization's board has to
 be added to every league by hand, a child who moves from 9-10 to 11-12 becomes
 a brand-new, unrelated player, and nothing knows how old anyone is.

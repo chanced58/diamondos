@@ -647,7 +647,7 @@ export function ScoringDemo({ isLoggedIn }: ScoringDemoProps): JSX.Element {
         )}
 
         <p className="text-sm text-gray-400">
-          That&apos;s the same game engine powering real scorekeeping in DiamondOS.
+          That&apos;s the same game engine powering real scorekeeping in InningLink.
         </p>
 
         <div className="flex justify-center gap-3">

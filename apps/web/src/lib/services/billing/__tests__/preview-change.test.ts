@@ -202,7 +202,7 @@ describe('loadPlanChangeReview for a team', () => {
       data: 'Kept.',
     });
     expect(data.gains).toEqual([]);
-    expect(data).toMatchObject({ kind: 'downgrade', takesEffect: 'by_diamondos', readOnly: false, unavailable: null });
+    expect(data).toMatchObject({ kind: 'downgrade', takesEffect: 'by_us', readOnly: false, unavailable: null });
     expect(data.from).toEqual({ tier: 'pro', period: 'monthly', playerProfiles: false });
     expect(data.to).toEqual({ tier: 'starter', period: 'monthly', playerProfiles: false });
     expect(data.owner).toEqual({ type: 'team', id: TEAM_ID, name: 'Hawks', slug: null });
@@ -275,12 +275,12 @@ describe('loadPlanChangeReview for a team', () => {
       ["its league's plan", { record: { tier: 'pro' }, league: { name: 'Valley', tier: 'starter' } }, { plan: 'free' }],
     ])('should quote no bill and no paid period on the way to %s', async (_name, scenario, to) => {
       const data = await review(teamDb(scenario), teamInput(to));
-      expect(data).toMatchObject({ isManaged: true, bill: null, takesEffect: 'by_diamondos', unavailable: null });
+      expect(data).toMatchObject({ isManaged: true, bill: null, takesEffect: 'by_us', unavailable: null });
     });
 
     it('should hold for an organization too', async () => {
       const data = await review(orgDb({ record: { tier: 'pro' } }), orgInput({ plan: 'starter' }));
-      expect(data).toMatchObject({ isManaged: true, bill: null, takesEffect: 'by_diamondos' });
+      expect(data).toMatchObject({ isManaged: true, bill: null, takesEffect: 'by_us' });
     });
 
     it.each<[string, TeamScenario]>([
@@ -641,13 +641,13 @@ describe('loadPlanChangeReview for a team', () => {
       'a team held back by its own paid plan asking for Free',
       { tier: 'starter' },
       { plan: 'free' },
-      "Your team's Starter plan is managed by DiamondOS. Contact us to switch to Valley Pro's plan.",
+      "Your team's Starter plan is managed by InningLink. Contact us to switch to Valley Pro's plan.",
     ],
     [
       'a team held back by its own trial asking for Free',
       { tier: 'starter', status: 'trial' },
       { plan: 'free' },
-      "Your team's Starter plan is managed by DiamondOS. Contact us to switch to Valley Pro's plan.",
+      "Your team's Starter plan is managed by InningLink. Contact us to switch to Valley Pro's plan.",
     ],
   ])('should not offer %s', async (_name, record, to, sentence) => {
     const fake = teamDb({ record, league: { name: 'Valley Pro', tier: 'pro' } });
@@ -811,7 +811,7 @@ describe('loadPlanChangeReview for a team', () => {
   ])('should preview a plan going to Free as Free when its status is %s', async (status, bill) => {
     const fake = teamDb({ record: { tier: 'pro', status } });
     const data = await review(fake, teamInput({ plan: 'free' }));
-    expect(data).toMatchObject({ kind: 'cancel', takesEffect: 'by_diamondos', bill });
+    expect(data).toMatchObject({ kind: 'cancel', takesEffect: 'by_us', bill });
     expect(previewCalls(fake)[0].payload).toMatchObject({ p_tier: 'free', p_player_pro: false });
   });
 

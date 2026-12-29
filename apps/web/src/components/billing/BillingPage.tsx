@@ -120,7 +120,7 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
     case 'free':
       return <p className={text}>You&apos;re on the Free plan.</p>;
     case 'managed':
-      return <p className={text}>This plan is managed by DiamondOS. {contact} to change it.</p>;
+      return <p className={text}>This plan is managed by InningLink. {contact} to change it.</p>;
     case 'trial':
       return (
         <p className={text}>
@@ -241,7 +241,7 @@ function PlanPrice({
   const text = 'text-sm text-gray-600';
   if (tier === current.tier && state.kind === 'covered') return <p className={text}>Included with {state.by}</p>;
   // Prices set by hand vary, so the list price isn't shown as this customer's bill.
-  if (tier === current.tier && state.kind === 'managed') return <p className={text}>Your price was set with DiamondOS.</p>;
+  if (tier === current.tier && state.kind === 'managed') return <p className={text}>Your price was set with InningLink.</p>;
   if (tier === SubscriptionTier.FREE) {
     const fallback = state.kind === 'managed' ? state.fallback : undefined;
     return (

@@ -15,7 +15,7 @@ import { OUTS_PER_INNING } from '../../constants/baseball';
 /** Another stats vendor reports (October 2025) that MaxPreps accepts no other name. */
 export const MAXPREPS_FILE_NAME = 'import.txt';
 
-/** Every baseball field MaxPreps lists, spelled as it must be. The export writes the ones DiamondOS records. */
+/** Every baseball field MaxPreps lists, spelled as it must be. The export writes the ones InningLink records. */
 export const MAXPREPS_BASEBALL_FIELDS = [
   'Jersey',
   'AtBats', 'Runs', 'Singles', 'Doubles', 'Triples', 'HomeRuns', 'Hits', 'RunsBattedIn', 'SacrificeFly', 'SacrificeBunt',

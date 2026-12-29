@@ -56,7 +56,7 @@ Deno.test('buildIcs emits a valid VCALENDAR shell', () => {
   });
   assertMatch(ics, /^BEGIN:VCALENDAR\r\n/);
   assertStringIncludes(ics, 'VERSION:2.0\r\n');
-  assertStringIncludes(ics, 'PRODID:-//DiamondOS//Team Calendar//EN\r\n');
+  assertStringIncludes(ics, 'PRODID:-//InningLink//Team Calendar//EN\r\n');
   assertStringIncludes(ics, 'X-WR-CALNAME:Test Team\r\n');
   assertMatch(ics, /END:VCALENDAR\r\n$/);
 });

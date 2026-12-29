@@ -19,7 +19,7 @@ import { loadLeagueStatInnings } from './stat-innings';
 export interface TeamComparisonRow {
   teamId: string;
   teamName: string;
-  /** A league opponent team (no DiamondOS account): seen from the games against it. */
+  /** A league opponent team (no InningLink account): seen from the games against it. */
   isOpponentTeam: boolean;
   gamesPlayed: number;
   wins: number;

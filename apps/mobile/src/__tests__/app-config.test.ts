@@ -7,7 +7,7 @@ const nativeRuntime = require('../../native-runtime.json');
 const { runtimeVersionOf } = require('../../runtime-version');
 
 const runtimeVersion = runtimeVersionOf(nativeRuntime);
-const STATIC_CONFIG = { name: 'DiamondOS', android: { package: 'com.baseballcoachesapp' } };
+const STATIC_CONFIG = { name: 'InningLink', android: { package: 'com.baseballcoachesapp' } };
 
 describe('app.config', () => {
   const original = process.env.GOOGLE_SERVICES_JSON;
@@ -21,7 +21,7 @@ describe('app.config', () => {
     process.env.GOOGLE_SERVICES_JSON = '/tmp/google-services.json';
 
     expect(buildAppConfig({ config: STATIC_CONFIG })).toEqual({
-      name: 'DiamondOS',
+      name: 'InningLink',
       runtimeVersion,
       android: {
         package: 'com.baseballcoachesapp',

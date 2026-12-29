@@ -42,7 +42,7 @@ export default function PasswordScreen() {
       }
     } catch (err) {
       console.warn('password: updateUser threw', err);
-      setError('Couldn’t reach DiamondOS. Check your connection and try again.');
+      setError('Couldn’t reach InningLink. Check your connection and try again.');
     }
     setSaving(false);
   }

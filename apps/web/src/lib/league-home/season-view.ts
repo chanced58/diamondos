@@ -5,7 +5,7 @@ import type { SnapshotSource } from '../league-snapshot/aggregate';
 /** One snapshot season of a league (`league_snapshot_seasons`). */
 export interface SeasonRow {
   season: string;
-  /** A live game or stat line exists: the season was played in DiamondOS. */
+  /** A live game or stat line exists: the season was played in InningLink. */
   hasLivePlay: boolean;
   hasImport: boolean;
 }
@@ -13,7 +13,7 @@ export interface SeasonRow {
 /** A season in the league pages' picker. */
 export interface SeasonOption {
   season: string;
-  /** Shown from imported history (not played in DiamondOS). */
+  /** Shown from imported history (not played in InningLink). */
   imported: boolean;
   /** The league's current season. */
   current: boolean;
@@ -29,7 +29,7 @@ export interface SeasonView {
   notStarted: { latestPlayed: string | null } | null;
 }
 
-/** Which rows the league pages read for a season: imported ones only when it was imported and never played in DiamondOS. */
+/** Which rows the league pages read for a season: imported ones only when it was imported and never played in InningLink. */
 export function seasonSource(row: SeasonRow | undefined): SnapshotSource {
   return row && !row.hasLivePlay && row.hasImport ? 'import' : 'live';
 }
@@ -37,7 +37,7 @@ export function seasonSource(row: SeasonRow | undefined): SnapshotSource {
 /**
  * The season the league pages show and which rows they read for it: `?season=`
  * when the league has that season, else the league's current season, else the newest. A season played in
- * DiamondOS reads its live rows; one that wasn't, but was imported, reads the
+ * InningLink reads its live rows; one that wasn't, but was imported, reads the
  * imported rows. The current season is listed even before it has rows.
  */
 export function chooseSeasonView(rows: SeasonRow[], currentSeason: string | null, seasonParam?: string): SeasonView {

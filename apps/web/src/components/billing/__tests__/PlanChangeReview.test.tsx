@@ -151,7 +151,7 @@ describe('PlanChangeReview', () => {
     ['paid to Free', { kind: 'cancel', to: { ...monthly, tier: FREE } }, 'At the end of the paid period', 'No refund, no more charges.'],
     ['monthly to yearly', { ...upgrade, from: monthly, to: yearly }, 'When payment succeeds', 'The yearly price now, less the unused part of this month.'],
     ['yearly to monthly', { from: yearly, to: monthly }, 'At the end of the paid year', "Nothing now. Monthly charges start when the period you've paid for ends."],
-    ['a trial ended', { kind: 'cancel', onTrial: true, takesEffect: 'by_diamondos', to: { ...monthly, tier: FREE } }, 'When DiamondOS makes the change', "You haven't paid for this trial, so there's nothing to refund and nothing more to pay."],
+    ['a trial ended', { kind: 'cancel', onTrial: true, takesEffect: 'by_us', to: { ...monthly, tier: FREE } }, 'When InningLink makes the change', "You haven't paid for this trial, so there's nothing to refund and nothing more to pay."],
     ["the team's own plan ended for its league's", { kind: 'cancel', to: { ...monthly, tier: FREE }, fallback: { by: 'Riverside', tier: STARTER } }, "Riverside's plan (Starter)", "No refund, no more charges. Riverside's plan covers your team from then on."],
     ["the league's plan", leaguePlan, 'Right away', "Nothing to pay. Valley League's plan covers your team."],
   ])('should say when %s takes effect and what is charged', (_name, over, when, billing) => {
@@ -161,8 +161,8 @@ describe('PlanChangeReview', () => {
   });
 
   describe('for a plan set by hand', () => {
-    const managed: Partial<PlanChangeReviewData> = { isManaged: true, takesEffect: 'by_diamondos', bill: null };
-    const NEW_PRICE = 'Your price was set with DiamondOS. Contact us for the new price.';
+    const managed: Partial<PlanChangeReviewData> = { isManaged: true, takesEffect: 'by_us', bill: null };
+    const NEW_PRICE = 'Your price was set with InningLink. Contact us for the new price.';
     const PAID = "Contact us about anything you've already paid.";
     const toFree = { kind: 'cancel', to: { ...monthly, tier: FREE } } as const;
 
@@ -180,7 +180,7 @@ describe('PlanChangeReview', () => {
     ])('should say only what is known about %s', (_name, over, billing) => {
       show({ ...managed, ...over });
       expect(section('Billing')).toBe(`Billing${billing}`);
-      expect(section('What changes, and when')).toContain('When DiamondOS makes the change');
+      expect(section('What changes, and when')).toContain('When InningLink makes the change');
     });
 
     it('should name a period only when a year was asked for, since none is on record', () => {

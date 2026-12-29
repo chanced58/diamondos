@@ -262,10 +262,10 @@ describe('SignInScreen — forgot password', () => {
     render(<SignInScreen />);
     fireEvent.press(touchableByTestId('forgot-password-button'));
     fireEvent.changeText(screen.getByPlaceholderText('coach@school.edu'), 'coach@example.com');
-    mockRequestPasswordReset.mockResolvedValueOnce('Couldn’t reach DiamondOS.');
+    mockRequestPasswordReset.mockResolvedValueOnce('Couldn’t reach InningLink.');
     fireEvent.press(touchableByTestId('send-reset-link-button'));
 
-    expect(await screen.findByText('Couldn’t reach DiamondOS.')).toBeTruthy();
+    expect(await screen.findByText('Couldn’t reach InningLink.')).toBeTruthy();
   });
 });
 

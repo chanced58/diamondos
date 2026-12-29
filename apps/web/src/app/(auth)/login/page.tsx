@@ -41,7 +41,7 @@ export default async function LoginPage({
       <HashRedirect />
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-brand-700">DiamondOS</h1>
+          <h1 className="text-3xl font-bold text-brand-700">InningLink</h1>
           <p className="text-gray-500 mt-2">Sign in to your coaching dashboard</p>
         </div>
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">

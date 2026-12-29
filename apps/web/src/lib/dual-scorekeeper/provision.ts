@@ -34,7 +34,7 @@ async function teamLeagueSchedulesGames(db: SupabaseClient, teamId: string): Pro
 
 /**
  * When a league has dual scorekeeper enabled and the new game's opponent is a
- * linked DiamondOS team, auto-create the opponent's parallel ("mirror") game
+ * linked InningLink team, auto-create the opponent's parallel ("mirror") game
  * so their scorekeeper can score the same matchup on their own row.
  *
  * The two rows are cross-linked via paired_game_id, and each row records which

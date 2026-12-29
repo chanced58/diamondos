@@ -4,7 +4,7 @@ export {};
 const appConfig = require('../../app.json');
 
 describe('app version', () => {
-  it('should be version 1.3.9', () => {
-    expect(appConfig.expo.version).toBe('1.3.9');
+  it('should be version 1.4.0', () => {
+    expect(appConfig.expo.version).toBe('1.4.0');
   });
 });

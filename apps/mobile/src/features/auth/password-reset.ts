@@ -33,7 +33,7 @@ export async function requestPasswordReset(
     return typeof body.error === 'string' ? body.error : 'Failed to send the reset email. Please try again.';
   } catch (err) {
     console.warn('password-reset: request failed', err);
-    return 'Couldn’t reach DiamondOS. Check your connection and try again.';
+    return 'Couldn’t reach InningLink. Check your connection and try again.';
   } finally {
     clearTimeout(timer);
   }

@@ -10,7 +10,7 @@ import { isUuid, rosterServiceClient } from '@/lib/roster/roster-entry-pages';
 
 export const metadata: Metadata = { title: 'Import & Export' };
 
-/** `/teams/[teamId]/admin/import-export`: the tools that move game stats in and out of DiamondOS. */
+/** `/teams/[teamId]/admin/import-export`: the tools that move game stats in and out of InningLink. */
 export default async function ImportExportPage({
   params,
 }: {

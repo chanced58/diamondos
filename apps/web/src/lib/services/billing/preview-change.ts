@@ -47,8 +47,8 @@ export interface PlanChangeReviewData {
   from: PlanSelection;
   to: PlanSelection;
   kind: Exclude<ChangeKind, 'none'> | 'use_league_plan';
-  /** `by_diamondos`: no payment or paid period we know of sets the day (a hand-set plan, or a trial ended early). */
-  takesEffect: 'on_payment' | 'period_end' | 'now' | 'by_diamondos';
+  /** `by_us`: no payment or paid period we know of sets the day (a hand-set plan, or a trial ended early). */
+  takesEffect: 'on_payment' | 'period_end' | 'now' | 'by_us';
   gains: ReviewLine[];
   losses: ReviewLine[];
   keeps: string[];
@@ -81,7 +81,7 @@ export interface PlanChangeReviewData {
 
 /**
  * Players who lose Player Pro. A change made later (at the end of the paid
- * period, or by DiamondOS) leaves them their grace from then; one made now
+ * period, or by InningLink) leaves them their grace from then; one made now
  * leaves each what the hourly stamp has recorded, so a player covered for
  * less than an hour loses it right away.
  */
@@ -289,7 +289,7 @@ function reviewKind(page: BillingPageData, asked: PlanSelection, to: PlanSelecti
 /** Nothing ends a trial or changes a hand-set plan by itself, and no paid period is on record for either. */
 function reviewTiming({ state }: BillingPageData, kind: PlanChangeReviewData['kind']): PlanChangeReviewData['takesEffect'] | null {
   if (kind === 'use_league_plan') return 'now';
-  if (state.kind === 'managed' || (state.kind === 'trial' && kind === 'cancel')) return 'by_diamondos';
+  if (state.kind === 'managed' || (state.kind === 'trial' && kind === 'cancel')) return 'by_us';
   return takesEffect(kind);
 }
 
@@ -305,14 +305,14 @@ function fallbackPlan({ state }: BillingPageData): CoveringPlan | null {
  * Why a team in a league with a plan can't make this change, or null. It is
  * never sold a plan its league already matches or beats, whatever plan of its
  * own it has. Ending its own plan is fine, except one that holds it back: a paid
- * record like that is DiamondOS's to end (`applyLeaguePlan` ends only a Free one).
+ * record like that is InningLink's to end (`applyLeaguePlan` ends only a Free one).
  */
 function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection): string | null {
   const leaguePlan = leaguePlanOf(state);
   if (!leaguePlan) return null;
   if (to.tier === SubscriptionTier.FREE && state.kind !== 'covered') {
     return state.kind === 'held_back'
-      ? `Your team's ${PLAN_LABEL[current.tier]} plan is managed by DiamondOS. Contact us to switch to ${leaguePlan.by}'s plan.`
+      ? `Your team's ${PLAN_LABEL[current.tier]} plan is managed by InningLink. Contact us to switch to ${leaguePlan.by}'s plan.`
       : null;
   }
   // Dropping player profiles from a plan set by hand buys nothing.

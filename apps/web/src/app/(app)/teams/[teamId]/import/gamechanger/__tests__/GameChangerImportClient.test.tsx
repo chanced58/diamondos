@@ -33,7 +33,7 @@ const games: ImportableGame[] = [
     timeZone: 'America/Chicago',
     opponentName: 'Hornets',
     status: 'completed',
-    refusal: "This game has plays scored in DiamondOS, so it can't be imported.",
+    refusal: "This game has plays scored in InningLink, so it can't be imported.",
     imported: false,
   },
 ];
@@ -129,7 +129,7 @@ beforeEach(() => {
 describe('GameChangerImportClient', () => {
   it('lists games that cannot be imported, greyed, with the reason', () => {
     setup(null);
-    expect(screen.getByText("This game has plays scored in DiamondOS, so it can't be imported.")).toBeTruthy();
+    expect(screen.getByText("This game has plays scored in InningLink, so it can't be imported.")).toBeTruthy();
     const blocked = screen.getByRole('button', { name: /Hornets/ }) as HTMLButtonElement;
     expect(blocked.disabled).toBe(true);
   });

@@ -634,7 +634,7 @@ export async function getLeagueHomeData(
   let upcoming: UpcomingGame[] = [];
   let leagueGames: LeagueGamesAround | null = null;
   let completedLeagueGames = 0;
-  // An imported season has no games in DiamondOS to show.
+  // An imported season has no games in InningLink to show.
   const seasonIds = isImported || league.schedules_games ? [] : await teamSeasonIds(db, teamIds, season, league.id);
   if (isImported) {
     // Nothing to load.

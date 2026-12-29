@@ -23,7 +23,7 @@ import { reportError } from '@/lib/errors/report-error';
 
 /**
  * League Admin → Awards writes: the League Champion of a season, winners of
- * the league's own awards, and seasons added for history DiamondOS has no data
+ * the league's own awards, and seasons added for history InningLink has no data
  * for. Each checks the season, team and player against what the league knows
  * and saves the player's and team's names with the winner. See LeagueAward in
  * CLAUDE.md.

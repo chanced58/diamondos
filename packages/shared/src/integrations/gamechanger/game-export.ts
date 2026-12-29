@@ -10,7 +10,7 @@
  * Totals row, a blank row and a Glossary row.
  *
  * It names no date, opponent or game, and carries only this team's players:
- * the coach picks the DiamondOS game it fills, and the opponent's side of the
+ * the coach picks the InningLink game it fills, and the opponent's side of the
  * result is what this team's pitchers allowed.
  *
  * Pure: no network or database, so it runs in the browser, on the server and
@@ -297,7 +297,7 @@ export function parseGameChangerGameExport(input: string | Uint8Array): GameChan
   const missingRequired = REQUIRED_COLUMNS.filter((key) => !columns.has(key));
   if (missingRequired.length > 0) {
     const names = missingRequired.map((key) => key.replace(':', ' ')).join(', ');
-    return { ok: false, error: `This export is missing columns DiamondOS needs: ${names}.` };
+    return { ok: false, error: `This export is missing columns InningLink needs: ${names}.` };
   }
 
   const warnings: string[] = [];

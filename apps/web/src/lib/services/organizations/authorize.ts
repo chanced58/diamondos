@@ -60,7 +60,7 @@ async function authorizeSeatlessPlatformAdmin(
   return serviceOk({ organization: { id: organization.id, name: organization.name, slug: organization.slug } });
 }
 
-/** `user_profiles.is_platform_admin`, the DiamondOS staff flag. */
+/** `user_profiles.is_platform_admin`, the InningLink staff flag. */
 export async function authorizePlatformAdmin(db: SupabaseClient, actorUserId: string): Promise<ServiceResult<true>> {
   const { data, error } = await db.from('user_profiles').select('is_platform_admin').eq('id', actorUserId).maybeSingle();
   if (error) {

@@ -6,7 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { BrandMark } from '@/components/ui/BrandMark';
 
 export const metadata: Metadata = {
-  title: 'About Chance Douglass — DiamondOS',
+  title: 'About Chance Douglass — InningLink',
   description:
     'Former Houston Astros minor-league pitcher (2002–2008), now working in software and IT.',
 };
@@ -45,7 +45,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
             style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'var(--app-fg)' }}
           >
             <BrandMark size={32} />
-            <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>DiamondOS</span>
+            <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>InningLink</span>
           </Link>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Link href="/" className="btn btn-ghost btn-sm">Home</Link>
@@ -176,7 +176,7 @@ export default async function AboutPage(): Promise<JSX.Element> {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BrandMark size={20} />
-            <span>DiamondOS</span>
+            <span>InningLink</span>
           </div>
           <span>&copy; {new Date().getFullYear()}</span>
         </div>

@@ -117,7 +117,7 @@ Winners are listed in the order they were added (`created_at`).
 
 ### `league_award_seasons` — seasons the admin added
 
-The owner wants admins to record seasons DiamondOS has no data for (e.g. a 2015 champion).
+The owner wants admins to record seasons InningLink has no data for (e.g. a 2015 champion).
 `league_award_seasons` (`league_id` → `leagues` on delete cascade, `season` text 1–60 trimmed,
 `created_by`, `created_at`; `unique (league_id, lower(season))`). An added season may be deleted
 only while it has no winners (service check, `conflict`).
@@ -283,7 +283,7 @@ migration.
 
 ## Decisions from review
 
-- Admins can add earlier seasons with no data in DiamondOS (owner).
+- Admins can add earlier seasons with no data in InningLink (owner).
 - Awards work on any plan (owner).
 - A champion entry is never silently overwritten (insert, or update with `expectedUpdatedAt`).
 - Team and player references are `on delete set null` with name copies.

@@ -94,7 +94,7 @@ export default function SignInScreen() {
       if (signInError) setError(passwordSignInErrorMessage(signInError));
     } catch (err) {
       console.warn('sign-in: password sign-in threw', err);
-      setError('Couldn’t reach DiamondOS. Check your connection and try again.');
+      setError('Couldn’t reach InningLink. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -285,7 +285,7 @@ export default function SignInScreen() {
         contentContainerStyle={CENTERED_SCROLL_CONTENT}
         keyboardShouldPersistTaps="handled"
       >
-        <Text className="text-white text-3xl font-bold mb-2">DiamondOS</Text>
+        <Text className="text-white text-3xl font-bold mb-2">InningLink</Text>
         <Text className="text-blue-300 mb-10">Sign in to your account</Text>
 
         <View className="w-full mb-4">

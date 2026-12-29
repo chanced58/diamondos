@@ -99,7 +99,7 @@ export const CORE_INCLUDED: ReadonlyArray<{ key: string; label: string; descript
   { key: 'basic_stats', label: 'Box scores & season stats', description: 'Standard batting and pitching lines for every player.' },
   { key: 'player_logins', label: 'Player logins', description: 'Invite players to see the team schedule and their stats.' },
   { key: 'tournaments', label: 'Tournaments & facilities', description: 'Tournament teams and games, facility bookings and a calendar feed.' },
-  { key: 'training', label: 'Coach training', description: 'The DiamondOS coaching curriculum and certification.' },
+  { key: 'training', label: 'Coach training', description: 'The InningLink coaching curriculum and certification.' },
 ];
 
 /** Catalog features shown on the page: team plans only (Player Pro is its own add-on). */

@@ -8,7 +8,7 @@
 
 ## Intent
 
-Some coaches, parents and players just prefer dark apps. Dark mode is a **comfort preference**, not a game-time tool: it isn't tuned for field lights or glare, and it doesn't touch live scorekeeping. Success means a signed-in user who likes dark UIs can live in DiamondOS on the web and on their phone without hitting white screens, and a user whose device is already in dark mode gets that automatically.
+Some coaches, parents and players just prefer dark apps. Dark mode is a **comfort preference**, not a game-time tool: it isn't tuned for field lights or glare, and it doesn't touch live scorekeeping. Success means a signed-in user who likes dark UIs can live in InningLink on the web and on their phone without hitting white screens, and a user whose device is already in dark mode gets that automatically.
 
 ## Goals
 

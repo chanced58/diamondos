@@ -1,5 +1,5 @@
 /**
- * Events that record one GameChanger-scored game inside a DiamondOS game's
+ * Events that record one GameChanger-scored game inside an InningLink game's
  * append-only log: a game start, a summary of the result, one line per player
  * and a game end. They carry totals, not plays, so every reader that replays
  * plays ignores the two imported types.

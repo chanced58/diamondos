@@ -65,7 +65,7 @@ describe('applyLeaguePlan', () => {
   it.each<[string, ReturnType<typeof reviewed> | { ok: false; code: string; error: string }]>([
     ['is no longer held back', { ok: false, code: 'conflict', error: 'This is already the current plan.' }],
     ['would be asked another change', reviewed({ kind: 'downgrade', confirmation: null })],
-    ['can no longer make it', reviewed({ unavailable: "Your team's Starter plan is managed by DiamondOS.", confirmation: null })],
+    ['can no longer make it', reviewed({ unavailable: "Your team's Starter plan is managed by InningLink.", confirmation: null })],
     ['has no Free record to close', reviewed({}, null)],
   ])('should refuse with no write when the team %s', async (_name, result) => {
     const fake = db();

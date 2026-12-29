@@ -4,7 +4,7 @@ export {};
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const plugin = require('../../plugins/with-watermelondb-android-jsi');
 
-const SETTINGS = `rootProject.name = 'DiamondOS'
+const SETTINGS = `rootProject.name = 'InningLink'
 
 include ':app'
 `;

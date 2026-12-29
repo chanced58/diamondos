@@ -12,7 +12,7 @@ jest.mock('../../../lib/app-version', () => ({
 
 import { UpdateBanner, resetUpdateBannerDismissalForTests } from '../UpdateBanner';
 
-const COPY = 'This version of DiamondOS is out of date. Update to keep everything working.';
+const COPY = 'This version of InningLink is out of date. Update to keep everything working.';
 const URL = 'https://testflight.apple.com/join/abc';
 
 function role(minSupportedAppVersion: string | null, appUpdateUrl: string | null = URL) {

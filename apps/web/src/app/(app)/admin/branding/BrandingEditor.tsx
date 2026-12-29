@@ -25,7 +25,7 @@ export function BrandingEditor({ initialSettings }: { initialSettings: SiteSetti
   const defaults: SiteSettings = {
     id: 'default',
     logo_url: null,
-    site_name: 'DiamondOS',
+    site_name: 'InningLink',
     primary_color: '#1e3a8a',
     secondary_color: '#1d4ed8',
     accent_color: '#eff6ff',

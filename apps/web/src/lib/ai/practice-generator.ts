@@ -30,7 +30,7 @@ export interface GeneratePracticeResult {
   };
 }
 
-const SYSTEM_PROMPT = `You are a baseball practice planner for high school and youth coaches on the DiamondOS platform. Given a coach's request and their team's drill catalog, produce a structured practice plan.
+const SYSTEM_PROMPT = `You are a baseball practice planner for high school and youth coaches on the InningLink platform. Given a coach's request and their team's drill catalog, produce a structured practice plan.
 
 RULES
 1. Reference only drills from the catalog by their exact UUID. Use drillId: null for blocks that don't need a specific drill (warmup, stretch, water_break, meeting, custom).

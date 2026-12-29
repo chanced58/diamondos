@@ -119,7 +119,7 @@ export default async function PublicProfilePage({ params }: Params): Promise<JSX
               <p className="text-base text-gray-600 mt-1">{profile.headline}</p>
             )}
             <p className="text-xs text-gray-400 mt-2">
-              DiamondOS recruiting profile
+              InningLink recruiting profile
             </p>
           </div>
           <div className="ml-auto">
@@ -205,7 +205,7 @@ export default async function PublicProfilePage({ params }: Params): Promise<JSX
         <p className="text-xs text-gray-400">
           Built on{' '}
           <a href="/" className="hover:underline text-gray-500">
-            DiamondOS
+            InningLink
           </a>
           — player-owned recruiting profiles.
         </p>

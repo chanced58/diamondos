@@ -117,7 +117,7 @@ describe('previewGameChangerImport', () => {
     expect(result).toMatchObject({ ok: false, code: 'not_found' });
   });
 
-  it('should refuse a game with plays scored in DiamondOS', async () => {
+  it('should refuse a game with plays scored in InningLink', async () => {
     const { db } = setup({
       game: gameRow({ status: 'completed' }),
       events: [
@@ -127,7 +127,7 @@ describe('previewGameChangerImport', () => {
     });
     const result = await previewGameChangerImport(db, COACH, previewInput);
     expect(result).toEqual({
-      ok: false, code: 'conflict', error: "This game has plays scored in DiamondOS, so it can't be imported.",
+      ok: false, code: 'conflict', error: "This game has plays scored in InningLink, so it can't be imported.",
     });
   });
 
@@ -386,7 +386,7 @@ describe('commitGameChangerImport', () => {
   });
 
   it("should answer a game the database won't import with its message", async () => {
-    const message = "This game has plays scored in DiamondOS, so it can't be imported.";
+    const message = "This game has plays scored in InningLink, so it can't be imported.";
     const { db } = setup({ rpc: { 'rpc.import_game_box_score_with_players': { error: { code: 'P0001', hint: 'game_not_importable', message } } } });
     expect(await commitGameChangerImport(db, COACH, commitInput(), 'web')).toEqual({ ok: false, code: 'conflict', error: message });
   });
@@ -492,7 +492,7 @@ describe('listImportableGames', () => {
     expect(read?.orders).toEqual(['scheduled_at']);
     expect(result.data.map((g) => [g.id, g.refusal, g.imported])).toEqual([
       ['g-new', null, false],
-      ['g-scored', "This game has plays scored in DiamondOS, so it can't be imported.", false],
+      ['g-scored', "This game has plays scored in InningLink, so it can't be imported.", false],
       ['g-imported', null, true],
       ['g-tournament', "Tournament games can't be imported from GameChanger yet.", false],
       ['g-manual', 'This league game has a hand-entered result. Remove it first.', false],
