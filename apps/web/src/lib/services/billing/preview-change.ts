@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
+  PLAN_NAMES,
   FEATURE_CATALOG,
   Feature,
   PLAN_CHANGE_COPY,
@@ -17,7 +18,7 @@ import {
   type FeatureCatalogEntry,
   type PlanSelection,
 } from '@baseball/shared';
-import { PLAN_LABEL, coveringPayer } from '@/lib/billing/format';
+import { coveringPayer } from '@/lib/billing/format';
 import { leaguePlanOf } from '@/lib/billing/plan-offers';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
@@ -312,7 +313,7 @@ function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection)
   if (!leaguePlan) return null;
   if (to.tier === SubscriptionTier.FREE && state.kind !== 'covered') {
     return state.kind === 'held_back'
-      ? `Your team's ${PLAN_LABEL[current.tier]} plan is managed by InningLink. Contact us to switch to ${leaguePlan.by}'s plan.`
+      ? `Your team's ${PLAN_NAMES[current.tier]} plan is managed by InningLink. Contact us to switch to ${leaguePlan.by}'s plan.`
       : null;
   }
   // Dropping player profiles from a plan set by hand buys nothing.
@@ -320,8 +321,8 @@ function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection)
 
   const difference = tierRank(to.tier) - tierRank(leaguePlan.tier);
   if (difference > 0) return null;
-  const given = `${coveringPayer(leaguePlan)} already gives you ${PLAN_LABEL[leaguePlan.tier]}.`;
-  return difference < 0 ? `${given} ${PLAN_LABEL[to.tier]} would give you less.` : given;
+  const given = `${coveringPayer(leaguePlan)} already gives you ${PLAN_NAMES[leaguePlan.tier]}.`;
+  return difference < 0 ? `${given} ${PLAN_NAMES[to.tier]} would give you less.` : given;
 }
 
 function onlyDropsPlayerProfiles(from: PlanSelection, to: PlanSelection): boolean {

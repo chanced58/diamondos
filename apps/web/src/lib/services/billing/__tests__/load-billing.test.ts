@@ -175,11 +175,11 @@ describe('loadBilling for a team', () => {
     expect(data.state).toEqual({ kind: 'free' });
   });
 
-  it('should read enterprise as Pro', async () => {
+  it('should read enterprise as All-Star', async () => {
     const data = await loadTeam({ team: { tier: 'enterprise' } });
-    expect(data.current.tier).toBe('pro');
+    expect(data.current.tier).toBe('all_star');
     const covered = await loadTeam({ leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'enterprise' }] });
-    expect(covered.state).toEqual({ kind: 'covered', by: 'Valley', tier: 'pro' });
+    expect(covered.state).toEqual({ kind: 'covered', by: 'Valley', tier: 'all_star' });
   });
 
   it('should read free for a past due record, which does not count', async () => {
@@ -282,7 +282,7 @@ describe('loadBilling for a team', () => {
 
   it('should carry the prices and the owner', async () => {
     const data = await loadTeam({});
-    expect(data.prices).toEqual({ perTeam: { free: 0, starter: 599, pro: 799 }, perPlayer: 199 });
+    expect(data.prices).toEqual({ perTeam: { free: 0, starter: 399, pro: 599, all_star: 799 }, perPlayer: 199 });
     expect(data.owner).toEqual({ type: 'team', id: TEAM_ID, name: 'Hawks', slug: null });
     expect(data.readOnly).toBe(false);
   });

@@ -1,7 +1,7 @@
 /**
  * Subscription tier definitions and feature gating.
  *
- * Three tiers: Free → Starter → Pro.
+ * Four tiers: Free → Starter → Pro → All-Star.
  * `DEFAULT_TIER_FEATURES` is the default map and the fallback when the
  * database cannot be read; the database (plan feature tables) is the source
  * of truth at runtime.
@@ -14,6 +14,7 @@ export enum SubscriptionTier {
   FREE = 'free',
   STARTER = 'starter',
   PRO = 'pro',
+  ALL_STAR = 'all_star',
 }
 
 export enum Feature {
@@ -47,7 +48,7 @@ export enum Feature {
   PITCH_COUNT_COMPLIANCE = 'pitch_count_compliance',
   MAXPREPS_EXPORT = 'maxpreps_export',
 
-  // Pro-only
+  // Pro and All-Star
   CUSTOM_BRANDING = 'custom_branding',
   LEAGUE_MANAGEMENT = 'league_management',
   CUSTOM_REGISTRATION_FORM = 'custom_registration_form',
@@ -97,6 +98,7 @@ export const DEFAULT_TIER_FEATURES: Readonly<Record<SubscriptionTier, ReadonlySe
   [SubscriptionTier.FREE]: FREE_FEATURES,
   [SubscriptionTier.STARTER]: STARTER_FEATURES,
   [SubscriptionTier.PRO]: PRO_FEATURES,
+  [SubscriptionTier.ALL_STAR]: PRO_FEATURES,
 };
 
 /**
@@ -115,4 +117,5 @@ export const APP_TIERS = [
   SubscriptionTier.FREE,
   SubscriptionTier.STARTER,
   SubscriptionTier.PRO,
+  SubscriptionTier.ALL_STAR,
 ] as const;

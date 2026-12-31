@@ -90,7 +90,7 @@ interface AuditRow {
 /** Each tier's features in catalog order (features the app doesn't know are left out). */
 function groupTiers(rows: ReadonlyArray<{ tier: string; feature: string }>): Record<MatrixTier, Feature[]> {
   const included = new Set(rows.map((row) => `${row.tier}:${row.feature}`));
-  const tiers = { free: [], starter: [], pro: [] } as Record<MatrixTier, Feature[]>;
+  const tiers = { free: [], starter: [], pro: [], all_star: [] } as Record<MatrixTier, Feature[]>;
   for (const tier of MATRIX_TIERS) {
     tiers[tier] = FEATURE_CATALOG.filter((entry) => included.has(`${tier}:${entry.key}`)).map((entry) => entry.key);
   }
@@ -234,7 +234,7 @@ async function entitiesReachedBy(db: SupabaseClient, owners: EntityIds): Promise
 
 /** Owners of the counting plans whose tier reads as `tier`. */
 async function readTierPlanOwners(db: SupabaseClient, tier: MatrixTier): Promise<EntityIds> {
-  const storedTiers = tier === 'pro' ? ['pro', 'enterprise'] : [tier];
+  const storedTiers = tier === 'all_star' ? ['all_star', 'enterprise'] : [tier];
   const records = await readAll<PlanRecordRow>((from, to) =>
     db
       .from('subscriptions')

@@ -73,3 +73,24 @@ describe('mapMeMemberships', () => {
     expect(fromOlderWeb.logoUrl).toBeNull();
   });
 });
+
+describe('mapMeMemberships plan', () => {
+  const m = {
+    teamId: 'regular',
+    teamName: 'Huskies',
+    organization: null,
+    role: 'head_coach',
+    playerId: null,
+    isTournamentTeam: false,
+    tier: 'pro' as const,
+    features: [],
+  };
+
+  it('uses the real plan over tier, which names All-Star as pro', () => {
+    expect(mapMeMemberships([{ ...m, plan: SubscriptionTier.ALL_STAR }])[0].tier).toBe('all_star');
+  });
+
+  it('uses tier when an older web sends no plan', () => {
+    expect(mapMeMemberships([m])[0].tier).toBe('pro');
+  });
+});

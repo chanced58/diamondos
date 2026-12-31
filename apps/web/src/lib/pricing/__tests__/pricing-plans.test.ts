@@ -5,24 +5,29 @@ const DEFAULTS = {
   free: DEFAULT_TIER_FEATURES.free,
   starter: DEFAULT_TIER_FEATURES.starter,
   pro: DEFAULT_TIER_FEATURES.pro,
+  all_star: DEFAULT_TIER_FEATURES.all_star,
 };
 
 describe('buildPricingModel', () => {
-  it('should offer Free, Starter and Pro, featuring Starter, each pointing at the contact page', () => {
+  it('should offer the four plans, featuring Starter, each pointing at the contact page', () => {
     const { plans } = buildPricingModel(DEFAULTS);
     expect(plans.map((p) => [p.name, p.featured, p.ctaHref])).toEqual([
       ['Free', false, '/contact?plan=free'],
       ['Starter', true, '/contact?plan=starter'],
       ['Pro', false, '/contact?plan=pro'],
+      ['All-Star', false, '/contact?plan=all_star'],
     ]);
-    expect(plans.map((p) => p.buildsOn)).toEqual([null, 'Free', 'Starter']);
+    expect(plans.map((p) => p.buildsOn)).toEqual([null, 'Free', 'Starter', 'Pro']);
   });
 
-  it('should show $0 for Free and a placeholder for the paid plans', () => {
+  it('should show the prices billing charges', () => {
     const { plans } = buildPricingModel(DEFAULTS);
-    expect(plans[0].price.amount).toBe('$0');
-    expect(plans[1].price.amount).toBeNull();
-    expect(plans[2].price.amount).toBeNull();
+    expect(plans.map((p) => [p.price.amount, p.price.period])).toEqual([
+      ['$0', 'per team'],
+      ['$3.99', 'per team / month'],
+      ['$5.99', 'per team / month'],
+      ['$7.99', 'per team / month'],
+    ]);
   });
 
   it('should list on each card only what that plan adds over the one before', () => {
@@ -36,7 +41,7 @@ describe('buildPricingModel', () => {
   });
 
   it('should follow the tier map it is given, not the defaults', () => {
-    const custom = { free: new Set<string>(), starter: new Set<string>([Feature.CUSTOM_BRANDING]), pro: new Set<string>([Feature.CUSTOM_BRANDING]) };
+    const custom = { free: new Set<string>(), starter: new Set<string>([Feature.CUSTOM_BRANDING]), pro: new Set<string>([Feature.CUSTOM_BRANDING]), all_star: new Set<string>([Feature.CUSTOM_BRANDING]) };
     const [free, starter, pro] = buildPricingModel(custom).plans;
     expect(free.highlights).not.toContain('Parent access');
     expect(starter.highlights).toEqual(['Custom branding']);
@@ -83,20 +88,21 @@ describe('buildPricingSections', () => {
 
   it('should mark announcements as paid and parent access as on every plan', () => {
     const rows = buildPricingSections(DEFAULTS).flatMap((s) => s.rows);
-    expect(rows.find((r) => r.key === Feature.ANNOUNCEMENT_CHANNELS)?.cells).toEqual({ free: false, starter: true, pro: true });
-    expect(rows.find((r) => r.key === Feature.PARENT_ACCESS)?.cells).toEqual({ free: true, starter: true, pro: true });
+    expect(rows.find((r) => r.key === Feature.ANNOUNCEMENT_CHANNELS)?.cells).toEqual({ free: false, starter: true, pro: true, all_star: true });
+    expect(rows.find((r) => r.key === Feature.PARENT_ACCESS)?.cells).toEqual({ free: true, starter: true, pro: true, all_star: true });
   });
 });
 
 describe('tierFeatureMapFromRows', () => {
-  it('should read enterprise as Pro and drop unknown tiers and features', () => {
+  it('should read enterprise as All-Star and drop unknown tiers and features', () => {
     const map = tierFeatureMapFromRows([
       { tier: 'enterprise', feature: Feature.CUSTOM_BRANDING },
       { tier: 'starter', feature: 'multi_team_billing' },
       { tier: 'platinum', feature: Feature.SPRAY_CHARTS },
       { tier: 'free', feature: Feature.PARENT_ACCESS },
     ]);
-    expect([...map.pro]).toEqual([Feature.CUSTOM_BRANDING]);
+    expect([...map.all_star]).toEqual([Feature.CUSTOM_BRANDING]);
+    expect([...map.pro]).toEqual([]);
     expect([...map.starter]).toEqual([]);
     expect([...map.free]).toEqual([Feature.PARENT_ACCESS]);
   });

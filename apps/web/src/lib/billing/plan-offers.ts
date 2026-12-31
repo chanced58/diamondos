@@ -1,6 +1,5 @@
-import { APP_TIERS, SubscriptionTier, tierRank, type BillingPeriod, type PlanSelection } from '@baseball/shared';
+import { PLAN_NAMES, APP_TIERS, SubscriptionTier, tierRank, type BillingPeriod, type PlanSelection } from '@baseball/shared';
 import type { BillingPageData, BillingState, CoveringPlan } from '@/lib/services/billing/load-billing';
-import { PLAN_LABEL } from './format';
 
 /**
  * The review links a Billing page shows, from the state of the plan. Where the
@@ -60,8 +59,8 @@ function isOffered({ state, current }: BillingPageData, tier: SubscriptionTier):
 function planOffer(data: BillingPageData, tier: SubscriptionTier, period: BillingPeriod): PlanOffer | null {
   if (!isOffered(data, tier)) return null;
   const to = selectionFor(data, tier, period);
-  if (!canChangePlan(data)) return { label: LOOK, about: `on ${PLAN_LABEL[tier]}`, to };
-  return { label: 'Review change', about: `to ${PLAN_LABEL[tier]}`, to };
+  if (!canChangePlan(data)) return { label: LOOK, about: `on ${PLAN_NAMES[tier]}`, to };
+  return { label: 'Review change', about: `to ${PLAN_NAMES[tier]}`, to };
 }
 
 /** The plans to show: the current one and those on offer. Empty when nothing is on offer. */

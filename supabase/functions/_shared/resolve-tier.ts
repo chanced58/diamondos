@@ -14,16 +14,17 @@ export interface TierClient {
 }
 
 /** Canonical tier values used by the application. */
-type AppTier = 'free' | 'starter' | 'pro';
+type AppTier = 'free' | 'starter' | 'pro' | 'all_star';
 
-/** Normalize a DB tier string to one of the three app tiers. */
+/** Normalize a DB tier string to one of the four app tiers. */
 function normalizeTier(dbTier: string): AppTier {
   if (dbTier === 'starter') return 'starter';
-  if (dbTier === 'pro' || dbTier === 'enterprise') return 'pro';
+  if (dbTier === 'pro') return 'pro';
+  if (dbTier === 'all_star' || dbTier === 'enterprise') return 'all_star';
   return 'free';
 }
 
-const APP_TIER_ORDER: AppTier[] = ['free', 'starter', 'pro'];
+const APP_TIER_ORDER: AppTier[] = ['free', 'starter', 'pro', 'all_star'];
 
 function higherAppTier(a: AppTier, b: AppTier): AppTier {
   return APP_TIER_ORDER.indexOf(a) >= APP_TIER_ORDER.indexOf(b) ? a : b;

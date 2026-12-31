@@ -31,8 +31,11 @@ function stubClient(plans: Plans): TierClient {
 Deno.test("a team with no plan gets its league's organization plan", async () =>
   assertEquals(await resolveEffectiveTier(stubClient({ organization: 'pro' }), 'team-1'), 'pro'));
 
-Deno.test('an enterprise organization plan reads as pro', async () =>
-  assertEquals(await resolveEffectiveTier(stubClient({ league: 'starter', organization: 'enterprise' }), 'team-1'), 'pro'));
+Deno.test('an enterprise organization plan reads as all_star', async () =>
+  assertEquals(await resolveEffectiveTier(stubClient({ league: 'starter', organization: 'enterprise' }), 'team-1'), 'all_star'));
+
+Deno.test("an All-Star league plan outranks a Pro organization's", async () =>
+  assertEquals(await resolveEffectiveTier(stubClient({ league: 'all_star', organization: 'pro' }), 'team-1'), 'all_star'));
 
 Deno.test("a league plan higher than its organization's is kept", async () =>
   assertEquals(await resolveEffectiveTier(stubClient({ league: 'pro', organization: 'starter' }), 'team-1'), 'pro'));

@@ -4,7 +4,7 @@ import type { JSX } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { APP_TIERS } from '@baseball/shared';
+import { APP_TIERS, PLAN_NAMES } from '@baseball/shared';
 import { inviteLeagueAdminAction } from '../leagues/actions';
 import { SCHEDULES_GAMES_TRADE_OFF } from '@/lib/league-admin/schedules-games-copy';
 
@@ -91,7 +91,7 @@ export function InviteLeagueAdminForm(): JSX.Element {
           >
             {APP_TIERS.map((tier) => (
               <option key={tier} value={tier}>
-                {tier.charAt(0).toUpperCase() + tier.slice(1)}
+                {PLAN_NAMES[tier]}
               </option>
             ))}
           </select>

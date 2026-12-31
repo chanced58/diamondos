@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { appliedLeagueTier, type PlanRecord } from '@baseball/shared';
+import { planName, appliedLeagueTier, type PlanRecord } from '@baseball/shared';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
@@ -98,8 +98,8 @@ export default async function PlatformAdminOrganizationPage({
                   {!league.setupDone && ' · Setup not finished'}
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Plan: <span className="capitalize">{league.appliedTier}</span>
-                  {league.ownPlan && <> (own: <span className="capitalize">{league.ownPlan.tier}</span>)</>}
+                  Plan: {planName(league.appliedTier)}
+                  {league.ownPlan && <> (own: {planName(league.ownPlan.tier)})</>}
                   {appliedFromOrganization(league.ownPlan, plan.organization) && ' — from the organization'}
                 </p>
                 <div className="mt-2">

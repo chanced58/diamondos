@@ -3,15 +3,11 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { MAX_PLAYER_PRO_GRACE_DAYS, PLAN_STATUSES, PLAN_TIERS, type PlanRecord } from '@baseball/shared';
+import { MAX_PLAYER_PRO_GRACE_DAYS, PLAN_STATUSES, PLAN_TIERS, planName, type PlanRecord } from '@baseball/shared';
 import { setPlanAction } from '../actions';
-import { graceDaysForSave, planDraft, planSummary } from './plan-draft';
+import { graceDaysForSave, label, planDraft, planSummary } from './plan-draft';
 
 const SELECT = 'text-sm border border-gray-300 rounded-lg px-2 py-1';
-
-function label(value: string): string {
-  return (value.charAt(0).toUpperCase() + value.slice(1)).replace('_', ' ');
-}
 
 /** A league's or organization's plan, with Change (platform admin organization and league pages). */
 export function PlanControl({
@@ -90,7 +86,7 @@ export function PlanControl({
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Tier" value={tier} onChange={(event) => setTier(event.target.value)} className={SELECT}>
           {PLAN_TIERS.map((value) => (
-            <option key={value} value={value}>{label(value)}</option>
+            <option key={value} value={value}>{planName(value)}</option>
           ))}
         </select>
         <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)} className={SELECT}>

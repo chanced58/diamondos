@@ -17,7 +17,7 @@ export async function loadTierFeatureMap(db: SupabaseClient): Promise<TierFeatur
     return tierFeatureMapFromRows((data ?? []) as Array<{ tier: string; feature: string }>);
   } catch (error) {
     reportError('pricing.load', error);
-    return { free: DEFAULT_TIER_FEATURES.free, starter: DEFAULT_TIER_FEATURES.starter, pro: DEFAULT_TIER_FEATURES.pro };
+    return DEFAULT_TIER_FEATURES;
   }
 }
 

@@ -86,12 +86,12 @@ describe('loadMe', () => {
     expect(me.memberships).toEqual([
       {
         teamId: 'team-a', teamName: 'Huskies', organization: 'North HS', role: 'head_coach',
-        logoUrl: 'https://cdn.example.com/huskies.png', playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO,
+        logoUrl: 'https://cdn.example.com/huskies.png', playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO, plan: SubscriptionTier.PRO,
         features: [Feature.LEAGUE_MANAGEMENT],
       },
       {
         teamId: 'team-b', teamName: 'Summer Classic', organization: null, role: 'player',
-        logoUrl: null, playerId: 'player-9', isTournamentTeam: true, tier: SubscriptionTier.FREE, features: [],
+        logoUrl: null, playerId: 'player-9', isTournamentTeam: true, tier: SubscriptionTier.FREE, plan: SubscriptionTier.FREE, features: [],
       },
     ]);
     expect(me.leagueRoles).toEqual([
@@ -135,6 +135,20 @@ describe('loadMe', () => {
     expect(meResponseSchema.parse(me)).toEqual(me);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('should send All-Star as tier pro, which installed apps accept, with the real plan beside it', async () => {
+    mockLoadFeatures.mockResolvedValue(
+      new Map([['team-a', { features: new Set(), tier: SubscriptionTier.ALL_STAR }]]),
+    );
+    const { db } = fakeDb({
+      team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
+    });
+
+    const me = await loadMe(db, USER);
+
+    expect(me.memberships[0]).toMatchObject({ tier: 'pro', plan: 'all_star' });
+    expect(meResponseSchema.parse(me)).toEqual(me);
   });
 
   it('should self-heal a user with no memberships and return the healed team', async () => {

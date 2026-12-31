@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { OVERRIDE_ENTITY_TYPES, type OverrideEntityType } from '@baseball/shared';
+import { planName, OVERRIDE_ENTITY_TYPES, type OverrideEntityType } from '@baseball/shared';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { loadEntityFeatures } from '@/lib/services/plan-features/entity-features';
 import { describePlayerPro } from '@/lib/player-pro-label';
@@ -20,10 +20,6 @@ const TYPE_LABELS: Record<OverrideEntityType, string> = {
   organization: 'Organization',
 };
 
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
 export default async function PlatformAdminFeaturesPage({
   params,
 }: {
@@ -35,7 +31,7 @@ export default async function PlatformAdminFeaturesPage({
   const { db, userId } = await platformAdminSession();
   const data = pageData(await loadEntityFeatures(db, userId, { entityType, entityId }), 'the features');
   const { entity, plan, playerPro, features } = data;
-  const tierLabel = plan ? capitalize(plan.tier) : null;
+  const tierLabel = plan ? planName(plan.tier) : null;
 
   return (
     <div className="p-8 max-w-4xl">
@@ -45,7 +41,7 @@ export default async function PlatformAdminFeaturesPage({
       <div className="text-sm text-gray-700 mb-6 space-y-1">
         {plan && (
           <p>
-            Plan: <span className="font-medium">{capitalize(plan.tier)}</span>
+            Plan: <span className="font-medium">{planName(plan.tier)}</span>
             {plan.status ? ` · ${plan.status}` : ''} · {plan.sourceLabel}
           </p>
         )}

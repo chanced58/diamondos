@@ -1,13 +1,7 @@
-import { SubscriptionTier, type BillingPeriod } from '@baseball/shared';
+import { PLAN_NAMES, SubscriptionTier, type BillingPeriod } from '@baseball/shared';
 import type { CoveringPlan } from '@/lib/services/billing/load-billing';
 
 /** Wording and money shared by the Billing page, the review step and its service. */
-
-export const PLAN_LABEL: Readonly<Record<SubscriptionTier, string>> = {
-  [SubscriptionTier.FREE]: 'Free',
-  [SubscriptionTier.STARTER]: 'Starter',
-  [SubscriptionTier.PRO]: 'Pro',
-};
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
@@ -31,7 +25,7 @@ export function coveringPayer({ by, via }: CoveringPlan): string {
 
 /** "Valley League's plan (Starter)" */
 export function coveringPlanLabel({ by, tier }: CoveringPlan): string {
-  return `${by}'s plan (${PLAN_LABEL[tier]})`;
+  return `${by}'s plan (${PLAN_NAMES[tier]})`;
 }
 
 /** The contact page, with the paid plan the customer is asking about. */

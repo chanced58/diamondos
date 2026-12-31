@@ -15,7 +15,7 @@ function page(over: Partial<BillingPageData> = {}): BillingPageData {
     teams: { counted: 12, list: [] },
     players: 140,
     playerProGraceDays: null,
-    prices: { perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799 }, perPlayer: 199 },
+    prices: { perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799, [SubscriptionTier.ALL_STAR]: 999 }, perPlayer: 199 },
     ...over,
   };
 }
@@ -57,7 +57,7 @@ describe('BillingPage', () => {
     expect(card('Pro').textContent).toContain('$1,150.56 per year');
   });
 
-  it('should offer Starter and Pro from Free, with the plan, period and players in every link', () => {
+  it('should offer each paid plan from Free, with the plan, period and players in every link', () => {
     show(page());
     expect(yourPlan()).toContain('Free');
     expect(within(card('Free')).getByText('Current plan')).toBeTruthy();
@@ -69,12 +69,15 @@ describe('BillingPage', () => {
     expect(within(card('Pro')).getByRole('link', { name: 'Review change to Pro' }).getAttribute('href')).toBe(
       '/billing/change?plan=pro&period=yearly&players=off',
     );
+    expect(within(card('All-Star')).getByRole('link', { name: 'Review change to All-Star' }).getAttribute('href')).toBe(
+      '/billing/change?plan=all_star&period=yearly&players=off',
+    );
     expect(screen.getByRole('link', { name: 'Review Pro with player profiles' }).getAttribute('href')).toBe(
       '/billing/change?plan=pro&period=yearly&players=on',
     );
-    expect(reviewLinks()).toHaveLength(3);
+    expect(reviewLinks()).toHaveLength(4);
     for (const link of reviewLinks()) {
-      expect(link.getAttribute('href')).toMatch(/\?plan=(free|starter|pro)&period=(monthly|yearly)&players=(on|off)$/);
+      expect(link.getAttribute('href')).toMatch(/\?plan=(free|starter|pro|all_star)&period=(monthly|yearly)&players=(on|off)$/);
     }
   });
 
@@ -87,10 +90,9 @@ describe('BillingPage', () => {
     expect(screen.queryByRole('heading', { level: 3, name: 'Free' })).toBeNull();
   });
 
-  it('should offer nothing to a team its league already gives Pro', () => {
+  it('should offer a team its league gives Pro only All-Star', () => {
     show(team({ kind: 'covered', by: 'Valley League', tier: PRO }, PRO));
-    expect(reviewLinks()).toEqual([]);
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual(['/billing/change?plan=all_star&period=monthly&players=off']);
   });
 
   it('should say a hand-set plan is managed, and only show what a change would do', () => {
@@ -209,7 +211,10 @@ describe('BillingPage', () => {
     });
     expect(card('Pro').textContent).toContain('$7.99 per team, per month');
     expect(card('Pro').textContent).not.toContain('$25.90');
-    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual(['/billing/change?plan=pro&period=monthly&players=off']);
+    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual([
+      '/billing/change?plan=pro&period=monthly&players=off',
+      '/billing/change?plan=all_star&period=monthly&players=off',
+    ]);
     const profiles = screen.getByRole('region', { name: 'Player profiles' }).textContent;
     expect(profiles).toContain("Valley League's plan already includes them.");
     expect(profiles).not.toMatch(/\$1\.99|Needs the Pro plan/);
@@ -244,14 +249,17 @@ describe('BillingPage', () => {
     expect(yourPlan()).toContain("Valley League's plan (Starter) covers your team without it.");
     unmount();
     show(team({ kind: 'trial', endsAt: null, fallback: { ...fallback, tier: PRO } }, PRO));
-    expect(reviewLinks()).toEqual([]);
+    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual(['/billing/change?plan=all_star&period=monthly&players=off']);
     expect(yourPlan()).not.toContain('A paid plan replaces the trial.');
   });
 
   it('should show a hand-set plan only what is above its league plan, and ending it', () => {
     show(team({ kind: 'managed', fallback: { by: 'Valley League', tier: PRO } }, PRO));
     expect(screen.queryByRole('heading', { level: 3, name: 'Starter' })).toBeNull();
-    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual(['/billing/change?plan=free&period=monthly&players=off']);
+    expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual([
+      '/billing/change?plan=free&period=monthly&players=off',
+      '/billing/change?plan=all_star&period=monthly&players=off',
+    ]);
   });
 
   it('should name the organization that pays, with the league the team knows it by', () => {
@@ -324,14 +332,14 @@ describe('BillingPage', () => {
   });
 
   it('should send a plan with no price set to Contact us', () => {
-    show(page({ prices: { perTeam: { [FREE]: 0, [STARTER]: null, [PRO]: null }, perPlayer: 199 } }));
+    show(page({ prices: { perTeam: { [FREE]: 0, [STARTER]: null, [PRO]: null, [SubscriptionTier.ALL_STAR]: null }, perPlayer: 199 } }));
     expect(within(card('Starter')).getByRole('link', { name: 'Contact us about Starter' }).getAttribute('href')).toBe('/contact?plan=starter');
     expect(within(card('Pro')).queryByRole('link', { name: /review/i })).toBeNull();
     expect(within(card('Pro')).getByRole('link', { name: 'Contact us about Pro' }).getAttribute('href')).toBe('/contact?plan=pro');
   });
 
   it('should send player profiles with no price set to Contact us', () => {
-    const prices = { perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799 }, perPlayer: null };
+    const prices = { perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799, [SubscriptionTier.ALL_STAR]: 999 }, perPlayer: null };
     const { unmount } = show(page({ prices }));
     expect(screen.getByRole('link', { name: 'Contact us about player profiles' }).getAttribute('href')).toBe('/contact?plan=pro');
     expect(within(card('Pro')).getByRole('link', { name: 'Review change to Pro' })).toBeTruthy();

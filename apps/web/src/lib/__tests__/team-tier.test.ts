@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SubscriptionTier } from '@baseball/shared';
-import { resolveTeamTier } from '../team-tier';
+import { resolveTeamTier, toTier } from '../team-tier';
 
 const TEAM_ID = '00000000-0000-0000-0000-000000000010';
 const LEAGUE_ID = '00000000-0000-0000-0000-000000000001';
@@ -47,5 +47,13 @@ describe('resolveTeamTier', () => {
 
   it('is free with no plans anywhere', async () => {
     expect(await resolveTeamTier(teamDb({}), TEAM_ID)).toBe(SubscriptionTier.FREE);
+  });
+});
+
+describe('toTier', () => {
+  it('reads all_star, and enterprise as All-Star', () => {
+    expect(toTier('all_star')).toBe(SubscriptionTier.ALL_STAR);
+    expect(toTier('enterprise')).toBe(SubscriptionTier.ALL_STAR);
+    expect(toTier('pro')).toBe(SubscriptionTier.PRO);
   });
 });

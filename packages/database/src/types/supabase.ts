@@ -8419,7 +8419,7 @@ export type Database = {
         | "past_due"
         | "cancelled"
         | "expired"
-      subscription_tier: "free" | "starter" | "pro" | "enterprise"
+      subscription_tier: "free" | "starter" | "pro" | "all_star" | "enterprise"
       team_event_type: "meeting" | "scrimmage" | "travel" | "other"
       team_role:
         | "head_coach"
@@ -8720,7 +8720,7 @@ export const Constants = {
         "cancelled",
         "expired",
       ],
-      subscription_tier: ["free", "starter", "pro", "enterprise"],
+      subscription_tier: ["free", "starter", "pro", "all_star", "enterprise"],
       team_event_type: ["meeting", "scrimmage", "travel", "other"],
       team_role: [
         "head_coach",

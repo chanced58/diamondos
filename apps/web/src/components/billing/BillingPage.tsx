@@ -3,11 +3,10 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
-import { SubscriptionTier, buildBill, tierRank, type BillingPeriod } from '@baseball/shared';
+import { PLAN_NAMES, SubscriptionTier, buildBill, tierRank, type BillingPeriod } from '@baseball/shared';
 import { Badge } from '@/components/ui/Badge';
 import type { BillingPageData, BillingTeamLine } from '@/lib/services/billing/load-billing';
 import {
-  PLAN_LABEL,
   contactHref,
   countOf,
   coveringPayer,
@@ -95,7 +94,7 @@ function YourPlan({ data, basePath }: { data: BillingPageData; basePath: string 
   return (
     <BillingSection id="your-plan" title="Your plan">
       <p className="text-xl font-bold text-gray-900">
-        {PLAN_LABEL[current.tier]}
+        {PLAN_NAMES[current.tier]}
         {current.playerProfiles && <span className="text-base font-medium text-gray-600"> with player profiles</span>}
       </p>
       <PlanState data={data} />
@@ -135,7 +134,7 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
     case 'held_back':
       return (
         <p className={text}>
-          {coveringPayer(state)} already gives you {PLAN_LABEL[state.tier]}. Your own {PLAN_LABEL[current.tier]} plan is holding you
+          {coveringPayer(state)} already gives you {PLAN_NAMES[state.tier]}. Your own {PLAN_NAMES[current.tier]} plan is holding you
           back.
           {!state.canUseLeaguePlan && <> {contact} to switch to {state.by}&apos;s plan.</>}
         </p>
@@ -208,7 +207,7 @@ function PlanCard({
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-lg border border-gray-200 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold text-gray-900">{PLAN_LABEL[tier]}</h3>
+        <h3 className="font-semibold text-gray-900">{PLAN_NAMES[tier]}</h3>
         {isCurrent && <Badge>Current plan</Badge>}
       </div>
       <PlanPrice data={data} tier={tier} period={period} bill={bill} />
@@ -217,7 +216,7 @@ function PlanCard({
           {bill || !canChangePlan(data) ? (
             <OfferLink offer={offer} basePath={basePath} />
           ) : (
-            <ContactLink tier={tier} about={PLAN_LABEL[tier]} />
+            <ContactLink tier={tier} about={PLAN_NAMES[tier]} />
           )}
         </div>
       )}

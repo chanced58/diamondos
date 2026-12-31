@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { planName } from '@baseball/shared';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -97,7 +98,7 @@ export default async function PlatformAdminLeaguePage({
       <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Plan</h2>
       <div className="bg-white border border-gray-200 rounded-xl p-5 mb-8 space-y-2">
         <p className="text-sm text-gray-700">
-          Plan that applies: <span className="font-medium capitalize">{plan.appliedTier}</span>
+          Plan that applies: <span className="font-medium">{planName(plan.appliedTier)}</span>
           {!plan.singleLeague && (
             <span className="text-gray-500">
               {' '}(organization: <span className="capitalize">{plan.organization?.tier ?? 'none'}</span>)

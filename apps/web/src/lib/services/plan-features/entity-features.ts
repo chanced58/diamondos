@@ -26,7 +26,7 @@ import { concurrentWriteRefusal } from '../write-conflict';
 /** The answer to a write of a feature the app doesn't check yet. */
 export const NOT_ENFORCED_MESSAGE = "This feature isn't enforced yet.";
 
-export const MATRIX_TIERS = ['free', 'starter', 'pro'] as const;
+export const MATRIX_TIERS = ['free', 'starter', 'pro', 'all_star'] as const;
 export type MatrixTier = (typeof MATRIX_TIERS)[number];
 
 /** An entity that holds plans: everything but a player. */
@@ -145,9 +145,9 @@ export async function resolveFeatureRows(
   return rows;
 }
 
-/** enterprise reads as pro; anything unknown as free. */
+/** enterprise reads as all_star; anything unknown as free. */
 export function effectiveTier(tier: string | null | undefined): MatrixTier {
-  if (tier === 'enterprise') return 'pro';
+  if (tier === 'enterprise') return 'all_star';
   return (MATRIX_TIERS as readonly string[]).includes(tier ?? '') ? (tier as MatrixTier) : 'free';
 }
 

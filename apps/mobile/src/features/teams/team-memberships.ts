@@ -67,7 +67,8 @@ export function mapMeMemberships(memberships: MeTeamMembership[]): TeamMembershi
     isCoach: isCoachRole(m.role),
     isTournamentTeam: m.isTournamentTeam,
     logoUrl: m.logoUrl ?? null,
-    tier: m.tier,
+    // `tier` names All-Star as pro for older apps; an older web sends no `plan`.
+    tier: m.plan ?? (m.tier as SubscriptionTier),
     features: m.features,
   }));
 }

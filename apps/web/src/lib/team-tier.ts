@@ -44,7 +44,7 @@ export async function resolveTeamTier(db: SupabaseClient, teamId: string): Promi
 export function toTier(value: string): SubscriptionTier {
   if (value === 'starter') return SubscriptionTier.STARTER;
   if (value === 'pro') return SubscriptionTier.PRO;
-  // enterprise and anything unknown fall back to pro (enterprise ≥ pro)
-  if (value === 'enterprise') return SubscriptionTier.PRO;
+  // enterprise reads as the top app tier; anything unknown is free
+  if (value === 'all_star' || value === 'enterprise') return SubscriptionTier.ALL_STAR;
   return SubscriptionTier.FREE;
 }

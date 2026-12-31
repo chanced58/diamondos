@@ -20,7 +20,16 @@ export const meTeamMembershipSchema = z.object({
   playerId: z.string().nullable(),
   /** A team created solely for one tournament (`tournament_teams.is_tournament_only`). */
   isTournamentTeam: z.boolean(),
-  tier: z.nativeEnum(SubscriptionTier),
+  /**
+   * The plan under the names installed apps accept: All-Star reads `pro` here.
+   * Read `plan` first.
+   */
+  tier: z.enum(['free', 'starter', 'pro']),
+  /**
+   * The team's plan. Optional so older web deploys still parse; a name this
+   * app doesn't know is dropped, leaving `tier`.
+   */
+  plan: z.nativeEnum(SubscriptionTier).optional().catch(undefined),
   /**
    * The team's uploaded logo (`teams.logo_url`, Custom branding), or null.
    * Optional so older web deploys still parse.

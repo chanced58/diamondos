@@ -51,7 +51,7 @@ export interface ResolvedEntityFeatures {
 }
 
 function toTier(value: unknown): SubscriptionTier {
-  if (value === 'enterprise') return SubscriptionTier.PRO;
+  if (value === 'enterprise') return SubscriptionTier.ALL_STAR;
   return Object.values(SubscriptionTier).includes(value as SubscriptionTier)
     ? (value as SubscriptionTier)
     : SubscriptionTier.FREE;

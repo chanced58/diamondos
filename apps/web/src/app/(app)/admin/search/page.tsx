@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@baseball/shared';
+import { planName, SEARCH_ENTITY_TYPES, type SearchEntityType } from '@baseball/shared';
 import { AdminBreadcrumbs } from '@/components/admin/AdminBreadcrumbs';
 import { SEARCH_PAGE_SIZE, searchCustomers, type CustomerRow } from '@/lib/services/plan-features/customer-search';
 import { describePlayerPro } from '@/lib/player-pro-label';
@@ -27,10 +27,6 @@ const TYPE_TAGS: Record<SearchEntityType, string> = {
   organization: 'Org',
 };
 
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
 function searchHref(query: string, type: string, page: number): string {
   const params = new URLSearchParams({ q: query });
   if (type !== 'all') params.set('type', type);
@@ -41,7 +37,7 @@ function searchHref(query: string, type: string, page: number): string {
 function planText(row: CustomerRow): string | null {
   if (row.playerPro) return `Player Pro: ${describePlayerPro(row.playerPro)}`;
   if (!row.plan) return null;
-  return [capitalize(row.plan.tier), row.plan.status, row.plan.sourceLabel].filter(Boolean).join(' · ');
+  return [planName(row.plan.tier), row.plan.status, row.plan.sourceLabel].filter(Boolean).join(' · ');
 }
 
 function ResultRow({ row }: { row: CustomerRow }): JSX.Element {
@@ -59,7 +55,7 @@ function ResultRow({ row }: { row: CustomerRow }): JSX.Element {
             {row.coachTeams.length === 0
               ? 'No active teams'
               : `Coaches ${row.coachTeams.length} ${row.coachTeams.length === 1 ? 'team' : 'teams'}: ${row.coachTeams
-                  .map((team) => `${team.name} (${capitalize(team.tier)})`)
+                  .map((team) => `${team.name} (${planName(team.tier)})`)
                   .join(', ')}`}
           </p>
         )}

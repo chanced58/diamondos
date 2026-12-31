@@ -1,6 +1,6 @@
-import type { PlanSelection } from '@baseball/shared';
+import { PLAN_NAMES, type PlanSelection } from '@baseball/shared';
 import type { PlanChangeReviewData } from '@/lib/services/billing/preview-change';
-import { PLAN_LABEL, countOf, coveringPlanLabel } from './format';
+import { countOf, coveringPlanLabel } from './format';
 
 /** The sentences of the review step (spec: "The review step", timing table). */
 
@@ -18,7 +18,7 @@ export function leaguePlanName({ leaguePlan }: Review): string {
 }
 
 function selectionLabel({ tier, period, playerProfiles }: PlanSelection, withPeriod: boolean): string {
-  return `${PLAN_LABEL[tier]}${withPeriod ? `, ${period}` : ''}${playerProfiles ? ', with player profiles' : ''}`;
+  return `${PLAN_NAMES[tier]}${withPeriod ? `, ${period}` : ''}${playerProfiles ? ', with player profiles' : ''}`;
 }
 
 /** The current plan's period is named only for a switch of period, and never for a plan set by hand: none is on record. */

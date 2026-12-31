@@ -7,6 +7,7 @@ import type { AdminDatabase } from '../database-types';
 import { setPlan } from '@/lib/services/billing/plans';
 import { billingDetails } from './billing-details';
 import { newSubscriptionRefusal } from './new-subscription-eligibility';
+import { APP_TIERS, PLAN_TIERS } from '@baseball/shared';
 
 async function getAdminClient() {
   const authClient = createServerClient();
@@ -29,8 +30,8 @@ async function getAdminClient() {
   return { supabase, userId: user.id };
 }
 
-const VALID_TIERS = ['free', 'starter', 'pro'] as const;
-const VALID_TIERS_FOR_UPDATE = ['free', 'starter', 'pro', 'enterprise'] as const;
+const VALID_TIERS = APP_TIERS;
+const VALID_TIERS_FOR_UPDATE = PLAN_TIERS;
 const VALID_STATUSES = ['active', 'trial', 'past_due', 'cancelled', 'expired'] as const;
 
 function revalidatePlans() {

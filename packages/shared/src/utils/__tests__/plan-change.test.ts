@@ -16,7 +16,7 @@ const sel = (tier: SubscriptionTier, period: 'monthly' | 'yearly' = 'monthly', p
 });
 
 const prices: BillPrices = {
-  perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799 },
+  perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799, [SubscriptionTier.ALL_STAR]: 999 },
   perPlayer: 199,
 };
 

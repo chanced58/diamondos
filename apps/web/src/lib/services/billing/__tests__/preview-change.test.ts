@@ -289,7 +289,7 @@ describe('loadPlanChangeReview for a team', () => {
       ['a team held back by a Free record', { record: { tier: 'free' }, league: { name: 'Valley', tier: 'starter' } }],
     ])('should not be said of %s', async (_name, scenario) => {
       const data = await review(teamDb(scenario), teamInput({ plan: 'pro' }));
-      expect(data).toMatchObject({ isManaged: false, kind: 'subscribe', takesEffect: 'on_payment', bill: { totalCents: 799 } });
+      expect(data).toMatchObject({ isManaged: false, kind: 'subscribe', takesEffect: 'on_payment', bill: { totalCents: 599 } });
     });
   });
 
@@ -299,7 +299,7 @@ describe('loadPlanChangeReview for a team', () => {
       teamDb({ record, preview: preview({ changes: [change('team', TEAM_ID, { tier_before: 'free', tier_after: 'pro', gained: ['spray_charts'] })] }) }),
       teamInput({ plan: 'pro' }),
     );
-    expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', isManaged: false, from: { tier: 'free' }, bill: { totalCents: 799 } });
+    expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', isManaged: false, from: { tier: 'free' }, bill: { totalCents: 599 } });
     expect(featuresOf(data.gains)).toEqual([Feature.SPRAY_CHARTS]);
     expect(await loadPlanChangeReview(teamDb({ record }).db, ACTOR, teamInput({ plan: 'free' }))).toMatchObject({ ok: false, code: 'conflict' });
   });
@@ -429,7 +429,7 @@ describe('loadPlanChangeReview for a team', () => {
       { feature: Feature.TOPIC_CHANNELS, label: 'Topic channels', text: 'Create channels for separate topics.', data: null },
     ]);
     expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', losses: [] });
-    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 599, totalCents: 599 }], totalCents: 599 });
+    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 399, totalCents: 399 }], totalCents: 399 });
   });
 
   it('should send the player add-on only with Pro', async () => {
@@ -449,10 +449,10 @@ describe('loadPlanChangeReview for a team', () => {
     expect(previewCalls(pro)[0].payload).toMatchObject({ p_tier: 'pro', p_player_pro: true });
     expect(onPro.bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 1, unitCents: 9588, totalCents: 9588 },
+        { label: 'Teams', quantity: 1, unitCents: 7188, totalCents: 7188 },
         { label: 'Player profiles', quantity: 1, unitCents: 2388, totalCents: 2388 },
       ],
-      totalCents: 11976,
+      totalCents: 9576,
     });
   });
 
@@ -624,10 +624,10 @@ describe('loadPlanChangeReview for a team', () => {
     const data = await review(fake, teamInput({ plan: 'pro', players: true }));
     expect(data.bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 },
+        { label: 'Teams', quantity: 1, unitCents: 599, totalCents: 599 },
         { label: 'Player profiles', quantity: 0, unitCents: 199, totalCents: 0 },
       ],
-      totalCents: 799,
+      totalCents: 599,
     });
   });
 
@@ -711,7 +711,7 @@ describe('loadPlanChangeReview for a team', () => {
     const data = await review(fake, teamInput({ plan: 'pro', players: true }));
     expect(data.to.playerProfiles).toBe(false);
     expect(previewCalls(fake)[0].payload).toMatchObject({ p_tier: 'pro', p_player_pro: false });
-    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 }], totalCents: 799 });
+    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 599, totalCents: 599 }], totalCents: 599 });
     expect(data).toMatchObject({ losses: [], playersLosing: null, playerProfilesEnd: false });
     expect(data.keeps).toContain('Player Pro');
   });
@@ -746,10 +746,10 @@ describe('loadPlanChangeReview for a team', () => {
 
   // A plan set by hand has no bill to quote.
   it.each([
-    [undefined, 799],
-    [{ tier: 'free' }, 799],
+    [undefined, 599],
+    [{ tier: 'free' }, 599],
     [{ tier: 'starter' }, undefined],
-    [{ tier: 'starter', status: 'trial' }, 799],
+    [{ tier: 'starter', status: 'trial' }, 599],
   ])(
     'should not bill a team (own plan %j) for player profiles another plan gives it',
     async (record, totalCents) => {
@@ -1036,7 +1036,7 @@ describe('loadPlanChangeReview for an organization', () => {
   it('should bill the teams on its bill at the list price', async () => {
     const teams = [{ id: 't1', counted: true }, { id: 't2', counted: true }, { id: 'own', counted: false }];
     const data = await review(orgDb({ teams }), orgInput({ plan: 'starter' }));
-    expect(data.bill?.lines[0]).toMatchObject({ quantity: 2, unitCents: 599 });
+    expect(data.bill?.lines[0]).toMatchObject({ quantity: 2, unitCents: 399 });
   });
 
   it('should add up facts over the teams losing the feature only, past one page of staff', async () => {

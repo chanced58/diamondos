@@ -3,6 +3,7 @@ import {
   FEATURE_CATALOG,
   FREE_STAFF_LIMIT,
   Feature,
+  PLAN_NAMES,
   SubscriptionTier,
   type FeatureCatalogEntry,
   type FeatureCategory,
@@ -57,22 +58,18 @@ export interface PricingModel {
 
 export type TierFeatureMap = Readonly<Record<PricingTier, ReadonlySet<string>>>;
 
-const PLAN_NAMES: Record<PricingTier, string> = {
-  [SubscriptionTier.FREE]: 'Free',
-  [SubscriptionTier.STARTER]: 'Starter',
-  [SubscriptionTier.PRO]: 'Pro',
-};
-
 const PLAN_TAGLINES: Record<PricingTier, string> = {
   [SubscriptionTier.FREE]: 'Run your team: roster, schedule, scoring and stats, with players and parents signed in.',
   [SubscriptionTier.STARTER]: 'Everything a coaching staff needs: messaging, practice planning and pitch count compliance.',
   [SubscriptionTier.PRO]: 'Scouting, AI practice tools, custom branding and league management.',
+  [SubscriptionTier.ALL_STAR]: 'Scouting, AI practice tools, custom branding and league management.',
 };
 
 const CTA_LABELS: Record<PricingTier, string> = {
   [SubscriptionTier.FREE]: 'Get started',
   [SubscriptionTier.STARTER]: 'Contact us',
   [SubscriptionTier.PRO]: 'Contact us',
+  [SubscriptionTier.ALL_STAR]: 'Contact us',
 };
 
 const FEATURED_TIER: PricingTier = SubscriptionTier.STARTER;
@@ -202,7 +199,7 @@ export function tierFeatureMapFromRows(rows: ReadonlyArray<{ tier: string; featu
   const known = new Set<string>(FEATURE_CATALOG.map((entry) => entry.key));
   const map = Object.fromEntries(APP_TIERS.map((tier) => [tier, new Set<string>()])) as Record<PricingTier, Set<string>>;
   for (const row of rows) {
-    const tier = (row.tier === 'enterprise' ? SubscriptionTier.PRO : row.tier) as PricingTier;
+    const tier = (row.tier === 'enterprise' ? SubscriptionTier.ALL_STAR : row.tier) as PricingTier;
     if (!(tier in map) || !known.has(row.feature)) continue;
     map[tier].add(row.feature);
   }

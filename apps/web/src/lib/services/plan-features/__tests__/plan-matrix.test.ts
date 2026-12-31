@@ -66,6 +66,8 @@ describe('loadPlanMatrix', () => {
           { tier: 'starter', feature: Feature.SPRAY_CHARTS },
           { tier: 'starter', feature: Feature.PITCH_TYPE_LOCATION },
           { tier: 'pro', feature: Feature.PITCH_TYPE_LOCATION },
+          { tier: 'all_star', feature: Feature.OPPONENT_TRACKING },
+          { tier: 'all_star', feature: Feature.PITCH_TYPE_LOCATION },
           { tier: 'pro', feature: 'feature_from_a_newer_migration' },
         ],
       },
@@ -80,12 +82,16 @@ describe('loadPlanMatrix', () => {
       free: [],
       starter: [Feature.PITCH_TYPE_LOCATION, Feature.SPRAY_CHARTS],
       pro: [Feature.PITCH_TYPE_LOCATION, Feature.OPPONENT_TRACKING],
+      all_star: [Feature.PITCH_TYPE_LOCATION, Feature.OPPONENT_TRACKING],
     });
-    expect(result.data.warnings).toEqual([{ feature: Feature.SPRAY_CHARTS, lowerTier: 'starter', higherTier: 'pro' }]);
+    expect(result.data.warnings).toEqual([
+      { feature: Feature.SPRAY_CHARTS, lowerTier: 'starter', higherTier: 'pro' },
+      { feature: Feature.SPRAY_CHARTS, lowerTier: 'starter', higherTier: 'all_star' },
+    ]);
     expect(result.data.features.map((entry) => entry.key)).toContain(Feature.PLAYER_PRO);
   });
 
-  it('should warn when Free has a feature Starter and Pro lack', async () => {
+  it('should warn when Free has a feature every paid tier lacks', async () => {
     const { db } = planDb({
       'user_profiles.select': profiles(),
       'plan_tier_features.select': { data: [{ tier: 'free', feature: Feature.DIRECT_MESSAGES }] },
@@ -97,6 +103,7 @@ describe('loadPlanMatrix', () => {
     expect(result.ok && result.data.warnings).toEqual([
       { feature: Feature.DIRECT_MESSAGES, lowerTier: 'free', higherTier: 'starter' },
       { feature: Feature.DIRECT_MESSAGES, lowerTier: 'free', higherTier: 'pro' },
+      { feature: Feature.DIRECT_MESSAGES, lowerTier: 'free', higherTier: 'all_star' },
     ]);
   });
 
@@ -223,6 +230,14 @@ function leagues(rows: Array<{ id: string; organization_id: string }>) {
 }
 
 describe('previewTierFeatureRemoval', () => {
+  it('should read enterprise plans with All-Star ones', async () => {
+    const { db, reads } = planDb({ 'user_profiles.select': profiles() });
+
+    await previewTierFeatureRemoval(db, ACTOR, { tier: 'all_star', feature: Feature.OPPONENT_TRACKING });
+
+    expect(reads('subscriptions')[0].filters).toMatchObject({ tier: ['all_star', 'enterprise'] });
+  });
+
   it('should count teams and leagues that get the feature from the tier, leaving out one whose override keeps it', async () => {
     const { db, reads } = planDb({
       'user_profiles.select': profiles(),
@@ -266,7 +281,7 @@ describe('previewTierFeatureRemoval', () => {
 
     expect(result).toEqual({ ok: true, data: { affected: 2, graceDays: null } });
     const planRead = reads('subscriptions')[0];
-    expect(planRead.filters).toMatchObject({ status: ['active', 'trial'], tier: ['pro', 'enterprise'] });
+    expect(planRead.filters).toMatchObject({ status: ['active', 'trial'], tier: ['pro'] });
   });
 
   it('should count only Player Pro coverage that no other plan keeps, with the largest grace of the plans that stop', async () => {

@@ -1,8 +1,9 @@
 import { SubscriptionTier } from '@baseball/shared';
+import { BILLING_PRICES } from '@/lib/billing/prices';
 
 /**
- * What the pricing page shows for each plan. `amount: null` is a placeholder:
- * the card reads "Pricing coming soon" until a price is set here.
+ * What the pricing page shows for each plan. Team prices come from
+ * `BILLING_PRICES`; `amount: null` is a placeholder ("Pricing coming soon").
  */
 export interface PlanPrice {
   /** Display amount, e.g. "$0" or "$49". Null until the price is decided. */
@@ -11,10 +12,18 @@ export interface PlanPrice {
   period: string | null;
 }
 
+/** The amount Billing charges a team for a month, so the two pages can't disagree. */
+function teamPrice(tier: SubscriptionTier): PlanPrice {
+  const cents = BILLING_PRICES.perTeam[tier] ?? 0;
+  if (cents === 0) return { amount: '$0', period: 'per team' };
+  return { amount: `$${(cents / 100).toFixed(2)}`, period: 'per team / month' };
+}
+
 export const PLAN_PRICES: Readonly<Record<SubscriptionTier, PlanPrice>> = {
-  [SubscriptionTier.FREE]: { amount: '$0', period: 'per team, forever' },
-  [SubscriptionTier.STARTER]: { amount: null, period: null },
-  [SubscriptionTier.PRO]: { amount: null, period: null },
+  [SubscriptionTier.FREE]: teamPrice(SubscriptionTier.FREE),
+  [SubscriptionTier.STARTER]: teamPrice(SubscriptionTier.STARTER),
+  [SubscriptionTier.PRO]: teamPrice(SubscriptionTier.PRO),
+  [SubscriptionTier.ALL_STAR]: teamPrice(SubscriptionTier.ALL_STAR),
 };
 
 /** Shown on Player Pro, the per-player add-on; null until decided. */

@@ -90,7 +90,9 @@ export async function loadMe(
       role: row.role,
       playerId: playerIdByTeam.get(row.team_id) ?? null,
       isTournamentTeam: tournamentOnlyTeamIds.has(row.team_id),
-      tier,
+      // Installed apps refuse the whole payload for a tier they don't know.
+      tier: tier === SubscriptionTier.ALL_STAR ? 'pro' : tier,
+      plan: tier,
       features: [...(resolved?.features ?? [])],
     };
   });
