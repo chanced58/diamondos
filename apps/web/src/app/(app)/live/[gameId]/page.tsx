@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { notFound, redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { LiveScoreClient } from '@/components/game/LiveScoreClient';

@@ -1,6 +1,7 @@
 import type { Database } from '@baseball/database';
 import 'server-only';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { compareSeasonNames, memberDisplayName, mergeWithThemeDefaults, publicDisplayName } from '@baseball/shared';
 import { statInningsFromSettings } from '@/lib/stats/stat-innings';
 import { resolveVisibility } from './load';

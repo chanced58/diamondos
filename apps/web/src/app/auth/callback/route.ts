@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
-import { createClient, type EmailOtpType } from '@supabase/supabase-js';
+import type { EmailOtpType } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { type NextRequest, NextResponse } from 'next/server';
 import { processInvite } from '@/lib/auth/process-invite';
 import { getAppOrigin } from '@/lib/auth/app-url';

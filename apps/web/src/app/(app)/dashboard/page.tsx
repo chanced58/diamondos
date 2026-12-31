@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { createServerClient } from '@/lib/supabase/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getActiveTeam } from '@/lib/active-team';

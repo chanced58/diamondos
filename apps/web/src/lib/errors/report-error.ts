@@ -1,5 +1,6 @@
 import 'server-only';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { Database } from '@baseball/database';
 import { errorMessageOf, sanitizeErrorDetails } from '@baseball/shared';
 

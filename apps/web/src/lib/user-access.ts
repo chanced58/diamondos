@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { isCoachRole } from '@baseball/shared';
 
 export type UserAccess = {

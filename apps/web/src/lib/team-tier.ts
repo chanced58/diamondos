@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getSubscriptionForTeam, getLeagueForTeam } from '@baseball/database';
 import { resolveLeagueTier } from './league-tier';
 import { SubscriptionTier } from '@baseball/shared';

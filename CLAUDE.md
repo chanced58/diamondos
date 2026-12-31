@@ -311,6 +311,11 @@ diamondos/
 - Sanitize and validate all user-provided data before using it in queries or responses
 - Follow the principle of least privilege for database access and API permissions
 
+### Supabase clients on the web server
+
+- **Create them with `createClient` from `@/lib/supabase/stateless-client`**, never from `@supabase/supabase-js` (types may still come from there; `stateless-client.test.ts` checks every file). Outside a browser, supabase-js's defaults start a token refresh timer that is never cleared, so every client stays in memory; one per page view filled the 268 MB heap and crashed the server (exit status 134, December 2026). `createServerClient` (`lib/supabase/server`) starts no timer.
+- `app/robots.ts` serves `/robots.txt`: crawlers are kept off league player pages, league stats and every `/l/` address with a query string (`?season=`), except the link preview image. It has to be a route, since other files added to `public/` answer 404 in production.
+
 ### Logo files
 
 The supplied artwork is in `store-assets/brand/` (`app-icon-source.jpg`, `logo-source.jpg`, `logo-transparent.png`). `BrandMark` (`components/ui/`) shows `/icons/brand-mark.png`. `apps/mobile/assets/` holds the app icon (square and opaque: the stores round it), the Android foreground (mark inside the safe zone, on navy), the splash mark and the white notification icon; changing them changes the native record. The web build copies only `public/icons` and `public/manifest.json` into the standalone output, so any other file added to `public/` answers 404 in production. The service worker (`sw.js`) is left out on purpose: production has never served it.

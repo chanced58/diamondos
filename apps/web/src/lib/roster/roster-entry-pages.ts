@@ -1,5 +1,6 @@
 import 'server-only';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { redirect } from 'next/navigation';
 import type { ExistingRosterPlayer } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';

@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { StatCell } from '@baseball/shared';
 import type { ImportedPlayerSeasonStats } from '@baseball/database';
 import { battingCells, pitchingCells } from '@/lib/stats/career-stat-cells';

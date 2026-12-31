@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { LEAGUE_MEDIA_MAX_BYTES, LEAGUE_MEDIA_TYPES, PROMOTION_KINDS } from '@baseball/shared';

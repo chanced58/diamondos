@@ -3,7 +3,7 @@ import type { JSX, ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createServerClient } from '@/lib/supabase/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { ScoringDemo } from '@/components/home/ScoringDemo';
 import { LeadCaptureForm } from '@/components/home/LeadCaptureForm';
 import { HashRedirect } from '@/components/auth/HashRedirect';

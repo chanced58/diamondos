@@ -1,7 +1,7 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getLeagueSeatsForUser } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { ACTIVE_LEAGUE_COOKIE } from './active-league-cookie';

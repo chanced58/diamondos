@@ -1,6 +1,6 @@
 'use server';
 
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { isHeadCoachOrAdRole, isTeamRole } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { cancelTeamInvitationsForUser } from '@/lib/membership-self-heal';

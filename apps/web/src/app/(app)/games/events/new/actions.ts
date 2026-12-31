@@ -2,7 +2,7 @@
 
 import { withTeamAlert } from '@/lib/team-alert-url';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { isValidTimeZone, zonedDateTimeToUtc } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGameTimeZone } from '@/lib/games/game-time-zone';

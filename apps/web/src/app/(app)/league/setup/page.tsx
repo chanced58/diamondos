@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { LeagueSetupWizard } from './league-setup-wizard';

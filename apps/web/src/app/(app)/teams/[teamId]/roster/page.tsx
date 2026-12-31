@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link'; // kept for the Players section and admin link
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { notFound } from 'next/navigation';
 import { getUserAccess } from '@/lib/user-access';

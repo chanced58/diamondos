@@ -1,6 +1,6 @@
 'use server';
 
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { SuggestedBlock } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { createPrepPracticeFromPlan } from '@/lib/services/practices/prep-practice';

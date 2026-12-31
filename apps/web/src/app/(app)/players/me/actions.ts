@@ -1,7 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { z } from 'zod';
 import { createServerClient } from '@/lib/supabase/server';
 import { CANNOT_EDIT_PROFILE_MESSAGE, type VideoProvider } from '@baseball/shared';

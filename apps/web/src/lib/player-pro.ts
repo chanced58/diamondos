@@ -1,5 +1,5 @@
 import 'server-only';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getProfileByUserId } from '@baseball/database';
 import type { PlayerProfile } from '@baseball/shared';
 import { readPlayerProStates, type PlayerProState } from './player-pro-status';

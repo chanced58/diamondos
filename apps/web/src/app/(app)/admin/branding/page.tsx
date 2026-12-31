@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { BrandingEditor } from './BrandingEditor';

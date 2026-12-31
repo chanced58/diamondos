@@ -1,7 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { enterManualResult, loadManualResult } from '@/lib/services/league-games/manual-result';
 import { createLeagueRosterPlayer } from '@/lib/services/league-games/placeholders';

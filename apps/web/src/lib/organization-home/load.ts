@@ -1,5 +1,6 @@
 import 'server-only';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { organizationHomeLayout, type OrganizationHomeLayout } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { loadActiveLeagueTeamsByLeague } from '@/lib/league-home/league-teams';

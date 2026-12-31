@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { REGISTRATION_MAX_BODY_BYTES } from '@baseball/shared';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { NextRequest, NextResponse } from 'next/server';
 import { noStoreFetch } from '@/lib/api/bearer-auth';
 import { readJsonBody, serviceResponse } from '@/lib/api/service-response';
