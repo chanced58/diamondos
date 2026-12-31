@@ -16,6 +16,7 @@ export interface StripeBillingSummary {
   hasSubscription: boolean;
   pendingCheckout: boolean;
   periodEnd: string | null;
+  cancelAt: string | null;
   cancelAtPeriodEnd: boolean;
   scheduledPlan: ScheduledPlan | null;
   invoices: { date: string; totalCents: number; status: string; href: string | null }[];
@@ -47,6 +48,7 @@ export async function stripeBillingSummary(config: StripeBillingConfig, row: Str
     hasSubscription: row !== null && hasOpenStripeSubscription(row),
     pendingCheckout: row?.stripe_status === 'checkout_pending',
     periodEnd: row?.current_period_end ?? null,
+    cancelAt: row?.cancel_at_period_end ? row.current_period_end : null,
     cancelAtPeriodEnd: row?.cancel_at_period_end ?? false,
     scheduledPlan: null,
     invoices: [],
@@ -58,6 +60,9 @@ export async function stripeBillingSummary(config: StripeBillingConfig, row: Str
     try {
       const subscription = await retrieveOwnedSubscription(stripe, config, row);
       summary.cancelAtPeriodEnd = subscription.cancel_at_period_end || subscription.cancel_at != null;
+      summary.cancelAt = subscription.cancel_at != null
+        ? new Date(subscription.cancel_at * 1000).toISOString()
+        : subscription.cancel_at_period_end ? summary.periodEnd : null;
       if (typeof subscription.schedule === 'object') summary.scheduledPlan = nextPlan(subscription.schedule, config);
     } catch (error) {
       console.error(`[billing.stripe] Scheduled changes unavailable team=${row.team_id}`, error);

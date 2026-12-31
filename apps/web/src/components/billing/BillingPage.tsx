@@ -202,7 +202,8 @@ function StripeBillingDetails({ data }: { data: BillingPageData }): JSX.Element 
       setPending(false);
     }
   }
-  const end = stripe.periodEnd ? trialDate.format(new Date(stripe.periodEnd)) : null;
+  const endDate = stripe.cancelAt ?? stripe.periodEnd;
+  const end = endDate ? trialDate.format(new Date(endDate)) : null;
   return (
     <div className="space-y-2 text-sm text-gray-700">
       {stripe.pendingCheckout && <p>A checkout is in progress. Return to the same plan to resume it, or cancel the checkout.</p>}
