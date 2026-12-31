@@ -364,6 +364,19 @@ describe('resetGame', () => {
     expect(calls.some((c) => c.table === 'game_events' && c.op === 'insert')).toBe(true);
   });
 
+  it('should answer a full year as the game limit when a cancelled game is reset', async () => {
+    mockGetAuthorizedCoach.mockResolvedValue({ game: { ...authorizedGame, status: 'cancelled' } });
+    const { db, calls } = fakeDb({
+      'game_events.select': eventsRead([], { data: null }),
+      'games.update': { error: { code: 'P0001', hint: 'game_limit_reached', details: '2027', message: 'full' } },
+    });
+    expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'web')).toEqual({
+      ok: false, code: 'conflict', error: "This team's plan includes 10 games a year, and 2027 is full. Upgrade to add more.",
+    });
+    // The order the database's own test follows (game-limit.test.sql): the event, then the status.
+    expect(calls.filter((c) => c.op !== 'select').map((c) => `${c.table}.${c.op}`)).toEqual(['game_events.insert', 'games.update']);
+  });
+
   it('should append a game_reset event after the last one and reschedule the game', async () => {
     const { db, calls } = fakeDb({ 'game_events.select': eventsRead([], { data: { sequence_number: 41 } }) });
     expect(await resetGame(db, 'coach-1', { gameId: GAME_ID }, 'device-9'))

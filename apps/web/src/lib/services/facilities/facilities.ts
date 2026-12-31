@@ -5,17 +5,20 @@ import {
   deleteBookingInputSchema,
   deleteFacilityInputSchema,
   facilityScheduleInputSchema,
+  Feature,
   type Facility,
   type FacilityBooking,
   type FacilityScheduleResponse,
 } from '@baseball/shared';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
+import { requireTeamFeature } from '../plan-gate';
 
 /**
  * A team's facilities and bookings — the web /schedule page. Any team member
  * reads the schedule; coaches (and platform admins) add and remove facilities
- * and bookings. Every write is scoped to the named team.
+ * and bookings. Every write is scoped to the named team. All of it needs a
+ * plan with facilities.
  */
 
 const UNIQUE_VIOLATION = '23505';
@@ -24,7 +27,7 @@ const EXCLUSION_VIOLATION = '23P01';
 async function authorizeCoach(db: SupabaseClient, actorUserId: string, teamId: string): Promise<ServiceResult<true>> {
   const viewer = await resolveGameViewer(db, actorUserId, teamId);
   if (!viewer?.isCoach) return serviceError('forbidden', 'Only coaches can manage facilities and bookings.');
-  return serviceOk(true);
+  return (await requireTeamFeature(db, teamId, Feature.FACILITIES)) ?? serviceOk(true);
 }
 
 function writeFailed(service: string, teamId: string, actorUserId: string, error: { message?: string }) {
@@ -43,6 +46,8 @@ export async function loadFacilitySchedule(
 
   const viewer = await resolveGameViewer(db, actorUserId, teamId);
   if (!viewer) return serviceError('not_found', 'Team not found.');
+  const refusal = await requireTeamFeature(db, teamId, Feature.FACILITIES);
+  if (refusal) return refusal;
 
   const { data: facilityRows, error: facilitiesError } = await db
     .from('facilities')

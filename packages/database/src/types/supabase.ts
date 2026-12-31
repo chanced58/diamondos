@@ -8232,6 +8232,10 @@ export type Database = {
         Args: { p_league_id: string }
         Returns: undefined
       }
+      team_game_usage: {
+        Args: { p_team_id: string; p_year: number }
+        Returns: number
+      }
       undo_league_player_merge: {
         Args: { p_actor: string; p_league_id: string; p_merge_id: string }
         Returns: undefined
@@ -8419,7 +8423,7 @@ export type Database = {
         | "past_due"
         | "cancelled"
         | "expired"
-      subscription_tier: "free" | "starter" | "pro" | "enterprise"
+      subscription_tier: "free" | "starter" | "pro" | "all_star" | "enterprise"
       team_event_type: "meeting" | "scrimmage" | "travel" | "other"
       team_role:
         | "head_coach"
@@ -8720,7 +8724,7 @@ export const Constants = {
         "cancelled",
         "expired",
       ],
-      subscription_tier: ["free", "starter", "pro", "enterprise"],
+      subscription_tier: ["free", "starter", "pro", "all_star", "enterprise"],
       team_event_type: ["meeting", "scrimmage", "travel", "other"],
       team_role: [
         "head_coach",

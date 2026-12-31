@@ -42,7 +42,7 @@ const persisted = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   mockGetLatestScoutingCard.mockResolvedValue(null);
   mockGenerate.mockResolvedValue({ card: aiCard, model: 'claude-opus', usage: {} });
   mockInsertScoutingCard.mockResolvedValue(persisted);
@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe('plan gate', () => {
   it('should refuse reading and generating a card on a plan without opponent tracking, before any work', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const db = () => fakeDb({ ...coach, ...ownedOpponent, 'games.select': { data: null, count: 2 } }).db;
     const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Opponent tracking." };
     expect(await loadScoutingCard(db(), 'coach-1', { opponentTeamId: OPP })).toEqual(refusal);

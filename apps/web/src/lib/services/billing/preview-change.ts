@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
+  PLAN_NAMES,
   FEATURE_CATALOG,
   Feature,
+  PLAYER_PROFILES_TIER,
   PLAN_CHANGE_COPY,
   SubscriptionTier,
   buildBill,
@@ -17,7 +19,7 @@ import {
   type FeatureCatalogEntry,
   type PlanSelection,
 } from '@baseball/shared';
-import { PLAN_LABEL, coveringPayer } from '@/lib/billing/format';
+import { coveringPayer } from '@/lib/billing/format';
 import { leaguePlanOf } from '@/lib/billing/plan-offers';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
@@ -61,13 +63,17 @@ export interface PlanChangeReviewData {
   playerProfilesFrom: string | null;
   /** The bill after the change; null when a price it needs isn't set, for a hand-set plan, or when the change can't be made. */
   bill: { lines: BillLine[]; totalCents: number } | null;
-  /** Who pays for the league plan that covers the team, or that its own record holds it back from: the league or its organization. */
+  /**
+   * Who pays for the league plan that covers the team, or that its own record
+   * holds it back from: the league or its organization. A tournament that
+   * covers the team is named here too.
+   */
   leaguePlan: string | null;
   /** The plan is a trial, so nothing has been paid for it. */
   onTrial: boolean;
   /** The plan was set by hand, so its price and what has been paid aren't known here. */
   isManaged: boolean;
-  /** The league plan a team goes to when its own plan ends; null when that is Free, and for every other change. */
+  /** The plan of its league, or from its tournament, a team goes to when its own plan ends; null when that is Free, and for every other change. */
   fallback: CoveringPlan | null;
   /** Why this change can't be made; the lists are then empty. */
   unavailable: string | null;
@@ -165,8 +171,8 @@ export async function reviewPlanChange(
   if (!billing.ok) return billing;
   const page = billing.data;
 
-  // Player profiles are sold with Pro only, and never to a team another plan already gives them.
-  const sellsProfiles = plan === SubscriptionTier.PRO && page.playerProfilesFrom === undefined;
+  // Player profiles are sold with one plan only, and never to a team another plan already gives them.
+  const sellsProfiles = plan === PLAYER_PROFILES_TIER && page.playerProfilesFrom === undefined;
   const to: PlanSelection = { tier: plan, period, playerProfiles: players && sellsProfiles };
   const kind = reviewKind(page, { tier: plan, period, playerProfiles: players }, to);
   const timing = kind === 'none' ? null : reviewTiming(page, kind);
@@ -302,9 +308,9 @@ function fallbackPlan({ state }: BillingPageData): CoveringPlan | null {
 }
 
 /**
- * Why a team in a league with a plan can't make this change, or null. It is
- * never sold a plan its league already matches or beats, whatever plan of its
- * own it has. Ending its own plan is fine, except one that holds it back: a paid
+ * Why a team given a plan by its league, or by its tournament, can't make this
+ * change, or null. It is never sold a plan that already matches or beats,
+ * whatever plan of its own it has. Ending its own plan is fine, except one that holds it back: a paid
  * record like that is InningLink's to end (`applyLeaguePlan` ends only a Free one).
  */
 function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection): string | null {
@@ -312,7 +318,7 @@ function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection)
   if (!leaguePlan) return null;
   if (to.tier === SubscriptionTier.FREE && state.kind !== 'covered') {
     return state.kind === 'held_back'
-      ? `Your team's ${PLAN_LABEL[current.tier]} plan is managed by InningLink. Contact us to switch to ${leaguePlan.by}'s plan.`
+      ? `Your team's ${PLAN_NAMES[current.tier]} plan is managed by InningLink. Contact us to switch to ${leaguePlan.by}'s plan.`
       : null;
   }
   // Dropping player profiles from a plan set by hand buys nothing.
@@ -320,8 +326,8 @@ function blockedByLeague({ current, state }: BillingPageData, to: PlanSelection)
 
   const difference = tierRank(to.tier) - tierRank(leaguePlan.tier);
   if (difference > 0) return null;
-  const given = `${coveringPayer(leaguePlan)} already gives you ${PLAN_LABEL[leaguePlan.tier]}.`;
-  return difference < 0 ? `${given} ${PLAN_LABEL[to.tier]} would give you less.` : given;
+  const given = `${coveringPayer(leaguePlan)} already gives you ${PLAN_NAMES[leaguePlan.tier]}.`;
+  return difference < 0 ? `${given} ${PLAN_NAMES[to.tier]} would give you less.` : given;
 }
 
 function onlyDropsPlayerProfiles(from: PlanSelection, to: PlanSelection): boolean {

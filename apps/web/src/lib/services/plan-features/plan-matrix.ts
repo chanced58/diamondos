@@ -7,13 +7,13 @@ import {
   type FeatureCatalogEntry,
   type OverrideEntityType,
 } from '@baseball/shared';
+import { RESOLVE_CHUNK_SIZE } from '@/lib/features/resolve-chunk-size';
 import { authorizePlatformAdmin } from '../organizations/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import {
   MATRIX_TIERS,
   NOT_ENFORCED_MESSAGE,
   PLAN_OWNER_TYPES,
-  RESOLVE_CHUNK_SIZE,
   effectiveTier,
   entityKey,
   failed,
@@ -90,7 +90,7 @@ interface AuditRow {
 /** Each tier's features in catalog order (features the app doesn't know are left out). */
 function groupTiers(rows: ReadonlyArray<{ tier: string; feature: string }>): Record<MatrixTier, Feature[]> {
   const included = new Set(rows.map((row) => `${row.tier}:${row.feature}`));
-  const tiers = { free: [], starter: [], pro: [] } as Record<MatrixTier, Feature[]>;
+  const tiers = { free: [], starter: [], pro: [], all_star: [] } as Record<MatrixTier, Feature[]>;
   for (const tier of MATRIX_TIERS) {
     tiers[tier] = FEATURE_CATALOG.filter((entry) => included.has(`${tier}:${entry.key}`)).map((entry) => entry.key);
   }
@@ -201,7 +201,7 @@ async function allEntities(db: SupabaseClient): Promise<EntityIds> {
  * Every team, league and organization a plan of the given owners can reach:
  * the owners, a league's organization (a one-league organization's plan is
  * its league's), an organization's leagues and the active member teams of all
- * those leagues. A superset of who can be on such a plan; the resolver decides.
+ * those leagues. A superset of who such a plan can cover; the resolver decides.
  */
 async function entitiesReachedBy(db: SupabaseClient, owners: EntityIds): Promise<EntityIds> {
   const reached = emptyEntityIds();
@@ -234,7 +234,7 @@ async function entitiesReachedBy(db: SupabaseClient, owners: EntityIds): Promise
 
 /** Owners of the counting plans whose tier reads as `tier`. */
 async function readTierPlanOwners(db: SupabaseClient, tier: MatrixTier): Promise<EntityIds> {
-  const storedTiers = tier === 'pro' ? ['pro', 'enterprise'] : [tier];
+  const storedTiers = tier === 'all_star' ? ['all_star', 'enterprise'] : [tier];
   const records = await readAll<PlanRecordRow>((from, to) =>
     db
       .from('subscriptions')
@@ -251,6 +251,31 @@ async function readTierPlanOwners(db: SupabaseClient, tier: MatrixTier): Promise
     if (ownerId) owners[record.entity_type].add(ownerId);
   }
   return owners;
+}
+
+/**
+ * Every team made for a tournament. Such a team is on Starter with no plan
+ * record behind it (`private.entity_plan_tier`), so no plan owner leads to it.
+ */
+async function readTournamentOnlyTeams(db: SupabaseClient): Promise<string[]> {
+  const rows = await readAll<{ team_id: string }>((from, to) =>
+    db
+      .from('tournament_teams')
+      .select('team_id')
+      .eq('is_tournament_only', true)
+      .order('team_id')
+      .order('tournament_id')
+      .range(from, to),
+  );
+  return rows.map((row) => row.team_id);
+}
+
+/** Every team, league and organization that can be on `tier`; the resolver decides which are. */
+async function tierCandidates(db: SupabaseClient, tier: MatrixTier): Promise<EntityIds> {
+  if (tier === 'free') return allEntities(db);
+  const candidates = await entitiesReachedBy(db, await readTierPlanOwners(db, tier));
+  if (tier === 'starter') for (const id of await readTournamentOnlyTeams(db)) candidates.team.add(id);
+  return candidates;
 }
 
 /** One row of `entity_feature_covering_plans`: an open plan covering a person-level feature for an entity. */
@@ -320,7 +345,7 @@ export async function previewTierFeatureRemoval(
   const personLevel = FEATURE_CATALOG.find((entry) => entry.key === feature)?.scope === 'user';
 
   try {
-    const candidates = tier === 'free' ? await allEntities(db) : await entitiesReachedBy(db, await readTierPlanOwners(db, tier));
+    const candidates = await tierCandidates(db, tier);
 
     let affected = 0;
     let graceDays: number | null = null;

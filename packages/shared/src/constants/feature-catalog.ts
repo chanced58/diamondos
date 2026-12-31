@@ -1,6 +1,7 @@
 import { Feature } from './tiers';
 
 export type FeatureCategory =
+  | 'schedule'
   | 'scoring'
   | 'stats'
   | 'roster'
@@ -33,20 +34,22 @@ type CatalogRow = [Feature, string, FeatureCategory, string];
 
 /**
  * Features with no check in the app yet: forcing them on or off, or moving
- * them between tiers, would change nothing. Empty since the plan matrix
- * (2026-12-11) wired every feature; keep it for the next feature added ahead
- * of its check.
+ * them between tiers, would change nothing. Empty while every feature is
+ * wired; keep it for the next feature added ahead of its check.
  */
 const UNENFORCED_FEATURES: ReadonlySet<Feature> = new Set<Feature>();
 
 const ROWS: CatalogRow[] = [
+  [Feature.UNLIMITED_GAMES, 'Unlimited games', 'schedule', 'Schedule any number of games (Free teams have up to 10 a year).'],
+  [Feature.TOURNAMENTS, 'Tournaments', 'schedule', 'Tournament teams, games and stats.'],
+  [Feature.FACILITIES, 'Facilities', 'schedule', 'Book cages, fields and bullpens.'],
   [Feature.PITCH_TYPE_LOCATION, 'Pitch type & location', 'scoring', 'Record pitch type and location on every pitch.'],
   [Feature.SPRAY_CHARTS, 'Spray charts', 'scoring', 'Record and view where each ball was hit.'],
   [Feature.ADVANCED_BATTING_STATS, 'Advanced batting stats', 'stats', 'Advanced batting statistics beyond the basic line.'],
   [Feature.ADVANCED_PITCHING_STATS, 'Advanced pitching stats', 'stats', 'Advanced pitching statistics beyond the basic line.'],
   [Feature.OPPONENT_TRACKING, 'Opponent tracking', 'stats', 'Track opponent players and tendencies across games, with AI scouting cards.'],
   [Feature.LEAGUE_WIDE_STATS, 'League-wide stats', 'league', 'League stats and team comparisons across every team in the league.'],
-  [Feature.UNLIMITED_STAFF, 'Unlimited staff', 'roster', 'Add any number of coaching staff to a team (Free teams have up to 3).'],
+  [Feature.UNLIMITED_STAFF, 'Unlimited staff', 'roster', 'Add any number of coaching staff to a team (Free and Starter teams have up to 3).'],
   [Feature.PARENT_ACCESS, 'Parent access', 'roster', 'Invite parents and link them to their children.'],
   [Feature.PLAYER_DOCUMENTS, 'Player documents & availability', 'roster', 'Waivers, medical releases, and injury and availability flags for each player.'],
   [Feature.PLAYER_DEVELOPMENT, 'Goals & notes', 'roster', 'Season goals, personal goals, and player and coach notes.'],

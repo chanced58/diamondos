@@ -40,6 +40,7 @@ export * from './practice-planning';
 export * from './drill-library';
 export * from './dashboard';
 export * from './tournament-detail';
+export * from './tournament-list';
 export * from './league-page';
 export * from './league-home';
 export * from './league-promotions';

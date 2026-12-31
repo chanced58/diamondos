@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createSubscription, updateSubscription } from './actions';
 import { PlayerProFields } from './PlayerProFields';
+import { APP_TIERS, PLAN_NAMES, planName } from '@baseball/shared';
 
 type EntityType = 'team' | 'league' | 'organization' | 'player';
 
@@ -32,13 +33,13 @@ type Subscription = {
 
 type Entity = { id: string; name: string };
 
-const TIERS = ['free', 'starter', 'pro'] as const;
 const STATUSES = ['active', 'trial', 'past_due', 'cancelled', 'expired'] as const;
 
 const TIER_COLORS: Record<string, string> = {
   free: 'bg-gray-100 text-gray-700',
   starter: 'bg-blue-50 text-blue-700',
   pro: 'bg-purple-50 text-purple-700',
+  all_star: 'bg-brand-50 text-brand-700',
   enterprise: 'bg-amber-50 text-amber-700',
 };
 
@@ -268,7 +269,7 @@ export function BillingClient({ subscriptions, teams, leagues, organizations, pl
                     </td>
                     <td className="px-6 py-4">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full capitalize ${TIER_COLORS[sub.tier] ?? ''}`}>
-                        {sub.tier}
+                        {planName(sub.tier)}
                       </span>
                     </td>
                     <td className="px-6 py-4">
@@ -430,11 +431,11 @@ function SubscriptionForm({
         <div>
           <label htmlFor="sub-tier" className="block text-xs font-medium text-gray-500 mb-1">Tier</label>
           <select id="sub-tier" name="tier" defaultValue={initial?.tier ?? 'free'} className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2">
-            {TIERS.map((t) => (
-              <option key={t} value={t}>{t}</option>
+            {APP_TIERS.map((t) => (
+              <option key={t} value={t}>{PLAN_NAMES[t]}</option>
             ))}
             {initial?.tier === 'enterprise' && (
-              <option value="enterprise">enterprise</option>
+              <option value="enterprise">{planName('enterprise')}</option>
             )}
           </select>
         </div>

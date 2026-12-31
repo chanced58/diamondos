@@ -44,19 +44,27 @@ Deno.test('a disabled row for the feature gives false, whatever the tier', async
     false,
   ));
 
-Deno.test('an RPC error on a starter team falls back to true and reports the failure', async () => {
-  const reported: unknown[] = [];
-  const result = await teamHasFeature(
-    stubClient({ rpcError: { message: 'boom' }, tier: 'starter' }),
-    'team-1',
-    'pitch_count_compliance',
-    (error) => {
-      reported.push(error);
-    },
-  );
-  assertEquals(result, true);
-  assertEquals(reported.length, 1);
-});
+for (const tier of ['pro', 'all_star']) {
+  Deno.test(`an RPC error on a ${tier} team falls back to true and reports the failure`, async () => {
+    const reported: unknown[] = [];
+    const result = await teamHasFeature(
+      stubClient({ rpcError: { message: 'boom' }, tier }),
+      'team-1',
+      'pitch_count_compliance',
+      (error) => {
+        reported.push(error);
+      },
+    );
+    assertEquals(result, true);
+    assertEquals(reported.length, 1);
+  });
+}
+
+Deno.test('an RPC error on a starter team falls back to false', async () =>
+  assertEquals(
+    await teamHasFeature(stubClient({ rpcError: { message: 'boom' }, tier: 'starter' }), 'team-1', 'pitch_count_compliance'),
+    false,
+  ));
 
 Deno.test('an RPC error on a free team falls back to false', async () =>
   assertEquals(

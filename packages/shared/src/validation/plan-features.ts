@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Feature } from '../constants/tiers';
+import { Feature, SubscriptionTier } from '../constants/tiers';
 import { OVERRIDE_ENTITY_TYPES, SEARCH_ENTITY_TYPES } from '../constants/feature-catalog';
 
 const featureSchema = z.nativeEnum(Feature);
@@ -10,7 +10,7 @@ export const entityRefSchema = z.object({
 });
 
 export const setTierFeatureInputSchema = z.object({
-  tier: z.enum(['free', 'starter', 'pro']),
+  tier: z.nativeEnum(SubscriptionTier),
   feature: featureSchema,
   included: z.boolean(),
 });

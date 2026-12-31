@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYER_PRO_GRACE_DAYS, MAX_PLAYER_PRO_GRACE_DAYS, type PlanRecord } from '@baseball/shared';
+import { DEFAULT_PLAYER_PRO_GRACE_DAYS, MAX_PLAYER_PRO_GRACE_DAYS, planName, type PlanRecord } from '@baseball/shared';
 
 export interface PlanDraft {
   tier: string;
@@ -17,14 +17,14 @@ export function planDraft(current: PlanRecord | null): PlanDraft {
   };
 }
 
-function label(value: string): string {
+export function label(value: string): string {
   return (value.charAt(0).toUpperCase() + value.slice(1)).replace('_', ' ');
 }
 
 /** One line for a plan: tier, status and roster Player Pro when it is on. */
 export function planSummary(current: PlanRecord | null): string {
   if (!current) return 'Free (no plan)';
-  const base = `${label(current.tier)} · ${label(current.status)}`;
+  const base = `${planName(current.tier)} · ${label(current.status)}`;
   if (!current.includesPlayerPro) return base;
   const grace = current.playerProGraceDays ?? DEFAULT_PLAYER_PRO_GRACE_DAYS;
   return `${base} · Player Pro for rosters (${grace}-day grace)`;

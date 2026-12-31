@@ -1,9 +1,9 @@
 /**
  * Subscription plans as the database stores them (`subscription_tier`,
  * `subscription_status`). A league's plan is the higher of its own and its
- * organization's; enterprise reads as Pro in the app (`toTier`).
+ * organization's; enterprise reads as All-Star in the app (`toTier`).
  */
-export const PLAN_TIERS = ['free', 'starter', 'pro', 'enterprise'] as const;
+export const PLAN_TIERS = ['free', 'starter', 'pro', 'all_star', 'enterprise'] as const;
 export type PlanTier = (typeof PLAN_TIERS)[number];
 
 /** Where a tier stands in `PLAN_TIERS`, free first. */

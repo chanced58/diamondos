@@ -35,6 +35,12 @@ export default async function TournamentWorkspacePage({
   if (error) throw error;
   if (!tournament) notFound();
 
+  const participant = tournament.tournament_teams[0];
+  if (!participant) notFound();
+  // The tournament follows its own team's plan, whichever team is active.
+  const teamFeatures = await getTeamFeatures(participant.team_id);
+  if (!teamFeatures.has(Feature.TOURNAMENTS)) notFound();
+
   const { data: games, error: gamesError } = await client
     .from('games')
     .select('id, opponent_name, scheduled_at, time_zone, status, location_type')
@@ -42,21 +48,16 @@ export default async function TournamentWorkspacePage({
     .order('scheduled_at');
   if (gamesError) throw gamesError;
 
-  const participant = tournament.tournament_teams[0];
-  if (!participant) notFound();
   const team = Array.isArray(participant.teams) ? participant.teams[0] : participant.teams;
   const settings = mergeWithDefaults(tournament.scoring_settings);
 
   // Read through the viewer's RLS client: stats show only what the viewer
   // could already see on the team's own pages.
-  const [playerStats, teamFeatures] = await Promise.all([
-    loadTournamentPlayerStats(client, {
-      tournamentId: tournament.id,
-      teamId: participant.team_id,
-      seasonId: participant.season_id,
-    }),
-    getTeamFeatures(participant.team_id),
-  ]);
+  const playerStats = await loadTournamentPlayerStats(client, {
+    tournamentId: tournament.id,
+    teamId: participant.team_id,
+    seasonId: participant.season_id,
+  });
   const statTier = statTierForTeamLevel(team?.level);
 
   return (

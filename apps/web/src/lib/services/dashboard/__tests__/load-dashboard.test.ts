@@ -68,7 +68,7 @@ function dashboardDb(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockLeagueForTeam.mockResolvedValue(null);
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   mockEventLog.mockResolvedValue({ data: [], error: null });
   mockDerive.mockReturnValue({ homeScore: 4, awayScore: 1, inning: 5, isTopOfInning: false, outs: 2 });
 });

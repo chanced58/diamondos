@@ -53,7 +53,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockListPitchersWithUsage.mockResolvedValue(plan);
   mockGetNextGameForTeam.mockResolvedValue(null);
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
 });
 
 describe('loadBullpenPlan', () => {

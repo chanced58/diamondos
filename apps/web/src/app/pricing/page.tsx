@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { FREE_GAME_LIMIT } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { PublicFooter, PublicNav } from '@/components/marketing/PublicNav';
 import { loadPricingModel } from '@/lib/pricing/load-pricing';
@@ -9,8 +10,7 @@ import type { PricingCell, PricingPlanCard, PricingSection } from '@/lib/pricing
 
 export const metadata: Metadata = {
   title: 'Pricing — InningLink',
-  description:
-    'InningLink plans for baseball teams: Free for roster, schedule, scoring and stats; Starter and Pro for messaging, practices, compliance, scouting and league management.',
+  description: `InningLink plans for baseball teams: Free for roster, scoring and stats for ${FREE_GAME_LIMIT} games a year; Starter for a full season with parents and tournaments; Pro for messaging, practices and compliance; All-Star for scouting and league management.`,
 };
 
 // The tier map can change at /admin/plans; re-read it every few minutes.
@@ -31,8 +31,8 @@ export default async function PricingPage(): Promise<JSX.Element> {
             A plan for every <em className="display-it" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>dugout</em>
           </h1>
           <p style={{ fontSize: 18, color: 'var(--app-fg-muted)', lineHeight: 1.55, maxWidth: 580, margin: '20px auto 0' }}>
-            Every team starts free with its roster, schedule, scoring and stats, and players and parents never pay to
-            sign in. Upgrade when your staff wants messaging, practice planning, compliance and scouting.
+            Every team starts free with its roster, scoring and stats for {FREE_GAME_LIMIT} games a year. Upgrade for a
+            full season with parents and tournaments, then for messaging, practice planning, compliance and scouting.
           </p>
         </div>
       </section>
@@ -43,7 +43,7 @@ export default async function PricingPage(): Promise<JSX.Element> {
             maxWidth: 1100,
             margin: '0 auto',
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
             gap: 20,
             alignItems: 'stretch',
           }}
@@ -68,11 +68,11 @@ export default async function PricingPage(): Promise<JSX.Element> {
             <div className="display" style={{ fontSize: 26, marginTop: 6 }}>Player Pro</div>
             <p style={{ fontSize: 15, color: 'var(--app-fg-muted)', lineHeight: 1.55, margin: '8px 0 0' }}>
               A recruiting profile with career stats, highlight videos and a photo gallery, on any plan. A team, league or
-              organization can include it for its whole roster.
+              organization on All-Star can include it for its whole roster.
             </p>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <PriceTag price={PLAYER_PRO_PRICE} />
+            <PriceTag price={PLAYER_PRO_PRICE} justify="flex-end" />
             <Link href="/players/signup" className="btn btn-ghost btn-sm" style={{ marginTop: 10 }}>
               Create a player account
             </Link>
@@ -85,7 +85,7 @@ export default async function PricingPage(): Promise<JSX.Element> {
           <div className="display" style={{ fontSize: 26 }}>Running a league or a school program?</div>
           <p style={{ fontSize: 15, color: 'var(--app-fg-muted)', lineHeight: 1.55, margin: '8px 0 18px' }}>
             League and organization plans cover every team in them: a team without a plan of its own gets its league&apos;s.
-            League management, schedules and standings come with Pro.
+            League management, with the schedule builder, comes with All-Star.
           </p>
           <Link href="/contact?plan=league" className="btn btn-turf">Talk to us about leagues</Link>
         </div>
@@ -96,7 +96,8 @@ export default async function PricingPage(): Promise<JSX.Element> {
   );
 }
 
-function PriceTag({ price }: { price: PlanPrice }): JSX.Element {
+/** The period sits beside the amount when it fits, else whole on the next line. */
+function PriceTag({ price, justify }: { price: PlanPrice; justify?: 'flex-end' }): JSX.Element {
   if (!price.amount) {
     return (
       <div>
@@ -106,9 +107,9 @@ function PriceTag({ price }: { price: PlanPrice }): JSX.Element {
     );
   }
   return (
-    <div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, justifyContent: justify }}>
       <span className="display" style={{ fontSize: 40 }}>{price.amount}</span>
-      {price.period && <span style={{ fontSize: 13, color: 'var(--app-fg-subtle)', marginLeft: 6 }}>{price.period}</span>}
+      {price.period && <span style={{ fontSize: 13, color: 'var(--app-fg-subtle)', whiteSpace: 'nowrap' }}>{price.period}</span>}
     </div>
   );
 }
@@ -176,7 +177,7 @@ function ComparisonTable({ plans, sections }: { plans: PricingPlanCard[]; sectio
   const cellStyle = { padding: '12px 16px', textAlign: 'center' as const, borderTop: '1px solid var(--app-border)' };
   return (
     <div className="card" style={{ padding: 0, overflowX: 'auto', position: 'relative' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 780 }}>
         <thead>
           <tr>
             <th scope="col" style={{ padding: '16px', textAlign: 'left', fontSize: 13, color: 'var(--app-fg-subtle)', fontWeight: 600 }}>

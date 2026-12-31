@@ -15,8 +15,8 @@ Each step is safe on its own; applied early, the jobs log one `job.config` row a
       (`supabase secrets set INTERNAL_JOB_SECRET=<value>`, or Dashboard → Edge Functions → Secrets).
 - [ ] Store the four Vault secrets (see **Supabase Vault secrets**).
 - [ ] Deploy the web, so `sendPush` sends the `x-internal-secret` header.
-- [ ] Redeploy `push-notifications`, `practice-notifications-dispatch` and `pitch-count-calculator`
-      with `verify_jwt` false (see **Edge-function secrets and deploy**).
+- [ ] Redeploy `push-notifications`, `message-notifications`, `practice-notifications-dispatch` and
+      `pitch-count-calculator` with `verify_jwt` false (see **Edge-function secrets and deploy**).
 - [ ] Apply `20261114000000_app_error_log.sql` and `20261114000001_background_jobs.sql`, then set
       `supabase_migrations.schema_migrations.version` on each applied row to its file's timestamp
       (`20261114000000`, `20261114000001`), since the MCP tool records the apply time instead.
@@ -62,6 +62,136 @@ Games imported from GameChanger with no season (any time after `20261231100001`)
       that needs it is deployed. On a lock timeout, retry later.
 - [ ] Once that web code is live: `select * from public.backfill_imported_workload();` answers every
       row it added. Run it again: it must answer no rows.
+
+## Releasing the four plans
+
+Free, Starter, Pro and All-Star. Design: `docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md`.
+In this order, outside game hours, in one sitting. Every step from 2 on changes production, so
+step 2 needs the owner's go-ahead. Change no plan, feature override or tier cell, and add no team,
+from step 1 until the merge in step 4 is live.
+
+The check in steps 1 and 3 expects every team to be on a paid plan (or to be a tournament team), as
+all were on 2026-12-30. A team on Free would show as four differences by design, all "lost": it loses
+parent access and doesn't get the three new features.
+
+- [ ] **0. The pull request's CI is green**, the `database` job included. These migrations have
+      run nowhere else, and production is the only database.
+
+- [ ] **1. Save what each team has now.** Run in the SQL editor and keep the one value it returns
+      (every team's enabled features) in a file outside the repository:
+
+      ```sql
+      select jsonb_object_agg(t.id, coalesce(
+        (select jsonb_agg(f.feature order by f.feature)
+         from public.resolve_entity_features('team', array[t.id]) f
+         where f.enabled), '[]'::jsonb))
+      from public.teams t;
+      ```
+
+      Keep these three results too; undoing the release needs them:
+
+      ```sql
+      select id, entity_type, tier, status from public.subscriptions order by id;
+      select tier, feature from public.plan_tier_features order by 1, 2;
+      select 'lead' as kind, id, plan_interest from public.leads where plan_interest in ('starter', 'pro')
+      union all
+      select 'follow-up', id, plan_interest from public.lead_inquiries where plan_interest in ('starter', 'pro');
+      ```
+
+- [ ] **Check the number of teams**: `select count(*) from public.teams;` must answer **40 or fewer**
+      (25 on 2026-12-30). Between steps 2 and 4 the old web asks the database for the features of up
+      to 45 teams in one call; with 25 features each, a call for 41 or more is cut at the 1000-row
+      limit and some teams would lose features. If there are more, stop.
+- [ ] **2. With the owner's go-ahead, apply the six migrations**, one at a time and in order, each
+      in its own transaction (the second uses the enum value the first adds, and fails if they run
+      together):
+
+      1. `20270104000000_all_star_tier.sql`
+      2. `20270104000001_four_plan_matrix.sql`
+      3. `20270104000002_free_game_limit.sql`
+      4. `20270104000003_tournament_plan_check.sql`
+      5. `20270104000004_facility_plan_check.sql`
+      6. `20270104000005_game_limit_ignores_resets.sql` (added in review; it changes only how the
+         game limit counts cancelled games, so it may also go on by itself later)
+
+      Then set `supabase_migrations.schema_migrations.version` on each applied row to its file's
+      timestamp, as above. On a lock timeout, retry that file later.
+
+- [ ] **3. Compare.** Paste the value from step 1 in place of `PASTE_STEP_1_HERE`, between the
+      quotes (if a tool cut the value short, the cast fails; copy it whole):
+
+      ```sql
+      with before as (
+        select key::uuid as team_id, value as features
+        from jsonb_each('PASTE_STEP_1_HERE'::jsonb)
+      ),
+      expected as (
+        select b.team_id, x.feature
+        from before b
+        cross join lateral (
+          select jsonb_array_elements_text(b.features)
+          union
+          select unnest(array['unlimited_games', 'tournaments', 'facilities'])
+        ) as x (feature)
+      ),
+      actual as (
+        select t.id as team_id, f.feature
+        from public.teams t
+        cross join lateral public.resolve_entity_features('team', array[t.id]) f
+        where f.enabled
+      )
+      select coalesce(e.team_id, a.team_id) as team_id,
+             coalesce(e.feature, a.feature) as feature,
+             case when a.feature is null then 'lost' else 'unexpected' end as difference
+      from expected e
+      full join actual a on a.team_id = e.team_id and a.feature = e.feature
+      where e.feature is null or a.feature is null
+      order by 1, 2;
+      ```
+
+      **It must return no rows**: every team has exactly its earlier features plus
+      `unlimited_games`, `tournaments` and `facilities`. If it returns any row, **stop: do not
+      merge.** Find out why first (a team created or changed since step 1 also shows here).
+
+- [ ] **4. Merge the pull request**, which deploys the web. Until the deploy is live the old web
+      takes features from the database, so teams keep them, but it may label an All-Star team or
+      league "Free", and its `/pricing` page shows the new tier map under the old plan names and
+      prices. When it is live, check that `/pricing` shows four plans and that a team's Billing
+      page or `/admin/organizations` names its plan correctly.
+- [ ] **5. Redeploy `pitch-count-calculator`, `message-notifications` and
+      `practice-notifications-dispatch`**, each with `verify_jwt` false
+      (`supabase functions deploy <name> --no-verify-jwt`, see **Edge-function secrets and deploy**).
+- [ ] **6. Publish the phone update**, never before step 4 is live (an older web doesn't send the
+      `tournaments` and `facilities` features, so the updated phone would hide both from every
+      coach), from `main` (see **Over-the-air updates**), `preview` first:
+      `pnpm --filter mobile update:publish --channel preview --message "Four plans"`, try it, then
+      `pnpm --filter mobile update:publish --channel production --message "Four plans" --rollout 10`
+      and raise it. It has no native change. Older installed apps keep working: they are sent All-Star
+      as `pro`.
+
+**Undoing it.** If step 6 was published, roll the phone update back **first** (see **Over-the-air
+updates**). Rolling the web back or undoing the migrations removes `tournaments` and `facilities` from
+what `/api/m/v1/me` sends, and an updated phone would then hide both rows from every paying coach.
+Phones follow a rollback at their next launch and restart.
+
+There is no down script for the database; it would be a new migration, written and checked like any
+other. Before the merge the old web keeps running on the new database, so there is no hurry to
+write one badly. It would:
+
+- put `subscriptions.tier`, `leads.plan_interest` and `lead_inquiries.plan_interest` back from the
+  values saved in step 1 (the move can't be worked out backwards: an `enterprise` plan and a `pro`
+  one both became `all_star`), restoring the two lead check constraints to the old list;
+- put `plan_tier_features` back from step 1, and delete the three new `plan_features` rows (their tier
+  rows and overrides go with them);
+- re-create `private.effective_tier`, `public.set_tier_feature` and `private.entity_plan_tier` as in
+  `20261221000000`, `private.refuse_staff_seat_over_limit` as in `20261223000002`, and
+  `public.create_tournament` as in `20261016000003`;
+- drop the triggers `games_guard_team_game_limit`, `facilities_guard_plan` and
+  `facility_bookings_guard_plan`.
+
+The `all_star` value added to `subscription_tier` can't be removed (Postgres has no way to drop an
+enum value). It is harmless while no row uses it. If the web was already deployed, roll it and the
+edge functions back first: the new code expects the new database.
 
 ## Render environment variables
 
@@ -135,9 +265,9 @@ To change one later: `select vault.update_secret(id, '<new value>') from vault.s
 
 - [ ] Edge-function secrets include `INTERNAL_JOB_SECRET` (same value as Render) and
       `EXPO_ACCESS_TOKEN`.
-- [ ] `push-notifications`, `practice-notifications-dispatch` and `pitch-count-calculator` are
-      deployed with `verify_jwt` **false**, however they are deployed: the Supabase MCP
-      `deploy_edge_function` with `verify_jwt: false`, or
+- [ ] `push-notifications`, `message-notifications`, `practice-notifications-dispatch` and
+      `pitch-count-calculator` are deployed with `verify_jwt` **false**, however they are deployed:
+      the Supabase MCP `deploy_edge_function` with `verify_jwt: false`, or
       `supabase functions deploy <name> --no-verify-jwt`. `supabase/config.toml` sets it only for a
       CLI deploy from the repo. They check the caller themselves: header `x-internal-secret` equal
       to `INTERNAL_JOB_SECRET`, or a bearer equal to the service-role key; anything else gets 401.

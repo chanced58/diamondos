@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { FREE_STAFF_LIMIT, Feature, UserRole } from '@baseball/shared';
+import { STAFF_LIMIT, Feature, UserRole } from '@baseball/shared';
 import { loadTeamFeatures } from '@/lib/features/effective-features';
 import { serviceError, type ServiceResult } from '../result';
 
 /**
- * The coaching staff limit of a team without `unlimited_staff` (Free:
- * `FREE_STAFF_LIMIT`). Staff are every role but player and parent: the
+ * The coaching staff limit of a team without `unlimited_staff` (Free and
+ * Starter: `STAFF_LIMIT`). Staff are every role but player and parent: the
  * team's active members in those roles plus its pending invitations in them.
  * Invitations are counted when sent, so accepting one is never re-checked,
  * and existing staff over the limit are never removed.
@@ -15,7 +15,8 @@ import { serviceError, type ServiceResult } from '../result';
  * holds a seat like any other pending invitation, and recording one is
  * checked too.
  *
- * The database holds the same rule (`20261223000002_staff_seat_limit.sql`):
+ * The database holds the same rule (`20261223000002_staff_seat_limit.sql`,
+ * its message in `20270104000001_four_plan_matrix.sql`):
  * triggers on `team_members` and `team_invitations` recount under a per-team
  * lock and refuse a write that would take a seat past the limit with HINT
  * `staff_limit_reached`, so two adds racing for the last seat can't both
@@ -23,7 +24,7 @@ import { serviceError, type ServiceResult } from '../result';
  * every seat-taking write also maps the HINT (`isStaffLimitError`).
  */
 
-export const STAFF_LIMIT_MESSAGE = `Free teams can have up to ${FREE_STAFF_LIMIT} coaching staff. Upgrade the team's plan to add more.`;
+export const STAFF_LIMIT_MESSAGE = `Teams on this plan can have up to ${STAFF_LIMIT} coaching staff. Upgrade the team's plan to add more.`;
 
 /** HINT of the database's refusal (`private.refuse_staff_seat_over_limit`). */
 export const STAFF_LIMIT_HINT = 'staff_limit_reached';
@@ -56,7 +57,7 @@ export interface ExistingStaffSeat {
 
 /**
  * Null when the team may add one more staff member (its plan has
- * `unlimited_staff`, it has fewer than `FREE_STAFF_LIMIT`, or `existing`
+ * `unlimited_staff`, it has fewer than `STAFF_LIMIT`, or `existing`
  * already holds a seat), else a `conflict` naming the limit. A failed count
  * answers `failed`, so nothing is added on a guess.
  */
@@ -103,5 +104,5 @@ export async function refuseStaffOverLimit(
   }
   const staffCount = staffUserIds.length + pendingEmails.filter((e) => !memberEmails.has(e)).length;
 
-  return staffCount < FREE_STAFF_LIMIT ? null : staffLimitRefusal();
+  return staffCount < STAFF_LIMIT ? null : staffLimitRefusal();
 }

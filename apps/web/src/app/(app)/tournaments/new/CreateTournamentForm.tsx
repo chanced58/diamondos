@@ -17,7 +17,15 @@ function CreateButton(): JSX.Element {
   );
 }
 
-export function CreateTournamentForm({ teams, requestId }: { teams: TournamentTeamOption[]; requestId: string }): JSX.Element {
+interface CreateTournamentFormProps {
+  /** The teams the user may enter. */
+  teams: TournamentTeamOption[];
+  /** The user may create a separate tournament team. */
+  canCreateTeam: boolean;
+  requestId: string;
+}
+
+export function CreateTournamentForm({ teams, canCreateTeam, requestId }: CreateTournamentFormProps): JSX.Element {
   const [error, action] = useFormState(createTournamentAction, null);
   const [teamType, setTeamType] = useState<'existing' | 'new'>(teams.length ? 'existing' : 'new');
   const [allowExpanded, setAllowExpanded] = useState(false);
@@ -64,13 +72,17 @@ export function CreateTournamentForm({ teams, requestId }: { teams: TournamentTe
             <span className="mt-1 block pl-6 text-xs text-gray-600">
               {teams.length
                 ? 'Your current roster plays the tournament. Games get their own tournament season, so regular-season stats stay separate.'
-                : 'Only available for teams where you are head coach or athletic director.'}
+                : 'Only available for teams where you are head coach or athletic director and the plan includes Tournaments.'}
             </span>
           </label>
           <label className={`cursor-pointer rounded-lg border p-4 ${teamType === 'new' ? 'border-brand-500 bg-brand-50' : 'border-gray-200'}`}>
-            <input type="radio" name="teamType" value="new" checked={teamType === 'new'} onChange={() => setTeamType('new')} className="mr-2 accent-brand-700" />
+            <input type="radio" name="teamType" value="new" checked={teamType === 'new'} onChange={() => setTeamType('new')} disabled={!canCreateTeam} className="mr-2 accent-brand-700" />
             <span className="font-medium text-gray-900">Create Tournament Team</span>
-            <span className="mt-1 block pl-6 text-xs text-gray-600">A separate tournament with its own roster, schedule and stats. Nothing is shared with your current team.</span>
+            <span className="mt-1 block pl-6 text-xs text-gray-600">
+              {canCreateTeam
+                ? 'A separate tournament with its own roster, schedule and stats. Nothing is shared with your current team.'
+                : 'Needs a coaching role on a team whose plan includes Tournaments.'}
+            </span>
           </label>
         </div>
 

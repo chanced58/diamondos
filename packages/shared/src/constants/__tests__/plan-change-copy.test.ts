@@ -1,6 +1,6 @@
 import { FEATURE_CATALOG } from '../feature-catalog';
 import { PLAN_CHANGE_COPY, type BillingOwnerType } from '../plan-change-copy';
-import { FREE_STAFF_LIMIT, Feature } from '../tiers';
+import { FREE_GAME_LIMIT, STAFF_LIMIT, Feature } from '../tiers';
 
 const OWNERS: BillingOwnerType[] = ['team', 'organization'];
 
@@ -44,7 +44,7 @@ describe('PLAN_CHANGE_COPY', () => {
     const entry = PLAN_CHANGE_COPY[Feature.UNLIMITED_STAFF];
 
     it('should name the staff count and the limit for a team', () => {
-      expect(FREE_STAFF_LIMIT).toBe(3);
+      expect(STAFF_LIMIT).toBe(3);
       expect(entry.loss('team', { staff: 5 })).toBe(
         "You have 5 coaching staff, pending invitations included. They all stay, but you can't add staff while you have 3 or more.",
       );
@@ -83,6 +83,33 @@ describe('PLAN_CHANGE_COPY', () => {
       expect(PLAN_CHANGE_COPY[Feature.TOPIC_CHANNELS].data({ topicChannels: 1 })).toBe('Kept. 1 channel stays saved.');
       expect(PLAN_CHANGE_COPY[Feature.TOPIC_CHANNELS].data({ topicChannels: 2 })).toBe('Kept. 2 channels stay saved.');
     });
+  });
+
+  it.each<[Feature, string, string]>([
+    [
+      Feature.UNLIMITED_GAMES,
+      'You can add up to 10 games a year. Games already on the schedule stay and can be scored.',
+      'Your teams can add up to 10 games a year each. Games already on the schedule stay and can be scored.',
+    ],
+    [
+      Feature.TOURNAMENTS,
+      'Tournaments are hidden for your team and no new ones can be entered. Tournament games already on the schedule can still be scored.',
+      'Tournaments are hidden for your teams and no new ones can be entered. Tournament games already on the schedule can still be scored.',
+    ],
+    [
+      Feature.FACILITIES,
+      'Facility bookings are hidden for your team and no new ones can be made.',
+      'Facility bookings are hidden for your teams and no new ones can be made.',
+    ],
+  ])('should say what losing %s does, and that everything is kept', (feature, team, organization) => {
+    const { loss, data } = PLAN_CHANGE_COPY[feature];
+    expect(loss('team', {})).toBe(team);
+    expect(loss('organization', {})).toBe(organization);
+    expect(data({})).toBe('Kept.');
+  });
+
+  it('should state the game limit the app enforces', () => {
+    expect(PLAN_CHANGE_COPY[Feature.UNLIMITED_GAMES].loss('team', {})).toContain(`up to ${FREE_GAME_LIMIT} games`);
   });
 
   describe('what the app actually does', () => {

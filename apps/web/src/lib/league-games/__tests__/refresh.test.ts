@@ -217,7 +217,7 @@ const writes = (calls: FakeCall[], table: string, op: string) => calls.filter((c
 let errorSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
   errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -293,7 +293,7 @@ describe('refreshLeagueGame', () => {
 
   it('should push only to a team whose plan has push notifications', async () => {
     mockLoadTeamFeatures.mockImplementation(async (_db: unknown, teamId: string) =>
-      DEFAULT_TIER_FEATURES[(teamId === HOME_TEAM ? SubscriptionTier.FREE : SubscriptionTier.STARTER) as SubscriptionTier],
+      DEFAULT_TIER_FEATURES[(teamId === HOME_TEAM ? SubscriptionTier.FREE : SubscriptionTier.PRO) as SubscriptionTier],
     );
     const { db, calls, invoke } = leagueGameDb({
       leagueGameStatus: 'completed',

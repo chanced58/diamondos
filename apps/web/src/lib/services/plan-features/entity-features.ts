@@ -9,6 +9,7 @@ import {
   type OverrideEntityType,
   type PlanStatus,
 } from '@baseball/shared';
+import { RESOLVE_CHUNK_SIZE } from '@/lib/features/resolve-chunk-size';
 import { readPlayerProStates, type PlayerProState } from '@/lib/player-pro-status';
 import { authorizePlatformAdmin } from '../organizations/authorize';
 import { STALE_EDIT_MESSAGE } from '../player-development/messages';
@@ -26,7 +27,7 @@ import { concurrentWriteRefusal } from '../write-conflict';
 /** The answer to a write of a feature the app doesn't check yet. */
 export const NOT_ENFORCED_MESSAGE = "This feature isn't enforced yet.";
 
-export const MATRIX_TIERS = ['free', 'starter', 'pro'] as const;
+export const MATRIX_TIERS = ['free', 'starter', 'pro', 'all_star'] as const;
 export type MatrixTier = (typeof MATRIX_TIERS)[number];
 
 /** An entity that holds plans: everything but a player. */
@@ -82,12 +83,6 @@ export interface EntityFeatures {
   features: EntityFeatureRow[];
 }
 
-/**
- * Entities per `resolve_entity_features` call. Each entity returns one row per
- * catalog feature (18 today), and PostgREST caps a response at 1000 rows, so
- * 40 entities leave room for the catalog to grow to 25 features.
- */
-export const RESOLVE_CHUNK_SIZE = 40;
 /** PostgREST returns at most 1000 rows per request. */
 const READ_PAGE_SIZE = 1000;
 /** Statuses of an open record (one per entity); cancelled and expired ones are history. */
@@ -145,9 +140,9 @@ export async function resolveFeatureRows(
   return rows;
 }
 
-/** enterprise reads as pro; anything unknown as free. */
+/** enterprise reads as all_star; anything unknown as free. */
 export function effectiveTier(tier: string | null | undefined): MatrixTier {
-  if (tier === 'enterprise') return 'pro';
+  if (tier === 'enterprise') return 'all_star';
   return (MATRIX_TIERS as readonly string[]).includes(tier ?? '') ? (tier as MatrixTier) : 'free';
 }
 

@@ -91,7 +91,12 @@ export default function MemberScreen() {
   // Head coach and athletic director are for head coaches and ADs to manage (the server says so too).
   const { canManageLeadership } = query.data;
   const locked = !canManageLeadership && isHeadCoachOrAdRole(member.role);
-  const roleOptions = canManageLeadership ? ROLE_OPTIONS : ROLE_OPTIONS.filter((role) => !isHeadCoachOrAdRole(role));
+  // Making someone a parent needs parent access; a parent keeps showing as one.
+  const roleOptions = ROLE_OPTIONS.filter(
+    (role) =>
+      (canManageLeadership || !isHeadCoachOrAdRole(role)) &&
+      (role !== UserRole.PARENT || canLinkChildren || member.role === UserRole.PARENT),
+  );
   const pickRole = (picked: UserRole[]) => {
     const role = picked.find((r) => r !== member.role);
     if (!role) return;

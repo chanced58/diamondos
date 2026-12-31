@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { GET } from '../[tournamentId]/route';
+import { GET as GET_LIST } from '../route';
 
 const mockRequireApiUser = jest.fn();
 const mockLoadTournament = jest.fn();
@@ -8,6 +9,9 @@ jest.mock('@/lib/api/bearer-auth', () => ({
   requireApiUser: (req: Request) => mockRequireApiUser(req),
 }));
 jest.mock('@/lib/services/tournaments/load-tournament', () => ({ loadTournament: (...args: unknown[]) => mockLoadTournament(...args) }));
+
+const mockList = jest.fn();
+jest.mock('@/lib/services/tournaments/list-tournaments', () => ({ listTournamentsForAdmin: (...args: unknown[]) => mockList(...args) }));
 
 const DB = { name: 'db' };
 const params = { params: { tournamentId: 'tr1' } };
@@ -32,5 +36,15 @@ describe('GET /api/m/v1/tournaments/:tournamentId', () => {
 
     mockLoadTournament.mockResolvedValue({ ok: false, code: 'not_found', error: 'Tournament not found.' });
     expect((await GET(request(), params)).status).toBe(404);
+  });
+});
+
+describe('GET /api/m/v1/tournaments', () => {
+  it('should list for the signed-in admin, and map a refusal to 403', async () => {
+    mockList.mockResolvedValue({ ok: true, data: { tournaments: [] } });
+    expect((await GET_LIST(request())).status).toBe(200);
+    expect(mockList).toHaveBeenCalledWith(DB, 'u1');
+    mockList.mockResolvedValue({ ok: false, code: 'forbidden', error: 'Platform admin access required.' });
+    expect((await GET_LIST(request())).status).toBe(403);
   });
 });

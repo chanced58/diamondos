@@ -2,10 +2,12 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { Feature } from '@baseball/shared';
 import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { FacilityManager } from './FacilityManager';
 import { WeekScheduleView } from './WeekScheduleView';
 import { NewBookingForm } from './NewBookingForm';
@@ -38,6 +40,8 @@ export default async function SchedulePage({
 
   const activeTeam = await getActiveTeam(auth, user.id);
   if (!activeTeam) redirect('/dashboard');
+  const features = await getTeamFeatures(activeTeam.id);
+  if (!features.has(Feature.FACILITIES)) redirect('/games');
 
   const access = await getUserAccess(activeTeam.id, user.id);
 

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Feature } from '@baseball/shared';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ __esModule: true, router: { push: (...args: unknown[]) => mockPush(...args) } }));
@@ -19,9 +20,11 @@ const MoreScreen = require('../index').default;
 
 const STAFF_ROWS = ['League', 'Tournaments', 'Facilities'];
 
-function renderAs(activeRole: string | null, otherRoles: string[] = []) {
-  const activeTeam = activeRole ? { teamId: 'a', role: activeRole } : null;
-  const memberships = [...(activeTeam ? [activeTeam] : []), ...otherRoles.map((role, i) => ({ teamId: `o${i}`, role }))];
+/** `free` is the teams on a plan with no features: the active one is `a`, the others `o0`, `o1`… */
+function renderAs(activeRole: string | null, otherRoles: string[] = [], free: string[] = []) {
+  const team = (teamId: string, role: string) => ({ teamId, role, features: free.includes(teamId) ? [] : [Feature.TOURNAMENTS] });
+  const activeTeam = activeRole ? team('a', activeRole) : null;
+  const memberships = [...(activeTeam ? [activeTeam] : []), ...otherRoles.map((role, i) => team(`o${i}`, role))];
   mockRole.mockReturnValue({ activeTeam, memberships, leagueRoles: [], organizationRoles: [] });
   render(<MoreScreen />);
 }
@@ -68,7 +71,21 @@ describe('MoreScreen', () => {
   it('should still leave League to plans that include it', () => {
     mockCan.mockReturnValue(false);
     renderAs('head_coach');
-    expect(shown(STAFF_ROWS)).toEqual(['Tournaments', 'Facilities']);
+    expect(shown(STAFF_ROWS)).toEqual(['Tournaments']);
+  });
+
+  it("should hide Facilities from a coach whose active team's plan doesn't include them", () => {
+    mockCan.mockImplementation((capability: string) => capability !== Feature.FACILITIES);
+    renderAs('head_coach');
+    expect(shown(STAFF_ROWS)).toEqual(['League', 'Tournaments']);
+  });
+
+  it('should show Tournaments when any team has them, and hide it when none does', () => {
+    renderAs('head_coach', ['head_coach'], ['a']);
+    expect(shown(['Tournaments'])).toEqual(['Tournaments']);
+    screen.unmount();
+    renderAs('head_coach', ['head_coach'], ['a', 'o0']);
+    expect(shown(['Tournaments'])).toEqual([]);
   });
 
   it.each(['player', 'parent', 'head_coach', null])('should offer About to everyone (%s)', (role) => {

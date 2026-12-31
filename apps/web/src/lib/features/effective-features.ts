@@ -1,11 +1,12 @@
 import 'server-only';
 import * as React from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier } from '@baseball/shared';
 import { createClient } from '@/lib/supabase/stateless-client';
-import { DEFAULT_TIER_FEATURES, FEATURE_CATALOG, Feature, SubscriptionTier } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { resolveTeamTier } from '@/lib/team-tier';
 import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
+import { RESOLVE_CHUNK_SIZE } from './resolve-chunk-size';
 
 // Next's bundled React provides `cache`; the stock React types and Jest's React do not.
 const cache: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => R =
@@ -14,10 +15,6 @@ const cache: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => 
 
 export type FeatureEntityType = 'team' | 'league' | 'organization';
 
-/** PostgREST `max_rows` (supabase/config.toml); it applies to RPC results too. */
-const POSTGREST_MAX_ROWS = 1000;
-/** The RPC returns one row per entity and catalog feature, so a chunk must stay under the cap. */
-const CHUNK_SIZE = Math.max(1, Math.floor(POSTGREST_MAX_ROWS / FEATURE_CATALOG.length));
 const KNOWN_FEATURES: ReadonlySet<string> = new Set(Object.values(Feature));
 
 const TIER_RESOLVERS: Record<
@@ -52,7 +49,7 @@ export interface ResolvedEntityFeatures {
 }
 
 function toTier(value: unknown): SubscriptionTier {
-  if (value === 'enterprise') return SubscriptionTier.PRO;
+  if (value === 'enterprise') return SubscriptionTier.ALL_STAR;
   return Object.values(SubscriptionTier).includes(value as SubscriptionTier)
     ? (value as SubscriptionTier)
     : SubscriptionTier.FREE;
@@ -75,7 +72,7 @@ export async function loadFeaturesWithTier(
   const result = new Map<string, ResolvedEntityFeatures>();
   const ids = [...new Set(entityIds)];
 
-  for (const idChunk of chunk(ids, CHUNK_SIZE)) {
+  for (const idChunk of chunk(ids, RESOLVE_CHUNK_SIZE)) {
     const { failure, missing } = await loadChunk(db, entityType, idChunk, result);
     if (!failure) continue;
     await reportError('features.resolve', failure, {

@@ -64,7 +64,7 @@ export function PublishToggle({ isPublic, isPro, handle, publicUrl, ownerUserId 
           </button>
         ) : (
           <span className="shrink-0 text-xs text-gray-500 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg">
-            Pro required
+            Player Pro required
           </span>
         )}
       </div>

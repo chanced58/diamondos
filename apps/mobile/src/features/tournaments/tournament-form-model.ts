@@ -42,6 +42,25 @@ export function emptyTournamentFormValues(today: string, firstTeamId: string | n
   };
 }
 
+/**
+ * The team choice the form shows and submits, from the teams on offer now:
+ * they can change while it is open. A choice that is no longer possible gives
+ * way to one that is; until the user makes one (`chosen` null), it is an
+ * existing team whenever there is one.
+ */
+export function currentTeamChoice(
+  chosen: TournamentTeamType | null,
+  teamId: string,
+  teamIds: string[],
+  canCreateTeam: boolean,
+): Pick<TournamentFormValues, 'teamType' | 'teamId'> {
+  const byDefault: TournamentTeamType = teamIds.length > 0 ? 'existing' : 'new';
+  return {
+    teamType: canCreateTeam ? chosen ?? byDefault : 'existing',
+    teamId: teamIds.includes(teamId) ? teamId : teamIds[0] ?? '',
+  };
+}
+
 /** The RPC input; `requestId` makes a retried submit create the tournament once. */
 export function tournamentInput(values: TournamentFormValues, requestId: string): CreateTournamentInput {
   const team: CreateTournamentInput['team'] =

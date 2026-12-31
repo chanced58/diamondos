@@ -62,6 +62,8 @@ jest.mock('@/lib/roster-access', () => ({
     return { canView: true, canManage, role: canManage ? 'head_coach' : 'parent' };
   },
 }));
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({ loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args) }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 const mockMemberServices = { updateMemberRole: jest.fn(), removeMember: jest.fn() };
 jest.mock('@/lib/services/members/team-members', () => ({
@@ -105,6 +107,7 @@ beforeEach(() => {
   calls.length = 0;
   results = {};
   mockGetUser.mockResolvedValue({ data: { user: { id: 'caller' } } });
+  mockLoadTeamFeatures.mockResolvedValue(new Set());
 });
 
 afterEach(() => {
@@ -237,6 +240,24 @@ describe('roster member actions', () => {
     expect(await updateInvitationAction(TEAM, 'inv-1', { firstName: 'A', lastName: 'B', phone: '', role: 'athletic_director' })).toBe(refusal);
     expect(writesTo('team_members')).toHaveLength(0);
     expect(writesTo('team_invitations')).toHaveLength(0);
+  });
+
+  it('should make a member or invitation a parent only when the plan has parent access', async () => {
+    const refusal = "This team's plan doesn't include Parent access.";
+    const parent = { firstName: 'A', lastName: 'B', email: '', phone: '', role: 'parent', jerseyNumber: null };
+    results['team_members.update'] = { data: [{ id: 'm1' }], error: null };
+    results['team_invitations.select'] = { data: { role: 'staff' }, error: null };
+    expect(await updateStaffMemberAction(TEAM, 'm1', 'u1', parent)).toBe(refusal);
+    expect(await updateInvitationAction(TEAM, 'inv-1', parent)).toBe(refusal);
+    expect(writesTo('team_members')).toHaveLength(0);
+    expect(writesTo('team_invitations')).toHaveLength(0);
+
+    // A parent's invitation is still edited on any plan.
+    results['team_invitations.select'] = { data: { role: 'parent' }, error: null };
+    expect(await updateInvitationAction(TEAM, 'inv-1', parent)).toBeNull();
+
+    mockLoadTeamFeatures.mockResolvedValue(new Set(['parent_access']));
+    expect(await updateStaffMemberAction(TEAM, 'm1', 'u1', parent)).toBeNull();
   });
 
   it('should refuse when the role can’t be read, and keep an assistant’s writes off leadership rows', async () => {

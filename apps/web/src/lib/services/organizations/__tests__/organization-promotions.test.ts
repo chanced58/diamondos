@@ -70,7 +70,7 @@ beforeEach(() => {
   authorizeOrganizationAdmin
     .mockReset()
     .mockResolvedValue({ ok: true, data: { organization: { id: ORG_ID, name: 'Valley', slug: 'valley' } } });
-  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
+  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['all_star' as SubscriptionTier]);
 });
 
 describe('saveOrganizationAnnouncement', () => {
@@ -175,7 +175,7 @@ describe('organization promotion access', () => {
   });
 
   it('should refuse without a plan that has league management', async () => {
-    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['starter' as SubscriptionTier]);
+    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
     const fake = fakeWith({ organization_announcements: [] });
     const result = await saveOrganizationAnnouncement(fake.db, 'actor', announcementInput());
     expect(result).toEqual({

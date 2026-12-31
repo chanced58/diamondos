@@ -20,6 +20,11 @@ export interface TeamMembership {
   logoUrl: string | null;
   /** The team's subscription tier; null when it couldn't be resolved (no `/me`). */
   tier: SubscriptionTier | null;
+  /**
+   * Whose plan a tournament-only team is on: `tournament` when it has only the
+   * Starter its tournament gives, null for no plan; undefined when unknown.
+   */
+  planSource?: string | null;
   /** Features the tier grants. Empty when the tier is unknown — gating fails closed. */
   features: Feature[];
 }
@@ -67,7 +72,9 @@ export function mapMeMemberships(memberships: MeTeamMembership[]): TeamMembershi
     isCoach: isCoachRole(m.role),
     isTournamentTeam: m.isTournamentTeam,
     logoUrl: m.logoUrl ?? null,
-    tier: m.tier,
+    // `tier` names All-Star as pro for older apps; an older web sends no `plan`.
+    tier: m.plan ?? (m.tier as SubscriptionTier),
+    planSource: m.planSource,
     features: m.features,
   }));
 }

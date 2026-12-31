@@ -34,8 +34,9 @@ import {
 } from '@/lib/workspace/resolve-workspace';
 import { buildSidebarMenu } from '@/lib/workspace/sidebar-menu';
 import { TeamAlertNotice } from '@/components/layout/TeamAlertNotice';
-import { isCoachRole } from '@baseball/shared';
+import { Feature, isCoachRole } from '@baseball/shared';
 import { loadLeagueFeatures, getTeamFeatures } from '@/lib/features/effective-features';
+import { tournamentTeamIds } from '@/lib/tournaments/tournament-access';
 import { isBillingPageOpen } from '@/lib/billing/billing-gate';
 import { getTrainingProgress, hasCoachingRole } from '@/lib/training/get-progress';
 import { readPlayerProStates } from '@/lib/player-pro-status';
@@ -209,6 +210,13 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   // workspace, else the team's league. Admin items follow the seat's role.
   const menuLeagueId = shownSeat?.id ?? teamLeague?.id ?? null;
   const teamFeatures = activeTeam ? [...(await getTeamFeatures(activeTeam.id))] : undefined;
+  // Tournaments shows when any of the user's teams has them, so the other
+  // teams are read only when the active one doesn't.
+  let showTournaments = isPlatformAdmin || teamFeatures?.includes(Feature.TOURNAMENTS) === true;
+  if (!showTournaments && db) {
+    const otherTeamIds = workspaceTeams.map((team) => team.id).filter((id) => id !== activeTeam?.id);
+    showTournaments = (await tournamentTeamIds(db, otherTeamIds)).size > 0;
+  }
   const leagueFeatures = menuLeagueId && db ? [...(await loadLeagueFeatures(db, menuLeagueId))] : undefined;
   const leagueSchedulesGames =
     shownSeat?.role === 'league_admin' && db ? await readSchedulesGames(db, shownSeat.id, user.id) : false;
@@ -286,6 +294,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
     hasPlayerProfile: showMyProfile,
     childProfiles,
     showBilling: isBillingPageOpen(),
+    showTournaments,
     singleWorkspace: workspaceCount(workspaceOptions) < 2,
   });
   const automaticOrganizations = organizations

@@ -82,7 +82,7 @@ beforeEach(() => {
     Promise.resolve(new Map(ids.map((id) => [id, [{ id: `${id}-t`, kind: 'team', name: `${id} Team`, logoUrl: null, divisionId: null, isActiveMember: true }]]))),
   );
   reportError.mockReset();
-  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
 });
 
 describe('loadOrganizationHomeData', () => {
@@ -116,7 +116,7 @@ describe('loadOrganizationHomeData', () => {
   });
 
   it('should show no items when the organization plan lacks league management, but still the leagues', async () => {
-    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const db = fakeDb({
       organizations: [organization()],
       leagues: [league('adult', 'Adult')],

@@ -48,7 +48,7 @@ export function GalleryManager({ photos, isPro, ownerUserId }: Props): JSX.Eleme
         <h2 className="text-base font-semibold text-gray-900">Photo gallery</h2>
         {!isPro && (
           <span className="text-xs text-gray-500 bg-gray-50 border border-gray-200 px-2.5 py-1 rounded-full">
-            Pro required
+            Player Pro required
           </span>
         )}
       </div>

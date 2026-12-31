@@ -1,5 +1,5 @@
 import { Feature, SubscriptionTier } from '../../constants/tiers';
-import { meResponseSchema } from '../mobile-me';
+import { meResponseSchema, meTeamMembershipSchema } from '../mobile-me';
 
 const payload = {
   apiVersion: 1,
@@ -67,5 +67,19 @@ describe('meResponseSchema', () => {
     const parsed = meResponseSchema.parse({ ...payload, somethingNew: true });
 
     expect(parsed).not.toHaveProperty('somethingNew');
+  });
+});
+
+describe('meTeamMembershipSchema plan', () => {
+  const membership = payload.memberships[0];
+
+  it('should keep tier to the names installed apps accept and carry the real plan beside it', () => {
+    const parsed = meTeamMembershipSchema.parse({ ...membership, tier: 'pro', plan: 'all_star' });
+    expect(parsed).toMatchObject({ tier: 'pro', plan: 'all_star' });
+    expect(meTeamMembershipSchema.safeParse({ ...membership, tier: 'all_star' }).success).toBe(false);
+  });
+
+  it('should drop a plan name it does not know instead of failing', () => {
+    expect(meTeamMembershipSchema.parse({ ...membership, plan: 'dynasty' }).plan).toBeUndefined();
   });
 });

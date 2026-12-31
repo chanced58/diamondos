@@ -1,11 +1,15 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { Feature } from '@baseball/shared';
 import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getActiveLeague } from '@/lib/active-league';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { getUserAccess } from '@/lib/user-access';
+import { gameUsageText, loadGameUsage } from '@/lib/services/games/game-limit';
 import { AddGameForm } from './AddGameForm';
 
 export const metadata: Metadata = { title: 'Add Game' };
@@ -46,6 +50,8 @@ export default async function NewGamePage({
         getUserAccess(tournamentTeam.team_id, user.id),
       ]);
       if (teamResult.data && access.isCoach) {
+        const features = await getTeamFeatures(tournamentTeam.team_id);
+        if (!features.has(Feature.TOURNAMENTS)) notFound();
         selectedTeam = teamResult.data;
         tournamentName = tournament.name;
       }
@@ -77,6 +83,8 @@ export default async function NewGamePage({
       </div>
     );
   }
+
+  const gameUsage = await loadGameUsage(db, selectedTeam.id, new Date().getFullYear());
 
   // Team-owned opponent teams
   const { data: teamOpponents } = await db
@@ -116,6 +124,7 @@ export default async function NewGamePage({
         </Link>
         <h1 className="text-2xl font-bold text-gray-900 mt-2">{tournamentId ? 'Schedule Tournament Game' : 'Schedule a Game'}</h1>
         <p className="text-gray-500 text-sm">{selectedTeam.name}{tournamentName ? ` · ${tournamentName}` : ''}</p>
+        {gameUsage && <p className="text-gray-500 text-sm mt-1">{gameUsageText(gameUsage)}</p>}
       </div>
       <AddGameForm teamId={selectedTeam.id} tournamentId={tournamentId ?? undefined} opponentTeams={uniqueOpponentTeams} />
     </div>

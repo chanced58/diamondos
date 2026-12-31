@@ -1,5 +1,11 @@
+import { Feature } from '@baseball/shared';
 import { fakeDb } from '../../__tests__/fake-db';
 import { createBooking, createFacility, deleteBooking, deleteFacility, loadFacilitySchedule } from '../facilities';
+
+const mockLoadTeamFeatures = jest.fn();
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
+}));
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const FACILITY = '22222222-2222-4222-8222-222222222222';
@@ -10,6 +16,8 @@ const player = { 'team_members.select': { data: { role: 'player' } } };
 const window = { teamId: TEAM, from: '2026-10-18T07:00:00.000Z', to: '2026-10-25T07:00:00.000Z' };
 
 beforeEach(() => {
+  mockLoadTeamFeatures.mockClear();
+  mockLoadTeamFeatures.mockResolvedValue(new Set([Feature.FACILITIES]));
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -122,5 +130,41 @@ describe('bookings', () => {
 
     const ok = fakeDb({ ...coach, 'facility_bookings.select': { data: { id: BOOKING } } });
     expect(await deleteBooking(ok.db, 'coach', { teamId: TEAM, bookingId: BOOKING })).toEqual({ ok: true, data: { bookingId: BOOKING } });
+  });
+});
+
+describe("a team whose plan doesn't include facilities", () => {
+  const refused = { ok: false, code: 'forbidden', error: "This team's plan doesn't include Facilities." };
+  const times = { startsAt: '2026-10-20T15:00:00-07:00', endsAt: '2026-10-20T16:00:00-07:00' };
+  const services = [
+    ['loadFacilitySchedule', loadFacilitySchedule, window],
+    ['createFacility', createFacility, { teamId: TEAM, name: 'Cage 1', kind: 'cage' }],
+    ['deleteFacility', deleteFacility, { teamId: TEAM, facilityId: FACILITY }],
+    ['createBooking', createBooking, { teamId: TEAM, facilityId: FACILITY, title: 'Hitting', ...times }],
+    ['deleteBooking', deleteBooking, { teamId: TEAM, bookingId: BOOKING }],
+  ] as const;
+
+  beforeEach(() => mockLoadTeamFeatures.mockResolvedValue(new Set()));
+
+  it.each(services)('should refuse %s for an authorized coach without touching its rows', async (_name, service, input) => {
+    const { db, calls } = fakeDb(coach);
+    expect(await service(db, 'coach', input)).toEqual(refused);
+    expect(mockLoadTeamFeatures).toHaveBeenCalledWith(db, TEAM);
+    expect(calls.filter((c) => c.table.startsWith('facilit'))).toEqual([]);
+  });
+
+  it('should tell a team member who is not a coach about the plan only where they could read', async () => {
+    expect(await loadFacilitySchedule(fakeDb(player).db, 'p', window)).toEqual(refused);
+    expect(await createFacility(fakeDb(player).db, 'p', { teamId: TEAM, name: 'Cage', kind: 'cage' })).toMatchObject({
+      error: 'Only coaches can manage facilities and bookings.',
+    });
+  });
+
+  it.each(services)('should not tell a stranger about the plan from %s', async (_name, service, input) => {
+    const { db } = fakeDb({ 'team_members.select': { data: null } });
+    const result = await service(db, 'u', input);
+    expect(result).toMatchObject({ ok: false });
+    expect(result).not.toEqual(refused);
+    expect(mockLoadTeamFeatures).not.toHaveBeenCalled();
   });
 });

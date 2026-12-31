@@ -64,6 +64,12 @@ describe('createTournamentAction', () => {
     expect(await createTournamentAction(null, form())).toBe('You must be an active head coach or athletic director for the selected team.');
   });
 
+  it("returns the database's plan refusal as written", async () => {
+    const message = 'Creating a tournament team needs a coaching role on a team whose plan includes Tournaments.';
+    mockRpcResult.mockResolvedValue({ data: null, error: { code: 'P0001', hint: 'tournaments_not_in_plan', message } });
+    expect(await createTournamentAction(null, form('new'))).toBe(message);
+  });
+
   it('returns field validation errors before issuing an RPC', async () => {
     const input = form();
     input.set('endDate', '2026-10-19');

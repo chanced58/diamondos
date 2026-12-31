@@ -12,6 +12,7 @@ import {
 } from '@baseball/shared';
 import { resolveTeamTier } from '@/lib/team-tier';
 import { loadFeaturesWithTier } from '@/lib/features/effective-features';
+import { readEntityPlans } from '@/lib/services/plan-features/entity-features';
 import { ensureChannelMembership, healMissingTeamMembership } from '@/lib/membership-self-heal';
 
 interface MembershipTeam {
@@ -69,13 +70,15 @@ export async function loadMe(
 
   // The tier and features come from the same resolver rows so they agree; a
   // team whose features fell back (tier null) gets the TS-resolved tier.
-  const fallbackTiers = new Map(
-    await Promise.all(
+  const [fallbackEntries, planSources] = await Promise.all([
+    Promise.all(
       teamIds
         .filter((teamId) => resolvedByTeam.get(teamId)?.tier == null)
         .map(async (teamId) => [teamId, await resolveTeamTier(db, teamId)] as const),
     ),
-  );
+    readPlanSources(db, [...tournamentOnlyTeamIds]),
+  ]);
+  const fallbackTiers = new Map(fallbackEntries);
 
   const memberships: MeTeamMembership[] = membershipRows.map((row) => {
     const team = Array.isArray(row.teams) ? row.teams[0] ?? null : row.teams;
@@ -90,7 +93,10 @@ export async function loadMe(
       role: row.role,
       playerId: playerIdByTeam.get(row.team_id) ?? null,
       isTournamentTeam: tournamentOnlyTeamIds.has(row.team_id),
-      tier,
+      // Installed apps refuse the whole payload for a tier they don't know.
+      tier: tier === SubscriptionTier.ALL_STAR ? 'pro' : tier,
+      plan: tier,
+      ...(planSources.has(row.team_id) ? { planSource: planSources.get(row.team_id) } : {}),
       features: [...(resolved?.features ?? [])],
     };
   });
@@ -146,6 +152,18 @@ async function readTournamentOnlyTeamIds(db: SupabaseClient, teamIds: string[]):
     .in('team_id', teamIds);
   if (error) console.warn('[me] tournament_teams read failed:', error.message);
   return new Set(((data ?? []) as Array<{ team_id: string }>).map((row) => row.team_id));
+}
+
+/** Whose plan decides each tournament-only team's tier; empty when it couldn't be read. */
+async function readPlanSources(db: SupabaseClient, teamIds: string[]): Promise<Map<string, string | null>> {
+  if (teamIds.length === 0) return new Map();
+  try {
+    const plans = await readEntityPlans(db, 'team', teamIds);
+    return new Map([...plans].map(([teamId, plan]) => [teamId, plan.source_entity_type]));
+  } catch (err) {
+    console.warn('[me] entity_plans read failed:', err);
+    return new Map();
+  }
 }
 
 async function readLeagueRoles(db: SupabaseClient, userId: string): Promise<MeLeagueRole[]> {

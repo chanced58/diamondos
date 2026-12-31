@@ -3,8 +3,8 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOp
 import { Stack, router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState, ListRow, SectionHeader } from '@baseball/ui';
-import { FACILITY_KIND_LABELS, type FacilityBooking } from '@baseball/shared';
-import { useRole } from '../../../../src/providers/RoleProvider';
+import { FACILITY_KIND_LABELS, Feature, type FacilityBooking } from '@baseball/shared';
+import { useCan, useRole } from '../../../../src/providers/RoleProvider';
 import { TeamSwitcher } from '../../../../src/features/teams/TeamSwitcher';
 import {
   deleteBooking,
@@ -24,7 +24,8 @@ import { describeApiError } from '../../../../src/lib/api-client';
 /**
  * The team's facility bookings by week (the web /schedule). Everyone on the
  * team reads it; coaches book facilities and manage the list. The database
- * rejects two overlapping bookings on one facility.
+ * rejects two overlapping bookings on one facility. Only on plans with
+ * facilities.
  */
 export default function FacilitiesScreen() {
   const { activeTeam } = useRole();
@@ -32,8 +33,10 @@ export default function FacilitiesScreen() {
   const queryClient = useQueryClient();
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const window = useMemo(() => weekWindow(weekStart), [weekStart]);
-  const query = useFacilitySchedule(teamId, window);
-  const canManage = query.data?.canManage ?? false;
+  const hasFacilities = useCan(Feature.FACILITIES);
+  const query = useFacilitySchedule(hasFacilities ? teamId : undefined, window);
+  // A cached answer can outlive the plan.
+  const canManage = hasFacilities && (query.data?.canManage ?? false);
 
   const remove = useMutation({
     mutationFn: (bookingId: string) => deleteBooking(teamId ?? '', bookingId),
@@ -68,6 +71,16 @@ export default function FacilitiesScreen() {
       <View className="flex-1 bg-gray-50">
         {header}
         <EmptyState title="No team" message="Join a team to see its facilities." />
+      </View>
+    );
+  }
+
+  if (!hasFacilities) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <TeamSwitcher />
+        <EmptyState title="Not on your plan" message="This team's plan doesn't include Facilities." />
       </View>
     );
   }

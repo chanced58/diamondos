@@ -11,7 +11,7 @@ import { addToTeamChannels } from '@/lib/team-channels';
 import { getTeamFeatures } from '@/lib/features/effective-features';
 import {
   CURRICULUM_VERSION,
-  FREE_STAFF_LIMIT,
+  STAFF_LIMIT,
   Feature,
   POSITION_ABBREVIATIONS,
   deriveBattingStats,
@@ -661,7 +661,7 @@ export default async function RosterPage({ params }: { params: { teamId: string 
         staff={staff}
         pendingInvitations={pendingStaff}
         canInvite={isCoach}
-        staffLimit={teamFeatures.has(Feature.UNLIMITED_STAFF) ? null : FREE_STAFF_LIMIT}
+        staffLimit={teamFeatures.has(Feature.UNLIMITED_STAFF) ? null : STAFF_LIMIT}
       />
 
       {/* ── Parents ──────────────────────────────────────────────── */}

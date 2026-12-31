@@ -1,7 +1,7 @@
 /**
  * Subscription tier definitions and feature gating.
  *
- * Three tiers: Free → Starter → Pro.
+ * Four tiers: Free → Starter → Pro → All-Star.
  * `DEFAULT_TIER_FEATURES` is the default map and the fallback when the
  * database cannot be read; the database (plan feature tables) is the source
  * of truth at runtime.
@@ -14,9 +14,15 @@ export enum SubscriptionTier {
   FREE = 'free',
   STARTER = 'starter',
   PRO = 'pro',
+  ALL_STAR = 'all_star',
 }
 
 export enum Feature {
+  // Schedule
+  UNLIMITED_GAMES = 'unlimited_games',
+  TOURNAMENTS = 'tournaments',
+  FACILITIES = 'facilities',
+
   // Scoring
   PITCH_TYPE_LOCATION = 'pitch_type_location',
   SPRAY_CHARTS = 'spray_charts',
@@ -47,7 +53,7 @@ export enum Feature {
   PITCH_COUNT_COMPLIANCE = 'pitch_count_compliance',
   MAXPREPS_EXPORT = 'maxpreps_export',
 
-  // Pro-only
+  // Branding, leagues and registration
   CUSTOM_BRANDING = 'custom_branding',
   LEAGUE_MANAGEMENT = 'league_management',
   CUSTOM_REGISTRATION_FORM = 'custom_registration_form',
@@ -57,15 +63,22 @@ export enum Feature {
 }
 
 /**
- * The plan matrix (docs/superpowers/specs/2026-12-11-plan-matrix-and-pricing-design.md).
- * Everything with no feature key (roster, schedule, scoring, basic stats,
- * RSVPs, player invitations and logins, tournaments, facilities, the calendar
- * feed, coach training) is on every plan, Free included.
+ * The plan matrix (docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md,
+ * migration 20270104000001_four_plan_matrix.sql). Everything with no feature
+ * key (roster, schedule, scoring, basic stats, RSVPs, player invitations and
+ * logins, the calendar feed, coach training) is on every plan, Free included.
  */
-const FREE_FEATURES = new Set<Feature>([Feature.PARENT_ACCESS]);
+const FREE_FEATURES = new Set<Feature>();
 
 const STARTER_FEATURES = new Set<Feature>([
-  ...FREE_FEATURES,
+  Feature.UNLIMITED_GAMES,
+  Feature.TOURNAMENTS,
+  Feature.FACILITIES,
+  Feature.PARENT_ACCESS,
+]);
+
+const PRO_FEATURES = new Set<Feature>([
+  ...STARTER_FEATURES,
   Feature.PITCH_TYPE_LOCATION,
   Feature.SPRAY_CHARTS,
   Feature.ADVANCED_BATTING_STATS,
@@ -83,8 +96,8 @@ const STARTER_FEATURES = new Set<Feature>([
   Feature.CUSTOM_REGISTRATION_FORM,
 ]);
 
-const PRO_FEATURES = new Set<Feature>([
-  ...STARTER_FEATURES,
+const ALL_STAR_FEATURES = new Set<Feature>([
+  ...PRO_FEATURES,
   Feature.OPPONENT_TRACKING,
   Feature.LEAGUE_WIDE_STATS,
   Feature.AI_PRACTICE,
@@ -97,13 +110,20 @@ export const DEFAULT_TIER_FEATURES: Readonly<Record<SubscriptionTier, ReadonlySe
   [SubscriptionTier.FREE]: FREE_FEATURES,
   [SubscriptionTier.STARTER]: STARTER_FEATURES,
   [SubscriptionTier.PRO]: PRO_FEATURES,
+  [SubscriptionTier.ALL_STAR]: ALL_STAR_FEATURES,
 };
 
 /**
- * Coaching staff a team without `unlimited_staff` may have: active members and
+ * Coaching staff a team without `unlimited_staff` (Free, Starter) may have: active members and
  * pending invitations in any role but player and parent.
  */
-export const FREE_STAFF_LIMIT = 3;
+export const STAFF_LIMIT = 3;
+
+/**
+ * Games a team without `unlimited_games` (Free) may have in a calendar year, league games
+ * and unplayed cancelled games aside.
+ */
+export const FREE_GAME_LIMIT = 10;
 
 /** Check whether a subscription tier grants access to a specific feature. */
 export function hasFeature(tier: SubscriptionTier, feature: Feature): boolean {
@@ -115,4 +135,5 @@ export const APP_TIERS = [
   SubscriptionTier.FREE,
   SubscriptionTier.STARTER,
   SubscriptionTier.PRO,
+  SubscriptionTier.ALL_STAR,
 ] as const;

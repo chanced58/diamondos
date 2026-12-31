@@ -86,8 +86,8 @@ const ad = (id: string, sortOrder: number, startsAt: string | null, endsAt: stri
 });
 
 beforeEach(() => {
-  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
-  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
+  loadOrganizationFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   reportError.mockReset();
 });
 
@@ -175,7 +175,7 @@ describe('loadLeaguePromotions', () => {
   });
 
   it('should return nothing when the league plan lacks league management', async () => {
-    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const { db, queried } = fakeDb({ league_announcements: [announcement('a', 0, null)] });
     const result = await loadLeaguePromotions(db, league(), NOW);
     expect(result).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
@@ -247,7 +247,7 @@ describe("loadLeaguePromotions with the organization's items", () => {
   });
 
   it("should leave out the organization's items when its plan lacks league management", async () => {
-    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const { db } = fakeDb({
       league_announcements: [announcement('l1', 0, null)],
       organization_announcements: [orgAnnouncement('o1', 0, true)],
@@ -257,8 +257,8 @@ describe("loadLeaguePromotions with the organization's items", () => {
   });
 
   it('should show nothing when the league plan lacks league management', async () => {
-    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
-    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+    loadOrganizationFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const { db } = fakeDb({ organization_announcements: [orgAnnouncement('o1', 0, true)] });
     expect(await loadLeaguePromotions(db, leagueInOrg(), NOW)).toEqual({ announcements: null, sponsorAds: null, promotionsChangeAt: null });
   });

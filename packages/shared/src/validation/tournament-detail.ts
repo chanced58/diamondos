@@ -5,8 +5,8 @@ import { STAT_TIERS, seasonBattingRowSchema, seasonPitchingRowSchema } from './s
  * Contract for `GET /api/m/v1/tournaments/:id` — the web tournament page as
  * the phone shows it: the tournament, its team, the lineup rules, its games
  * and the team's batting and pitching lines from scored tournament games.
- * The list and create go straight to Supabase (RLS and the
- * `create_tournament` RPC), as the web does.
+ * The list (a platform admin's aside, `tournament-list.ts`) and create go
+ * straight to Supabase (RLS and the `create_tournament` RPC), as the web does.
  */
 
 export const tournamentDetailInputSchema = z.object({ tournamentId: z.string().uuid('Invalid tournament.') });

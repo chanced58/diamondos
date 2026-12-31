@@ -1,13 +1,7 @@
-import { SubscriptionTier, type BillingPeriod } from '@baseball/shared';
+import { PLAN_NAMES, SubscriptionTier, type BillingPeriod } from '@baseball/shared';
 import type { CoveringPlan } from '@/lib/services/billing/load-billing';
 
 /** Wording and money shared by the Billing page, the review step and its service. */
-
-export const PLAN_LABEL: Readonly<Record<SubscriptionTier, string>> = {
-  [SubscriptionTier.FREE]: 'Free',
-  [SubscriptionTier.STARTER]: 'Starter',
-  [SubscriptionTier.PRO]: 'Pro',
-};
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
@@ -29,9 +23,15 @@ export function coveringPayer({ by, via }: CoveringPlan): string {
   return via ? `${by} (${via}'s organization)` : by;
 }
 
-/** "Valley League's plan (Starter)" */
-export function coveringPlanLabel({ by, tier }: CoveringPlan): string {
-  return `${by}'s plan (${PLAN_LABEL[tier]})`;
+/** "Valley League's plan (Starter)", or "Starter from July Cup": a tournament has no plan of its own. */
+export function coveringPlanLabel({ by, fromTournament, tier }: CoveringPlan): string {
+  return fromTournament ? `${PLAN_NAMES[tier]} from ${by}` : `${by}'s plan (${PLAN_NAMES[tier]})`;
+}
+
+/** What a team has once its own plan ends, without the full stop. */
+export function coveredFromThenOn({ by, fromTournament, tier }: CoveringPlan): string {
+  const covers = fromTournament ? `${by} gives your team ${PLAN_NAMES[tier]}` : `${by}'s plan covers your team`;
+  return `${covers} from then on`;
 }
 
 /** The contact page, with the paid plan the customer is asking about. */

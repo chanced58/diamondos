@@ -44,7 +44,7 @@ function tournamentDb(role: string | null) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   mockStats.mockResolvedValue({ scoredGameCount: 1, batting: [batter], pitching: [] });
 });
 
@@ -82,6 +82,17 @@ describe('loadTournament', () => {
       ok: false,
       code: 'not_found',
     });
+    expect(mockStats).not.toHaveBeenCalled();
+  });
+
+  it('should refuse a team whose plan has no tournaments, once the viewer is known', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE]);
+    expect(await loadTournament(tournamentDb('head_coach').db, 'coach', { tournamentId: TOURNAMENT })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Tournaments.",
+    });
+    expect(await loadTournament(tournamentDb(null).db, 'x', { tournamentId: TOURNAMENT })).toMatchObject({ code: 'not_found' });
     expect(mockStats).not.toHaveBeenCalled();
   });
 

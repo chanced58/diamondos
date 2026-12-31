@@ -18,9 +18,9 @@ export type FeatureFailureReporter = (error: unknown) => Promise<void> | void;
 
 /**
  * Whether a team's effective plan (tier map plus overrides) enables a feature.
- * If the resolver fails, logs, reports and falls back to the old tier rule
- * (`pitch_count_compliance` was a paid-tier feature), never to "off" for a
- * paying team.
+ * If the resolver fails, logs, reports and falls back to the tier: every
+ * feature checked here (pitch count compliance, push notifications, the
+ * announcement and direct message channels) starts at Pro.
  */
 export async function teamHasFeature(
   supabase: FeatureClient,
@@ -43,5 +43,6 @@ export async function teamHasFeature(
   } catch (reportError) {
     console.error('reporting resolve_entity_features failure threw', reportError);
   }
-  return (await resolveEffectiveTier(supabase, teamId)) !== 'free';
+  const tier = await resolveEffectiveTier(supabase, teamId);
+  return tier === 'pro' || tier === 'all_star';
 }

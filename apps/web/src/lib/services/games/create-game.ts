@@ -1,16 +1,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createGameInputSchema, formatDate, formatTime, teamAlertResult, type TeamAlertProblem, type TeamAlertResult } from '@baseball/shared';
+import { createGameInputSchema, Feature, formatDate, formatTime, teamAlertResult, type TeamAlertProblem, type TeamAlertResult } from '@baseball/shared';
 import { postEventAlert } from '@/app/(app)/messages/notify';
 import { provisionMirrorGame } from '@/lib/dual-scorekeeper/provision';
 import { ensureTournamentOpponentTeam } from '@/lib/games/tournament-opponent-team';
+import { requireTeamFeature } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { isActiveTeamCoach, isOpponentTeamAvailable, resolveGameSchedule, venueColumns } from './game-form-helpers';
+import { gameLimitRefusal } from './game-limit';
 
 const LOCATION_LABELS = { home: 'Home', away: 'Away', neutral: 'Neutral site' } as const;
 
 /**
  * Schedules a game for a team. Only the team's active coaches may. A
- * tournament game is scoped to the tournament's own team and season; a
+ * tournament game is scoped to the tournament's own team and season, and
+ * needs Tournaments on the team's plan (games already scheduled don't); a
  * regular game joins the team's active season. With dual scorekeeping on, the
  * opponent's mirror game is provisioned too (best-effort).
  */
@@ -25,6 +28,11 @@ export async function createGame(
 
   if (!(await isActiveTeamCoach(db, actorUserId, input.teamId))) {
     return serviceError('forbidden', 'Only coaches can schedule games.');
+  }
+
+  if (input.tournamentId) {
+    const refusal = await requireTeamFeature(db, input.teamId, Feature.TOURNAMENTS);
+    if (refusal) return refusal;
   }
 
   const schedule = resolveGameSchedule(input);
@@ -92,6 +100,8 @@ export async function createGame(
     })
     .select()
     .single();
+  const limitRefusal = gameLimitRefusal(error);
+  if (limitRefusal) return limitRefusal;
   if (error || !game) {
     console.error(`[createGame] team=${input.teamId} actor=${actorUserId} insert failed:`, error);
     return serviceError('failed', `Failed to create game: ${error?.message ?? 'no row returned'}`);

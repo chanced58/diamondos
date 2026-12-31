@@ -163,7 +163,7 @@ export function PlayerSignupForm(): JSX.Element {
       </button>
 
       <p className="text-xs text-center text-gray-400">
-        Free to start. Upgrade to Pro to publish publicly and share with recruiters.
+        Free to start. Upgrade to Player Pro to publish publicly and share with recruiters.
       </p>
     </form>
   );

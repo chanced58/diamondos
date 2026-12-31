@@ -7,7 +7,7 @@ jest.mock('@/lib/supabase/client', () => ({ createBrowserClient: jest.fn() }));
 jest.mock('@/components/providers/SidebarProvider', () => ({ useSidebar: () => ({ collapsed: false, toggle: jest.fn() }) }));
 jest.mock('@/lib/workspace/switch-workspace-action', () => ({ switchWorkspaceAction: jest.fn() }));
 
-it('shows tournament navigation to every team member', () => {
+it('shows tournament navigation to a member of a team that has tournaments', () => {
   const lions = { id: 'team-1', name: 'Lions', subtitle: null, logoUrl: null };
   const workspace = { kind: 'team' as const, team: lions };
   const menu = buildSidebarMenu({
@@ -28,6 +28,7 @@ it('shows tournament navigation to every team member', () => {
     hasPlayerProfile: false,
     childProfiles: [],
     showBilling: false,
+    showTournaments: true,
     singleWorkspace: true,
   });
   const markup = renderToStaticMarkup(

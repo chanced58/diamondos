@@ -52,6 +52,7 @@ function renderFor(workspace: Workspace): string {
     hasPlayerProfile: false,
     childProfiles: [],
     showBilling: false,
+    showTournaments: true,
     singleWorkspace: false,
   };
   return renderToStaticMarkup(

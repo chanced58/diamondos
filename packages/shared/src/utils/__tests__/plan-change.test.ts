@@ -1,5 +1,6 @@
 import { SubscriptionTier } from '../../constants/tiers';
 import {
+  PLAYER_PROFILES_TIER,
   buildBill,
   planChangeKind,
   takesEffect,
@@ -7,7 +8,7 @@ import {
   type PlanSelection,
 } from '../plan-change';
 
-const { FREE, STARTER, PRO } = SubscriptionTier;
+const { FREE, STARTER, PRO, ALL_STAR } = SubscriptionTier;
 
 const sel = (tier: SubscriptionTier, period: 'monthly' | 'yearly' = 'monthly', playerProfiles = false): PlanSelection => ({
   tier,
@@ -16,7 +17,7 @@ const sel = (tier: SubscriptionTier, period: 'monthly' | 'yearly' = 'monthly', p
 });
 
 const prices: BillPrices = {
-  perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799 },
+  perTeam: { [FREE]: 0, [STARTER]: 399, [PRO]: 599, [ALL_STAR]: 799 },
   perPlayer: 199,
 };
 
@@ -47,8 +48,16 @@ describe('planChangeKind', () => {
     expect(planChangeKind(sel(STARTER, 'yearly'), sel(PRO))).toBe('upgrade');
   });
   it('should call adding player profiles an upgrade and removing them a downgrade', () => {
-    expect(planChangeKind(sel(PRO), sel(PRO, 'monthly', true))).toBe('upgrade');
-    expect(planChangeKind(sel(PRO, 'monthly', true), sel(PRO))).toBe('downgrade');
+    expect(PLAYER_PROFILES_TIER).toBe(ALL_STAR);
+    expect(planChangeKind(sel(ALL_STAR), sel(ALL_STAR, 'monthly', true))).toBe('upgrade');
+    expect(planChangeKind(sel(ALL_STAR, 'monthly', true), sel(ALL_STAR))).toBe('downgrade');
+  });
+  it.each([STARTER, PRO])('should call player profiles on %s none, since they are sold with All-Star only', (tier) => {
+    expect(planChangeKind(sel(tier), sel(tier, 'monthly', true))).toBe('none');
+  });
+  it('should call pro to all-star an upgrade and all-star to pro a downgrade', () => {
+    expect(planChangeKind(sel(PRO), sel(ALL_STAR))).toBe('upgrade');
+    expect(planChangeKind(sel(ALL_STAR), sel(PRO))).toBe('downgrade');
   });
   it('should call free monthly to free yearly none', () => {
     expect(planChangeKind(sel(FREE), sel(FREE, 'yearly'))).toBe('none');
@@ -70,8 +79,9 @@ describe('takesEffect', () => {
 });
 
 describe('buildBill', () => {
-  it('should bill teams and player profiles on Pro', () => {
-    const bill = buildBill(sel(PRO, 'monthly', true), 12, 140, prices);
+  it('should bill teams and player profiles on All-Star', () => {
+    expect(buildBill(sel(ALL_STAR, 'monthly', true), 2, 5, prices)?.totalCents).toBe(2 * 799 + 5 * 199);
+    const bill = buildBill(sel(ALL_STAR, 'monthly', true), 12, 140, prices);
     expect(bill).toEqual({
       lines: [
         { label: 'Teams', quantity: 12, unitCents: 799, totalCents: 9588 },
@@ -81,20 +91,21 @@ describe('buildBill', () => {
     });
   });
   it('should bill a year as twelve months', () => {
-    const bill = buildBill(sel(PRO, 'yearly', true), 12, 140, prices);
+    const bill = buildBill(sel(ALL_STAR, 'yearly', true), 12, 140, prices);
     expect(bill?.totalCents).toBe(449376);
   });
-  it('should bill one Starter team 599 a month', () => {
-    expect(buildBill(sel(STARTER), 1, 0, prices)?.totalCents).toBe(599);
+  it('should bill one Starter team 399 a month', () => {
+    expect(buildBill(sel(STARTER), 1, 0, prices)?.totalCents).toBe(399);
   });
   it('should bill at least one team', () => {
     const bill = buildBill(sel(STARTER), 0, 0, prices);
     expect(bill?.lines[0].quantity).toBe(1);
-    expect(bill?.totalCents).toBe(599);
+    expect(bill?.totalCents).toBe(399);
   });
-  it('should add no player line on Starter', () => {
-    const bill = buildBill(sel(STARTER, 'monthly', true), 2, 50, prices);
+  it.each([STARTER, PRO])('should add no player line on %s', (tier) => {
+    const bill = buildBill(sel(tier, 'monthly', true), 2, 50, prices);
     expect(bill?.lines.map((l) => l.label)).toEqual(['Teams']);
+    expect(bill?.totalCents).toBe(2 * (prices.perTeam[tier] ?? 0));
   });
   it('should bill nothing on Free', () => {
     expect(buildBill(sel(FREE), 3, 10, prices)).toEqual({ lines: [], totalCents: 0 });
@@ -103,11 +114,11 @@ describe('buildBill', () => {
     expect(buildBill(sel(PRO), 1, 0, { ...prices, perTeam: { ...prices.perTeam, [PRO]: null } })).toBeNull();
   });
   it('should return null when player profiles need an unset price', () => {
-    expect(buildBill(sel(PRO, 'monthly', true), 1, 5, { ...prices, perPlayer: null })).toBeNull();
+    expect(buildBill(sel(ALL_STAR, 'monthly', true), 1, 5, { ...prices, perPlayer: null })).toBeNull();
   });
-  it('should ignore an unset player price when profiles are off or the tier is Starter', () => {
+  it('should ignore an unset player price when profiles are off or the tier is below All-Star', () => {
     const noPlayer = { ...prices, perPlayer: null };
-    expect(buildBill(sel(PRO), 1, 5, noPlayer)?.totalCents).toBe(799);
-    expect(buildBill(sel(STARTER, 'monthly', true), 1, 5, noPlayer)?.totalCents).toBe(599);
+    expect(buildBill(sel(ALL_STAR), 1, 5, noPlayer)?.totalCents).toBe(799);
+    expect(buildBill(sel(PRO, 'monthly', true), 1, 5, noPlayer)?.totalCents).toBe(599);
   });
 });

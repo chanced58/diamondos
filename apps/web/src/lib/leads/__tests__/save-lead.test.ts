@@ -11,6 +11,7 @@ describe('leadInputSchema', () => {
 
   it('should take a plan and message from /contact, dropping a blank message', () => {
     expect(leadInputSchema.parse({ ...base, plan: 'starter', message: '  ' })).toMatchObject({ plan: 'starter', message: undefined });
+    expect(leadInputSchema.parse({ ...base, plan: 'all_star' })).toMatchObject({ plan: 'all_star' });
     expect(leadInputSchema.safeParse({ ...base, plan: 'platinum' }).success).toBe(false);
     expect(leadInputSchema.safeParse({ ...base, message: 'x'.repeat(2001) }).success).toBe(false);
   });

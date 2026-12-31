@@ -193,6 +193,20 @@ describe('a linked parent editing a child’s profile', () => {
   });
 });
 
+describe('an owner without Player Pro', () => {
+  it('should name Player Pro, not the team plan called Pro, in every refusal', async () => {
+    signIn(PARENT);
+    mockGetPlayerPro.mockResolvedValue({ isPro: false, profile: null });
+    const photo = form({ ownerUserId: OWNER, photo: png() });
+    expect(await uploadProfilePhotoAction(photo)).toEqual({ error: 'Photo uploads require a Player Pro subscription.' });
+    expect(await uploadGalleryPhotoAction(photo)).toEqual({ error: 'Gallery uploads require a Player Pro subscription.' });
+    expect(await addHighlightAction(form({ ownerUserId: OWNER, title: 'HR', url: 'https://youtu.be/x' }))).toEqual({
+      error: 'Highlights require a Player Pro subscription.',
+    });
+    expect(mockStorageFrom).not.toHaveBeenCalled();
+  });
+});
+
 describe('a user who may not edit the profile', () => {
   beforeEach(() => {
     signIn(PARENT);

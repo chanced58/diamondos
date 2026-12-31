@@ -47,7 +47,7 @@ const writes = (calls: FakeCall[], table: string) => calls.filter((c) => c.table
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   process.env.APP_URL = 'https://app.example.com';
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -141,7 +141,7 @@ describe('inviteStaff', () => {
   });
 });
 
-describe('the Free staff limit', () => {
+describe('the staff limit', () => {
   const FREE = DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier];
   // Two coaches on the team and one pending staff invitation: three staff.
   const atLimit = (pending: unknown = null): Results => ({
@@ -189,7 +189,7 @@ describe('the Free staff limit', () => {
 
   it('should answer the database’s refusal as the limit when another add took the last seat after the count', async () => {
     // The count passed (one seat left); the database's recount under the team lock refused the write.
-    const refused = { error: { code: 'P0001', message: 'Free teams can have up to 3 coaching staff.', hint: 'staff_limit_reached' } };
+    const refused = { error: { code: 'P0001', message: 'Teams on this plan can have up to 3 coaching staff.', hint: 'staff_limit_reached' } };
     const roomForOne: Results = { ...atLimit(), 'team_invitations.select': (call) => (call.filters.status === 'pending' ? { data: [] } : { data: null }) };
     const conflict = { ok: false, code: 'conflict', error: STAFF_LIMIT_MESSAGE };
 
@@ -213,6 +213,8 @@ describe('the Free staff limit', () => {
   });
 
   it('should leave parent invitations out of the limit', async () => {
+    // Starter has parent access and the same staff limit; Free has no parent access.
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
     const { db } = setup({ ...atLimit(), 'players.select': { data: [{ id: CHILD }] } });
     expect(await inviteParent(db, ACTOR, { teamId: TEAM, email: 'pat@example.com', playerIds: [CHILD] })).toMatchObject({ ok: true });
   });

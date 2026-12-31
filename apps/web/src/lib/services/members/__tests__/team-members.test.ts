@@ -37,7 +37,7 @@ const writes = (calls: FakeCall[], table: string) => calls.filter((c) => c.table
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
 });
 
 describe('authorization', () => {
@@ -143,17 +143,35 @@ describe('updateMemberRole and removeMember', () => {
     });
     expect(writes(parent.calls, 'team_members')).toHaveLength(0);
 
-    // Staff changing roles, or staff made a parent, keep the count where it is.
+    // Staff changing roles keep the count where it is.
     const staff = team('head_coach', extra('staff'));
     expect(await updateMemberRole(staff.db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'scorekeeper' })).toMatchObject({ ok: true });
-    expect(await updateMemberRole(staff.db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'parent' })).toMatchObject({ ok: true });
     expect(staff.calls.some((c) => c.table === 'team_invitations')).toBe(false);
+  });
+
+  it('should make someone a parent only when the plan has parent access', async () => {
+    const memberIs = (role: string) => team('head_coach', { 'team_members.select': { data: { id: MEMBER, role, user_id: 'u2' } } });
+    const toParent = { teamId: TEAM, memberId: MEMBER, role: 'parent' };
+
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier]);
+    for (const role of ['staff', 'player']) {
+      const free = memberIs(role);
+      expect(await updateMemberRole(free.db, ACTOR, toParent)).toEqual({
+        ok: false, code: 'forbidden', error: "This team's plan doesn't include Parent access.",
+      });
+      expect(writes(free.calls, 'team_members')).toHaveLength(0);
+    }
+    // Someone who is a parent already stays one.
+    expect(await updateMemberRole(memberIs('parent').db, ACTOR, toParent)).toMatchObject({ ok: true });
+
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    expect(await updateMemberRole(memberIs('staff').db, ACTOR, toParent)).toMatchObject({ ok: true });
   });
 
   it('should answer the database’s refusal as the limit when a racing add took the last seat', async () => {
     const { db } = team('head_coach', {
       'team_members.select': { data: { id: MEMBER, role: 'parent', user_id: 'u2' } },
-      'team_members.update': { error: { code: 'P0001', message: 'Free teams can have up to 3 coaching staff.', hint: 'staff_limit_reached' } },
+      'team_members.update': { error: { code: 'P0001', message: 'Teams on this plan can have up to 3 coaching staff.', hint: 'staff_limit_reached' } },
     });
     expect(await updateMemberRole(db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'scorekeeper' })).toEqual({
       ok: false,

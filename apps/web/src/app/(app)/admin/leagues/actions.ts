@@ -7,6 +7,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveAppOrigin } from '@/lib/auth/app-url';
 import type { AdminDatabase } from '../database-types';
 import { setPlan } from '@/lib/services/billing/plans';
+import { APP_TIERS, PLAN_NAMES } from '@baseball/shared';
 
 export async function markInviteAcceptedAction(formData: FormData): Promise<void> {
   const authClient = createServerClient();
@@ -49,9 +50,8 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
   const email = ((formData.get('email') as string) || '').trim().toLowerCase();
   const firstName = ((formData.get('firstName') as string) || '').trim();
   const lastName = ((formData.get('lastName') as string) || '').trim();
-  const VALID_TIERS = ['free', 'starter', 'pro'] as const;
   const rawTier = ((formData.get('tier') as string) || 'free').trim().toLowerCase();
-  const tier = VALID_TIERS.find((validTier) => validTier === rawTier) ?? 'free';
+  const tier = APP_TIERS.find((validTier) => validTier === rawTier) ?? 'free';
 
   if (!email) return 'Email is required.';
   if (!firstName) return 'First name is required.';
@@ -196,6 +196,5 @@ export async function inviteLeagueAdminAction(_prevState: string | null | undefi
 
   // Return success message (prefixed with "ok:" so the form can detect it)
   const action = existingProfile ? 'added' : 'invited';
-  const tierLabel = tier.charAt(0).toUpperCase() + tier.slice(1);
-  return `ok:${firstName} ${lastName} has been ${action} as league admin for "${placeholderName}" (${tierLabel} tier).`;
+  return `ok:${firstName} ${lastName} has been ${action} as league admin for "${placeholderName}" (${PLAN_NAMES[tier]} tier).`;
 }

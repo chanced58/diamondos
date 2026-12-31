@@ -17,7 +17,7 @@ const preview = previewTierFeatureRemovalAction as jest.Mock;
 
 const matrix = (overrides: Partial<PlanMatrixData> = {}): PlanMatrixData => ({
   features: FEATURE_CATALOG,
-  tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING, Feature.PLAYER_PRO] },
+  tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING, Feature.PLAYER_PRO], all_star: [] },
   warnings: [],
   audit: [],
   ...overrides,
@@ -85,7 +85,7 @@ describe('PlanMatrix', () => {
     const features = FEATURE_CATALOG.map((entry) =>
       entry.key === Feature.SPRAY_CHARTS ? { ...entry, enforced: false } : entry,
     );
-    render(<PlanMatrix matrix={matrix({ features, tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [] } })} />);
+    render(<PlanMatrix matrix={matrix({ features, tiers: { free: [], starter: [Feature.SPRAY_CHARTS], pro: [], all_star: [] } })} />);
     expect(screen.getAllByText('Not enforced yet').length).toBe(1);
     expect(cell('Starter', 'Spray charts').disabled).toBe(true);
     fireEvent.click(cell('Starter', 'Spray charts'));
@@ -97,7 +97,7 @@ describe('PlanMatrix', () => {
     render(
       <PlanMatrix
         matrix={matrix({
-          tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [] },
+          tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [], all_star: [] },
           warnings: [{ feature: Feature.PRACTICE_PLANNING, lowerTier: 'starter', higherTier: 'pro' }],
         })}
       />,
@@ -137,7 +137,7 @@ describe('PlanMatrix', () => {
     expect(cell('Free', 'Practice planning').checked).toBe(false);
     rerender(
       <PlanMatrix
-        matrix={matrix({ tiers: { free: [Feature.PRACTICE_PLANNING], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING] } })}
+        matrix={matrix({ tiers: { free: [Feature.PRACTICE_PLANNING], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING], all_star: [Feature.PRACTICE_PLANNING] } })}
       />,
     );
     expect(cell('Free', 'Practice planning').checked).toBe(true);

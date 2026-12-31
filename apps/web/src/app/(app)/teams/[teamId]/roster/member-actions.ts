@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/stateless-client';
 import { isHeadCoachOrAdRole, isTeamRole } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { cancelTeamInvitationsForUser } from '@/lib/membership-self-heal';
+import { refuseNewParentRole } from '@/lib/services/members/parent-access';
 import { STAFF_LIMIT_MESSAGE, isStaffLimitError, isStaffRole, refuseStaffOverLimit } from '@/lib/services/members/staff-limit';
 
 function serviceClient() {
@@ -147,7 +148,9 @@ export async function updateStaffMemberAction(
   const current = await currentRole(db, 'team_members', teamId, memberId);
   if (!current) return LOOKUP_FAILED;
   if (!mayTouchRoles(callerRole, current.role, data.role)) return LEADERSHIP_REFUSAL;
-  // A player or parent made staff takes a seat under the Free staff limit.
+  const noParentAccess = await refuseNewParentRole(db, teamId, current.role, data.role);
+  if (noParentAccess && !noParentAccess.ok) return noParentAccess.error;
+  // A player or parent made staff takes a seat under the plan's staff limit.
   if (current.role !== null && !isStaffRole(current.role) && isStaffRole(data.role)) {
     const overLimit = await refuseStaffOverLimit(db, teamId);
     if (overLimit && !overLimit.ok) return overLimit.error;
@@ -226,6 +229,8 @@ export async function updateInvitationAction(
   const current = await currentRole(db, 'team_invitations', teamId, invitationId);
   if (!current) return LOOKUP_FAILED;
   if (!mayTouchRoles(callerRole, current.role, data.role)) return LEADERSHIP_REFUSAL;
+  const noParentAccess = await refuseNewParentRole(db, teamId, current.role, data.role);
+  if (noParentAccess && !noParentAccess.ok) return noParentAccess.error;
   // A parent or player invitation turned into a staff one takes a seat.
   if (data.role && current.role !== null && !isStaffRole(current.role) && isStaffRole(data.role)) {
     const overLimit = await refuseStaffOverLimit(db, teamId);

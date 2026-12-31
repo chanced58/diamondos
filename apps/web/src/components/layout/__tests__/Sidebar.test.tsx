@@ -83,6 +83,7 @@ function menuInput(overrides: Partial<SidebarMenuInput> = {}): SidebarMenuInput 
     hasPlayerProfile: false,
     childProfiles: [],
     showBilling: false,
+    showTournaments: true,
     singleWorkspace: false,
     ...overrides,
   };

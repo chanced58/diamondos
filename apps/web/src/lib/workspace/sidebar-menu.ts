@@ -54,6 +54,8 @@ export interface SidebarMenuInput {
   childProfiles: Array<{ userId: string; firstName: string }>;
   /** The Billing page is open (`isBillingPageOpen`), so the organization menu links it. */
   showBilling: boolean;
+  /** Any of the user's teams has tournaments on its plan, whichever is active, or they are a platform admin. */
+  showTournaments: boolean;
   /**
    * The user has fewer than two workspaces (no selector). In a team
    * workspace, or with none, they keep today's single list.
@@ -93,7 +95,7 @@ function teamMenu(input: SidebarMenuInput, inserts: TeamMenuInserts = NO_INSERTS
     ...(teamFeatures?.includes(Feature.PLAYER_DEVELOPMENT) ? [link('/goals', 'Goals & notes', 'team')] : []),
     ...inserts.afterStats,
     link('/messages', 'Messages', 'msg'),
-    link('/tournaments', 'Tournaments', 'admin'),
+    ...tournamentItems(input),
     link(teamId ? `/teams/${teamId}/roster` : '/teams', 'Roster', 'team'),
     // /league is the team's league page; it sends a user with no team away.
     ...(showLeague && teamId ? [link('/league', teamLeague.name || 'League', 'admin')] : []),
@@ -193,9 +195,13 @@ function teamlessExtras(input: SidebarMenuInput): MenuItem[] {
   if (input.hasTeam) return [];
   return [
     link('/messages', 'Messages', 'msg'),
-    link('/tournaments', 'Tournaments', 'admin'),
+    ...tournamentItems(input),
     ...(input.isPlatformAdmin ? [] : [link('/admin', 'Admin', 'gear')]),
   ];
+}
+
+function tournamentItems(input: SidebarMenuInput): MenuItem[] {
+  return input.showTournaments ? [link('/tournaments', 'Tournaments', 'admin')] : [];
 }
 
 function trainingItems(input: SidebarMenuInput): MenuItem[] {

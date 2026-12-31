@@ -10,6 +10,7 @@ import { loadMe } from '../load-me';
 
 const mockResolveTeamTier = jest.fn();
 const mockLoadFeatures = jest.fn();
+const mockEntityPlans = jest.fn();
 const mockHeal = jest.fn();
 const mockEnsureChannels = jest.fn();
 
@@ -18,6 +19,9 @@ jest.mock('@/lib/team-tier', () => ({
 }));
 jest.mock('@/lib/features/effective-features', () => ({
   loadFeaturesWithTier: (...args: unknown[]) => mockLoadFeatures(...args),
+}));
+jest.mock('@/lib/services/plan-features/entity-features', () => ({
+  readEntityPlans: (...args: unknown[]) => mockEntityPlans(...args),
 }));
 jest.mock('@/lib/membership-self-heal', () => ({
   healMissingTeamMembership: (...args: unknown[]) => mockHeal(...args),
@@ -56,6 +60,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockResolveTeamTier.mockResolvedValue(SubscriptionTier.FREE);
   mockLoadFeatures.mockResolvedValue(new Map());
+  mockEntityPlans.mockResolvedValue(new Map());
 });
 
 describe('loadMe', () => {
@@ -86,12 +91,12 @@ describe('loadMe', () => {
     expect(me.memberships).toEqual([
       {
         teamId: 'team-a', teamName: 'Huskies', organization: 'North HS', role: 'head_coach',
-        logoUrl: 'https://cdn.example.com/huskies.png', playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO,
+        logoUrl: 'https://cdn.example.com/huskies.png', playerId: null, isTournamentTeam: false, tier: SubscriptionTier.PRO, plan: SubscriptionTier.PRO,
         features: [Feature.LEAGUE_MANAGEMENT],
       },
       {
         teamId: 'team-b', teamName: 'Summer Classic', organization: null, role: 'player',
-        logoUrl: null, playerId: 'player-9', isTournamentTeam: true, tier: SubscriptionTier.FREE, features: [],
+        logoUrl: null, playerId: 'player-9', isTournamentTeam: true, tier: SubscriptionTier.FREE, plan: SubscriptionTier.FREE, features: [],
       },
     ]);
     expect(me.leagueRoles).toEqual([
@@ -104,6 +109,26 @@ describe('loadMe', () => {
     expect(mockEnsureChannels).toHaveBeenCalledWith(db, 'user-1', ['team-a', 'team-b']);
     // The payload satisfies the contract the mobile app parses it with.
     expect(meResponseSchema.parse(me)).toEqual(me);
+  });
+
+  it('should say whose plan a tournament-only team is on, asking only about those teams', async () => {
+    const rows = {
+      team_members: [{ data: ['regular', 'cup', 'paid-cup'].map((id) => ({ team_id: id, role: 'assistant_coach', teams: { name: id, organization: null } })) }],
+      tournament_teams: [{ data: [{ team_id: 'cup' }, { team_id: 'paid-cup' }] }],
+    };
+    mockEntityPlans.mockResolvedValue(new Map([['cup', { source_entity_type: 'tournament' }], ['paid-cup', { source_entity_type: 'team' }]]));
+    const { db } = fakeDb(rows);
+    const me = await loadMe(db, USER);
+    expect(me.memberships.map((m) => m.planSource)).toEqual([undefined, 'tournament', 'team']);
+    expect(mockEntityPlans).toHaveBeenCalledWith(db, 'team', ['cup', 'paid-cup']);
+    expect(meResponseSchema.parse(me)).toEqual(me);
+
+    // A failed read leaves it out rather than failing sign-in.
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockEntityPlans.mockRejectedValue(new Error('boom'));
+    const unread = await loadMe(fakeDb(rows).db, USER);
+    expect(unread.memberships.every((m) => !('planSource' in m))).toBe(true);
+    warn.mockRestore();
   });
 
   it('returns the organizations the user administers', async () => {
@@ -135,6 +160,20 @@ describe('loadMe', () => {
     expect(meResponseSchema.parse(me)).toEqual(me);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('should send All-Star as tier pro, which installed apps accept, with the real plan beside it', async () => {
+    mockLoadFeatures.mockResolvedValue(
+      new Map([['team-a', { features: new Set(), tier: SubscriptionTier.ALL_STAR }]]),
+    );
+    const { db } = fakeDb({
+      team_members: [{ data: [{ team_id: 'team-a', role: 'head_coach', teams: { name: 'Huskies', organization: null } }] }],
+    });
+
+    const me = await loadMe(db, USER);
+
+    expect(me.memberships[0]).toMatchObject({ tier: 'pro', plan: 'all_star' });
+    expect(meResponseSchema.parse(me)).toEqual(me);
   });
 
   it('should self-heal a user with no memberships and return the healed team', async () => {

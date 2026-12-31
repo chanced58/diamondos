@@ -14,16 +14,17 @@ export interface TierClient {
 }
 
 /** Canonical tier values used by the application. */
-type AppTier = 'free' | 'starter' | 'pro';
+type AppTier = 'free' | 'starter' | 'pro' | 'all_star';
 
-/** Normalize a DB tier string to one of the three app tiers. */
+/** Normalize a DB tier string to one of the four app tiers. */
 function normalizeTier(dbTier: string): AppTier {
   if (dbTier === 'starter') return 'starter';
-  if (dbTier === 'pro' || dbTier === 'enterprise') return 'pro';
+  if (dbTier === 'pro') return 'pro';
+  if (dbTier === 'all_star' || dbTier === 'enterprise') return 'all_star';
   return 'free';
 }
 
-const APP_TIER_ORDER: AppTier[] = ['free', 'starter', 'pro'];
+const APP_TIER_ORDER: AppTier[] = ['free', 'starter', 'pro', 'all_star'];
 
 function higherAppTier(a: AppTier, b: AppTier): AppTier {
   return APP_TIER_ORDER.indexOf(a) >= APP_TIER_ORDER.indexOf(b) ? a : b;
@@ -36,11 +37,30 @@ function higherAppTier(a: AppTier, b: AppTier): AppTier {
  * 1. Direct team subscription (active/trial)
  * 2. The team's league's plan: the higher of the league's and its organization's
  * 3. Default → 'free'
+ *
+ * A tournament-only team is then raised to at least 'starter', as
+ * `private.entity_plan_tier` does.
  */
 export async function resolveEffectiveTier(
   supabase: TierClient,
   teamId: string,
 ): Promise<AppTier> {
+  const tier = await resolvePlanTier(supabase, teamId);
+  // Only 'free' is below the 'starter' a tournament-only team is raised to.
+  if (tier !== 'free') return tier;
+
+  const { data: tournamentTeam, error } = await supabase
+    .from('tournament_teams')
+    .select('tournament_id')
+    .eq('team_id', teamId)
+    .eq('is_tournament_only', true)
+    .limit(1)
+    .maybeSingle<{ tournament_id: string }>();
+  if (error) console.error(`[resolve-tier] Failed to read tournaments for team ${teamId}:`, error);
+  return tournamentTeam ? 'starter' : tier;
+}
+
+async function resolvePlanTier(supabase: TierClient, teamId: string): Promise<AppTier> {
   // 1. Check direct team subscription
   const { data: teamSub } = await supabase
     .from('subscriptions')

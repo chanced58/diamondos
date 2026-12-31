@@ -60,7 +60,7 @@ describe('loadPlayerProfile', () => {
         profile: { handle: 'sam', gpa: 3.5, updatedAt: UPDATED_AT },
         highlights: [{ id: 'h1', title: 'HR', url: 'https://youtu.be/x' }],
         photos: [{ id: 'p1', url: 'https://cdn/a/1.png', caption: null }],
-        pro: { isPro: true, label: 'Pro · Included with Hawks', note: null },
+        pro: { isPro: true, label: 'Player Pro · Included with Hawks', note: null },
         suggestedHandle: 'samoneil',
         publicUrl: 'https://app.test/p/sam',
       },
@@ -157,7 +157,9 @@ describe('setPlayerProfileVisibility', () => {
     expect(covered.writes()[0]!.payload).toMatchObject({ visibility: 'public', is_public: true });
 
     const free = setUp(pro(false));
-    expect(await setPlayerProfileVisibility(free.db, PLAYER, { playerUserId: PLAYER, isPublic: true })).toMatchObject({ code: 'forbidden' });
+    expect(await setPlayerProfileVisibility(free.db, PLAYER, { playerUserId: PLAYER, isPublic: true })).toMatchObject({
+      code: 'forbidden', error: 'Publishing publicly requires a Player Pro subscription.',
+    });
     expect(free.writes()).toHaveLength(0);
   });
 

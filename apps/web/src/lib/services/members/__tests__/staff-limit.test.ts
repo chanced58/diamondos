@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DEFAULT_TIER_FEATURES, FREE_STAFF_LIMIT, SubscriptionTier } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, STAFF_LIMIT, SubscriptionTier } from '@baseball/shared';
 import { STAFF_LIMIT_HINT, STAFF_LIMIT_MESSAGE, isStaffLimitError, isStaffRole, refuseStaffOverLimit } from '../staff-limit';
 import { fakeDb, type FakeCall } from '../../__tests__/fake-db';
 
@@ -12,6 +12,7 @@ jest.mock('@/lib/features/effective-features', () => ({
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const FREE = DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier];
 const STARTER = DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier];
+const PRO = DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier];
 
 const member = (userId: string, role: string) => ({ user_id: userId, role });
 const invitation = (email: string, role: string) => ({ email, role });
@@ -40,7 +41,7 @@ describe('isStaffRole', () => {
 
 describe('refuseStaffOverLimit', () => {
   it('should never count a team whose plan has unlimited staff', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(STARTER);
+    mockLoadTeamFeatures.mockResolvedValue(PRO);
     const { db, calls } = teamDb([], []);
     expect(await refuseStaffOverLimit(db, TEAM)).toBeNull();
     expect(calls).toHaveLength(0);
@@ -57,13 +58,13 @@ describe('refuseStaffOverLimit', () => {
     expect(counts.find((c) => c.table === 'team_invitations')?.filters).toEqual({ team_id: TEAM, status: 'pending' });
   });
 
-  it(`should refuse a Free team at ${FREE_STAFF_LIMIT} staff, invitations and people recorded by name included`, async () => {
+  it(`should refuse a Free team at ${STAFF_LIMIT} staff, invitations and people recorded by name included`, async () => {
     const { db } = teamDb(
       [member('c1', 'head_coach'), member('c2', 'assistant_coach')],
       [invitation('noemail_1@placeholder.internal', 'staff')],
     );
     expect(await refuseStaffOverLimit(db, TEAM)).toEqual({ ok: false, code: 'conflict', error: STAFF_LIMIT_MESSAGE });
-    expect(STAFF_LIMIT_MESSAGE).toBe(`Free teams can have up to ${FREE_STAFF_LIMIT} coaching staff. Upgrade the team's plan to add more.`);
+    expect(STAFF_LIMIT_MESSAGE).toBe(`Teams on this plan can have up to ${STAFF_LIMIT} coaching staff. Upgrade the team's plan to add more.`);
   });
 
   it('should not count a seat the write already holds', async () => {
@@ -85,6 +86,12 @@ describe('refuseStaffOverLimit', () => {
     expect(await refuseStaffOverLimit(db, TEAM)).toBeNull();
   });
 
+  it('should hold a Starter team to the same limit', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(STARTER);
+    const { db } = teamDb([member('c1', 'head_coach'), member('c2', 'assistant_coach'), member('c3', 'scorekeeper')], []);
+    expect(await refuseStaffOverLimit(db, TEAM)).toEqual({ ok: false, code: 'conflict', error: STAFF_LIMIT_MESSAGE });
+  });
+
   it('should fail rather than guess when the count cannot be read', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { db } = fakeDb({ 'team_members.select': { error: { message: 'boom' } }, 'team_invitations.select': { data: [] } });
@@ -94,7 +101,7 @@ describe('refuseStaffOverLimit', () => {
 
 describe('the database refusal', () => {
   const migration = readFileSync(
-    resolve(__dirname, '../../../../../../..', 'supabase/migrations/20261223000002_staff_seat_limit.sql'),
+    resolve(__dirname, '../../../../../../..', 'supabase/migrations/20270104000001_four_plan_matrix.sql'),
     'utf8',
   );
 
@@ -107,7 +114,7 @@ describe('the database refusal', () => {
   });
 
   it('should hold the same limit, HINT and message as the database triggers', () => {
-    expect(migration).toContain(`v_limit constant integer := ${FREE_STAFF_LIMIT};`);
+    expect(migration).toContain(`v_limit constant integer := ${STAFF_LIMIT};`);
     expect(migration).toContain(`hint = '${STAFF_LIMIT_HINT}'`);
     expect(migration).toContain(`'${STAFF_LIMIT_MESSAGE.replace(/'/g, "''")}'`);
   });

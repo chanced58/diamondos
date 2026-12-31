@@ -11,9 +11,11 @@ export interface PlanSelection {
 
 export type ChangeKind = 'subscribe' | 'upgrade' | 'downgrade' | 'cancel' | 'none';
 
-/** Player profiles are sold with Pro only. */
+/** The one plan player profiles are sold with. */
+export const PLAYER_PROFILES_TIER = SubscriptionTier.ALL_STAR;
+
 function hasPlayerProfiles(selection: PlanSelection): boolean {
-  return selection.playerProfiles && selection.tier === SubscriptionTier.PRO;
+  return selection.playerProfiles && selection.tier === PLAYER_PROFILES_TIER;
 }
 
 function direction(delta: number): ChangeKind {
