@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/stateless-client';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { currentSiteName } from '@/lib/site-name';
 
 /**
  * GET /api/site-settings — public, returns the singleton site settings row.
@@ -21,7 +22,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Failed to load settings' }, { status: 500 });
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json({ ...data, site_name: currentSiteName(data.site_name) });
 }
 
 /**
@@ -64,7 +65,9 @@ export async function PATCH(request: NextRequest) {
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const key of allowed) {
     if (key in body) {
-      updates[key] = body[key];
+      updates[key] = key === 'site_name' && typeof body[key] === 'string'
+        ? currentSiteName(body[key])
+        : body[key];
     }
   }
 
@@ -79,5 +82,5 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json({ ...data, site_name: currentSiteName(data.site_name) });
 }

@@ -2,10 +2,11 @@ import { NextRequest } from 'next/server';
 import { middleware } from '../middleware';
 
 let mockUser: { id: string } | null = null;
+const mockGetUser = jest.fn(() => Promise.resolve({ data: { user: mockUser }, error: null }));
 
 jest.mock('@supabase/ssr', () => ({
   createServerClient: () => ({
-    auth: { getUser: () => Promise.resolve({ data: { user: mockUser }, error: null }) },
+    auth: { getUser: mockGetUser },
   }),
 }));
 
@@ -13,6 +14,7 @@ const ORIGINAL_ENV = process.env;
 
 beforeEach(() => {
   mockUser = null;
+  mockGetUser.mockClear();
   process.env = {
     ...ORIGINAL_ENV,
     NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.com',
@@ -141,5 +143,23 @@ describe('middleware workspace memory for a signed-in user', () => {
 
     const without = await middleware(requestFor('/league/admin', { 'x-league-id': 'forged' }));
     expect(without.headers.get('x-middleware-request-x-league-id')).toBeNull();
+  });
+});
+
+describe('InningLink canonical domain middleware', () => {
+  it('redirects an old auth callback before refreshing the session', async () => {
+    process.env.NEXT_PUBLIC_APP_URL = 'https://www.inninglink.com';
+    const callback = '/auth/callback?token_hash=one-time&type=magiclink';
+    const response = await middleware(new NextRequest('https://www.diamondos.app' + callback));
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toBe('https://www.inninglink.com' + callback);
+    expect(mockGetUser).not.toHaveBeenCalled();
+  });
+
+  it('does not redirect an installed mobile app calling the old API domain', async () => {
+    process.env.NEXT_PUBLIC_APP_URL = 'https://www.inninglink.com';
+    const response = await middleware(new NextRequest('https://www.diamondos.app/api/m/v1/me'));
+    expect(response.headers.get('location')).toBeNull();
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
   });
 });

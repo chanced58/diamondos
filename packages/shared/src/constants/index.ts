@@ -10,3 +10,4 @@ export * from './player-goals';
 export * from './feature-catalog';
 export * from './plan-change-copy';
 export * from './channel-members';
+export * from './contact';

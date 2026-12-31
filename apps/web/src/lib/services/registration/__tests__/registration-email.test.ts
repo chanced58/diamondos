@@ -36,6 +36,7 @@ describe('sendRegistrationConfirmation', () => {
   it('escapes names, formats fees, totals them and replies to the organization', async () => {
     await sendRegistrationConfirmation(base);
     const sent = send.mock.calls[0][0];
+    expect(sent.from).toBe('InningLink <noreply@inninglink.com>');
     expect(sent.replyTo).toBe('org@x.co');
     expect(sent.html).toContain('&lt;b&gt;Sam&lt;/b&gt; Lee');
     expect(sent.html).not.toContain('<b>Sam');

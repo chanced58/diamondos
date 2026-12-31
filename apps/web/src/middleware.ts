@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isAppPath } from '@/lib/app-paths';
+import { canonicalPageUrl } from '@/lib/auth/canonical-page-url';
 import { LEAGUE_ID_HEADER, PATHNAME_HEADER } from '@/lib/request-path';
 import { contextKindForPath, organizationSlugForPath } from '@/lib/workspace/workspace-paths';
 import {
@@ -20,6 +21,15 @@ import {
  * always receive a valid session.
  */
 export async function middleware(request: NextRequest) {
+  // Redirect old-domain pages before Supabase can refresh or consume a session.
+  const canonical = canonicalPageUrl({
+    method: request.method,
+    host: request.headers.get('host') ?? request.nextUrl.host,
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.search,
+  });
+  if (canonical) return NextResponse.redirect(canonical, 307);
+
   // Forward the path to the server render (every NextResponse.next({ request })
   // below carries the request's headers). Overwrites any client-sent value.
   request.headers.set(PATHNAME_HEADER, request.nextUrl.pathname);

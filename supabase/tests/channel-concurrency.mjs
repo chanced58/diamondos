@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 // Two connections racing over a team's channels. Run against the isolated
 // project prepared by prepare-isolated-database.mjs, after the pgTAP tests:
 // fixtures are committed and stay in that disposable database.
-const container = 'supabase_db_diamondos-tournament-tests';
+const container = 'supabase_db_inninglink-tournament-tests';
 function sqlProcess(sql, { open = false, onOutput = () => {} } = {}) {
   const child = spawn('docker', ['exec', '-i', container, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-X', '-q', '-A', '-t']);
   let stdout = ''; let stderr = '';

@@ -22,8 +22,8 @@ afterEach(() => {
 
 describe('resolveAppOrigin', () => {
   it('should return the normalized NEXT_PUBLIC_APP_URL', () => {
-    env.NEXT_PUBLIC_APP_URL = 'https://www.diamondos.app/auth/callback/';
-    expect(resolveAppOrigin()).toBe('https://www.diamondos.app');
+    env.NEXT_PUBLIC_APP_URL = 'https://www.inninglink.com/auth/callback/';
+    expect(resolveAppOrigin()).toBe('https://www.inninglink.com');
   });
 
   it('should fall back to APP_URL', () => {

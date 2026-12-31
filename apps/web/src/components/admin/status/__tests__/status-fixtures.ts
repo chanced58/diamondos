@@ -40,7 +40,7 @@ function dailyPoints(days: number, value: (index: number) => number | null) {
 
 export function renderStatus(overrides: Partial<RenderStatus> = {}): RenderStatus {
   return {
-    service: ok({ name: 'diamondos-web', suspended: false, plan: 'starter', region: 'oregon' }),
+    service: ok({ name: 'inninglink-web', suspended: false, plan: 'starter', region: 'oregon' }),
     memory: ok([
       daySeries('srv-1-abcde', 'bytes', (index) => (250 + 60 * Math.sin(index / 9)) * MB),
     ]),

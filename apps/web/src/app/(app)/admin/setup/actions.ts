@@ -24,7 +24,7 @@ async function isPlatformAdmin(
 }
 
 /**
- * One-time bootstrap: creates chance@diamondos.app as platform admin,
+ * One-time bootstrap: creates chance@inninglink.com as platform admin,
  * ensures current user has proper profile + team membership.
  */
 export async function runSetupAction(): Promise<SetupResult> {
@@ -101,8 +101,8 @@ export async function runSetupAction(): Promise<SetupResult> {
     }
   }
 
-  // ── Step 3: Create chance@diamondos.app account ──
-  const adminEmail = 'chance@diamondos.app';
+  // ── Step 3: Create chance@inninglink.com account ──
+  const adminEmail = 'chance@inninglink.com';
   const { data: listData } = await db.auth.admin.listUsers({ perPage: 1000 });
   const existingAdmin = listData?.users?.find((u) => u.email === adminEmail);
 
@@ -110,7 +110,7 @@ export async function runSetupAction(): Promise<SetupResult> {
 
   if (existingAdmin) {
     adminUserId = existingAdmin.id;
-    steps.push(`chance@diamondos.app already exists (id: ${adminUserId})`);
+    steps.push(`chance@inninglink.com already exists (id: ${adminUserId})`);
   } else {
     // Create the admin user with a password (they can reset later via magic link)
     const { data: newUser, error: createError } = await db.auth.admin.createUser({
@@ -123,7 +123,7 @@ export async function runSetupAction(): Promise<SetupResult> {
       return { success: errors.length === 0, steps, errors };
     }
     adminUserId = newUser.user.id;
-    steps.push(`Created chance@diamondos.app (id: ${adminUserId})`);
+    steps.push(`Created chance@inninglink.com (id: ${adminUserId})`);
   }
 
   // ── Step 4: Ensure admin has user_profiles row ──
@@ -282,8 +282,8 @@ export async function runVerifyCleanAction(): Promise<SetupResult> {
     steps.push('user_profiles: no rows with cdital5@gmail.com ✓');
   }
 
-  // Check user_profiles by name (excluding the chance@diamondos.app admin profile)
-  const adminUser = allAuthUsers?.users?.find((u) => u.email === 'chance@diamondos.app');
+  // Check user_profiles by name (excluding the chance@inninglink.com admin profile)
+  const adminUser = allAuthUsers?.users?.find((u) => u.email === 'chance@inninglink.com');
   const { data: profilesByName } = await db
     .from('user_profiles')
     .select('id, first_name, last_name, email')

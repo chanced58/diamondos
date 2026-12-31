@@ -1,6 +1,6 @@
 import type { JSX, SVGProps } from 'react';
 
-// Ported from design_handoff_diamondos_revamp/prototype/components/shared.jsx `Ico`.
+// Ported from design_handoff_inninglink_revamp/prototype/components/shared.jsx `Ico`.
 // Thin-stroke, rounded linecap/linejoin, no fills. 24px viewBox.
 
 type IconProps = SVGProps<SVGSVGElement>;

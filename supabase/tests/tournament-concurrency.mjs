@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 // Run after resetting the isolated project prepared by prepare-isolated-database.mjs.
 // Fixtures stay in that disposable database; game_events are never deleted.
-const container = 'supabase_db_diamondos-tournament-tests';
+const container = 'supabase_db_inninglink-tournament-tests';
 function sqlProcess(sql, { open = false, onOutput = () => {} } = {}) {
   const child = spawn('docker', ['exec', '-i', container, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-X', '-q', '-A', '-t']);
   let stdout = ''; let stderr = '';

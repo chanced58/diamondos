@@ -88,3 +88,42 @@ describe('auth callback for password reset links', () => {
     expect(res.headers.get('location')).toBe(`${ORIGIN}/dashboard`);
   });
 });
+
+describe('legacy PKCE callback across domains', () => {
+  const origin = 'https://www.inninglink.com';
+  const savedEnv = process.env;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env = {
+      ...savedEnv,
+      NEXT_PUBLIC_APP_URL: origin,
+      NEXT_PUBLIC_SUPABASE_URL: 'http://supabase.test',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon',
+      SUPABASE_SERVICE_ROLE_KEY: 'service',
+    };
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1', user_metadata: {} } } });
+    mockMaybeSingle.mockResolvedValue({ data: { is_platform_admin: false }, error: null });
+  });
+
+  afterEach(() => {
+    process.env = savedEnv;
+    jest.restoreAllMocks();
+  });
+
+  it('exchanges a legacy code when its verifier is available on the canonical host', async () => {
+    mockExchange.mockResolvedValue({ error: null });
+    const response = await GET(new NextRequest(origin + '/auth/callback?code=legacy'));
+    expect(mockExchange).toHaveBeenCalledWith('legacy');
+    expect(response.headers.get('location')).toBe(origin + '/dashboard');
+  });
+
+  it('offers a fresh sign-in link if the verifier was stored on the former domain', async () => {
+    mockExchange.mockResolvedValue({ error: { message: 'code verifier is missing' } });
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await GET(new NextRequest(origin + '/auth/callback?code=legacy'));
+    expect(mockExchange).toHaveBeenCalledWith('legacy');
+    expect(mockVerifyOtp).not.toHaveBeenCalled();
+    expect(response.headers.get('location')).toBe(origin + '/login?error=link_wrong_browser');
+  });
+});

@@ -112,7 +112,7 @@ export default function SetupPage(): JSX.Element {
         <ul className="text-sm text-gray-600 space-y-2 list-disc pl-5">
           <li>Ensure your account has a proper <code>user_profiles</code> row with email</li>
           <li>Ensure you are added as <strong>head_coach</strong> to any team you created</li>
-          <li>Create <strong>chance@diamondos.app</strong> as the platform admin account</li>
+          <li>Create <strong>chance@inninglink.com</strong> as the platform admin account</li>
           <li>Backfill any missing <code>user_profiles</code> rows for existing auth users</li>
         </ul>
       </div>
@@ -148,7 +148,7 @@ export default function SetupPage(): JSX.Element {
         <h2 className="text-lg font-semibold text-red-700 mb-1">Danger Zone — Platform Reset</h2>
         <p className="text-sm text-red-600 mb-3">
           Permanently deletes all teams and removes <strong>cdital5@gmail.com</strong> from the
-          platform. <strong>chance@diamondos.app</strong> is kept. This cannot be undone.
+          platform. <strong>chance@inninglink.com</strong> is kept. This cannot be undone.
         </p>
         <ul className="text-xs text-red-600 list-disc pl-5 mb-4 space-y-1">
           <li>All teams, players, games, game events, and stats</li>
@@ -175,7 +175,7 @@ export default function SetupPage(): JSX.Element {
         {resetResult?.success && (
           <p className="text-sm text-gray-600 mt-4">
             Done. Go to <strong>Team Management</strong> to create a new team as{' '}
-            <strong>chance@diamondos.app</strong>.
+            <strong>chance@inninglink.com</strong>.
           </p>
         )}
       </section>

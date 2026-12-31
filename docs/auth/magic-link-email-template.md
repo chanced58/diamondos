@@ -86,4 +86,4 @@ Set **Site URL** in Dashboard → Authentication → URL Configuration to
 match the `NEXT_PUBLIC_APP_URL` (and `APP_URL`) environment variables.
 For the email templates above, `{{ .SiteURL }}` must resolve to the
 public origin where the Next.js app is reachable (e.g.
-`https://app.diamondos.com`, not the Render internal address).
+`https://www.inninglink.com`, not the Render internal address).

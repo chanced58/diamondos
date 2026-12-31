@@ -11,6 +11,7 @@ import { HashRedirect } from '@/components/auth/HashRedirect';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { DiamondField } from '@/components/ui/DiamondField';
 import { DEFAULT_SITE_COLORS } from '@/lib/site-settings-colors';
+import { currentSiteName } from '@/lib/site-name';
 
 export const metadata: Metadata = {
   title: 'InningLink — Coach like you mean it',
@@ -93,7 +94,7 @@ export default async function HomePage(): Promise<JSX.Element> {
       .select('logo_url, site_name, primary_color, secondary_color, accent_color, hero_headline, hero_subtext, cta_button_text, form_headline, form_subtext')
       .eq('id', 'default')
       .single();
-    if (data) s = data as SiteSettings;
+    if (data) s = { ...data, site_name: currentSiteName(data.site_name) } as SiteSettings;
   } catch {
     // Fall back to defaults
   }

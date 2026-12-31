@@ -1,6 +1,6 @@
 # Move the site and email to inninglink.com
 
-Date: 2026-12-29. Status: plan for review; nothing here has been done.
+Date: 2026-12-29. Status as of 2026-12-31: the owner confirms the Render and mail domains are active and the platform admin signs in at `chance@inninglink.com`. Public health endpoints on both www domains return 200, the live site name is InningLink, and the live auth callback targets the new domain. The browser redirect and remaining application email changes are implemented in the follow-up PR; deployment and delivery checks are still pending.
 
 **Goal:** the site runs at `https://www.inninglink.com` and mail comes from `@inninglink.com`, while old links, installed phone apps and mail to the old addresses keep working.
 
@@ -27,7 +27,7 @@ Date: 2026-12-29. Status: plan for review; nothing here has been done.
 3. **Don't send from the new domain until Resend and Zoho both show it verified.**
 4. **Keep `diamondos.app` registered and its mail working** for as long as any app build made before the move is in use, and at least a year.
 
-Expect everyone on the web to sign in once more, because sessions don't carry across domains. Theme choices reset too. The phone app stays signed in.
+Expect everyone on the web to sign in once more, because sessions don't carry across domains. Theme choices reset too. The phone app stays signed in. Current web magic link, invite, player signup, and password recovery flows use server-issued email links without a browser PKCE verifier. A legacy code-based callback can only exchange its code if its verifier cookie is present on the canonical host; otherwise it offers a fresh sign-in link. The removed Google sign-in flow is not currently an entry point.
 
 ## Phase 0: decisions (You)
 
