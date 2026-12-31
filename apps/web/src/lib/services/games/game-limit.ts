@@ -5,7 +5,7 @@ import { serviceError, type ServiceResult } from '../result';
 /**
  * The yearly game limit of a team without `unlimited_games` (Free:
  * `FREE_GAME_LIMIT`). The database holds the rule and does the counting
- * (`20270103000002_free_game_limit.sql`, a trigger on `games`), since coaches
+ * (`20270104000002_free_game_limit.sql`, a trigger on `games`), since coaches
  * may write games directly; services only turn its refusal into words.
  */
 

@@ -15,7 +15,7 @@
 --   6. the staff limit's refusal speaks of "this plan" (Free and Starter);
 --   7. leads move up with the plans.
 --
--- The enum value all_star was added in 20270103000000. The catalog and
+-- The enum value all_star was added in 20270104000000. The catalog and
 -- DEFAULT_TIER_FEATURES in @baseball/shared mirror this file;
 -- packages/shared/src/constants/__tests__/feature-catalog.test.ts holds them equal.
 

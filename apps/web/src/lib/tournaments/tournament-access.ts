@@ -7,7 +7,7 @@ import { readEntityPlans } from '@/lib/services/plan-features/entity-features';
 
 /**
  * Who has Tournaments. Each tournament follows its own team's plan, whichever
- * team is active; `create_tournament` (20270103000003) holds the rule for
+ * team is active; `create_tournament` (20270104000003) holds the rule for
  * creating one, and these only decide what the pages offer.
  */
 

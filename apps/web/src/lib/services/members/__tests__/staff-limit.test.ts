@@ -101,7 +101,7 @@ describe('refuseStaffOverLimit', () => {
 
 describe('the database refusal', () => {
   const migration = readFileSync(
-    resolve(__dirname, '../../../../../../..', 'supabase/migrations/20270103000001_four_plan_matrix.sql'),
+    resolve(__dirname, '../../../../../../..', 'supabase/migrations/20270104000001_four_plan_matrix.sql'),
     'utf8',
   );
 

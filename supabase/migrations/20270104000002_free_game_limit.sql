@@ -1,7 +1,7 @@
 -- The Free plan's game limit, enforced where games are written
 -- (docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md, "The game limit").
 --
--- A team without the `unlimited_games` feature (Free, see 20270103000001) has
+-- A team without the `unlimited_games` feature (Free, see 20270104000001) has
 -- at most 10 games in a calendar year (FREE_GAME_LIMIT in @baseball/shared).
 -- Coaches may write `games` directly under RLS, so a BEFORE trigger checks
 -- every writer: the web services, the phone, direct SQL.

@@ -1,7 +1,7 @@
 BEGIN;
 SELECT plan(20);
 
--- Facilities in the database (20270103000004): a new or changed facility or
+-- Facilities in the database (20270104000004): a new or changed facility or
 -- booking is refused for a team whose plan lacks `facilities` (HINT
 -- facilities_not_in_plan). Deleting, cascades and account deletion still work.
 

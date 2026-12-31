@@ -31,7 +31,7 @@ const EVENT = '55555555-5555-4555-8555-555555555555';
 
 const coach = { 'team_members.select': { data: { role: 'head_coach' } } };
 
-/** The database refusing one more game in a full year (20270103000002). */
+/** The database refusing one more game in a full year (20270104000002). */
 const yearFull = { error: { code: 'P0001', message: 'x', hint: 'game_limit_reached', details: '2027' } };
 const yearFullRefusal = {
   ok: false,

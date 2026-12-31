@@ -16,7 +16,7 @@ import { serviceError, type ServiceResult } from '../result';
  * checked too.
  *
  * The database holds the same rule (`20261223000002_staff_seat_limit.sql`,
- * its message in `20270103000001_four_plan_matrix.sql`):
+ * its message in `20270104000001_four_plan_matrix.sql`):
  * triggers on `team_members` and `team_invitations` recount under a per-team
  * lock and refuse a write that would take a seat past the limit with HINT
  * `staff_limit_reached`, so two adds racing for the last seat can't both

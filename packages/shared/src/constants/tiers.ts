@@ -64,7 +64,7 @@ export enum Feature {
 
 /**
  * The plan matrix (docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md,
- * migration 20270103000001_four_plan_matrix.sql). Everything with no feature
+ * migration 20270104000001_four_plan_matrix.sql). Everything with no feature
  * key (roster, schedule, scoring, basic stats, RSVPs, player invitations and
  * logins, the calendar feed, coach training) is on every plan, Free included.
  */

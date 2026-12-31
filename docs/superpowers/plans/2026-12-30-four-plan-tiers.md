@@ -37,7 +37,7 @@
 Behavior doesn't change here: `all_star` gets today's Pro features until Task 2.
 
 **Files:**
-- Create: `supabase/migrations/20270103000000_all_star_tier.sql`, `packages/shared/src/constants/plan-names.ts`
+- Create: `supabase/migrations/20270104000000_all_star_tier.sql`, `packages/shared/src/constants/plan-names.ts`
 - Modify (shared, database): `constants/tiers.ts`, `constants/index.ts`, `utils/subscription-plan.ts`, `validation/plan-features.ts`, `validation/mobile-me.ts` in `packages/shared/src/`; `packages/database/src/types/supabase.ts`
 - Modify (web, under `apps/web/src/`): `lib/team-tier.ts`, `lib/features/effective-features.ts`, `lib/services/me/load-me.ts`, `lib/services/plan-features/{entity-features,plan-matrix}.ts`, `lib/pricing/{pricing-plans,load-pricing,prices}.ts`, `lib/billing/{format,prices}.ts`, `lib/leads/lead-input.ts`, `app/(app)/admin/plans/PlanMatrix.tsx`, `app/(app)/admin/billing/{actions.ts,BillingClient.tsx}`, `app/(app)/admin/organizations/invite-league-admin-form.tsx`, `app/(app)/admin/organizations/[organizationId]/plan-control.tsx`
 - Modify (other): `apps/mobile/src/features/teams/team-memberships.ts`, `supabase/functions/_shared/resolve-tier.ts`
@@ -85,7 +85,7 @@ expect(toTier('enterprise')).toBe(SubscriptionTier.ALL_STAR);
 ### Task 2: Move plans up and set the new matrix
 
 **Files:**
-- Create: `supabase/migrations/20270103000001_four_plan_matrix.sql`, `supabase/tests/database/four-plan-matrix.test.sql`
+- Create: `supabase/migrations/20270104000001_four_plan_matrix.sql`, `supabase/tests/database/four-plan-matrix.test.sql`
 - Modify: `packages/shared/src/constants/{tiers,feature-catalog}.ts`, `apps/web/src/lib/team-tier.ts`, `supabase/functions/_shared/{resolve-tier,resolve-features}.ts`, `apps/web/src/lib/leads/lead-input.ts`
 - Rename uses of `FREE_STAFF_LIMIT` to `STAFF_LIMIT` (`staff-limit.ts`, `change-facts.ts`, `plan-change-copy.ts`, `pricing-plans.ts`, `StaffSection.tsx`, the roster page, tests)
 - Test: `packages/shared/src/constants/__tests__/feature-catalog.test.ts`, `resolve-features.test.ts`, `team-tier.test.ts`; existing pgTAP files that name tiers
@@ -154,7 +154,7 @@ select lives_ok($$ select public.set_tier_feature('all_star', 'tournaments', tru
 ### Task 3: The 10-game limit
 
 **Files:**
-- Create: `supabase/migrations/20270103000002_free_game_limit.sql`, `supabase/tests/database/game-limit.test.sql`, `supabase/tests/game-limit-concurrency.mjs`, `apps/web/src/lib/services/games/game-limit.ts` and its test
+- Create: `supabase/migrations/20270104000002_free_game_limit.sql`, `supabase/tests/database/game-limit.test.sql`, `supabase/tests/game-limit-concurrency.mjs`, `apps/web/src/lib/services/games/game-limit.ts` and its test
 - Modify: `packages/shared/src/constants/tiers.ts`, `apps/web/src/lib/services/games/{create-game,update-game}.ts`, `apps/web/src/app/(app)/games/new/page.tsx`, `.github/workflows/ci.yml`
 
 **Interfaces — Produces:**
@@ -198,7 +198,7 @@ select lives_ok($$ select public.set_tier_feature('all_star', 'tournaments', tru
 ### Task 4: Tournaments follow the plan
 
 **Files:**
-- Create: `supabase/migrations/20270103000003_tournament_plan_check.sql`, `apps/web/src/lib/tournaments/tournament-access.ts` and its test
+- Create: `supabase/migrations/20270104000003_tournament_plan_check.sql`, `apps/web/src/lib/tournaments/tournament-access.ts` and its test
 - Modify (web, under `apps/web/src/`): `lib/workspace/sidebar-menu.ts`, `app/(app)/layout.tsx`, `app/(app)/tournaments/{page.tsx,actions.ts,new/page.tsx,[tournamentId]/page.tsx}`, `lib/services/tournaments/load-tournament.ts`, `lib/services/games/create-game.ts`, `app/(app)/games/new/page.tsx`
 - Modify (mobile, under `apps/mobile/`): `src/features/tournaments/tournaments-api.ts`, `src/features/navigation/more-rows.ts`, `app/(tabs)/more/index.tsx`, `app/(tabs)/more/tournaments/{index,new}.tsx`
 - Test: `supabase/tests/database/tournament-creation.test.sql`, `sidebar-menu` tests, `load-tournament.test.ts`, `create-game` tests, mobile `tournament-screens.test.tsx` and `more-rows` tests
@@ -229,7 +229,7 @@ select lives_ok($$ select public.set_tier_feature('all_star', 'tournaments', tru
 ### Task 5: Facilities follow the plan
 
 **Files:**
-- Create: `supabase/migrations/20270103000004_facility_plan_check.sql`, `supabase/tests/database/facility-plan.test.sql`
+- Create: `supabase/migrations/20270104000004_facility_plan_check.sql`, `supabase/tests/database/facility-plan.test.sql`
 - Modify: `apps/web/src/lib/services/facilities/facilities.ts`, `apps/web/src/app/(app)/schedule/page.tsx`, `apps/mobile/app/(tabs)/more/index.tsx`, `apps/mobile/app/(tabs)/more/facilities/index.tsx`
 - Test: `apps/web/src/lib/services/facilities/__tests__/facilities.test.ts`, the mobile More screen test
 
@@ -315,7 +315,7 @@ expect(row('unlimited_games').cells).toEqual({ free: '10 a year', starter: 'Unli
 - [ ] **Step 1: Update `CLAUDE.md`:** SubscriptionPlan, PlanFeature, PlanMatrix, PricingPage, Billing, TournamentCreatorSeat, MeCapabilities (`tier` and `plan`), new GameLimit and tournament-team entries, and a Database bullet for each migration.
 - [ ] **Step 2: Add the release steps to the runbook**, in this order:
   1. Save each team's enabled features: `select t.id, f.feature from teams t, lateral resolve_entity_features('team', array[t.id]) f where f.enabled order by 1, 2`.
-  2. With Chance's go-ahead, apply `20270103000000` to `…04` in order, and reconcile `schema_migrations` versions to the file names.
+  2. With Chance's go-ahead, apply `20270104000000` to `…04` in order, and reconcile `schema_migrations` versions to the file names.
   3. Run the query again: every team has exactly its earlier features plus `unlimited_games`, `tournaments` and `facilities`. If not, stop before merging.
   4. Merge, which deploys the web. Change no plan in the admin pages until it's live.
   5. Redeploy `pitch-count-calculator`, `message-notifications` and `practice-notifications-dispatch`, each with `--no-verify-jwt`.

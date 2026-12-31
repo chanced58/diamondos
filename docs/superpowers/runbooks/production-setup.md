@@ -98,11 +98,11 @@ all were on 2026-12-30. A team on Free loses parent access by design and would s
       in its own transaction (the second uses the enum value the first adds, and fails if they run
       together):
 
-      1. `20270103000000_all_star_tier.sql`
-      2. `20270103000001_four_plan_matrix.sql`
-      3. `20270103000002_free_game_limit.sql`
-      4. `20270103000003_tournament_plan_check.sql`
-      5. `20270103000004_facility_plan_check.sql`
+      1. `20270104000000_all_star_tier.sql`
+      2. `20270104000001_four_plan_matrix.sql`
+      3. `20270104000002_free_game_limit.sql`
+      4. `20270104000003_tournament_plan_check.sql`
+      5. `20270104000004_facility_plan_check.sql`
 
       Then set `supabase_migrations.schema_migrations.version` on each applied row to its file's
       timestamp, as above. On a lock timeout, retry that file later.

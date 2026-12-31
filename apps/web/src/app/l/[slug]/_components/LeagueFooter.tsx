@@ -1,3 +1,6 @@
+import Link from 'next/link';
+import { BrandMark } from '@/components/ui/BrandMark';
+
 const LINK = 'text-sm font-semibold text-app-fg-muted hover:text-app-fg';
 
 /**
@@ -39,6 +42,10 @@ export function LeagueFooter({
           Champions &amp; awards
         </a>
       )}
+      <Link href="/" className={`${LINK} inline-flex items-center gap-1.5`}>
+        <BrandMark size={20} />
+        Powered by InningLink
+      </Link>
     </footer>
   );
 }

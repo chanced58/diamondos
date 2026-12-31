@@ -44,7 +44,7 @@ describe('middleware for a signed-out visitor', () => {
     },
   );
 
-  it.each(['/players/signup', '/l/some-league'])('should let %s through', async (pathname) => {
+  it.each(['/players/signup', '/l/some-league', '/demo/scorekeeper'])('should let %s through', async (pathname) => {
     const response = await middleware(requestFor(pathname));
 
     expect(response.headers.get('location')).toBeNull();

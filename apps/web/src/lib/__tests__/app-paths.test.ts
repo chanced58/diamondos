@@ -30,6 +30,7 @@ describe('isAppPath', () => {
     '/p/abc',
     '/about',
     '/demo',
+    '/demo/scorekeeper',
     '/offline',
     '/auth/callback',
   ])('%s is not an app path', (path) => {

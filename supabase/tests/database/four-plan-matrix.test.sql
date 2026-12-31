@@ -1,7 +1,7 @@
 BEGIN;
 SELECT plan(37);
 
--- The four plans (20270103000001): what each tier includes, enterprise read as
+-- The four plans (20270104000001): what each tier includes, enterprise read as
 -- All-Star, the Starter a tournament-only team gets, private.team_has_feature
 -- and the plans a lead can name.
 

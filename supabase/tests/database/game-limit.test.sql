@@ -1,7 +1,7 @@
 BEGIN;
 SELECT plan(31);
 
--- The Free game limit in the database (20270103000002): a write that puts one
+-- The Free game limit in the database (20270104000002): a write that puts one
 -- more game in a team's calendar year is refused once that year holds 10 and
 -- the team lacks unlimited_games (HINT game_limit_reached, DETAIL the year).
 

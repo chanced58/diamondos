@@ -130,7 +130,7 @@ const UNIQUE_VIOLATION = '23505';
 function Dot({ filled, color }: { filled: boolean; color: string }) {
   return (
     <span
-      className={`inline-block w-4 h-4 rounded-full border-2 ${
+      className={`inline-block w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border-2 ${
         filled ? color : 'border-gray-300 bg-transparent'
       }`}
     />
@@ -375,7 +375,8 @@ function BatterSprayChart({
           {currentBalls}-{currentStrikes} count
         </span>
         <span className="flex items-center gap-1">
-          <span className="inline-block w-2 h-2 rounded-full bg-slate-400 opacity-50" />
+          {/* The same fixed gray as the dots on the field drawing. */}
+          <span className="inline-block w-2 h-2 rounded-full opacity-50" style={{ backgroundColor: '#94a3b8' }} />
           Other counts
         </span>
       </div>
@@ -661,14 +662,16 @@ function ScoringBoardContent({
 
   const saveJerseyNumber = async (playerId: string, value: string) => {
     setJerseySaveError(null);
-    const supabase = createBrowserClient();
-    const { error } = await supabase
-      .from('opponent_players')
-      .update({ jersey_number: value })
-      .eq('id', playerId);
-    if (error) {
-      setJerseySaveError(`Failed to save jersey #: ${error.message}`);
-      return;
+    if (!isDemo) {
+      const supabase = createBrowserClient();
+      const { error } = await supabase
+        .from('opponent_players')
+        .update({ jersey_number: value })
+        .eq('id', playerId);
+      if (error) {
+        setJerseySaveError(`Failed to save jersey #: ${error.message}`);
+        return;
+      }
     }
     setJerseyOverrides((prev) => ({ ...prev, [playerId]: value }));
     setJerseyPromptValue('');
@@ -684,23 +687,25 @@ function ScoringBoardContent({
 
   const assignBatter = async (playerId: string, battingOrder: number, position: string) => {
     setAssignBatterError(null);
-    const supabase = createBrowserClient();
-    const dbPosition = position ? (ASSIGN_POSITION_TO_DB[position] ?? null) : null;
-    const { error } = await supabase
-      .from('opponent_game_lineups')
-      .upsert(
-        {
-          game_id: game.id,
-          opponent_player_id: playerId,
-          batting_order: battingOrder,
-          starting_position: dbPosition as 'pitcher' | 'catcher' | 'first_base' | 'second_base' | 'third_base' | 'shortstop' | 'left_field' | 'center_field' | 'right_field' | 'designated_hitter' | null,
-          is_starter: true,
-        },
-        { onConflict: 'game_id,opponent_player_id' },
-      );
-    if (error) {
-      setAssignBatterError(`Failed to assign batter: ${error.message}`);
-      return;
+    if (!isDemo) {
+      const supabase = createBrowserClient();
+      const dbPosition = position ? (ASSIGN_POSITION_TO_DB[position] ?? null) : null;
+      const { error } = await supabase
+        .from('opponent_game_lineups')
+        .upsert(
+          {
+            game_id: game.id,
+            opponent_player_id: playerId,
+            batting_order: battingOrder,
+            starting_position: dbPosition as 'pitcher' | 'catcher' | 'first_base' | 'second_base' | 'third_base' | 'shortstop' | 'left_field' | 'center_field' | 'right_field' | 'designated_hitter' | null,
+            is_starter: true,
+          },
+          { onConflict: 'game_id,opponent_player_id' },
+        );
+      if (error) {
+        setAssignBatterError(`Failed to assign batter: ${error.message}`);
+        return;
+      }
     }
     const rosterPlayer = (opponentRoster ?? []).find((r) => r.id === playerId);
     setLocalOpponentLineup((prev) => {
@@ -2036,7 +2041,7 @@ function ScoringBoardContent({
       {/* ── Header ──────────────────────────────────────────── */}
       <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between">
         <Link
-          href={isDemo ? '/games' : backHref ?? `/games/${game.id}`}
+          href={backHref ?? (isDemo ? '/games' : `/games/${game.id}`)}
           className="text-sm text-brand-700 hover:underline"
         >
           ← {isDemo ? 'Exit Demo' : 'Back'}
@@ -2161,8 +2166,8 @@ function ScoringBoardContent({
         </section>
 
         {/* ── Pitch count: same B/S/O dots as the mobile scorer ── */}
-        <section className="flex items-center gap-4 rounded-xl border border-gray-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex flex-1 items-center justify-center gap-5 sm:gap-10">
+        <section className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-3 sm:gap-4 sm:px-6">
+          <div className="flex flex-1 items-center justify-center gap-2 sm:gap-10">
             {([
               { label: 'B', value: gameState.balls, total: 4, color: 'bg-green-500 border-green-600' },
               { label: 'S', value: gameState.strikes, total: 3, color: 'bg-yellow-400 border-yellow-500' },
@@ -2170,7 +2175,7 @@ function ScoringBoardContent({
             ]).map(({ label, value, total, color }) => (
               <div key={label} className="flex flex-col items-center gap-1">
                 <span className="text-xs font-semibold text-gray-500">{label}</span>
-                <span className="flex gap-1.5" aria-label={`${label}: ${value} of ${total}`}>
+                <span className="flex gap-1 sm:gap-1.5" aria-label={`${label}: ${value} of ${total}`}>
                   {Array.from({ length: total }, (_, index) => (
                     <Dot key={index} filled={index < value} color={color} />
                   ))}
@@ -2729,7 +2734,7 @@ function ScoringBoardContent({
                               stashedSacFieldingSequence,
                             )
                           }
-                          className="py-2 text-sm font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 transition-colors"
+                          className="py-2 text-sm font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
                         >
                           Sacrifice fly
                         </button>
@@ -2743,7 +2748,7 @@ function ScoringBoardContent({
                               stashedSacFieldingSequence,
                             )
                           }
-                          className="py-2 text-sm font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100 transition-colors"
+                          className="py-2 text-sm font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors"
                         >
                           Sacrifice bunt
                         </button>
@@ -3195,7 +3200,7 @@ function ScoringBoardContent({
                       </button>
                       <button
                         onClick={() => handleBaserunnerOutAdvancing(runnerId!, base)}
-                        className="px-2 py-1 text-xs font-medium rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors whitespace-nowrap"
+                        className="px-2 py-1 text-xs font-medium rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap"
                         title="Runner thrown out advancing during the play"
                       >
                         Out Adv
@@ -3935,7 +3940,7 @@ function ScoringBoardContent({
                   Reset Game
                 </button>
                 <Link
-                  href="/games"
+                  href={backHref ?? '/games'}
                   className="text-sm text-gray-500 hover:text-gray-700"
                 >
                   Exit Demo
@@ -4141,7 +4146,7 @@ function ScoringBoardContent({
                       <button
                         type="button"
                         onClick={() => setRunnerOutcomeChoice(runnerId, { kind: 'thrown_out' })}
-                        className={`px-3 py-2 text-xs font-semibold rounded-md ${kind === 'thrown_out' ? 'bg-rose-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                        className={`px-3 py-2 text-xs font-semibold rounded-md ${kind === 'thrown_out' ? 'bg-red-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
                       >
                         Thrown out advancing
                       </button>
@@ -4151,7 +4156,7 @@ function ScoringBoardContent({
               })}
             </div>
             {runnerOutcomesError && (
-              <p className="px-5 pt-1 text-sm text-rose-700">{runnerOutcomesError}</p>
+              <p className="px-5 pt-1 text-sm text-red-700">{runnerOutcomesError}</p>
             )}
             <div className="px-5 pb-5 pt-2 flex gap-2">
               <button
@@ -4179,12 +4184,15 @@ function ScoringBoardContent({
 
 /**
  * The web live-scoring board: pitch/play entry, lineups, and game state.
- * Always Light: the board is wrapped in a Light island here so no consumer
- * can render it half-dark. Import this, never `ScoringBoardContent`.
+ * Live scoring and authenticated practice retain their Light island. The public
+ * practice page can opt into the visitor's resolved theme.
  */
-export function ScoringBoard(props: ComponentProps<typeof ScoringBoardContent>): JSX.Element {
+export function ScoringBoard({
+  inheritDemoAppearance = false,
+  ...props
+}: ComponentProps<typeof ScoringBoardContent> & { inheritDemoAppearance?: boolean }): JSX.Element {
   return (
-    <ScorerLightScope>
+    <ScorerLightScope inheritAppearance={Boolean(props.isDemo && inheritDemoAppearance)}>
       <ScoringBoardContent {...props} />
     </ScorerLightScope>
   );

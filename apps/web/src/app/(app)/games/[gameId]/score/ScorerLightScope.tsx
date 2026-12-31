@@ -1,14 +1,18 @@
 import type { JSX, ReactNode } from 'react';
 
 /**
- * Scorekeeping content stays Light in every theme. `data-theme="light"` makes
- * this element a Light island: every theme variable re-resolves to its Light
- * value for the subtree. Rendered by `ScoringBoard` itself, so every consumer
- * (the live scorer, the practice demo) gets it. In Light the wrapper is a no-op.
+ * The live scorer and authenticated practice use a Light island. The public
+ * demo may inherit the resolved page theme. Both modes use the shared palette.
  */
-export function ScorerLightScope({ children }: { children: ReactNode }): JSX.Element {
+export function ScorerLightScope({
+  children,
+  inheritAppearance = false,
+}: {
+  children: ReactNode;
+  inheritAppearance?: boolean;
+}): JSX.Element {
   return (
-    <div data-theme="light" className="min-h-full bg-app-bg text-app-fg">
+    <div data-theme={inheritAppearance ? undefined : 'light'} className="min-h-full bg-app-bg text-app-fg">
       {children}
     </div>
   );

@@ -97,7 +97,7 @@ INSERT INTO public.subscriptions (entity_type, team_id, league_id, organization_
   ('league', NULL, 'fa300000-0000-4000-8000-000000000005', NULL, 'all_star', 'active'),
   ('organization', NULL, NULL, 'fa200000-0000-4000-8000-000000000002', 'all_star', 'active');
 
--- 1. The catalog matches FEATURE_CATALOG (20270103000001_four_plan_matrix.sql;
+-- 1. The catalog matches FEATURE_CATALOG (20270104000001_four_plan_matrix.sql;
 --    the tier map is in four-plan-matrix.test.sql).
 SELECT is((SELECT count(*)::int FROM public.plan_features), 25, 'the catalog has 25 features');
 SELECT results_eq(

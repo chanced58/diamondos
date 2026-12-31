@@ -43,20 +43,21 @@ describe('leagueHomeThemeSchema', () => {
     expect(merged.sections.find((s) => s.id === 'recent')?.enabled).toBe(false);
   });
 
-  it('defaults colorScheme to sandlot (grass green + dirt brown)', () => {
-    expect(DEFAULT_LEAGUE_HOME_THEME.colorScheme).toBe('sandlot');
+  it('defaults colorScheme to InningLink (navy & red)', () => {
+    expect(DEFAULT_LEAGUE_HOME_THEME.colorScheme).toBe('inninglink');
   });
 
   it('mergeWithThemeDefaults fills colorScheme when missing', () => {
-    expect(mergeWithThemeDefaults({}).colorScheme).toBe('sandlot');
+    expect(mergeWithThemeDefaults({}).colorScheme).toBe('inninglink');
   });
 
   it('mergeWithThemeDefaults keeps a provided colorScheme', () => {
     expect(mergeWithThemeDefaults({ colorScheme: 'crimson' }).colorScheme).toBe('crimson');
+    expect(mergeWithThemeDefaults({ colorScheme: 'sandlot' }).colorScheme).toBe('sandlot');
   });
 
   it('mergeWithThemeDefaults falls back to default for an unknown colorScheme', () => {
-    expect(mergeWithThemeDefaults({ colorScheme: 'neon-zebra' }).colorScheme).toBe('sandlot');
+    expect(mergeWithThemeDefaults({ colorScheme: 'neon-zebra' }).colorScheme).toBe('inninglink');
   });
 
   it('schema rejects an unknown colorScheme', () => {

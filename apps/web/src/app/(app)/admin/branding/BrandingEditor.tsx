@@ -3,6 +3,7 @@
 import NextImage from 'next/image';
 import type { JSX } from 'react';
 import { useState, useRef } from 'react';
+import { DEFAULT_SITE_COLORS } from '@/lib/site-settings-colors';
 
 interface SiteSettings {
   id: string;
@@ -26,9 +27,7 @@ export function BrandingEditor({ initialSettings }: { initialSettings: SiteSetti
     id: 'default',
     logo_url: null,
     site_name: 'InningLink',
-    primary_color: '#1e3a8a',
-    secondary_color: '#1d4ed8',
-    accent_color: '#eff6ff',
+    ...DEFAULT_SITE_COLORS,
     hero_headline: 'The coaching platform built for baseball.',
     hero_subtext: 'Scorekeeping, communication, practice planning, and compliance — all in one place.',
     cta_button_text: 'Let Us Know',

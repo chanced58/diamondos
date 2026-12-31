@@ -32,7 +32,7 @@ const PRO_KEYS = [...STARTER_KEYS, ...PRO_ONLY_KEYS].sort();
 const ALL_STAR_KEYS = [...PRO_KEYS, ...ALL_STAR_ONLY_KEYS].sort();
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../../supabase/migrations');
-const SEED_SQL = readFileSync(join(MIGRATIONS_DIR, '20270103000001_four_plan_matrix.sql'), 'utf8');
+const SEED_SQL = readFileSync(join(MIGRATIONS_DIR, '20270104000001_four_plan_matrix.sql'), 'utf8');
 
 /** The text between a statement's opening line and its terminating semicolon. */
 function statementIn(sql: string, marker: string): string {
@@ -94,7 +94,7 @@ describe('feature catalog', () => {
     expect(STAFF_LIMIT).toBe(3);
   });
 
-  describe('plan matrix in 20270103000001_four_plan_matrix.sql', () => {
+  describe('plan matrix in 20270104000001_four_plan_matrix.sql', () => {
     it('should set the tier maps equal to DEFAULT_TIER_FEATURES', () => {
       const statement = statementIn(SEED_SQL, 'insert into four_plan_tiers (tier, feature)');
       const sql: Record<string, string[]> = { free: [], starter: [], pro: [], all_star: [] };
