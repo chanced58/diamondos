@@ -1,0 +1,262 @@
+.home {
+  --marketing-navy: #14283d;
+  --marketing-red: #c52b3e;
+  --marketing-red-text: #c52b3e;
+  --marketing-gold: #f4d477;
+}
+
+:global([data-theme='dark']) .home,
+:global([data-theme='dugout']) .home {
+  --marketing-red-text: #ff8792;
+}
+
+.nav-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home .primary-button {
+  color: white;
+  background: var(--marketing-red);
+  border: 1px solid transparent;
+}
+
+.home .primary-button:hover {
+  background: #a92134;
+}
+
+.home .secondary-button {
+  background: var(--app-surface);
+  color: var(--app-fg);
+  border: 1px solid var(--app-border);
+}
+
+.home .secondary-button:hover {
+  background: var(--app-surface-2);
+  border-color: var(--app-border-strong);
+}
+
+.home .accent-text { color: var(--marketing-red-text); }
+.home .gold-text { color: var(--marketing-gold); }
+
+.home .score-card {
+  background: linear-gradient(135deg, var(--marketing-navy), #121d35);
+}
+
+.home .score-card::after { display: none; }
+
+.score-numbers {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+}
+
+.home .feature-card { border-inline-start: 3px solid var(--marketing-red); }
+
+.anchor { scroll-margin-top: 100px; }
+
+.recruiting {
+  max-width: 1048px;
+  margin: 0 auto;
+  padding: 12px 24px 80px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  align-items: center;
+  gap: clamp(30px, 5vw, 66px);
+}
+
+.recruiting h2 {
+  font-size: clamp(32px, 4.5vw, 50px);
+  line-height: 1.1;
+  margin: 10px 0 18px;
+}
+
+.recruit-intro {
+  color: var(--app-fg-muted);
+  font-size: 16px;
+  line-height: 1.65;
+  margin-bottom: 24px;
+}
+
+.recruit-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin: 19px 0;
+}
+
+.recruit-diamond {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 4px;
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: var(--marketing-red);
+}
+
+.recruit-feature strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.recruit-feature p {
+  color: var(--app-fg-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.recruit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 27px;
+}
+
+.recruit-note {
+  color: var(--app-fg-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 11px;
+}
+
+.profile-preview {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 18px;
+  background: var(--app-surface);
+  box-shadow: 0 19px 40px -25px rgb(0 0 0 / .25);
+}
+
+.profile-header {
+  padding: 24px;
+  background: var(--marketing-navy);
+  color: white;
+}
+
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.profile-number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgb(255 255 255 / .2);
+  border-radius: 8px;
+  background: rgb(255 255 255 / .1);
+  color: var(--marketing-gold);
+  font-size: 35px;
+}
+
+.profile-header h3 { font-size: 29px; }
+.profile-kicker { color: var(--marketing-gold); font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+.profile-position { color: rgb(255 255 255 / .9); font-size: 12px; margin-top: 5px; }
+
+.profile-school {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 12px;
+  color: rgb(255 255 255 / .8);
+}
+
+.profile-school span {
+  border: 1px solid rgb(255 255 255 / .22);
+  border-radius: 6px;
+  background: rgb(255 255 255 / .1);
+  color: white;
+  font-weight: 600;
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+.profile-body { padding: 20px; }
+
+.profile-subhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.profile-subhead span { color: var(--app-fg-muted); font-size: 11px; text-align: right; }
+
+.profile-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 14px 0 21px;
+}
+
+.profile-metrics > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 0 3px;
+  border-inline-end: 1px solid var(--app-border);
+}
+
+.profile-metrics > div:last-child { border: 0; }
+.profile-metrics dt { order: 2; color: var(--app-fg-muted); font-size: 11px; margin-top: 4px; text-align: center; }
+.profile-metrics dd { font-size: clamp(20px, 2.2vw, 27px); line-height: 1.2; white-space: nowrap; }
+.profile-metrics .unit { font-family: var(--font-sans); font-weight: 600; font-size: 9px; }
+.season-header { border-top: 1px solid var(--app-border); padding-top: 15px; margin-bottom: 4px; }
+
+.season-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--app-border);
+  padding: 11px 0;
+  font-size: 12px;
+}
+
+.season-year { color: var(--app-fg-muted); font-size: 11px; }
+.season-row small { display: block; color: var(--app-fg-muted); font-size: 11px; margin-top: 3px; }
+.profile-footer { display: flex; align-items: center; gap: 6px; color: var(--app-fg-muted); font-size: 11px; padding-top: 13px; }
+
+.quote-band { background: var(--marketing-navy); color: white; }
+
+@media (min-width: 768px) {
+  .score-numbers { padding-inline-end: 110px; }
+}
+
+@media (max-width: 740px) {
+  .recruiting { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-bottom: 60px; }
+  .profile-preview { max-width: 480px; width: 100%; margin: 0 auto; }
+  .profile-metrics dd { font-size: 24px; }
+  .anchor { scroll-margin-top: 140px; }
+}
+
+@media (max-width: 460px) {
+  .nav-inner { padding: 12px 16px; }
+  .nav-links { gap: 2px; }
+  .profile-header { padding: 19px; }
+  .profile-body { padding: 16px; }
+  .profile-metrics dd { font-size: 21px; }
+}

@@ -13,6 +13,7 @@ export type SectionId = (typeof ALL_SECTIONS)[number];
  * apps/web/src/app/globals.css.
  */
 export const LEAGUE_COLOR_SCHEME_KEYS = [
+  'inninglink',
   'sandlot',
   'royal-blue',
   'crimson',
@@ -23,6 +24,7 @@ export const LEAGUE_COLOR_SCHEME_KEYS = [
 export type LeagueColorScheme = (typeof LEAGUE_COLOR_SCHEME_KEYS)[number];
 
 export const LEAGUE_COLOR_SCHEMES: ReadonlyArray<{ key: LeagueColorScheme; label: string; swatch: string }> = [
+  { key: 'inninglink', label: 'InningLink (navy & red)', swatch: '#14283d' },
   { key: 'sandlot', label: 'Sandlot (grass & dirt)', swatch: '#15803d' },
   { key: 'royal-blue', label: 'Royal Blue', swatch: '#1e3a8a' },
   { key: 'crimson', label: 'Crimson', swatch: '#b91c1c' },
@@ -31,7 +33,7 @@ export const LEAGUE_COLOR_SCHEMES: ReadonlyArray<{ key: LeagueColorScheme; label
   { key: 'teal', label: 'Teal', swatch: '#0e7490' },
 ];
 
-const DEFAULT_COLOR_SCHEME: LeagueColorScheme = 'sandlot';
+const DEFAULT_COLOR_SCHEME: LeagueColorScheme = 'inninglink';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #RRGGBB hex color');
 const sectionSchema = z.object({ id: z.enum(ALL_SECTIONS), enabled: z.boolean() });
@@ -51,7 +53,7 @@ export const leagueHomeThemeSchema = z.object({
 export type LeagueHomeTheme = z.infer<typeof leagueHomeThemeSchema>;
 
 export const DEFAULT_LEAGUE_HOME_THEME: LeagueHomeTheme = {
-  accentColor: '#15803d', secondaryColor: '#a1552a', colorScheme: DEFAULT_COLOR_SCHEME, bannerUrl: null,
+  accentColor: '#14283d', secondaryColor: '#c52b3e', colorScheme: DEFAULT_COLOR_SCHEME, bannerUrl: null,
   heroTitle: '', heroTagline: '', sections: ALL_SECTIONS.map((id) => ({ id, enabled: true })),
 };
 

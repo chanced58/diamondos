@@ -3,6 +3,10 @@ import { render, screen } from '@testing-library/react';
 import { LeagueFooter } from '../LeagueFooter';
 
 describe('LeagueFooter', () => {
+  it('identifies the platform on public league pages', () => {
+    render(<LeagueFooter slug="metro" statsHref="/l/metro/stats" hasHistory={false} />);
+    expect(screen.getByRole('link', { name: 'Powered by InningLink' }).getAttribute('href')).toBe('/');
+  });
   it('links League history when the league has imported history', () => {
     render(<LeagueFooter slug="metro" statsHref="/l/metro/stats" hasHistory />);
     expect(screen.getByRole('link', { name: 'League stats' }).getAttribute('href')).toBe('/l/metro/stats');

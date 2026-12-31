@@ -224,6 +224,7 @@
      puts white text on the brand needs its own darker fill in Dark and Dugout,
      as the league hero does with --league-hero-bg (pinned in globals-css.test.ts).
      Keep keys in sync with LEAGUE_COLOR_SCHEME_KEYS in @baseball/shared. */
+  .league-scheme-inninglink    { --app-brand: #14283d;          --app-brand-2: #c52b3e; --league-leader-fill: color-mix(in srgb, var(--app-brand) 18%, transparent); }
   .league-scheme-sandlot       { --app-brand: var(--turf-700);  --app-brand-2: var(--clay-600); }
   .league-scheme-royal-blue    { --app-brand: var(--brand-700); --app-brand-2: var(--brand-500); }
   .league-scheme-crimson       { --app-brand: #b91c1c;          --app-brand-2: #ef4444; }
@@ -231,6 +232,8 @@
   .league-scheme-sunset-orange { --app-brand: #c2410c;          --app-brand-2: #f97316; }
   .league-scheme-teal          { --app-brand: #0e7490;          --app-brand-2: #06b6d4; }
 
+  [data-theme="dark"] .league-scheme-inninglink,
+  [data-theme="dugout"] .league-scheme-inninglink { --app-brand: #9bb9d8; --app-brand-2: #ff8792; }
   [data-theme="dark"] .league-scheme-sandlot,
   [data-theme="dugout"] .league-scheme-sandlot { --app-brand: var(--turf-500); --app-brand-2: var(--clay-400); }
   [data-theme="dark"] .league-scheme-royal-blue,
@@ -247,6 +250,8 @@
   /* The league hero puts white text on its fill. In Dark and Dugout that fill is
      the scheme's Light brand (which passes 4.5:1), not the brighter accent above.
      Light sets nothing, so the hero keeps var(--app-brand) there. */
+  [data-theme="dark"] .league-scheme-inninglink,
+  [data-theme="dugout"] .league-scheme-inninglink { --league-hero-bg: #14283d; }
   [data-theme="dark"] .league-scheme-sandlot,
   [data-theme="dugout"] .league-scheme-sandlot { --league-hero-bg: var(--turf-700); }
   [data-theme="dark"] .league-scheme-royal-blue,

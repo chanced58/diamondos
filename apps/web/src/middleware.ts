@@ -30,8 +30,8 @@ export async function middleware(request: NextRequest) {
     request.headers.delete(LEAGUE_ID_HEADER);
   }
 
-  // The local scorekeeper preview uses sample data and never needs a session.
-  if (process.env.NODE_ENV === 'development' && request.nextUrl.pathname === '/demo/scorekeeper') {
+  // The public scorekeeper is a local practice game and never needs a session.
+  if (request.nextUrl.pathname === '/demo/scorekeeper') {
     return NextResponse.next({ request });
   }
 

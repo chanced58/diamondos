@@ -1,5 +1,4 @@
 import type { JSX } from 'react';
-import { notFound } from 'next/navigation';
 import { ScoringBoard } from '@/app/(app)/games/[gameId]/score/ScoringBoard';
 import {
   DEMO_GAME,
@@ -8,13 +7,14 @@ import {
   DEMO_INITIAL_EVENTS,
 } from '@/lib/demo/scorekeeper';
 
-export const metadata = { title: 'Scorekeeper UI Preview' };
+export const metadata = {
+  title: 'Try scorekeeping',
+  description: 'Practice pitch-by-pitch baseball scorekeeping with InningLink’s interactive demo game.',
+};
 
-export default function ScorekeeperPreviewPage(): JSX.Element {
-  if (process.env.NODE_ENV !== 'development') notFound();
-
+export default function ScorekeeperDemoPage(): JSX.Element {
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-app-bg">
       <ScoringBoard
         game={DEMO_GAME}
         lineup={DEMO_LINEUP}
@@ -23,6 +23,8 @@ export default function ScorekeeperPreviewPage(): JSX.Element {
         currentUserId="demo"
         isCoach={true}
         isDemo={true}
+        inheritDemoAppearance
+        backHref="/"
       />
     </main>
   );

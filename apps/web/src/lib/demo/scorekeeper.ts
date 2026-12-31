@@ -1,4 +1,4 @@
-// Shared sample game for the authenticated practice page and local UI preview.
+// Shared sample game for the authenticated practice page and public practice demo.
 
 export const DEMO_GAME = {
   id: 'demo-game',
