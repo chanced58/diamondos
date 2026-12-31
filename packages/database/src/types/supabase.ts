@@ -6476,6 +6476,7 @@ export type Database = {
           checkout_session_id: string | null
           checkout_started_at: string
           current_period_end: string | null
+          past_due_since: string | null
           stripe_customer_id: string | null
           stripe_status: string
           stripe_subscription_id: string | null
@@ -6491,6 +6492,7 @@ export type Database = {
           checkout_session_id?: string | null
           checkout_started_at?: string
           current_period_end?: string | null
+          past_due_since?: string | null
           stripe_customer_id?: string | null
           stripe_status?: string
           stripe_subscription_id?: string | null
@@ -6506,6 +6508,7 @@ export type Database = {
           checkout_session_id?: string | null
           checkout_started_at?: string
           current_period_end?: string | null
+          past_due_since?: string | null
           stripe_customer_id?: string | null
           stripe_status?: string
           stripe_subscription_id?: string | null
@@ -7344,7 +7347,11 @@ export type Database = {
         Returns: string
       }
       expire_stripe_team_checkout: {
-        Args: { p_attempt_id: string; p_team_id: string }
+        Args: {
+          p_attempt_id: string
+          p_forget_customer?: boolean
+          p_team_id: string
+        }
         Returns: undefined
       }
       reserve_stripe_team_checkout: {

@@ -12,6 +12,7 @@ export interface StripeBillingConfig {
   webhookSecret: string;
   live: boolean;
   prices: Record<StripeTeamTier, string>;
+  retiredPrices?: Record<string, StripeTeamTier>;
   portalConfiguration: string;
 }
 
@@ -47,18 +48,37 @@ export function stripeBillingConfig(env: Readonly<Record<string, string | undefi
       throw new Error('Stripe sandbox requires a local or explicitly configured test Supabase project');
     }
   }
-  return { secretKey, webhookSecret, live, portalConfiguration, prices: prices as Record<StripeTeamTier, string> };
+  const retiredPrices: unknown = JSON.parse(env.STRIPE_RETIRED_TEAM_PRICES ?? '{}');
+  if (!retiredPrices || typeof retiredPrices !== 'object' || Array.isArray(retiredPrices) ||
+      Object.entries(retiredPrices).some(([id, tier]) => !id.startsWith('price_') ||
+        Object.values(prices).includes(id) || !STRIPE_TEAM_TIERS.some((candidate) => candidate === tier))) {
+    throw new Error('Invalid retired Stripe team prices');
+  }
+  return { secretKey, webhookSecret, live, portalConfiguration, prices: prices as Record<StripeTeamTier, string>, retiredPrices: retiredPrices as Record<string, StripeTeamTier> };
 }
 
 export function createStripeClient(config: StripeBillingConfig): Stripe {
   return new Stripe(config.secretKey, { maxNetworkRetries: 2, timeout: 15_000 });
 }
 
-export function tierForPrice(config: StripeBillingConfig, price: Stripe.Price): StripeTeamTier {
-  const tier = STRIPE_TEAM_TIERS.find((candidate) => config.prices[candidate] === price.id);
+export function tierForPriceId(config: StripeBillingConfig, id: string): StripeTeamTier | undefined {
+  return STRIPE_TEAM_TIERS.find((candidate) => config.prices[candidate] === id) ?? config.retiredPrices?.[id];
+}
+
+/** Existing subscriptions can renew on a previously approved immutable price. */
+export function tierForSubscriptionPrice(config: StripeBillingConfig, price: Stripe.Price): StripeTeamTier {
+  const tier = tierForPriceId(config, price.id);
   if (!tier || price.livemode !== config.live || price.currency !== 'usd' ||
-      price.unit_amount !== BILLING_PRICES.perTeam[tier] || price.recurring?.interval !== 'month' ||
+      !price.unit_amount || price.unit_amount <= 0 || price.recurring?.interval !== 'month' ||
       price.recurring.interval_count !== 1 || price.recurring.usage_type !== 'licensed') {
+    throw new Error('Unexpected Stripe team price');
+  }
+  return tier;
+}
+
+export function tierForPrice(config: StripeBillingConfig, price: Stripe.Price): StripeTeamTier {
+  const tier = tierForSubscriptionPrice(config, price);
+  if (price.id !== config.prices[tier] || price.unit_amount !== BILLING_PRICES.perTeam[tier]) {
     throw new Error('Unexpected Stripe team price');
   }
   return tier;

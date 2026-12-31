@@ -2,7 +2,7 @@ import 'server-only';
 
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { STRIPE_TEAM_TIERS, createStripeClient, type StripeBillingConfig, type StripeTeamTier } from './config';
+import { createStripeClient, tierForPriceId, type StripeBillingConfig, type StripeTeamTier } from './config';
 import { hasOpenStripeSubscription, readStripeTeamBilling, type StripeTeamBilling } from './store';
 import { syncStripeSubscription } from './sync';
 
@@ -19,6 +19,7 @@ export interface StripeBillingSummary {
   cancelAt: string | null;
   cancelAtPeriodEnd: boolean;
   scheduledPlan: ScheduledPlan | null;
+  scheduleActive: boolean;
   invoices: { date: string; totalCents: number; status: string; href: string | null }[];
   invoicesUnavailable: boolean;
 }
@@ -29,7 +30,7 @@ function nextPlan(schedule: Stripe.SubscriptionSchedule | null, config: StripeBi
   if (!next || next.items.length !== 1 || next.items[0].quantity !== 1) return null;
   const price = next.items[0].price;
   const priceId = typeof price === 'string' ? price : price.id;
-  const tier = STRIPE_TEAM_TIERS.find((candidate) => config.prices[candidate] === priceId);
+  const tier = tierForPriceId(config, priceId);
   return tier ? { tier, effectiveAt: new Date(next.start_date * 1000).toISOString() } : null;
 }
 
@@ -51,6 +52,7 @@ export async function stripeBillingSummary(config: StripeBillingConfig, row: Str
     cancelAt: row?.cancel_at_period_end ? row.current_period_end : null,
     cancelAtPeriodEnd: row?.cancel_at_period_end ?? false,
     scheduledPlan: null,
+    scheduleActive: false,
     invoices: [],
     invoicesUnavailable: false,
   };
@@ -63,7 +65,10 @@ export async function stripeBillingSummary(config: StripeBillingConfig, row: Str
       summary.cancelAt = subscription.cancel_at != null
         ? new Date(subscription.cancel_at * 1000).toISOString()
         : subscription.cancel_at_period_end ? summary.periodEnd : null;
-      if (typeof subscription.schedule === 'object') summary.scheduledPlan = nextPlan(subscription.schedule, config);
+      if (typeof subscription.schedule === 'object') {
+        summary.scheduleActive = subscription.schedule?.status === 'active';
+        summary.scheduledPlan = nextPlan(subscription.schedule, config);
+      }
     } catch (error) {
       console.error(`[billing.stripe] Scheduled changes unavailable team=${row.team_id}`, error);
     }
@@ -86,8 +91,10 @@ export async function keepCurrentStripePlan(db: SupabaseClient, stripe: Stripe, 
   const row = await readStripeTeamBilling(db, teamId);
   if (!row || !hasOpenStripeSubscription(row)) throw new Error('No open Stripe subscription');
   const current = await retrieveOwnedSubscription(stripe, config, row);
-  if (current.cancel_at_period_end || current.cancel_at != null) {
+  if (current.cancel_at_period_end) {
     await stripe.subscriptions.update(current.id, { cancel_at_period_end: false });
+  } else if (current.cancel_at != null) {
+    await stripe.subscriptions.update(current.id, { cancel_at: '' });
   } else if (typeof current.schedule === 'object' && current.schedule && nextPlan(current.schedule, config)) {
     await stripe.subscriptionSchedules.release(current.schedule.id);
   } else {

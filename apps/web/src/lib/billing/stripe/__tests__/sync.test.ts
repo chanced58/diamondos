@@ -1,10 +1,11 @@
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { SubscriptionTier } from '@baseball/shared';
 import { stripeBillingConfig } from '../config';
-import { readStripeTeamBilling } from '../store';
+import { readStripeCustomerBilling, readStripeTeamBilling } from '../store';
 import { handleStripeEvent, syncStripeSubscription } from '../sync';
 
-jest.mock('../store', () => ({ readStripeTeamBilling: jest.fn(), expireStripeCheckout: jest.fn() }));
+jest.mock('../store', () => ({ ...jest.requireActual('../store'), readStripeTeamBilling: jest.fn(), readStripeCustomerBilling: jest.fn(), expireStripeCheckout: jest.fn() }));
 const readBilling = jest.mocked(readStripeTeamBilling);
 const config = stripeBillingConfig({
   STRIPE_BILLING_ENABLED: 'true', STRIPE_MODE: 'test', STRIPE_SECRET_KEY: 'sk_test_example',
@@ -79,4 +80,36 @@ test('rejects the wrong event mode before any external request', async () => {
   await expect(handleStripeEvent(db, stripe, config, { livemode: true } as Stripe.Event)).rejects.toThrow('mode');
   expect(rpc).not.toHaveBeenCalled();
   expect(retrieve).not.toHaveBeenCalled();
+});
+
+test('cancellation still closes access when the old price is unknown', async () => {
+  readBilling.mockResolvedValue({ ...row, stripe_subscription_id: subscription.id, stripe_status: 'active' });
+  const { stripe, db, rpc } = clients({ ...subscription, status: 'canceled', items: { data: [] } });
+  await syncStripeSubscription(db, stripe, config, subscription.id);
+  expect(rpc).toHaveBeenCalledWith('apply_stripe_team_subscription', expect.objectContaining({
+    p_stripe_status: 'canceled', p_tier: null, p_monthly_price_cents: null,
+  }));
+});
+
+test('a retired price renewal keeps its actual amount and tier', async () => {
+  readBilling.mockResolvedValue({ ...row, stripe_subscription_id: subscription.id, stripe_status: 'active' });
+  const { stripe, db, rpc } = clients({ ...subscription, items: { has_more: false, data: [{
+    ...subscription.items.data[0], price: { ...subscription.items.data[0].price, id: 'price_old', unit_amount: 499 },
+  }] } });
+  await syncStripeSubscription(db, stripe, { ...config, retiredPrices: { price_old: SubscriptionTier.PRO } }, subscription.id);
+  expect(rpc).toHaveBeenCalledWith('apply_stripe_team_subscription', expect.objectContaining({ p_tier: 'pro', p_monthly_price_cents: 499 }));
+});
+
+test('customer default update changes the owned subscription payment method', async () => {
+  jest.mocked(readStripeCustomerBilling).mockResolvedValue({ ...row, stripe_subscription_id: subscription.id, stripe_status: 'past_due' });
+  const update = jest.fn().mockResolvedValue({});
+  const customer = { id: subscription.customer, livemode: false, invoice_settings: { default_payment_method: 'pm_new' } };
+  const stripe = { customers: { retrieve: jest.fn().mockResolvedValue(customer) }, subscriptions: {
+    retrieve: jest.fn().mockResolvedValue({ ...subscription, default_payment_method: 'pm_old' }), update,
+  } } as unknown as Stripe;
+  const event = { type: 'customer.updated', livemode: false, data: {
+    object: customer, previous_attributes: { invoice_settings: { default_payment_method: 'pm_old' } },
+  } } as unknown as Stripe.Event;
+  await handleStripeEvent({} as SupabaseClient, stripe, config, event);
+  expect(update).toHaveBeenCalledWith(subscription.id, { default_payment_method: 'pm_new' });
 });

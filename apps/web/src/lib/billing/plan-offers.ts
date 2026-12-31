@@ -40,6 +40,11 @@ export function canChangePlan({ readOnly, state }: BillingPageData): boolean {
   return !readOnly && state.kind !== 'managed';
 }
 
+export function stripePlanChangesBlocked(data: BillingPageData): boolean {
+  return !!data.stripe?.hasSubscription &&
+    (data.stripe.cancelAtPeriodEnd || data.stripe.scheduleActive || !!data.stripe.scheduledPlan || data.state.kind !== 'stripe');
+}
+
 /** The plan a team's league, or its tournament, gives it, or would give it without the team's own. */
 export function leaguePlanOf(state: BillingState): CoveringPlan | null {
   if (state.kind === 'covered' || state.kind === 'held_back') return state;
@@ -77,6 +82,7 @@ export function planOffers(
   data: BillingPageData,
   period: BillingPeriod,
 ): Array<{ tier: SubscriptionTier; offer: PlanOffer | null }> {
+  if (stripePlanChangesBlocked(data)) return [];
   const plans = APP_TIERS.map((tier) => ({ tier, offer: planOffer(data, tier, period) }));
   if (plans.every(({ offer }) => offer === null)) return [];
   return plans.filter(({ tier, offer }) => offer !== null || tier === data.current.tier);
@@ -87,6 +93,7 @@ export function planOffers(
  * plan bought with them; null when neither is possible.
  */
 export function playerProfilesOffer(data: BillingPageData, period: BillingPeriod): PlanOffer | null {
+  if (stripePlanChangesBlocked(data)) return null;
   const { current, playerProfilesFrom, state } = data;
   const looking = !canChangePlan(data);
   const isOnTier = current.tier === PLAYER_PROFILES_TIER;

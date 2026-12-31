@@ -1,14 +1,14 @@
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SubscriptionTier } from '@baseball/shared';
-import { startTeamCheckout } from '../checkout';
+import { cancelInactiveStripeSubscription, cancelPendingCheckout, reconcileCheckoutReturn, startTeamCheckout, StripeBillingConflict, teamPortalSession } from '../checkout';
 import { stripeBillingConfig } from '../config';
-import { expireStripeCheckout, reserveStripeCheckout, storeCheckoutSession } from '../store';
+import { expireStripeCheckout, readStripeTeamBilling, reserveStripeCheckout, storeCheckoutSession } from '../store';
 import { syncStripeSubscription } from '../sync';
 
 jest.mock('@/lib/auth/app-url', () => ({ resolveAppOrigin: () => 'http://localhost:3001' }));
 jest.mock('../store', () => ({
-  reserveStripeCheckout: jest.fn(), expireStripeCheckout: jest.fn(), storeCheckoutSession: jest.fn(),
+  ...jest.requireActual('../store'), reserveStripeCheckout: jest.fn(), expireStripeCheckout: jest.fn(), storeCheckoutSession: jest.fn(), readStripeTeamBilling: jest.fn(),
 }));
 jest.mock('../sync', () => ({ syncStripeSubscription: jest.fn() }));
 
@@ -77,4 +77,61 @@ test('a lost completed checkout is reconciled before any new checkout is created
   await expect(startTeamCheckout(db, stripe, config, teamId, 'actor', SubscriptionTier.STARTER)).resolves.toContain('checkout=success');
   expect(syncStripeSubscription).toHaveBeenCalledWith(db, stripe, config, 'sub_existing');
   expect(create).not.toHaveBeenCalled();
+});
+
+test('a definitively rejected checkout releases the reservation; ambiguous errors keep it', async () => {
+  const { stripe, create } = clients();
+  create.mockRejectedValueOnce({ type: 'StripeInvalidRequestError', code: 'invalid_request', param: 'line_items' });
+  await expect(startTeamCheckout(db, stripe, config, teamId, 'actor', SubscriptionTier.STARTER)).rejects.toBeInstanceOf(StripeBillingConflict);
+  expect(expireStripeCheckout).toHaveBeenCalledWith(db, row, false);
+  jest.mocked(expireStripeCheckout).mockClear();
+  create.mockRejectedValueOnce({ type: 'StripeConnectionError' });
+  await expect(startTeamCheckout(db, stripe, config, teamId, 'actor', SubscriptionTier.STARTER)).rejects.toMatchObject({ type: 'StripeConnectionError' });
+  expect(expireStripeCheckout).not.toHaveBeenCalled();
+});
+
+test('a deleted customer is forgotten and a new attempt omits that customer', async () => {
+  const { stripe, create } = clients();
+  stripe.customers = { retrieve: jest.fn().mockResolvedValue({ deleted: true }) } as unknown as Stripe['customers'];
+  create.mockRejectedValueOnce({ type: 'StripeInvalidRequestError', code: 'resource_missing', param: 'customer' });
+  const replacement = { ...row, stripe_customer_id: null, checkout_attempt_id: 'new-attempt' };
+  jest.mocked(reserveStripeCheckout).mockResolvedValueOnce(row).mockResolvedValueOnce(replacement);
+  await expect(startTeamCheckout(db, stripe, config, teamId, 'actor', SubscriptionTier.STARTER)).resolves.toContain('checkout.stripe.com');
+  expect(expireStripeCheckout).toHaveBeenCalledWith(db, row, true);
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ customer: undefined, client_reference_id: 'new-attempt' }),
+    { idempotencyKey: 'inninglink-team-checkout-new-attempt' });
+});
+
+test('canceling an ambiguous reservation explains the conflict', async () => {
+  const { stripe } = clients();
+  jest.mocked(readStripeTeamBilling).mockResolvedValue(row);
+  await expect(cancelPendingCheckout(db, stripe, config, teamId)).rejects.toThrow('Resume the same plan');
+  expect(expireStripeCheckout).not.toHaveBeenCalled();
+});
+
+test('a checkout return reconciles the completed stored attempt', async () => {
+  const { stripe } = clients([{ status: 'complete', livemode: false, subscription: 'sub_test',
+    client_reference_id: attemptId, metadata: { inninglink_team_id: teamId, inninglink_checkout_attempt_id: attemptId } }]);
+  jest.mocked(readStripeTeamBilling).mockResolvedValue(row);
+  await reconcileCheckoutReturn(db, stripe, config, teamId);
+  expect(syncStripeSubscription).toHaveBeenCalledWith(db, stripe, config, 'sub_test');
+});
+
+test('scheduled changes block another portal flow before Stripe is called', async () => {
+  const { stripe } = clients();
+  jest.mocked(readStripeTeamBilling).mockResolvedValue({ ...row, stripe_subscription_id: 'sub_test', stripe_status: 'active' });
+  stripe.subscriptions = { retrieve: jest.fn().mockResolvedValue({ customer: row.stripe_customer_id,
+    metadata: { inninglink_team_id: teamId, inninglink_checkout_attempt_id: attemptId }, livemode: false, cancel_at_period_end: true }) } as unknown as Stripe['subscriptions'];
+  await expect(teamPortalSession(db, stripe, config, teamId, SubscriptionTier.FREE)).rejects.toThrow('scheduled change');
+});
+
+test('an unpaid subscription can be terminated immediately without a plan purchase', async () => {
+  const { stripe } = clients();
+  const cancel = jest.fn().mockResolvedValue({});
+  jest.mocked(readStripeTeamBilling).mockResolvedValue({ ...row, stripe_subscription_id: 'sub_test', stripe_status: 'unpaid' });
+  stripe.subscriptions = { retrieve: jest.fn().mockResolvedValue({ id: 'sub_test', customer: row.stripe_customer_id,
+    metadata: { inninglink_team_id: teamId, inninglink_checkout_attempt_id: attemptId }, livemode: false, status: 'unpaid' }), cancel } as unknown as Stripe['subscriptions'];
+  await expect(cancelInactiveStripeSubscription(db, stripe, config, teamId)).resolves.toBeNull();
+  expect(cancel).toHaveBeenCalledWith('sub_test', { invoice_now: false, prorate: false });
+  expect(syncStripeSubscription).toHaveBeenCalledWith(db, stripe, config, 'sub_test');
 });

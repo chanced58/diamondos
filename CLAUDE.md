@@ -374,6 +374,7 @@ Copy `.env.example` to `.env.local` in each app directory. Never commit `.env` f
 | `STRIPE_BILLING_ENABLED`, `STRIPE_MODE` | Server-only (web host env) | Opt-in Stripe team payments; `test` or `live`, with matching credentials |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Server-only | Stripe API key and the signing secret for `/api/stripe/webhook` |
 | `STRIPE_TEAM_STARTER_PRICE_ID`, `STRIPE_TEAM_PRO_PRICE_ID`, `STRIPE_TEAM_ALL_STAR_PRICE_ID`, `STRIPE_PORTAL_CONFIGURATION_ID` | Server-only | Monthly USD price IDs and customer portal configuration, in the same mode |
+| `STRIPE_RETIRED_TEAM_PRICES` | Server-only | Optional JSON map of retired monthly Stripe price IDs to `starter`, `pro`, or `all_star` for existing subscribers |
 | `STRIPE_TEST_SUPABASE_URL` | Server-only | Explicit non-production project URL if Stripe sandbox is used with hosted Supabase |
 | `RENDER_API_KEY` | Server-only (web host env) | Optional. Render API key with Read on services, deploys and monitoring (metrics and events) only, not the blanket "Read only" preset; `/admin/status` reads the web server's state with it (**PlatformStatus**) and works without it. Render sets `RENDER_SERVICE_ID` itself |
 

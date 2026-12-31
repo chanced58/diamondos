@@ -12,6 +12,7 @@ export interface StripeTeamBilling {
   stripe_subscription_id: string | null;
   subscription_id: string | null;
   stripe_status: string;
+  past_due_since?: string | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
   sync_version: number;
@@ -24,6 +25,12 @@ export function hasOpenStripeSubscription(row: StripeTeamBilling): boolean {
 
 export async function readStripeTeamBilling(db: SupabaseClient, teamId: string): Promise<StripeTeamBilling | null> {
   const { data, error } = await db.from('stripe_team_billing').select('*').eq('team_id', teamId).maybeSingle();
+  if (error) throw error;
+  return data as StripeTeamBilling | null;
+}
+
+export async function readStripeCustomerBilling(db: SupabaseClient, customerId: string): Promise<StripeTeamBilling | null> {
+  const { data, error } = await db.from('stripe_team_billing').select('*').eq('stripe_customer_id', customerId).maybeSingle();
   if (error) throw error;
   return data as StripeTeamBilling | null;
 }
@@ -42,9 +49,10 @@ export async function storeCheckoutSession(db: SupabaseClient, row: StripeTeamBi
   if (error) throw error;
 }
 
-export async function expireStripeCheckout(db: SupabaseClient, row: Pick<StripeTeamBilling, 'team_id' | 'checkout_attempt_id'>): Promise<void> {
+export async function expireStripeCheckout(db: SupabaseClient, row: Pick<StripeTeamBilling, 'team_id' | 'checkout_attempt_id'>, forgetCustomer = false): Promise<void> {
   const { error } = await db.rpc('expire_stripe_team_checkout', {
     p_team_id: row.team_id, p_attempt_id: row.checkout_attempt_id,
+    ...(forgetCustomer && { p_forget_customer: true }),
   });
   if (error) throw error;
 }

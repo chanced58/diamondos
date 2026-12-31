@@ -3,7 +3,6 @@
 revoke all on public.stripe_team_billing from service_role;
 grant select, update on public.stripe_team_billing to service_role;
 
--- The old unguarded plan RPC remains available inside trusted database
--- functions (including the rollback-only review), but real service-role writes
--- must use set_manual_subscription_plan.
-revoke execute on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid, boolean) from service_role;
+-- Keep the legacy plan RPC callable during migration-first deployment and web
+-- rollback. Revoke service-role execution in a separate post-deploy migration
+-- before enabling Stripe; see the team billing runbook.

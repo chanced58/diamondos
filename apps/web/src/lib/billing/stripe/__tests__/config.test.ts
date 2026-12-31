@@ -1,5 +1,5 @@
 import { SubscriptionTier } from '@baseball/shared';
-import { stripeBillingConfig, tierForPrice } from '../config';
+import { stripeBillingConfig, tierForPrice, tierForSubscriptionPrice } from '../config';
 import type Stripe from 'stripe';
 
 const env = {
@@ -33,5 +33,12 @@ describe('Stripe configuration', () => {
     expect(tierForPrice(config, price)).toBe(SubscriptionTier.PRO);
     expect(() => tierForPrice(config, { ...price, unit_amount: 799 })).toThrow('Unexpected Stripe team price');
     expect(() => tierForPrice(config, { ...price, id: 'price_unrelated' })).toThrow('Unexpected Stripe team price');
+  });
+  test('recognizes retired prices for existing subscriptions but not new checkouts', () => {
+    const config = stripeBillingConfig({ ...env, STRIPE_RETIRED_TEAM_PRICES: '{"price_old":"pro"}' })!;
+    const old = { ...price, id: 'price_old', unit_amount: 499 };
+    expect(tierForSubscriptionPrice(config, old)).toBe(SubscriptionTier.PRO);
+    expect(() => tierForPrice(config, old)).toThrow('Unexpected Stripe team price');
+    expect(() => stripeBillingConfig({ ...env, STRIPE_RETIRED_TEAM_PRICES: '{"price_pro":"starter"}' })).toThrow('Invalid retired');
   });
 });

@@ -3,8 +3,8 @@ import 'server-only';
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { tierForPrice, type StripeBillingConfig } from './config';
-import { expireStripeCheckout, readStripeTeamBilling } from './store';
+import { tierForSubscriptionPrice, type StripeBillingConfig } from './config';
+import { expireStripeCheckout, hasOpenStripeSubscription, readStripeCustomerBilling, readStripeTeamBilling } from './store';
 
 const metadataSchema = z.object({
   inninglink_team_id: z.string().uuid(),
@@ -55,14 +55,15 @@ export async function syncStripeSubscription(
         current.metadata.inninglink_checkout_attempt_id !== attemptId ||
         current.livemode !== config.live) throw new Error('Stripe subscription ownership or mode mismatch');
 
+    const endsAccess = ['canceled', 'unpaid', 'paused', 'incomplete_expired'].includes(current.status);
+    const skipsPrice = endsAccess || current.status === 'past_due';
     const item = current.items.data[0];
-    if (!item || current.items.has_more || current.items.data.length !== 1 || item.quantity !== 1) {
+    if (!skipsPrice && (!item || current.items.has_more || current.items.data.length !== 1 || item.quantity !== 1)) {
       throw new Error('Stripe team subscription must contain one team');
     }
-    const tier = tierForPrice(config, item.price);
-    // The first subscription must match the reserved price. A subsequent
-    // customer-portal plan change is allowed to use the other catalog prices.
-    if (!row.stripe_subscription_id && item.price.id !== row.checkout_price_id) {
+    const tier = skipsPrice ? null : tierForSubscriptionPrice(config, item.price);
+    // Terminal events must close the owned plan even if its price has been retired.
+    if (!endsAccess && !row.stripe_subscription_id && item?.price.id !== row.checkout_price_id) {
       throw new Error('Stripe checkout price differs from the reservation');
     }
     const invoice = current.latest_invoice;
@@ -77,8 +78,8 @@ export async function syncStripeSubscription(
       p_customer_id: customerId,
       p_stripe_status: current.status,
       p_tier: tier,
-      p_monthly_price_cents: item.price.unit_amount,
-      p_period_end: periodEnd(current, item),
+      p_monthly_price_cents: skipsPrice ? null : item.price.unit_amount,
+      p_period_end: skipsPrice ? row.current_period_end : periodEnd(current, item),
       p_cancel_at_period_end: current.cancel_at_period_end || current.cancel_at != null,
       p_paid: paid,
     });
@@ -89,6 +90,31 @@ export async function syncStripeSubscription(
   throw new Error('Concurrent Stripe subscription reconciliation needs retry');
 }
 
+/** A portal card update changes the customer default; make it the subscription default too. */
+async function syncCustomerPaymentMethod(db: SupabaseClient, stripe: Stripe, config: StripeBillingConfig, customerId: string): Promise<void> {
+  const row = await readStripeCustomerBilling(db, customerId);
+  if (!row || !hasOpenStripeSubscription(row) || !row.stripe_subscription_id) return;
+  // A later card update can race an earlier delivery. Re-read the customer after
+  // writing so the last update wins even when Stripe delivers events out of order.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const customer = await stripe.customers.retrieve(customerId);
+    if (customer.deleted || customer.livemode !== config.live) return;
+    const method = objectId(customer.invoice_settings.default_payment_method);
+    if (!method) return;
+    const subscription = await stripe.subscriptions.retrieve(row.stripe_subscription_id);
+    if (subscription.livemode !== config.live || objectId(subscription.customer) !== customerId ||
+        subscription.metadata.inninglink_team_id !== row.team_id ||
+        subscription.metadata.inninglink_checkout_attempt_id !== row.checkout_attempt_id ||
+        ['canceled', 'incomplete_expired'].includes(subscription.status)) return;
+    if (objectId(subscription.default_payment_method) !== method) {
+      await stripe.subscriptions.update(subscription.id, { default_payment_method: method });
+    }
+    const latest = await stripe.customers.retrieve(customerId);
+    if (latest.deleted || objectId(latest.invoice_settings.default_payment_method) === method) return;
+  }
+  throw new Error('Concurrent Stripe payment method update needs retry');
+}
+
 export async function handleStripeEvent(
   db: SupabaseClient,
   stripe: Stripe,
@@ -97,6 +123,12 @@ export async function handleStripeEvent(
 ): Promise<void> {
   if (event.livemode !== config.live) throw new Error('Stripe event mode mismatch');
   switch (event.type) {
+    case 'customer.updated':
+      if (event.data.previous_attributes?.invoice_settings &&
+          'default_payment_method' in event.data.previous_attributes.invoice_settings) {
+        await syncCustomerPaymentMethod(db, stripe, config, event.data.object.id);
+      }
+      return;
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted':

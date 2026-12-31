@@ -22,6 +22,7 @@ monthly subscriptions in the sandbox are Starter ($3.99), Pro ($5.99), and All-S
    STRIPE_TEAM_STARTER_PRICE_ID=price_1UsnCTRkwPcTyyYOcFApHzZA
    STRIPE_TEAM_PRO_PRICE_ID=price_1UsnCpRkwPcTyyYOrkG2eRWe
    STRIPE_TEAM_ALL_STAR_PRICE_ID=price_1UsnD7RkwPcTyyYOGn768zUg
+   STRIPE_RETIRED_TEAM_PRICES={}
    STRIPE_PORTAL_CONFIGURATION_ID=bpc_1UsnE1RkwPcTyyYOLvxqWEtz
    STRIPE_WEBHOOK_SECRET=<local Stripe listener signing secret>
    ```
@@ -32,7 +33,7 @@ monthly subscriptions in the sandbox are Starter ($3.99), Pro ($5.99), and All-S
 4. Authenticate the Stripe CLI against the sandbox. Run a local listener:
 
    ```sh
-   stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.subscription.paused,customer.subscription.resumed,invoice.paid,invoice.payment_failed --forward-to localhost:3001/api/stripe/webhook
+   stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,customer.updated,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.subscription.paused,customer.subscription.resumed,invoice.paid,invoice.payment_failed --forward-to localhost:3001/api/stripe/webhook
    ```
 
    Put the listener's signing secret into the ignored env file, then run
@@ -58,12 +59,31 @@ the event types above. Use its endpoint signing secret instead of the CLI secret
   Retried and out-of-order deliveries cannot replace a newer checkout.
 - The existing `subscriptions` table remains the source of feature access.
   A paid invoice activates its plan, a failed renewal keeps the previously paid
-  tier while Stripe retries, and a terminal unpaid/canceled/paused state closes
-  the Stripe-owned plan. A team can then fall back to its league or Free.
+  tier for up to 14 days after the first `past_due` event while Stripe retries.
+  An hourly database job closes the plan after grace expires, even if Stripe
+  emits no further event. Terminal unpaid/canceled/paused states close the
+  Stripe-owned plan without requiring a catalog match. A team can then fall
+  back to its league or Free. A paid recovery restores the Stripe plan.
 - Stripe Checkout is used for the first charge. Reviewed changes for an existing
   subscription use scoped customer-portal flows. The configured portal applies
   upgrades immediately with proration and lower-cost changes/cancellations at
-  renewal. Payment-method updates use their own flow. Scheduled cancellations and downgrades are displayed with a keep-plan action.
+  renewal. Payment-method updates use their own flow; `customer.updated`
+  propagates the customer default to the owned subscription for subsequent
+  renewals and retries. Scheduled cancellations and downgrades are displayed
+  with a keep-plan action, and another change requires undoing the schedule.
+  An open subscription whose paid access has ended can be canceled from Billing.
+- When replacing a price, include the previous ID in `STRIPE_RETIRED_TEAM_PRICES`
+  (for example `{"price_previous_starter":"starter"}`) in the same deploy as
+  the catalog change. Existing subscriptions can renew at their legacy amount;
+  new purchases still require the current price. Retain old IDs until those
+  subscribers have migrated or canceled.
+- A checkout return reconciles the stored session immediately and refreshes
+  while awaiting payment confirmation. Definitively rejected requests release
+  their reservation; unknown outcomes can be resumed until Stripe's 24-hour
+  idempotency window expires. A deleted customer is replaced on resubscription.
+- Expired checkouts and closed subscriptions no longer block team deletion.
+  Close payable checkouts and open subscriptions before deleting teams or using
+  the platform reset action.
 - Manual plan changes are refused while a Stripe checkout or subscription is
   open. Pre-existing manual paid plans keep their current access and are still
   managed by InningLink. The new integration does not sell annual subscriptions,
@@ -72,8 +92,26 @@ the event types above. Use its endpoint signing secret instead of the CLI secret
 
 ## Release
 
-Apply both Stripe migrations before deploying the web code, including the manual-plan RPC guard. Keep Stripe billing disabled on production until the live Stripe account is
-verified, the production prices and portal configuration are created, the live
-webhook is registered, and the relevant release prerequisites in the self-serve
-billing design have been met. Configure `STRIPE_MODE=live` only together with live
-credentials and live price IDs. The sandbox IDs and secrets do not work in live mode.
+1. Apply both Stripe migrations before deploying the web code, keeping Stripe
+   billing disabled. The old `set_subscription_plan` service-role grant remains
+   available so the deployed web version and a web rollback can still run.
+2. Deploy and verify the web version using `set_manual_subscription_plan`.
+   In a separate post-deploy migration PR, revoke the legacy service-role grant
+   before enabling Stripe. The SQL for that migration is:
+
+   ```sql
+   revoke execute on function public.set_subscription_plan(text, uuid, public.subscription_tier, public.subscription_status, jsonb, uuid, boolean) from service_role;
+   ```
+
+   If rolling back to web code that calls the legacy RPC, disable Stripe
+   checkout first, verify there are no open Stripe billing records, and restore
+   the grant with a rollback migration before switching web versions.
+3. Verify the live Stripe account, create the production prices and portal
+   configuration, register the live webhook including `customer.updated`, and
+   meet the relevant release prerequisites in the self-serve billing design.
+   Under Billing → Revenue recovery → Retries, configure retries for no more
+   than 14 days and set the final action to cancel the subscription or mark it
+   unpaid. The app's independent grace cutoff also applies if Stripe leaves it
+   `past_due`.
+4. Configure `STRIPE_MODE=live` with live credentials and live price IDs, then
+   enable Stripe billing. The sandbox IDs and secrets do not work in live mode.

@@ -1204,6 +1204,15 @@ describe('Stripe plan review', () => {
     expect(result.bill?.totalCents).toBe(599);
   });
 
+  it('refuses a new reviewed change until the scheduled cancellation is undone', async () => {
+    const fake = teamDb({ record: { tier: 'starter' }, results: { 'stripe_team_billing.select': { data: {
+      stripe_subscription_id: 'sub_example', stripe_customer_id: null, stripe_status: 'active', cancel_at_period_end: true,
+    } } } });
+    const result = await review(fake, teamInput({ plan: 'pro' }));
+    expect(result.stripeAction).toBeUndefined();
+    expect(result.unavailable).toContain('Remove the scheduled change');
+  });
+
   it('keeps annual plans and manually managed paid plans on the contact path', async () => {
     const fake = teamDb({ results: { 'stripe_team_billing.select': { data: null } } });
     const annual = await review(fake, teamInput({ plan: 'starter', period: 'yearly' }));

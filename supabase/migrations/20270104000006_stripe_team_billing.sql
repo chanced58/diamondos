@@ -1,15 +1,16 @@
 -- Stripe owns payment state. The established subscriptions table continues to
 -- own feature access. A team has one Stripe Checkout attempt/subscription at a time.
 create table public.stripe_team_billing (
-  team_id uuid primary key references public.teams(id) on delete restrict,
+  team_id uuid primary key references public.teams(id) on delete cascade,
   checkout_attempt_id uuid not null unique default gen_random_uuid(),
   checkout_price_id text not null,
   checkout_started_at timestamptz not null default now(),
   checkout_session_id text unique,
   stripe_customer_id text unique,
   stripe_subscription_id text unique,
-  subscription_id uuid unique references public.subscriptions(id) on delete restrict,
+  subscription_id uuid unique references public.subscriptions(id) on delete set null,
   stripe_status text not null default 'checkout_pending',
+  past_due_since timestamptz,
   current_period_end timestamptz,
   cancel_at_period_end boolean not null default false,
   sync_version integer not null default 0,
@@ -19,6 +20,22 @@ create table public.stripe_team_billing (
 alter table public.stripe_team_billing enable row level security;
 revoke all on public.stripe_team_billing from public, anon, authenticated;
 grant select, update on public.stripe_team_billing to service_role;
+
+-- An open checkout can still be paid, and an open subscription can still bill.
+-- Close it in Stripe before deleting the team. Closed billing records cascade.
+create function private.guard_stripe_team_deletion()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.stripe_team_billing where team_id = old.id
+      and stripe_status not in ('canceled', 'incomplete_expired', 'checkout_expired')) then
+    raise exception 'Close the team Stripe checkout or subscription before deleting the team'
+      using errcode = 'P0001', hint = 'stripe_billing_open';
+  end if;
+  return old;
+end;
+$$;
+create trigger guard_stripe_team_deletion before delete on public.teams
+for each row execute function private.guard_stripe_team_deletion();
 
 -- Serialize new attempts for one team. Retries reuse the same Stripe
 -- idempotency key and a new attempt cannot replace a payable subscription.
@@ -73,6 +90,7 @@ begin
     stripe_subscription_id = null,
     subscription_id = null,
     stripe_status = 'checkout_pending',
+    past_due_since = null,
     current_period_end = null,
     cancel_at_period_end = false,
     sync_version = public.stripe_team_billing.sync_version + 1,
@@ -84,14 +102,16 @@ $$;
 
 -- A checkout may only be released after Stripe says it expired. Match the
 -- attempt so a delayed expiry cannot release another checkout.
-create function public.expire_stripe_team_checkout(p_team_id uuid, p_attempt_id uuid)
+create function public.expire_stripe_team_checkout(p_team_id uuid, p_attempt_id uuid, p_forget_customer boolean default false)
 returns void
 language sql
 security definer
 set search_path = ''
 as $$
   update public.stripe_team_billing
-  set stripe_status = 'checkout_expired', sync_version = sync_version + 1, updated_at = now()
+  set stripe_status = 'checkout_expired',
+      stripe_customer_id = case when p_forget_customer then null else stripe_customer_id end,
+      sync_version = sync_version + 1, updated_at = now()
   where team_id = p_team_id and checkout_attempt_id = p_attempt_id
     and stripe_status = 'checkout_pending' and stripe_subscription_id is null;
 $$;
@@ -136,9 +156,9 @@ begin
   if v_billing.stripe_status in ('canceled', 'incomplete_expired') then
     return 'ignored';
   end if;
-  if p_tier not in ('starter', 'pro', 'all_star')
-    or p_stripe_status not in ('active', 'trialing', 'past_due', 'incomplete', 'unpaid', 'paused', 'canceled', 'incomplete_expired')
-    or p_monthly_price_cents <= 0
+  if p_stripe_status not in ('active', 'trialing', 'past_due', 'incomplete', 'unpaid', 'paused', 'canceled', 'incomplete_expired')
+    or (p_stripe_status not in ('canceled', 'unpaid', 'paused', 'incomplete_expired', 'past_due') and
+      (p_tier is null or p_tier not in ('starter', 'pro', 'all_star') or p_monthly_price_cents is null or p_monthly_price_cents <= 0 or p_period_end is null))
     or (v_billing.stripe_customer_id is not null and v_billing.stripe_customer_id <> p_customer_id) then
     raise exception 'Invalid Stripe subscription state' using errcode = '22023';
   end if;
@@ -171,7 +191,8 @@ begin
       v_details := v_details - 'starts_at';
     end if;
     v_plan_id := public.set_subscription_plan('team', p_team_id, p_tier, 'active', v_details, v_plan_id);
-  elsif v_plan_id is not null and p_stripe_status in ('canceled', 'unpaid', 'paused', 'incomplete_expired') then
+  elsif v_plan_id is not null and (p_stripe_status in ('canceled', 'unpaid', 'paused', 'incomplete_expired')
+      or (p_stripe_status = 'past_due' and v_billing.past_due_since <= now() - interval '14 days')) then
     -- End only this Stripe-owned record. The resolver can fall back to the
     -- league/tournament or Free. During payment retries keep the paid tier.
     update public.subscriptions
@@ -183,6 +204,7 @@ begin
   set stripe_subscription_id = p_stripe_subscription_id,
       stripe_customer_id = p_customer_id,
       stripe_status = p_stripe_status,
+      past_due_since = case when p_stripe_status = 'past_due' then coalesce(v_billing.past_due_since, now()) else null end,
       subscription_id = v_plan_id,
       current_period_end = p_period_end,
       cancel_at_period_end = p_cancel_at_period_end,
@@ -194,11 +216,26 @@ end;
 $$;
 
 revoke execute on function public.reserve_stripe_team_checkout(uuid, uuid, text) from public, anon, authenticated;
-revoke execute on function public.expire_stripe_team_checkout(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.expire_stripe_team_checkout(uuid, uuid, boolean) from public, anon, authenticated;
 revoke execute on function public.apply_stripe_team_subscription(uuid, uuid, integer, text, text, text, public.subscription_tier, integer, timestamptz, boolean, boolean) from public, anon, authenticated;
 grant execute on function public.reserve_stripe_team_checkout(uuid, uuid, text) to service_role;
-grant execute on function public.expire_stripe_team_checkout(uuid, uuid) to service_role;
+grant execute on function public.expire_stripe_team_checkout(uuid, uuid, boolean) to service_role;
 grant execute on function public.apply_stripe_team_subscription(uuid, uuid, integer, text, text, text, public.subscription_tier, integer, timestamptz, boolean, boolean) to service_role;
+
+-- Stripe can leave a subscription past_due indefinitely without another event.
+-- Serialize with webhook reconciliation and close only the Stripe-owned plan.
+create function private.expire_stripe_past_due_plans()
+returns void language sql security definer set search_path = '' as $$
+  with overdue as (
+    select subscription_id from public.stripe_team_billing
+    where stripe_status = 'past_due' and past_due_since <= now() - interval '14 days'
+      and subscription_id is not null for update skip locked
+  )
+  update public.subscriptions s set status = 'cancelled', ends_at = now()
+  from overdue where s.id = overdue.subscription_id and s.status not in ('cancelled', 'expired');
+$$;
+revoke execute on function private.expire_stripe_past_due_plans() from public, anon, authenticated, service_role;
+select cron.schedule('expire-stripe-past-due-plans', '15 * * * *', 'select private.expire_stripe_past_due_plans()');
 
 -- Real administrative writes use the same lock as checkout reservations. The
 -- preview function still uses set_subscription_plan inside its rollback.

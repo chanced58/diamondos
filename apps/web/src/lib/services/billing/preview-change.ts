@@ -21,7 +21,7 @@ import {
 } from '@baseball/shared';
 import { isStripeTeamTier } from '@/lib/billing/stripe/config';
 import { coveringPayer } from '@/lib/billing/format';
-import { leaguePlanOf } from '@/lib/billing/plan-offers';
+import { leaguePlanOf, stripePlanChangesBlocked } from '@/lib/billing/plan-offers';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -213,6 +213,11 @@ export async function reviewPlanChange(
 
   const blocked = kind === 'use_league_plan' ? null : blockedByLeague(page, to);
   if (blocked) return unavailable(blocked);
+  if (stripePlanChangesBlocked(page)) {
+    return unavailable(page.stripe?.cancelAtPeriodEnd || page.stripe?.scheduleActive || page.stripe?.scheduledPlan
+      ? 'Remove the scheduled change on Billing before reviewing another plan.'
+      : 'Resolve the existing Stripe subscription on Billing before selecting another plan.');
+  }
 
   try {
     // Read before the preview, so a record changed after it shows as changed.
