@@ -1,7 +1,9 @@
 import { getAppOrigin } from './app-origin';
 
 // Keep the former domain in the allowlist so previously issued links can land
-// on the canonical host before consuming an authentication token.
+// on the canonical host before consuming an authentication token. Current web
+// email sign-in uses token hashes; a legacy PKCE code still needs the verifier
+// cookie on the canonical host, otherwise the callback asks for a new link.
 const OWNED_HOSTS = new Set([
   'inninglink.com',
   'www.inninglink.com',

@@ -27,7 +27,7 @@ Date: 2026-12-29. Status as of 2026-12-31: the owner confirms the Render and mai
 3. **Don't send from the new domain until Resend and Zoho both show it verified.**
 4. **Keep `diamondos.app` registered and its mail working** for as long as any app build made before the move is in use, and at least a year.
 
-Expect everyone on the web to sign in once more, because sessions don't carry across domains. Theme choices reset too. The phone app stays signed in.
+Expect everyone on the web to sign in once more, because sessions don't carry across domains. Theme choices reset too. The phone app stays signed in. Current web magic link, invite, player signup, and password recovery flows use server-issued email links without a browser PKCE verifier. A legacy code-based callback can only exchange its code if its verifier cookie is present on the canonical host; otherwise it offers a fresh sign-in link. The removed Google sign-in flow is not currently an entry point.
 
 ## Phase 0: decisions (You)
 

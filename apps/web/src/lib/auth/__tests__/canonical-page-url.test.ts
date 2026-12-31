@@ -42,6 +42,25 @@ describe('canonicalPageUrl', () => {
     );
   });
 
+  it('preserves a legacy PKCE authorization code for the canonical callback', () => {
+    const callback = {
+      ...page,
+      pathname: '/auth/callback',
+      search: '?code=one-time&next=%2Fdashboard',
+    };
+    expect(canonicalPageUrl(callback)?.href).toBe(
+      'https://www.inninglink.com/auth/callback?code=one-time&next=%2Fdashboard',
+    );
+  });
+
+  it.each([
+    ['https://www.inninglink.com', 'www.diamondos.app'],
+    ['https://www.diamondos.app', 'www.inninglink.com'],
+  ])('keeps site settings API requests on their original host with canonical %s', (origin, host) => {
+    process.env.NEXT_PUBLIC_APP_URL = origin;
+    expect(canonicalPageUrl({ ...page, host, pathname: '/api/site-settings' })).toBeNull();
+  });
+
   it('redirects HEAD requests too', () => {
     expect(canonicalPageUrl({ ...page, method: 'HEAD' })?.hostname).toBe('www.inninglink.com');
   });
