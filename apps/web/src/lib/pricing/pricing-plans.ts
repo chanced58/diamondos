@@ -1,7 +1,7 @@
 import {
   APP_TIERS,
   FEATURE_CATALOG,
-  FREE_STAFF_LIMIT,
+  STAFF_LIMIT,
   Feature,
   PLAN_NAMES,
   SubscriptionTier,
@@ -18,7 +18,7 @@ import { PLAN_PRICES, type PlanPrice } from './prices';
 
 export type PricingTier = (typeof APP_TIERS)[number];
 
-/** A comparison cell: included, not included, or a short note (the Free staff limit). */
+/** A comparison cell: included, not included, or a short note (the staff limit). */
 export type PricingCell = boolean | string;
 
 export interface PricingRow {
@@ -77,6 +77,7 @@ const FEATURED_TIER: PricingTier = SubscriptionTier.STARTER;
 /** Comparison sections in page order; each catalog category lands in one. */
 const SECTION_TITLES: Array<[FeatureCategory | 'core', string]> = [
   ['core', 'Every team'],
+  ['schedule', 'Schedule'],
   ['scoring', 'Scoring'],
   ['stats', 'Stats'],
   ['roster', 'Roster & players'],
@@ -106,7 +107,7 @@ function teamFeatures(): FeatureCatalogEntry[] {
 
 function cellFor(entry: FeatureCatalogEntry, tier: PricingTier, tierFeatures: TierFeatureMap): PricingCell {
   const included = tierFeatures[tier].has(entry.key);
-  if (entry.key === Feature.UNLIMITED_STAFF) return included ? 'Unlimited' : `Up to ${FREE_STAFF_LIMIT}`;
+  if (entry.key === Feature.UNLIMITED_STAFF) return included ? 'Unlimited' : `Up to ${STAFF_LIMIT}`;
   return included;
 }
 
@@ -152,7 +153,7 @@ function inheritsFrom(tier: PricingTier, previous: PricingTier, tierFeatures: Ti
 function staffHighlight(tier: PricingTier, tierFeatures: TierFeatureMap): string {
   return tierFeatures[tier].has(Feature.UNLIMITED_STAFF)
     ? 'Unlimited coaching staff'
-    : `Up to ${FREE_STAFF_LIMIT} coaching staff`;
+    : `Up to ${STAFF_LIMIT} coaching staff`;
 }
 
 /** Everything a tier includes: what every team gets, its staff line, then its features in catalog order. */

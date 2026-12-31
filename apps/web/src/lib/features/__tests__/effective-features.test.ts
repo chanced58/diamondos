@@ -56,9 +56,9 @@ describe('effective features', () => {
     expect([...features]).toEqual([Feature.LEAGUE_MANAGEMENT]);
   });
 
-  it('should fall back to the default map for a Pro team when the RPC fails', async () => {
+  it('should fall back to the default map for an All-Star team when the RPC fails', async () => {
     const rpc = jest.fn().mockResolvedValue({ data: null, error: { message: 'boom' } });
-    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.PRO);
+    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.ALL_STAR);
     const features = await loadTeamFeatures(dbWith(rpc), 't1');
     expect(features.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
     expect(reportError).toHaveBeenCalledWith(
@@ -89,7 +89,7 @@ describe('effective features', () => {
       data: [row('a', Feature.LEAGUE_MANAGEMENT, true)],
       error: null,
     });
-    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.PRO);
+    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.ALL_STAR);
     const features = await loadFeatures(dbWith(rpc), 'team', ['a', 'b']);
     expect(features.get('b')?.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
     expect(reportError).toHaveBeenCalledWith('features.resolve', expect.any(Error), expect.anything());
@@ -100,7 +100,7 @@ describe('effective features', () => {
       data: [row('a', Feature.DIRECT_MESSAGES, false), row('a', Feature.LEAGUE_MANAGEMENT, false)],
       error: null,
     });
-    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.PRO);
+    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.ALL_STAR);
     const resolved = await loadFeaturesWithTier(dbWith(rpc), 'team', ['a', 'b']);
     // 'a' is overridden off and stays off; only 'b' takes the tier default.
     expect(resolved.get('a')).toEqual({ features: new Set(), tier: SubscriptionTier.PRO });

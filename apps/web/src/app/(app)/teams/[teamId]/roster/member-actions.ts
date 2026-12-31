@@ -147,7 +147,7 @@ export async function updateStaffMemberAction(
   const current = await currentRole(db, 'team_members', teamId, memberId);
   if (!current) return LOOKUP_FAILED;
   if (!mayTouchRoles(callerRole, current.role, data.role)) return LEADERSHIP_REFUSAL;
-  // A player or parent made staff takes a seat under the Free staff limit.
+  // A player or parent made staff takes a seat under the plan's staff limit.
   if (current.role !== null && !isStaffRole(current.role) && isStaffRole(data.role)) {
     const overLimit = await refuseStaffOverLimit(db, teamId);
     if (overLimit && !overLimit.ok) return overLimit.error;

@@ -1,7 +1,7 @@
 BEGIN;
 SELECT plan(26);
 
--- The Free coaching staff limit in the database (20261223000002): a write
+-- The coaching staff limit in the database (20261223000002): a write
 -- that adds a staff seat to a team without unlimited_staff is refused once
 -- the team holds 3 (HINT staff_limit_reached); writes filling a seat already
 -- counted pass.
@@ -74,7 +74,7 @@ SELECT is(pg_temp.error_hint($$
 SELECT throws_ok($$
   INSERT INTO public.team_members (team_id, user_id, role)
   VALUES ('c7200000-0000-4000-8000-000000000001', 'c7100000-0000-4000-8000-000000000003', 'scorekeeper') $$,
-  'P0001', 'Free teams can have up to 3 coaching staff. Upgrade the team''s plan to add more.',
+  'P0001', 'Teams on this plan can have up to 3 coaching staff. Upgrade the team''s plan to add more.',
   'the refusal names the limit');
 SELECT is(pg_temp.error_hint($$
   UPDATE public.team_members SET role = 'assistant_coach'

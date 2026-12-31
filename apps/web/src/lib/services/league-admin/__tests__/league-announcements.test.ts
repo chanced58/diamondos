@@ -35,7 +35,7 @@ const row = (n: number, overrides: Row = {}): Row => ({
 
 beforeEach(() => {
   authorizeLeagueStaff.mockReset().mockResolvedValue({ ok: true, data: { league: { id: LEAGUE_ID, name: 'L' }, role: 'league_admin', isLeagueAdmin: true } });
-  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
+  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['all_star' as SubscriptionTier]);
   reportError.mockReset();
 });
 
@@ -77,7 +77,7 @@ describe('saveLeagueAnnouncement', () => {
   });
 
   it('should refuse without the plan', async () => {
-    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['starter' as SubscriptionTier]);
+    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
     const fake = promotionFakeDb({ league_announcements: [] });
     expect(await saveLeagueAnnouncement(fake.db, 'actor', input())).toMatchObject({ ok: false, code: 'forbidden' });
   });

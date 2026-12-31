@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { PLAN_NAMES } from '@baseball/shared';
 
 /** Plans a visitor can ask about on /contact (the pricing page's buttons pass one). */
-export const LEAD_PLAN_INTERESTS = ['free', 'starter', 'pro', 'league', 'other'] as const;
+export const LEAD_PLAN_INTERESTS = ['free', 'starter', 'pro', 'all_star', 'league', 'other'] as const;
 export type LeadPlanInterest = (typeof LEAD_PLAN_INTERESTS)[number];
 
 export const LEAD_PLAN_LABELS: Record<LeadPlanInterest, string> = {
   free: PLAN_NAMES.free,
   starter: PLAN_NAMES.starter,
   pro: PLAN_NAMES.pro,
+  all_star: PLAN_NAMES.all_star,
   league: 'League or organization',
   other: 'Not sure yet',
 };

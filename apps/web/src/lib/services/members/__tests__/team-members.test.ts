@@ -37,7 +37,7 @@ const writes = (calls: FakeCall[], table: string) => calls.filter((c) => c.table
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
 });
 
 describe('authorization', () => {
@@ -153,7 +153,7 @@ describe('updateMemberRole and removeMember', () => {
   it('should answer the database’s refusal as the limit when a racing add took the last seat', async () => {
     const { db } = team('head_coach', {
       'team_members.select': { data: { id: MEMBER, role: 'parent', user_id: 'u2' } },
-      'team_members.update': { error: { code: 'P0001', message: 'Free teams can have up to 3 coaching staff.', hint: 'staff_limit_reached' } },
+      'team_members.update': { error: { code: 'P0001', message: 'Teams on this plan can have up to 3 coaching staff.', hint: 'staff_limit_reached' } },
     });
     expect(await updateMemberRole(db, ACTOR, { teamId: TEAM, memberId: MEMBER, role: 'scorekeeper' })).toEqual({
       ok: false,

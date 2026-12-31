@@ -37,11 +37,29 @@ function higherAppTier(a: AppTier, b: AppTier): AppTier {
  * 1. Direct team subscription (active/trial)
  * 2. The team's league's plan: the higher of the league's and its organization's
  * 3. Default → 'free'
+ *
+ * A tournament-only team is then raised to at least 'starter', as
+ * `private.entity_plan_tier` does.
  */
 export async function resolveEffectiveTier(
   supabase: TierClient,
   teamId: string,
 ): Promise<AppTier> {
+  const tier = await resolvePlanTier(supabase, teamId);
+  // Only 'free' is below the 'starter' a tournament-only team is raised to.
+  if (tier !== 'free') return tier;
+
+  const { data: tournamentTeam } = await supabase
+    .from('tournament_teams')
+    .select('tournament_id')
+    .eq('team_id', teamId)
+    .eq('is_tournament_only', true)
+    .limit(1)
+    .maybeSingle<{ tournament_id: string }>();
+  return tournamentTeam ? 'starter' : tier;
+}
+
+async function resolvePlanTier(supabase: TierClient, teamId: string): Promise<AppTier> {
   // 1. Check direct team subscription
   const { data: teamSub } = await supabase
     .from('subscriptions')

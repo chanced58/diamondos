@@ -11,6 +11,9 @@ import { SubscriptionTier } from '@baseball/shared';
  * 2. Team belongs to a league → the league's plan (the higher of the league's
  *    and its organization's, see resolveLeagueTier)
  * 3. Default → free
+ *
+ * A tournament-only team is then raised to at least Starter, as
+ * `private.entity_plan_tier` does.
  */
 export async function getTeamTier(teamId: string): Promise<SubscriptionTier> {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -22,6 +25,13 @@ export async function getTeamTier(teamId: string): Promise<SubscriptionTier> {
 
 /** {@link getTeamTier} with a caller-supplied service-role client. */
 export async function resolveTeamTier(db: SupabaseClient, teamId: string): Promise<SubscriptionTier> {
+  const tier = await resolvePlanTier(db, teamId);
+  // Only Free is below the Starter a tournament-only team is raised to.
+  if (tier !== SubscriptionTier.FREE) return tier;
+  return (await isTournamentOnlyTeam(db, teamId)) ? SubscriptionTier.STARTER : tier;
+}
+
+async function resolvePlanTier(db: SupabaseClient, teamId: string): Promise<SubscriptionTier> {
   try {
     // 1. Check for a direct team subscription
     const teamSub = await getSubscriptionForTeam(db, teamId);
@@ -38,6 +48,24 @@ export async function resolveTeamTier(db: SupabaseClient, teamId: string): Promi
 
   // 3. Default to free (fail-closed)
   return SubscriptionTier.FREE;
+}
+
+/** Whether the team was made for a tournament; a failed read logs and answers false. */
+async function isTournamentOnlyTeam(db: SupabaseClient, teamId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db
+      .from('tournament_teams')
+      .select('tournament_id')
+      .eq('team_id', teamId)
+      .eq('is_tournament_only', true)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    return data !== null;
+  } catch (err) {
+    console.error(`[team-tier] Failed to read tournaments for team ${teamId}:`, err);
+    return false;
+  }
 }
 
 /** Safely convert a DB tier string to the SubscriptionTier enum. */

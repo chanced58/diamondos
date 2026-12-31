@@ -1,4 +1,4 @@
-import { FREE_STAFF_LIMIT, Feature } from './tiers';
+import { STAFF_LIMIT, Feature } from './tiers';
 
 /**
  * What losing each feature does, for the billing review step. Every line
@@ -14,7 +14,7 @@ export type BillingOwnerType = 'team' | 'organization';
 export interface ChangeFacts {
   /** Coaching staff on the team, pending invitations included. */
   staff?: number;
-  /** Teams of the organization with as many staff as the Free limit or more. */
+  /** Teams of the organization with as many staff as the staff limit or more. */
   teamsAtStaffLimit?: number;
   documents?: number;
   /** Messages in the team announcement channel. */
@@ -61,18 +61,18 @@ function plain(team: string, organization: string, data: string | null): Feature
   return { appliesTo: BOTH, loss: (owner) => loss(owner), data: () => data };
 }
 
-const staffLimitLine = `You can have up to ${FREE_STAFF_LIMIT} coaching staff.`;
+const staffLimitLine = `You can have up to ${STAFF_LIMIT} coaching staff.`;
 
 function staffLoss(owner: BillingOwnerType, facts: ChangeFacts): string {
   if (owner === 'team') {
-    if (facts.staff === undefined || facts.staff < FREE_STAFF_LIMIT) return staffLimitLine;
-    return `You have ${facts.staff} coaching staff, pending invitations included. They all stay, but you can't add staff while you have ${FREE_STAFF_LIMIT} or more.`;
+    if (facts.staff === undefined || facts.staff < STAFF_LIMIT) return staffLimitLine;
+    return `You have ${facts.staff} coaching staff, pending invitations included. They all stay, but you can't add staff while you have ${STAFF_LIMIT} or more.`;
   }
   const teams = facts.teamsAtStaffLimit ?? 0;
-  if (teams < 1) return `Each team can have up to ${FREE_STAFF_LIMIT} coaching staff.`;
+  if (teams < 1) return `Each team can have up to ${STAFF_LIMIT} coaching staff.`;
   const verb = teams === 1 ? 'has' : 'have';
   const pronoun = teams === 1 ? 'Its staff all stay' : 'Their staff all stay';
-  return `${count(teams, 'team')} ${verb} ${FREE_STAFF_LIMIT} or more coaching staff, pending invitations included. ${pronoun}, but ${teams === 1 ? 'it' : 'they'} can't add staff. Other teams can have up to ${FREE_STAFF_LIMIT} coaching staff.`;
+  return `${count(teams, 'team')} ${verb} ${STAFF_LIMIT} or more coaching staff, pending invitations included. ${pronoun}, but ${teams === 1 ? 'it' : 'they'} can't add staff. Other teams can have up to ${STAFF_LIMIT} coaching staff.`;
 }
 
 function keptWithCount(n: number | undefined, singular: string, plural?: string): string {
@@ -141,6 +141,21 @@ function withGain(copy: FeatureChangeCopy, team: string, organization = team): F
 }
 
 export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
+  [Feature.UNLIMITED_GAMES]: plain(
+    'You can add up to 10 games a year. Games already on the schedule stay and can be scored.',
+    'Your teams can add up to 10 games a year each. Games already on the schedule stay and can be scored.',
+    'Kept.',
+  ),
+  [Feature.TOURNAMENTS]: plain(
+    'Tournaments are hidden for your team and no new ones can be entered. Tournament games already on the schedule can still be scored.',
+    'Tournaments are hidden for your teams and no new ones can be entered. Tournament games already on the schedule can still be scored.',
+    'Kept.',
+  ),
+  [Feature.FACILITIES]: plain(
+    'Facility bookings are hidden for your team and no new ones can be made.',
+    'Facility bookings are hidden for your teams and no new ones can be made.',
+    'Kept.',
+  ),
   [Feature.PITCH_TYPE_LOCATION]: plain(
     "Pitch type and location can't be recorded, including in games your team has already started.",
     "Pitch type and location can't be recorded for your teams, including in games already started.",

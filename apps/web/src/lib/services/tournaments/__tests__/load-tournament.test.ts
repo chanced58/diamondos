@@ -44,7 +44,7 @@ function tournamentDb(role: string | null) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   mockStats.mockResolvedValue({ scoredGameCount: 1, batting: [batter], pitching: [] });
 });
 

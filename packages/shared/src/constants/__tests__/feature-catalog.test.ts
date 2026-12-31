@@ -1,11 +1,10 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { FEATURE_CATALOG, isFeatureEnforced } from '../feature-catalog';
-import { APP_TIERS, DEFAULT_TIER_FEATURES, Feature, SubscriptionTier, hasFeature } from '../tiers';
+import { APP_TIERS, DEFAULT_TIER_FEATURES, Feature, STAFF_LIMIT, SubscriptionTier, hasFeature } from '../tiers';
 
-const FREE_KEYS = [Feature.PARENT_ACCESS];
-const STARTER_KEYS = [
-  ...FREE_KEYS,
+const STARTER_KEYS = [Feature.UNLIMITED_GAMES, Feature.TOURNAMENTS, Feature.FACILITIES, Feature.PARENT_ACCESS].sort();
+const PRO_ONLY_KEYS = [
   Feature.PITCH_TYPE_LOCATION,
   Feature.SPRAY_CHARTS,
   Feature.ADVANCED_BATTING_STATS,
@@ -21,31 +20,25 @@ const STARTER_KEYS = [
   Feature.PITCH_COUNT_COMPLIANCE,
   Feature.MAXPREPS_EXPORT,
   Feature.CUSTOM_REGISTRATION_FORM,
-].sort();
-const PRO_ONLY_KEYS = [
+];
+const ALL_STAR_ONLY_KEYS = [
   Feature.OPPONENT_TRACKING,
   Feature.LEAGUE_WIDE_STATS,
   Feature.AI_PRACTICE,
   Feature.CUSTOM_BRANDING,
   Feature.LEAGUE_MANAGEMENT,
 ];
+const PRO_KEYS = [...STARTER_KEYS, ...PRO_ONLY_KEYS].sort();
+const ALL_STAR_KEYS = [...PRO_KEYS, ...ALL_STAR_ONLY_KEYS].sort();
 
 const MIGRATIONS_DIR = join(__dirname, '../../../../../supabase/migrations');
-const SEED_SQL = readFileSync(join(MIGRATIONS_DIR, '20261223000000_plan_matrix.sql'), 'utf8');
-const REGISTRATION_SQL = readFileSync(
-  join(MIGRATIONS_DIR, '20261224000000_custom_registration_form_feature.sql'),
-  'utf8',
-);
+const SEED_SQL = readFileSync(join(MIGRATIONS_DIR, '20270103000001_four_plan_matrix.sql'), 'utf8');
 
 /** The text between a statement's opening line and its terminating semicolon. */
 function statementIn(sql: string, marker: string): string {
   const start = sql.indexOf(marker);
   if (start < 0) throw new Error(`seed marker not found: ${marker}`);
   return sql.slice(start, sql.indexOf(';\n', start));
-}
-
-function statementAfter(marker: string): string {
-  return statementIn(SEED_SQL, marker);
 }
 
 const FEATURE_ROW =
@@ -69,7 +62,7 @@ function quotedKeys(sql: string): string[] {
 describe('feature catalog', () => {
   it('should have exactly one catalog entry per Feature', () => {
     expect(FEATURE_CATALOG.map((e) => e.key).sort()).toEqual(Object.values(Feature).sort());
-    expect(FEATURE_CATALOG).toHaveLength(22);
+    expect(FEATURE_CATALOG).toHaveLength(25);
   });
 
   it('should mark only player_pro as user-scoped', () => {
@@ -79,8 +72,8 @@ describe('feature catalog', () => {
   });
 
   it('should mark every feature as enforced', () => {
-    // The plan matrix wired a check for every feature. A feature added ahead of
-    // its check goes in UNENFORCED_FEATURES until the check exists.
+    // A feature added ahead of its check goes in UNENFORCED_FEATURES until the
+    // check exists.
     expect(FEATURE_CATALOG.filter((e) => !e.enforced)).toEqual([]);
     expect(isFeatureEnforced(Feature.SPRAY_CHARTS)).toBe(true);
     expect(isFeatureEnforced('multi_team_billing')).toBe(false);
@@ -88,55 +81,35 @@ describe('feature catalog', () => {
   });
 
   it('should match the plan matrix', () => {
-    expect([...DEFAULT_TIER_FEATURES.free]).toEqual(FREE_KEYS);
+    expect([...DEFAULT_TIER_FEATURES.free]).toEqual([]);
     expect([...DEFAULT_TIER_FEATURES.starter].sort()).toEqual(STARTER_KEYS);
-    expect([...DEFAULT_TIER_FEATURES.pro].sort()).toEqual([...STARTER_KEYS, ...PRO_ONLY_KEYS].sort());
+    expect([...DEFAULT_TIER_FEATURES.pro].sort()).toEqual(PRO_KEYS);
+    expect([...DEFAULT_TIER_FEATURES.all_star].sort()).toEqual(ALL_STAR_KEYS);
     for (const t of APP_TIERS) expect(DEFAULT_TIER_FEATURES[t].has(Feature.PLAYER_PRO)).toBe(false);
-    expect(hasFeature(SubscriptionTier.PRO, Feature.LEAGUE_MANAGEMENT)).toBe(true);
-    expect(DEFAULT_TIER_FEATURES.free.has(Feature.CUSTOM_REGISTRATION_FORM)).toBe(false);
-    expect(DEFAULT_TIER_FEATURES.starter.has(Feature.CUSTOM_REGISTRATION_FORM)).toBe(true);
-    expect(DEFAULT_TIER_FEATURES.pro.has(Feature.CUSTOM_REGISTRATION_FORM)).toBe(true);
+    expect(hasFeature(SubscriptionTier.ALL_STAR, Feature.LEAGUE_MANAGEMENT)).toBe(true);
+    expect(hasFeature(SubscriptionTier.PRO, Feature.LEAGUE_MANAGEMENT)).toBe(false);
   });
 
-  describe('plan matrix in 20261223000000_plan_matrix.sql and 20261224000000_custom_registration_form_feature.sql', () => {
-    it('should seed exactly the Feature keys', () => {
-      const keys = [...featureRows(SEED_SQL), ...featureRows(REGISTRATION_SQL)].map((r) => r.key);
-      expect([...new Set(keys)].sort()).toEqual(Object.values(Feature).sort());
-    });
+  it('should limit the coaching staff of plans without unlimited staff to 3', () => {
+    expect(STAFF_LIMIT).toBe(3);
+  });
 
+  describe('plan matrix in 20270103000001_four_plan_matrix.sql', () => {
     it('should set the tier maps equal to DEFAULT_TIER_FEATURES', () => {
-      const statement = statementAfter('insert into plan_matrix_tiers (tier, feature)');
-      const [free, shared, proOnly] = statement.split('union all');
-      const freeKeys = quotedKeys(free.slice(free.indexOf('from (values')));
-      const sharedKeys = quotedKeys(shared.slice(shared.indexOf('cross join')));
-      const proOnlyKeys = quotedKeys(proOnly.slice(proOnly.indexOf('from (values')));
-      const tierRows = [
-        ...statementIn(REGISTRATION_SQL, 'insert into public.plan_tier_features').matchAll(
-          /\('([a-z]+)',\s+'([a-z_]+)'\)/g,
-        ),
-      ].map((m) => [m[1], m[2]]);
-      // The later migration adds its key to Starter and Pro.
-      expect(tierRows).toEqual([
-        ['starter', Feature.CUSTOM_REGISTRATION_FORM],
-        ['pro', Feature.CUSTOM_REGISTRATION_FORM],
-      ]);
-      const added = [Feature.CUSTOM_REGISTRATION_FORM];
-      // Free's own; then keys both paid tiers share; then Pro's own.
-      expect(freeKeys.sort()).toEqual([...DEFAULT_TIER_FEATURES.free].sort());
-      expect([...sharedKeys, ...added].sort()).toEqual([...DEFAULT_TIER_FEATURES.starter].sort());
-      expect([...sharedKeys, ...added, ...proOnlyKeys].sort()).toEqual(
-        [...DEFAULT_TIER_FEATURES.pro].sort(),
-      );
+      const statement = statementIn(SEED_SQL, 'insert into four_plan_tiers (tier, feature)');
+      const sql: Record<string, string[]> = { free: [], starter: [], pro: [], all_star: [] };
+      // Each block lists tiers, then the features all of them get.
+      for (const block of statement.split('union all')) {
+        const [tiers, features] = block.split('cross join');
+        for (const tier of quotedKeys(tiers)) sql[tier].push(...quotedKeys(features));
+      }
+      for (const tier of APP_TIERS) {
+        expect([tier, sql[tier].sort()]).toEqual([tier, [...DEFAULT_TIER_FEATURES[tier]].sort()]);
+      }
     });
 
     it('should give each feature the catalog label, category and order', () => {
-      // Later migrations win per key.
-      const byKey = new Map<string, ReturnType<typeof featureRows>[number]>();
-      for (const row of [...featureRows(SEED_SQL), ...featureRows(REGISTRATION_SQL)]) {
-        byKey.set(row.key, row);
-      }
-      const rows = [...byKey.values()].sort((a, b) => a.sortOrder - b.sortOrder);
-      expect(rows).toEqual(
+      expect(featureRows(SEED_SQL)).toEqual(
         FEATURE_CATALOG.map(({ key, label, category, scope, description, sortOrder }) => ({ key, label, category, scope, description, sortOrder })),
       );
     });

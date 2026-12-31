@@ -18,7 +18,7 @@ const plan = (tier: SubscriptionTier, read = true) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  plan(SubscriptionTier.STARTER);
+  plan(SubscriptionTier.PRO);
 });
 
 it('should post to the oldest announcement channel when a team has several', async () => {
@@ -113,7 +113,7 @@ describe('when the plan cannot be read', () => {
     expect(mockReportError).toHaveBeenCalledWith('messages.alert', expect.any(Error), { teamId: 'team', userId: 'coach' });
   });
 
-  it.each([SubscriptionTier.FREE, SubscriptionTier.STARTER])('should not trust the fallback guess of a %s plan', async (tier) => {
+  it.each([SubscriptionTier.FREE, SubscriptionTier.PRO])('should not trust the fallback guess of a %s plan', async (tier) => {
     plan(tier, false);
     const { db } = fakeDb({ ...PEOPLE, 'channels.select': { data: [{ id: 'all', membership: 'everyone' }] } });
     expect(await postEventAlert(db, 'team', 'coach', 'Game moved')).toBe('unconfirmed');

@@ -63,7 +63,7 @@ const member = (role: string) => ({ 'team_members.select': { data: { role } } })
 beforeEach(() => {
   jest.clearAllMocks();
   mockLoadTeamSeasonStats.mockResolvedValue(stats);
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   mockGetLeagueForTeam.mockResolvedValue(null);
 });
 
@@ -101,7 +101,7 @@ describe('loadSeasonStats', () => {
   });
 
   it('should leave out opponents on a plan without opponent tracking', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const { db } = fakeDb(member('head_coach'));
     const result = await loadSeasonStats(db, 'coach-1', { teamId: TEAM });
     if (!result.ok) throw new Error(result.error);

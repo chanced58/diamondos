@@ -10,7 +10,7 @@ function input(overrides: Partial<ChannelThreadAccessInput> = {}): ChannelThread
     detailLoaded: false,
     channelType: 'announcement',
     teamId: 'team-1',
-    memberships: [{ teamId: 'team-1', tier: 'starter', features: allChannels }],
+    memberships: [{ teamId: 'team-1', tier: 'pro', features: allChannels }],
     ...overrides,
   };
 }

@@ -42,7 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockLog.mockResolvedValue(undefined);
   mockAttendance.mockResolvedValue([]);
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
 });
 
 describe('practice summary', () => {
@@ -58,7 +58,7 @@ describe('practice summary', () => {
   });
 
   it('should refuse the summary on a plan without AI practice tools, before reading or generating it', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const db = () => fakeDb({ 'practices.select': practiceRow, 'team_members.select': member('head_coach') }).db;
     expect(await loadPracticeSummary(db(), 'c', { practiceId: PRACTICE }))
       .toEqual({ ok: false, code: 'forbidden', error: "This team's plan doesn't include AI practice tools." });
@@ -66,7 +66,7 @@ describe('practice summary', () => {
     expect(mockGetSummary).not.toHaveBeenCalled();
     expect(mockSummarize).not.toHaveBeenCalled();
     expect(mockLoadTeamFeatures).toHaveBeenCalledWith(expect.anything(), TEAM);
-    expect(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier].has(Feature.AI_PRACTICE)).toBe(false);
+    expect(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier].has(Feature.AI_PRACTICE)).toBe(false);
   });
 
   it('should drop players the model made up before saving', async () => {

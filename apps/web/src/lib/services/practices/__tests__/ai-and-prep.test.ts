@@ -41,7 +41,7 @@ const plan = { focusSummary: 'Hitting', blocks: [block(DRILL), block(HIDDEN_DRIL
 beforeEach(() => {
   jest.clearAllMocks();
   mockLog.mockResolvedValue(undefined);
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
 });
 
 describe('previewAiPractice', () => {
@@ -75,7 +75,7 @@ describe('previewAiPractice', () => {
   });
 
   it('should refuse AI and prep on a plan with practice planning but without AI practice tools, before any work', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const db = () => fakeDb({ 'team_members.select': coach }).db;
     const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include AI practice tools." };
     const scheduledAt = new Date(Date.now() + 86_400_000).toISOString();
@@ -153,7 +153,7 @@ describe('createPrepPracticeFromPlan', () => {
   });
 
   it('should refuse a plan without AI practice tools before reading the game', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const { db, calls } = fakeDb({ 'team_members.select': coach, 'games.select': { data: { id: GAME } } });
     expect(await createPrepPracticeFromPlan(db, 'c', input)).toMatchObject({ ok: false, code: 'forbidden' });
     expect(calls.some((c) => c.table === 'games')).toBe(false);

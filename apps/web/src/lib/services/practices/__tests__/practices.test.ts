@@ -15,7 +15,7 @@ const role = (r: string) => ({ data: { role: r } });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   mockPostEventAlert.mockResolvedValue(undefined);
 });
 

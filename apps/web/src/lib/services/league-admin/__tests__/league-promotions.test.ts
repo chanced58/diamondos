@@ -22,7 +22,7 @@ const adminAccess = { ok: true, data: { league: { id: LEAGUE_ID, name: 'L' }, ro
 
 beforeEach(() => {
   authorizeLeagueStaff.mockReset().mockResolvedValue(adminAccess);
-  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
+  loadLeagueFeatures.mockReset().mockResolvedValue(DEFAULT_TIER_FEATURES['all_star' as SubscriptionTier]);
 });
 
 describe('authorizePromotionWrite', () => {
@@ -44,7 +44,7 @@ describe('authorizePromotionWrite', () => {
 
   it('should refuse a platform admin when the league plan lacks league management', async () => {
     authorizeLeagueStaff.mockResolvedValue({ ok: true, data: { league: { id: LEAGUE_ID, name: 'L' }, role: 'platform_admin', isLeagueAdmin: true } });
-    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['starter' as SubscriptionTier]);
+    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
     const { db } = promotionFakeDb({});
     expect(await authorizePromotionWrite(db, 'pa', LEAGUE_ID)).toEqual({
       ok: false,
@@ -143,7 +143,7 @@ describe('listLeaguePromotions', () => {
   });
 
   it('should list read-only with allowed false when the plan lapsed', async () => {
-    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['starter' as SubscriptionTier]);
+    loadLeagueFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES['pro' as SubscriptionTier]);
     const fake = promotionFakeDb(tables());
     const result = await listLeaguePromotions(fake.db, 'actor', { leagueId: LEAGUE_ID });
     expect(result).toMatchObject({ ok: true, data: { allowed: false } });

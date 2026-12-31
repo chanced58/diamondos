@@ -23,7 +23,7 @@ const role = (r: string) => ({ data: { role: r } });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
 });
 
 describe('loadChannel', () => {
@@ -116,7 +116,7 @@ describe('loadChannel', () => {
     expect(free.calls.some((c) => c.op === 'update')).toBe(false);
     expect(mockLoadTeamFeatures).toHaveBeenCalledWith(free.db, TEAM);
 
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     expect(await loadChannel(fakeDb(announcement).db, 'coach-1', { channelId: CHANNEL })).toMatchObject({ ok: true });
   });
 
@@ -291,7 +291,7 @@ describe('direct messages', () => {
       ok: false, code: 'forbidden',
     });
 
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
     const offTeam = fakeDb({ 'team_members.select': [role('parent'), { data: null }] });
     expect(await startDirectMessage(offTeam.db, 'me', { teamId: TEAM, targetUserId: OTHER })).toMatchObject({ ok: false, code: 'not_found' });
 

@@ -1,6 +1,6 @@
 import { FEATURE_CATALOG } from '../feature-catalog';
 import { PLAN_CHANGE_COPY, type BillingOwnerType } from '../plan-change-copy';
-import { FREE_STAFF_LIMIT, Feature } from '../tiers';
+import { STAFF_LIMIT, Feature } from '../tiers';
 
 const OWNERS: BillingOwnerType[] = ['team', 'organization'];
 
@@ -44,7 +44,7 @@ describe('PLAN_CHANGE_COPY', () => {
     const entry = PLAN_CHANGE_COPY[Feature.UNLIMITED_STAFF];
 
     it('should name the staff count and the limit for a team', () => {
-      expect(FREE_STAFF_LIMIT).toBe(3);
+      expect(STAFF_LIMIT).toBe(3);
       expect(entry.loss('team', { staff: 5 })).toBe(
         "You have 5 coaching staff, pending invitations included. They all stay, but you can't add staff while you have 3 or more.",
       );

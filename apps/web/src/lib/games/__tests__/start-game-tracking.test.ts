@@ -2,12 +2,12 @@ import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { startGameTracking } from '../start-game-tracking';
 
 const form = (values: Record<string, string>) => ({ get: (key: string) => values[key] ?? null });
-const STARTER = DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier];
+const PRO = DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier];
 const FREE = DEFAULT_TIER_FEATURES[SubscriptionTier.FREE as SubscriptionTier];
 
 describe('startGameTracking', () => {
   it("should keep the coach's choices, missing reading as on, when the plan has both features", () => {
-    expect(startGameTracking(form({ pitchLocationEnabled: 'false' }), STARTER)).toEqual({
+    expect(startGameTracking(form({ pitchLocationEnabled: 'false' }), PRO)).toEqual({
       pitchTypeEnabled: true,
       pitchLocationEnabled: false,
       sprayChartEnabled: true,

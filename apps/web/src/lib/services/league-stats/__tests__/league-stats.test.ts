@@ -34,7 +34,7 @@ const batter = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.ALL_STAR as SubscriptionTier]);
   mockGetLeagueForTeam.mockResolvedValue({ id: 'l1', name: 'Metro', slug: 'metro' });
   mockLoadLeaguePlayerStats.mockResolvedValue({ teamCount: 4, gameCount: 30, pitching: [], batting: [batter], statInnings: 9 });
   mockLoadTeamComparison.mockResolvedValue([
@@ -51,7 +51,7 @@ describe('loadLeagueStats', () => {
   });
 
   it('should refuse both pages on a plan without league-wide stats, before reading the league', async () => {
-    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER as SubscriptionTier]);
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.PRO as SubscriptionTier]);
     const refusal = { ok: false, code: 'forbidden', error: "This team's plan doesn't include League-wide stats." };
     expect(await loadLeagueStats(fakeDb(member).db, 'parent-1', { teamId: TEAM })).toEqual(refusal);
     expect(await loadLeagueComparison(fakeDb(member).db, 'parent-1', { teamId: TEAM })).toEqual(refusal);

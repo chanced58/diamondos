@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getLeagueForTeam } from '@baseball/database';
-import { FREE_STAFF_LIMIT, Feature, type BillingOwnerType, type ChangeFacts } from '@baseball/shared';
+import { STAFF_LIMIT, Feature, type BillingOwnerType, type ChangeFacts } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { isStaffRole } from '../members/staff-limit';
@@ -45,7 +45,7 @@ export async function loadChangeFacts(
   const staff =
     ownerType === 'team'
       ? { staff: staffCounts?.[0] }
-      : { teamsAtStaffLimit: staffCounts?.filter((count) => count >= FREE_STAFF_LIMIT).length };
+      : { teamsAtStaffLimit: staffCounts?.filter((count) => count >= STAFF_LIMIT).length };
   return { ...staff, documents, announcements, topicChannels };
 }
 
