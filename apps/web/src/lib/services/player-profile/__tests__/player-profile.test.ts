@@ -157,7 +157,9 @@ describe('setPlayerProfileVisibility', () => {
     expect(covered.writes()[0]!.payload).toMatchObject({ visibility: 'public', is_public: true });
 
     const free = setUp(pro(false));
-    expect(await setPlayerProfileVisibility(free.db, PLAYER, { playerUserId: PLAYER, isPublic: true })).toMatchObject({ code: 'forbidden' });
+    expect(await setPlayerProfileVisibility(free.db, PLAYER, { playerUserId: PLAYER, isPublic: true })).toMatchObject({
+      code: 'forbidden', error: 'Publishing publicly requires a Player Pro subscription.',
+    });
     expect(free.writes()).toHaveLength(0);
   });
 

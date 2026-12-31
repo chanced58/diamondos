@@ -49,7 +49,7 @@ export default async function CompliancePage({
 
   const canViewOpponents = teamFeatures.has(Feature.OPPONENT_TRACKING);
   const canViewLeagueStats = teamFeatures.has(Feature.LEAGUE_WIDE_STATS);
-  // Gate opponents tab to Pro tier
+  // Opponent tracking comes with the All-Star plan
   if (tab === 'opponents' && !canViewOpponents) tab = 'pitching';
 
   const stats = await loadTeamSeasonStats(db, activeTeam.id, {

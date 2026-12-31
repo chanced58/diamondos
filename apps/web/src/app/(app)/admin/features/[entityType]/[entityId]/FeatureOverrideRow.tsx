@@ -49,6 +49,10 @@ function describeSource(row: FeatureOverrideRowData, tierLabel: string | null, e
   const forced = row.enabled ? 'Force on' : 'Force off';
   switch (row.source) {
     case 'tier':
+      // A tournament has no plan: it gives the team this tier itself.
+      if (row.sourceEntityType === 'tournament') {
+        return [tierLabel, `from tournament ${row.sourceName ?? ''}`.trimEnd()].filter(Boolean).join(', ');
+      }
       // A team or league can get its tier from another entity's plan (its league, its organization).
       if (row.sourceEntityType && row.sourceEntityType !== entityType) {
         return row.sourceName

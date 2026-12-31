@@ -178,7 +178,7 @@ export async function setPlayerProfileVisibility(
 
   try {
     if (isPublic && !(await readIsPro(db, playerUserId))) {
-      return serviceError('forbidden', 'Publishing publicly requires a Pro subscription.');
+      return serviceError('forbidden', 'Publishing publicly requires a Player Pro subscription.');
     }
     // /p/[handle] gates on visibility; the query helper keeps is_public in step with it.
     const saved = await updateProfile(db, playerUserId, {

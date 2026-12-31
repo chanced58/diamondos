@@ -46,6 +46,11 @@ describe('FeatureOverrideRow', () => {
     expect(screen.queryByText('from Starter tier')).toBeNull();
   });
 
+  it('should name the plan a tournament gives, since the tournament has none of its own', () => {
+    renderRow(row({ sourceName: 'July Cup', sourceEntityType: 'tournament' }));
+    expect(screen.getByText('Starter, from tournament July Cup')).toBeTruthy();
+  });
+
   it('should say why a player has Player Pro', () => {
     render(
       <FeatureOverrideRow

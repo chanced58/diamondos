@@ -179,7 +179,7 @@ export async function uploadProfilePhotoAction(formData: FormData): Promise<Acti
   const { actorUserId, ownerUserId, db } = ctx;
 
   const { isPro } = await getPlayerPro(ownerUserId);
-  if (!isPro) return { error: 'Photo uploads require a Pro subscription.' };
+  if (!isPro) return { error: 'Photo uploads require a Player Pro subscription.' };
 
   const file = formData.get('photo') as File | null;
   if (!file || file.size === 0) return { error: 'No file provided.' };
@@ -240,7 +240,7 @@ export async function addHighlightAction(formData: FormData): Promise<ActionResu
   const { ownerUserId, db } = ctx;
 
   const { isPro } = await getPlayerPro(ownerUserId);
-  if (!isPro) return { error: 'Highlights require a Pro subscription.' };
+  if (!isPro) return { error: 'Highlights require a Player Pro subscription.' };
 
   const title = String(formData.get('title') ?? '').trim();
   const url = String(formData.get('url') ?? '').trim();
@@ -308,7 +308,7 @@ export async function uploadGalleryPhotoAction(formData: FormData): Promise<Acti
   const { ownerUserId, db } = ctx;
 
   const { isPro } = await getPlayerPro(ownerUserId);
-  if (!isPro) return { error: 'Gallery uploads require a Pro subscription.' };
+  if (!isPro) return { error: 'Gallery uploads require a Player Pro subscription.' };
 
   const file = formData.get('photo') as File | null;
   const caption = parseNullableString(formData.get('caption')) ?? null;
