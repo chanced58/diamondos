@@ -63,6 +63,119 @@ Games imported from GameChanger with no season (any time after `20261231100001`)
 - [ ] Once that web code is live: `select * from public.backfill_imported_workload();` answers every
       row it added. Run it again: it must answer no rows.
 
+## Releasing the four plans
+
+Free, Starter, Pro and All-Star. Design: `docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md`.
+In this order, outside game hours, in one sitting. Every step from 2 on changes production, so
+step 2 needs the owner's go-ahead. Change no plan, feature override or tier cell, and add no team,
+from step 1 until the merge in step 4 is live.
+
+The check in steps 1 and 3 expects every team to be on a paid plan (or to be a tournament team), as
+all were on 2026-12-30. A team on Free loses parent access by design and would show as a difference.
+
+- [ ] **1. Save what each team has now.** Run in the SQL editor and keep the one value it returns
+      (every team's enabled features) in a file outside the repository:
+
+      ```sql
+      select jsonb_object_agg(t.id, coalesce(
+        (select jsonb_agg(f.feature order by f.feature)
+         from public.resolve_entity_features('team', array[t.id]) f
+         where f.enabled), '[]'::jsonb))
+      from public.teams t;
+      ```
+
+      Keep these three results too; undoing the release needs them:
+
+      ```sql
+      select id, entity_type, tier, status from public.subscriptions order by id;
+      select tier, feature from public.plan_tier_features order by 1, 2;
+      select 'lead' as kind, id, plan_interest from public.leads where plan_interest in ('starter', 'pro')
+      union all
+      select 'follow-up', id, plan_interest from public.lead_inquiries where plan_interest in ('starter', 'pro');
+      ```
+
+- [ ] **2. With the owner's go-ahead, apply the five migrations**, one at a time and in order, each
+      in its own transaction (the second uses the enum value the first adds, and fails if they run
+      together):
+
+      1. `20270103000000_all_star_tier.sql`
+      2. `20270103000001_four_plan_matrix.sql`
+      3. `20270103000002_free_game_limit.sql`
+      4. `20270103000003_tournament_plan_check.sql`
+      5. `20270103000004_facility_plan_check.sql`
+
+      Then set `supabase_migrations.schema_migrations.version` on each applied row to its file's
+      timestamp, as above. On a lock timeout, retry that file later.
+
+- [ ] **3. Compare.** Paste the value from step 1 in place of `PASTE_STEP_1_HERE`, between the
+      quotes (if a tool cut the value short, the cast fails; copy it whole):
+
+      ```sql
+      with before as (
+        select key::uuid as team_id, value as features
+        from jsonb_each('PASTE_STEP_1_HERE'::jsonb)
+      ),
+      expected as (
+        select b.team_id, x.feature
+        from before b
+        cross join lateral (
+          select jsonb_array_elements_text(b.features)
+          union
+          select unnest(array['unlimited_games', 'tournaments', 'facilities'])
+        ) as x (feature)
+      ),
+      actual as (
+        select t.id as team_id, f.feature
+        from public.teams t
+        cross join lateral public.resolve_entity_features('team', array[t.id]) f
+        where f.enabled
+      )
+      select coalesce(e.team_id, a.team_id) as team_id,
+             coalesce(e.feature, a.feature) as feature,
+             case when a.feature is null then 'lost' else 'unexpected' end as difference
+      from expected e
+      full join actual a on a.team_id = e.team_id and a.feature = e.feature
+      where e.feature is null or a.feature is null
+      order by 1, 2;
+      ```
+
+      **It must return no rows**: every team has exactly its earlier features plus
+      `unlimited_games`, `tournaments` and `facilities`. If it returns any row, **stop: do not
+      merge.** Find out why first (a team created or changed since step 1 also shows here).
+
+- [ ] **4. Merge the pull request**, which deploys the web. Until the deploy is live the old web
+      takes features from the database, so teams keep them, but it may label an All-Star team or
+      league "Free", and its `/pricing` page shows the new tier map under the old plan names and
+      prices. When it is live, check that `/pricing` shows four plans and that a team's Billing
+      page or `/admin/organizations` names its plan correctly.
+- [ ] **5. Redeploy `pitch-count-calculator`, `message-notifications` and
+      `practice-notifications-dispatch`**, each with `verify_jwt` false
+      (`supabase functions deploy <name> --no-verify-jwt`, see **Edge-function secrets and deploy**).
+- [ ] **6. Publish the phone update** from `main` (see **Over-the-air updates**), `preview` first:
+      `pnpm --filter mobile update:publish --channel preview --message "Four plans"`, try it, then
+      `pnpm --filter mobile update:publish --channel production --message "Four plans" --rollout 10`
+      and raise it. It has no native change. Older installed apps keep working: they are sent All-Star
+      as `pro`.
+
+**Undoing it.** There is no down script; it would be a new migration, written and checked like any
+other. Before the merge the old web keeps running on the new database, so there is no hurry to
+write one badly. It would:
+
+- put `subscriptions.tier`, `leads.plan_interest` and `lead_inquiries.plan_interest` back from the
+  values saved in step 1 (the move can't be worked out backwards: an `enterprise` plan and a `pro`
+  one both became `all_star`), restoring the two lead check constraints to the old list;
+- put `plan_tier_features` back from step 1, and delete the three new `plan_features` rows (their tier
+  rows and overrides go with them);
+- re-create `private.effective_tier`, `public.set_tier_feature` and `private.entity_plan_tier` as in
+  `20261221000000`, `private.refuse_staff_seat_over_limit` as in `20261223000002`, and
+  `public.create_tournament` as in `20261016000003`;
+- drop the triggers `games_guard_team_game_limit`, `facilities_guard_plan` and
+  `facility_bookings_guard_plan`.
+
+The `all_star` value added to `subscription_tier` can't be removed (Postgres has no way to drop an
+enum value). It is harmless while no row uses it. If the web was already deployed, roll it and the
+edge functions back first: the new code expects the new database.
+
 ## Render environment variables
 
 Checked at boot by `apps/web/src/instrumentation.ts` (`apps/web/src/lib/env/required-env.ts`). A

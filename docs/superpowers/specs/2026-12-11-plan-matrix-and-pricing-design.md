@@ -2,6 +2,9 @@
 
 Date: 2026-12-11. Status: agreed.
 
+Changed on 2026-12-30: there are now four plans (Free, Starter, Pro, All-Star) with a new matrix.
+See `2026-12-30-four-plan-tiers-design.md`; the plan names and contents below are the earlier ones.
+
 ## Goal
 
 One matrix decides what each team plan (Free, Starter, Pro) includes. The app enforces every
