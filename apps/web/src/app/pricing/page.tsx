@@ -61,7 +61,7 @@ export default async function PricingPage(): Promise<JSX.Element> {
         </div>
       </section>
 
-      <section style={{ padding: '0 24px 48px' }}>
+      <section id="player-pro" className="scroll-mt-24" style={{ padding: '0 24px 48px' }}>
         <div className="card" style={{ maxWidth: 1100, margin: '0 auto', padding: 28, display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ maxWidth: 640 }}>
             <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>For players · Add-on</div>

@@ -5,6 +5,7 @@ import {
   themedTailwindColors,
   themeVarsPlugin,
 } from '../../packages/shared/src/theme/tailwind';
+import { LEAGUE_COLOR_SCHEME_KEYS } from '../../packages/shared/src/validation/league-home-theme';
 
 // brand/turf/clay historically defined only some shades. The shared palette
 // carries the full ramp, which would turn previously dead classes such as
@@ -43,6 +44,8 @@ const config: Config = {
     './src/**/*.{js,ts,jsx,tsx,mdx}',
     '../../packages/ui/src/**/*.{js,ts,jsx,tsx}',
   ],
+  // League color classes are assembled from saved league settings at runtime.
+  safelist: LEAGUE_COLOR_SCHEME_KEYS.map((key) => `league-scheme-${key}`),
   theme: {
     extend: {
       // Role-specific colors resolve through `--dos-*` variables. They override

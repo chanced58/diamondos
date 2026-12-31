@@ -4,11 +4,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@supabase/supabase-js';
-import { ScoringDemo } from '@/components/home/ScoringDemo';
+import { RecruitingSection } from '@/components/home/RecruitingSection';
+import styles from '@/components/home/home-page.module.css';
 import { LeadCaptureForm } from '@/components/home/LeadCaptureForm';
 import { HashRedirect } from '@/components/auth/HashRedirect';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { DiamondField } from '@/components/ui/DiamondField';
+import { DEFAULT_SITE_COLORS } from '@/lib/site-settings-colors';
 
 export const metadata: Metadata = {
   title: 'InningLink — Coach like you mean it',
@@ -32,9 +34,7 @@ interface SiteSettings {
 const DEFAULTS: SiteSettings = {
   logo_url: null,
   site_name: 'InningLink',
-  primary_color: '#1e3a8a',
-  secondary_color: '#1d4ed8',
-  accent_color: '#eff6ff',
+  ...DEFAULT_SITE_COLORS,
   hero_headline: 'Coach like you *mean* it.',
   hero_subtext:
     'Scorekeeping, pitch-count compliance, team communication, and statistics — built for the dugout, not the desk.',
@@ -43,14 +43,14 @@ const DEFAULTS: SiteSettings = {
   form_subtext: 'If you are interested, please let us know.',
 };
 
-// Render a string with `*word*` markers as italic-turf emphasis.
+// Render a string with `*word*` markers as italic brand emphasis.
 // Lets tenants customize hero/form headlines from site_settings while keeping
 // the editorial italic accent in place.
 function renderEmphasized(text: string): ReactNode[] {
   return text.split(/(\*[^*]+\*)/g).map((part, i) => {
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return (
-        <em key={`${i}:${part}`} className="display-it" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>
+        <em key={`${i}:${part}`} className={`display-it ${styles['accent-text']}`}>
           {part.slice(1, -1)}
         </em>
       );
@@ -99,7 +99,7 @@ export default async function HomePage(): Promise<JSX.Element> {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--app-bg)', display: 'flex', flexDirection: 'column' }}>
+    <div className={styles.home} style={{ minHeight: '100vh', background: 'var(--app-bg)', display: 'flex', flexDirection: 'column' }}>
       <HashRedirect />
 
       {/* Sticky nav */}
@@ -113,16 +113,7 @@ export default async function HomePage(): Promise<JSX.Element> {
           borderBottom: '1px solid var(--app-border)',
         }}
       >
-        <div
-          style={{
-            maxWidth: 1100,
-            margin: '0 auto',
-            padding: '14px 24px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
+        <div className={styles['nav-inner']}>
           <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'var(--app-fg)' }}>
             {s.logo_url ? (
               <NextImage
@@ -139,7 +130,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             )}
             <span className="display" style={{ fontSize: 20, letterSpacing: '-0.01em' }}>{s.site_name}</span>
           </Link>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className={styles['nav-links']}>
             <Link href="/pricing" className="btn btn-ghost btn-sm">Pricing</Link>
             <Link href="/leagues" className="btn btn-ghost btn-sm">Leagues</Link>
             {!isLoggedIn && (
@@ -148,9 +139,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             <Link href={isLoggedIn ? '/dashboard' : '/login'} className="btn btn-ghost btn-sm">
               {isLoggedIn ? 'Dashboard' : 'Sign in'}
             </Link>
-            {!isLoggedIn && (
-              <Link href="/players/signup" className="btn btn-turf btn-sm">Start free</Link>
-            )}
+            <Link href="#player-profiles" className={`btn btn-sm ${styles['primary-button']}`}>Player profiles</Link>
           </div>
         </div>
       </nav>
@@ -158,7 +147,7 @@ export default async function HomePage(): Promise<JSX.Element> {
       {/* Hero */}
       <section style={{ padding: '80px 24px 48px', position: 'relative' }}>
         <div style={{ maxWidth: 900, margin: '0 auto', textAlign: 'center' }}>
-          <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))', marginBottom: 14 }}>
+          <div className={`eyebrow ${styles['accent-text']}`} style={{ marginBottom: 14 }}>
             Built for dugouts · Not desks
           </div>
           <h1
@@ -184,11 +173,11 @@ export default async function HomePage(): Promise<JSX.Element> {
             {s.hero_subtext}
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 28, flexWrap: 'wrap' }}>
-            <Link href={isLoggedIn ? '/dashboard' : '/players/signup'} className="btn btn-turf btn-lg">
-              {isLoggedIn ? 'Open dashboard' : 'Start free'}
+            <Link href="/demo/scorekeeper" className={`btn btn-lg ${styles['primary-button']}`}>
+              Try scorekeeping
             </Link>
-            <Link href="/demo/player-profile" className="btn btn-ghost btn-lg">
-              See a sample profile
+            <Link href="#features" className={`btn btn-lg ${styles['secondary-button']}`}>
+              Explore features
             </Link>
           </div>
         </div>
@@ -198,7 +187,7 @@ export default async function HomePage(): Promise<JSX.Element> {
       <section style={{ padding: '0 24px 80px' }}>
         <div style={{ maxWidth: 1000, margin: '0 auto', position: 'relative' }}>
           <div
-            className="card card-hero"
+            className={`card card-hero ${styles['score-card']}`}
             style={{
               padding: 32,
               borderRadius: 20,
@@ -207,7 +196,7 @@ export default async function HomePage(): Promise<JSX.Element> {
           >
             <div className="between" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 20 }}>
               <div>
-                <div className="eyebrow" style={{ color: 'var(--turf-200)' }}>
+                <div className={`eyebrow ${styles['gold-text']}`}>
                   <span className="live-chip" style={{ marginRight: 8 }}>
                     <span className="pulse" />
                     Live
@@ -223,7 +212,7 @@ export default async function HomePage(): Promise<JSX.Element> {
                   Ridgeview HS · Field 2 · Sat 3:30 PM
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 28, alignItems: 'center' }}>
+              <div className={styles['score-numbers']}>
                 <div style={{ textAlign: 'center' }}>
                   <div style={{ fontSize: 11, color: 'rgba(255,255,255,.6)', letterSpacing: '.1em', textTransform: 'uppercase' }}>
                     Away
@@ -257,7 +246,6 @@ export default async function HomePage(): Promise<JSX.Element> {
               position: 'absolute',
               right: -10,
               top: -24,
-              display: 'grid',
               placeItems: 'center',
               pointerEvents: 'none',
             }}
@@ -269,20 +257,16 @@ export default async function HomePage(): Promise<JSX.Element> {
       </section>
 
       {/* Value props */}
-      <section style={{ padding: '0 24px 80px' }}>
+      <section id="features" className={styles.anchor} style={{ padding: '0 24px 80px' }}>
         <div style={{ maxWidth: 1000, margin: '0 auto' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 20 }}>
             {VALUE_PROPS.map((p) => (
               <div
                 key={p.title}
-                className="card"
-                style={{
-                  padding: 24,
-                  borderLeft: '3px solid var(--turf-600)',
-                  borderRadius: 12,
-                }}
+                className={`card ${styles['feature-card']}`}
+                style={{ padding: 24, borderRadius: 12 }}
               >
-                <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>{p.eyebrow}</div>
+                <div className={`eyebrow ${styles['accent-text']}`}>{p.eyebrow}</div>
                 <div className="display" style={{ fontSize: 22, marginTop: 6 }}>{p.title}</div>
                 <p style={{ fontSize: 14, color: 'var(--app-fg-muted)', lineHeight: 1.55, marginTop: 8, marginBottom: 0 }}>
                   {p.body}
@@ -293,31 +277,10 @@ export default async function HomePage(): Promise<JSX.Element> {
         </div>
       </section>
 
-      {/* Scoring demo */}
-      <section style={{ padding: '0 24px 80px' }}>
-        <div style={{ maxWidth: 560, margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: 18 }}>
-            <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>Try it</div>
-            <div className="display" style={{ fontSize: 28, marginTop: 6 }}>Score an at-bat</div>
-            <p style={{ fontSize: 14, color: 'var(--app-fg-muted)', marginTop: 4 }}>
-              Record pitches and outcomes for 3 batters using the real {s.site_name} game engine.
-            </p>
-          </div>
-          {/* The demo scorer stays Light, like the real scorer. */}
-          <div data-theme="light" className="card" style={{ padding: 28 }}>
-            <ScoringDemo isLoggedIn={isLoggedIn} />
-          </div>
-        </div>
-      </section>
+      <RecruitingSection siteName={s.site_name} />
 
       {/* Quote band */}
-      <section
-        style={{
-          padding: '64px 24px',
-          background: 'var(--brand-900)',
-          color: 'white',
-        }}
-      >
+      <section className={styles['quote-band']} style={{ padding: '64px 24px' }}>
         <div style={{ maxWidth: 800, margin: '0 auto', textAlign: 'center' }}>
           <p
             className="display-it"
@@ -331,7 +294,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             &ldquo;Numbers that follow the player, not the team.
             Every at-bat, every pitch, every play — portable across every team a player joins.&rdquo;
           </p>
-          <div style={{ marginTop: 18, color: 'var(--turf-200)', fontSize: 13, letterSpacing: 0.14, textTransform: 'uppercase', fontWeight: 700 }}>
+          <div style={{ marginTop: 18, color: 'var(--marketing-gold)', fontSize: 13, letterSpacing: 0.14, textTransform: 'uppercase', fontWeight: 700 }}>
             The InningLink promise
           </div>
         </div>
