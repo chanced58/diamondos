@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam, type ActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';

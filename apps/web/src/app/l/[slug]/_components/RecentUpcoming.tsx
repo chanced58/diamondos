@@ -8,7 +8,7 @@ const RESULT_STYLE: Record<RecentGame['result'], string> = {
   T: 'bg-app-surface-2 text-app-fg-muted',
 };
 
-function TeamLink({ slug, season, id, name }: { slug: string; season: string; id: string; name: string }): JSX.Element {
+function TeamLink({ slug, season, id, name }: { slug: string; season?: string; id: string; name: string }): JSX.Element {
   return (
     <a href={teamHref(slug, id, season)} className="font-medium text-app-fg hover:underline">
       {name}
@@ -17,7 +17,7 @@ function TeamLink({ slug, season, id, name }: { slug: string; season: string; id
 }
 
 /** Both teams of a league game, away first, each linked to its stat page. */
-function Matchup({ game, slug, season }: { game: LeagueGameItem; slug: string; season: string }): JSX.Element {
+function Matchup({ game, slug, season }: { game: LeagueGameItem; slug: string; season?: string }): JSX.Element {
   return (
     <span className="min-w-0 flex-1 truncate">
       <TeamLink slug={slug} season={season} id={game.awayTeamId} name={game.awayName} />
@@ -34,7 +34,7 @@ function LeagueGamesColumns({
 }: {
   games: LeagueGamesAround;
   slug: string;
-  season: string;
+  season?: string;
 }): JSX.Element {
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -96,7 +96,7 @@ export function RecentUpcoming({
   /** Set for leagues that schedule their own games; shown instead of `recent` / `upcoming`. */
   leagueGames?: LeagueGamesAround | null;
   slug: string;
-  season: string;
+  season?: string;
 }): JSX.Element {
   if (leagueGames) return <LeagueGamesColumns games={leagueGames} slug={slug} season={season} />;
   return (

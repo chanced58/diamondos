@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { Feature } from '@baseball/shared';
 import { getTeamFeatures } from '@/lib/features/effective-features';
 import { createServerClient } from '@/lib/supabase/server';

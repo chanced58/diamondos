@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { recomputeLeagueSnapshot } from '@/lib/league-snapshot/recompute';
 import { listLeagueSeasons } from '@/lib/league-snapshot/season';
 import { listImportedSeasons, rebuildImportedSeasonSnapshot } from '@/lib/league-snapshot/imported/rebuild-imported';

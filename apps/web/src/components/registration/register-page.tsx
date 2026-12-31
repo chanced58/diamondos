@@ -1,6 +1,6 @@
 import 'server-only';
 import type { JSX } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import {
   loadPublicRegistrationForm,
   type PublicRegistrationForm,

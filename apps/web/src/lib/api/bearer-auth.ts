@@ -12,7 +12,8 @@
  * web server actions and mobile routes share one implementation.
  */
 import { NextResponse } from 'next/server';
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 
 export type ApiAuthResult =
   | { user: User; db: SupabaseClient; response?: never }

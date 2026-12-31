@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { serviceResponse } from '@/lib/api/service-response';
 import { loadLeagueRegistrationAdmin } from '@/lib/services/registration/registration-review';

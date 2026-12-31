@@ -2,7 +2,7 @@
  * Record client-side errors reported by the web app. Anonymous callers get a
  * 204 without a write, so a signed-out error never produces a failing request.
  */
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { NextResponse } from 'next/server';
 import { apiError } from '@/lib/api/bearer-auth';
 import { readJsonBody, serviceResponse } from '@/lib/api/service-response';

@@ -1,6 +1,7 @@
 'use server';
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { seatsBlockingPromotion } from '@/lib/services/platform-admin/promotion-seats';
 

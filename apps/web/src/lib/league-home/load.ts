@@ -1,5 +1,6 @@
 import type { Database } from '@baseball/database';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import {
   buildLeaderboard,
   getStatDef,

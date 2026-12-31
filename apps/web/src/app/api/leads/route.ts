@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { Resend } from 'resend';
 import { NextRequest, NextResponse } from 'next/server';
 import { escapeHtml } from '@/lib/email/escape-html';

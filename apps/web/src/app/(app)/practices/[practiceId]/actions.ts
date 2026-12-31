@@ -2,7 +2,7 @@
 
 import { withTeamAlert } from '@/lib/team-alert-url';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { PRACTICE_NOTE_CATEGORIES } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { cancelPractice } from '@/lib/services/practices/practices';

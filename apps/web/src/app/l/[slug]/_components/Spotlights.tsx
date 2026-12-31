@@ -9,7 +9,7 @@ export function Spotlights({
 }: {
   items: Array<{ type: string; subject_id: string; subject_name: string; team_name: string | null; blurb: string }>;
   slug: string;
-  season: string;
+  season?: string;
   teamIdByName: Map<string, string>;
 }): JSX.Element | null {
   if (!items.length) return null;

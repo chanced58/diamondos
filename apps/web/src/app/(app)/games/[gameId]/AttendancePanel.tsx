@@ -1,6 +1,6 @@
 import 'server-only';
 import type { JSX } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { listGameRsvps } from '@baseball/database';
 import { summarizeRsvps, type GameRsvp, type GameRsvpStatus } from '@baseball/shared';
 

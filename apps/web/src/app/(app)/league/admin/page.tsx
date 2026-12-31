@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAdminLeague } from '@/lib/league-admin/resolve-admin-league';
 import { getLeagueTeamsAll, getLeagueDivisions, getLeagueStaff } from '@baseball/database';

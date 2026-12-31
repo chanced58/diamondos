@@ -2,7 +2,7 @@ import NextImage from 'next/image';
 import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getProfileByHandle } from '@baseball/database';
 import type { PlayerProfile } from '@baseball/shared';
 import { VideoEmbed } from './VideoEmbed';

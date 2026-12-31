@@ -21,7 +21,7 @@ export function LeadersSection({
 }: {
   boards: Record<Cat, LeaderBoardResult[]>;
   slug: string;
-  season: string;
+  season?: string;
   statsHref: string;
 }): JSX.Element {
   // Only offer tabs that actually have boards; default to the first available.

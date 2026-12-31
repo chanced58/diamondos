@@ -1,5 +1,5 @@
 import 'server-only';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { CURRICULUM_VERSION, type TrainingProgress } from '@baseball/shared';
 import { hasCoachingRole as hasCoachingRoleWith, readTrainingProgress } from '@/lib/services/training/training';
 

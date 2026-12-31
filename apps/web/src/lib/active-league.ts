@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getLeagueForTeam } from '@baseball/database';
 import type { LeagueSummary } from '@baseball/database';
 

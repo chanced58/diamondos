@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getOrganizationBySlug } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { loadOrganizationHomeSettings } from '@/lib/services/organizations/organization-home-layout';

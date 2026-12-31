@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { Feature, isCoachRole, sendMessageSchema } from '@baseball/shared';
 import { loadTeamFeatures } from '@/lib/features/effective-features';

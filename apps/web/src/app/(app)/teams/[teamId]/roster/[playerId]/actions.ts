@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { deactivateRosterPlayer, sendRosterPlayerInvite, updateRosterPlayer } from '@/lib/services/roster/roster-players';
 import { playerFieldsFromForm } from '../player-form-fields';

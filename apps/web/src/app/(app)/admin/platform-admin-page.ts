@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import type { ServiceResult } from '@/lib/services/result';
 

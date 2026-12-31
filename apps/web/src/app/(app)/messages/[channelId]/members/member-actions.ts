@@ -1,7 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { UpdateChannelInput } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { addChannelMembers, removeChannelMember, updateChannel } from '@/lib/services/messaging/channel-members';

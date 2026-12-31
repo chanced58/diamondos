@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import type { AdminDatabase } from '../database-types';
 import { readAll } from '@/lib/services/plan-features/entity-features';

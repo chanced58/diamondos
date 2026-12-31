@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { getUserAccess } from '@/lib/user-access';
 import { buildIcsFeedUrl } from '@/lib/ics-token';

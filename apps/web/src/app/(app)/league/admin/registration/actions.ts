@@ -1,7 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { LeagueRegistrationSettingsInput } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { saveLeagueRegistrationSettings } from '@/lib/services/registration/league-registration-settings';
