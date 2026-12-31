@@ -141,7 +141,6 @@ export function buildPricingSections(
   tierFeatures: TierFeatureMap,
   tiers: readonly PricingTier[] = APP_TIERS,
 ): PricingSection[] {
-
   const rowsByCategory = new Map<string, PricingRow[]>();
   rowsByCategory.set(
     'core',

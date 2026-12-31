@@ -198,7 +198,7 @@ edge functions back first: the new code expects the new database.
 League tools on every paid league or organization plan, league prices and `/pricing/leagues`. Design:
 **League plans** in `docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md`. The six four-plan
 migrations above are applied, and on 2026-12-31 there were 25 teams and one organization, all on
-All-Star. In this order; every step from 3 on changes production, so step 3 needs the owner's
+All-Star. In this order; steps 3 and 5 change production, so step 3 needs the owner's
 go-ahead. Change no plan, feature override or tier cell, and add no team, league or organization, from step 2 until the
 comparison in step 4 has passed.
 

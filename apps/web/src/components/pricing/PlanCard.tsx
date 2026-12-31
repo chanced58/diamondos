@@ -9,8 +9,15 @@ type PlanCardContent = Pick<
   'name' | 'tagline' | 'buildsOn' | 'highlights' | 'ctaLabel' | 'ctaHref' | 'featured'
 >;
 
+interface Props {
+  plan: PlanCardContent;
+  prices: PlanPrice[];
+  /** What the featured plan's card says above its name. */
+  featuredLabel: string;
+}
+
 /** A plan's card. A team plan has one price; a league plan, a base fee and a price per team. */
-export function PlanCard({ plan, prices }: { plan: PlanCardContent; prices: PlanPrice[] }): JSX.Element {
+export function PlanCard({ plan, prices, featuredLabel }: Props): JSX.Element {
   const priceTags = prices.map((price) => <PriceTag key={price.period} price={price} />);
   return (
     <div
@@ -25,7 +32,7 @@ export function PlanCard({ plan, prices }: { plan: PlanCardContent; prices: Plan
       }}
     >
       {plan.featured && (
-        <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>Most popular</div>
+        <div className="eyebrow" style={{ color: 'rgb(var(--dos-fg-turf-700))' }}>{featuredLabel}</div>
       )}
       <div>
         <div className="display" style={{ fontSize: 28 }}>{plan.name}</div>

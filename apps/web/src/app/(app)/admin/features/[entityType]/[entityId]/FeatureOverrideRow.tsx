@@ -15,7 +15,7 @@ export interface FeatureOverrideRowData {
   /** False when the app doesn't check the feature yet: shown, but not editable. */
   enforced: boolean;
   enabled: boolean;
-  /** `tier`, `addon`, `override`, `inherited_override` or `none`. */
+  /** `tier`, `league_plan`, `addon`, `override`, `inherited_override` or `none`. */
   source: string;
   sourceName: string | null;
   sourceEntityType: string | null;

@@ -134,7 +134,8 @@ interface OrgScenario {
   record?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
   leagueRecord?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
   leagues?: string[];
-  teams?: Array<{ id: string; counted: boolean }>;
+  /** Each in League A unless it names its league. */
+  teams?: Array<{ id: string; counted: boolean; league?: string }>;
   /** The features each entity (by id) has now. */
   has?: Record<string, string[]>;
   /** A one-league organization made for its league, which has no home page. */
@@ -154,8 +155,8 @@ function orgDb(scenario: OrgScenario) {
       data: (scenario.teams ?? []).map((team) => ({
         team_id: team.id,
         team_name: team.id,
-        league_id: LEAGUE_A,
-        league_name: 'North',
+        league_id: team.league ?? LEAGUE_A,
+        league_name: team.league === LEAGUE_B ? 'South' : 'North',
         counted: team.counted,
         reason: team.counted ? null : 'own_plan',
       })),
@@ -1275,8 +1276,12 @@ describe('loadPlanChangeReview for an organization', () => {
   });
 
   it('should bill the base fee once for an organization with two leagues', async () => {
-    const teams = [{ id: 't1', counted: true }, { id: 't2', counted: true }, { id: 't3', counted: true }];
-    const changes = [change('league', LEAGUE_A), change('league', 'league-b')];
+    const teams = [
+      { id: 't1', counted: true },
+      { id: 't2', counted: true, league: LEAGUE_B },
+      { id: 't3', counted: true, league: LEAGUE_B },
+    ];
+    const changes = [change('league', LEAGUE_A), change('league', LEAGUE_B)];
     const data = await review(orgDb({ teams, preview: preview({ changes }) }), orgInput({ plan: 'pro' }));
     expect(data.bill).toEqual({
       lines: [

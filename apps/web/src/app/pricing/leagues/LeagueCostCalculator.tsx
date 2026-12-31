@@ -35,7 +35,7 @@ export function LeagueCostCalculator(): JSX.Element {
         {teams === null ? `Enter 1 to ${MAX_CALCULATOR_TEAMS} teams.` : ''}
       </p>
       {/* Stays mounted, so totals that come back after a bad count are announced too. */}
-      <div aria-live="polite">
+      <div aria-live="polite" aria-atomic="true">
         {teams !== null && (
           <dl
             style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, margin: '12px 0 0' }}

@@ -56,7 +56,7 @@ export default async function LeaguePricingPage(): Promise<JSX.Element> {
           }}
         >
           {model.plans.map((plan) => (
-            <PlanCard key={plan.tier} plan={plan} prices={[plan.base, plan.perTeam]} />
+            <PlanCard key={plan.tier} plan={plan} prices={[plan.base, plan.perTeam]} featuredLabel="Recommended" />
           ))}
         </div>
       </section>

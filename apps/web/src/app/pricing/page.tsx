@@ -53,7 +53,7 @@ export default async function PricingPage(): Promise<JSX.Element> {
           }}
         >
           {model.plans.map((plan) => (
-            <PlanCard key={plan.tier} plan={plan} prices={[plan.price]} />
+            <PlanCard key={plan.tier} plan={plan} prices={[plan.price]} featuredLabel="Most popular" />
           ))}
         </div>
       </section>

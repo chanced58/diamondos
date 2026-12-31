@@ -39,7 +39,7 @@ export function parseTeamCount(value: string): number | null {
   return count >= 1 && count <= MAX_CALCULATOR_TEAMS ? count : null;
 }
 
-const TAGLINES: Partial<Record<PricingTier, string>> = {
+const TAGLINES: Record<(typeof LEAGUE_TIERS)[number], string> = {
   [SubscriptionTier.STARTER]: 'League tools, with parents, tournaments and facility bookings for your teams.',
   [SubscriptionTier.PRO]: 'Messaging, practice planning and pitch count compliance for your teams, and your own registration questions.',
   [SubscriptionTier.ALL_STAR]: 'League-wide stats, with scouting, AI practice tools and custom branding for your teams.',
@@ -122,7 +122,7 @@ export function buildLeaguePricingModel(
     return {
       tier,
       name: PLAN_NAMES[tier],
-      tagline: TAGLINES[tier] ?? '',
+      tagline: TAGLINES[tier],
       base: priceFromCents(BILLING_PRICES.league.base[tier], 'base'),
       perTeam: priceFromCents(BILLING_PRICES.league.perTeam[tier]),
       buildsOn: buildsOnTier && PLAN_NAMES[buildsOnTier],

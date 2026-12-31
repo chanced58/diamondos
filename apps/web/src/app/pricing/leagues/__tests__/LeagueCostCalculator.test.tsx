@@ -15,6 +15,8 @@ describe('LeagueCostCalculator', () => {
     expect(totals(container)).toEqual(['$39.89', '$59.89', '$79.89']);
     type('22');
     expect(totals(container)).toEqual(['$63.77', '$95.77', '$127.77']);
+    // Read out whole, so a changed total is never heard without its plan.
+    expect(container.querySelector('dl')?.parentElement?.getAttribute('aria-atomic')).toBe('true');
   });
 
   it.each(['', '0', '-3', '2.5', '501', 'abc'])('should ask for a team count instead of a total for "%s"', (typed) => {
