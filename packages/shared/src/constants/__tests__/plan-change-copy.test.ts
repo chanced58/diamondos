@@ -162,10 +162,51 @@ describe('PLAN_CHANGE_COPY', () => {
       const { gain, loss } = PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT];
       const some = (changed: number) => ({ someLeagues: { changed, total: 3 } });
       expect(gain?.('organization', some(1))).toBe(
-        "Announcements and sponsors on your organization's home page and the pages of 1 of your 3 leagues, and sponsors for league-owned teams in that league. In that league, Import and the League links show in the menus, and so do games, fields and the schedule builder if it schedules its own games.",
+        "Announcements and sponsors on your organization's home page and the pages of 1 of your 3 leagues, and sponsors on the pages of teams in that league, league-owned teams included. In that league, Import and the League links show in the menus, and so do games, fields and the schedule builder if it schedules its own games.",
       );
       expect(loss('organization', { ...some(2), leagueManagement: 'leagues' })).toBe(
-        'Announcements and sponsors stop showing on the pages of 2 of your 3 leagues, and so do sponsors of league-owned teams in those leagues. In those leagues, Import and the League links leave the menus, and so do games, fields and the schedule builder if they schedule their own games.',
+        'Announcements and sponsors stop showing on the pages of 2 of your 3 leagues. Sponsors also stop showing on the pages of teams in those leagues, league-owned teams included, except teams that keep custom branding or are in another league with league management. In those leagues, Import and the League links leave the menus, and so do games, fields and the schedule builder if they schedule their own games.',
+      );
+    });
+
+    it("should say sponsors follow the leagues' league management on team pages, and not when only the home page changes", () => {
+      const { gain, loss } = PLAN_CHANGE_COPY[Feature.LEAGUE_MANAGEMENT];
+      for (const leagueManagement of [undefined, 'leagues'] as const) {
+        expect(gain?.('organization', { leagueManagement })).toContain(
+          "your leagues' pages, and sponsors on your teams' pages, league-owned teams included.",
+        );
+        expect(loss('organization', { leagueManagement })).toContain(
+          "your leagues' pages. Sponsors also stop showing on your teams' pages, league-owned teams included, except teams that keep custom branding or are in another league with league management.",
+        );
+      }
+      for (const line of [gain, loss]) {
+        expect(line?.('organization', { leagueManagement: 'organization_home' })).not.toMatch(/team/);
+      }
+    });
+
+    it('should speak of team sponsors with custom branding only where that alone decides them', () => {
+      const { gain, loss } = PLAN_CHANGE_COPY[Feature.CUSTOM_BRANDING];
+      const teamLoss = "Your team's logo and colors stay, but they can't be changed.";
+      const teamGain = "Add or change your team's logo and colors.";
+      expect(loss('team', {})).toBe(teamLoss);
+      expect(gain?.('team', {})).toBe(teamGain);
+      expect(loss('team', { brandingSponsors: 'team' })).toBe(`${teamLoss} Sponsors stop showing on your team's page.`);
+      expect(gain?.('team', { brandingSponsors: 'team' })).toBe(`${teamGain} Sponsors can show on your team's page.`);
+      // A team in no league shows no sponsors, so it has none to lose.
+      expect(loss('team', { brandingSponsors: 'once_in_a_league' })).toBe(teamLoss);
+      expect(gain?.('team', { brandingSponsors: 'once_in_a_league' })).toBe(
+        `${teamGain} Sponsors can show on your team's page once it's in a league.`,
+      );
+
+      const organizationLoss = "Your teams' logos and colors stay, but they can't be changed.";
+      const organizationGain = "Add or change your teams' logos and colors.";
+      expect(loss('organization', {})).toBe(organizationLoss);
+      expect(gain?.('organization', {})).toBe(organizationGain);
+      expect(loss('organization', { brandingSponsors: 'some_leagues' })).toBe(
+        `${organizationLoss} Sponsors stop showing on the pages of teams whose leagues have no league management today.`,
+      );
+      expect(gain?.('organization', { brandingSponsors: 'some_leagues' })).toBe(
+        `${organizationGain} Sponsors can also show on the pages of teams in your leagues without league management.`,
       );
     });
 
@@ -182,14 +223,10 @@ describe('PLAN_CHANGE_COPY', () => {
           "Push notifications for practice reminders, pitch count alerts and scorebooks that don't match.",
         [Feature.PITCH_COUNT_COMPLIANCE]: 'Pitch count alerts for teams with a pitch count rule, and the bullpen planner.',
         [Feature.MAXPREPS_EXPORT]: 'Export game data for MaxPreps, for high school teams.',
-        [Feature.CUSTOM_BRANDING]:
-          "Add or change your team's logo and colors, and show team sponsors on its page if it's in a league.",
+        [Feature.CUSTOM_BRANDING]: "Add or change your team's logo and colors.",
         [Feature.LEAGUE_MANAGEMENT]:
           'The links to your league show in the web menu, and League shows in the More tab in the phone app.',
       });
-      expect(PLAN_CHANGE_COPY[Feature.CUSTOM_BRANDING].gain?.('organization', {})).toBe(
-        "Add or change your teams' logos and colors, and show team sponsors on their pages.",
-      );
     });
 
     it('should speak of teams for an organization and the team for a team', () => {

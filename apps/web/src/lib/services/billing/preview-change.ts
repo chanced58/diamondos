@@ -25,8 +25,14 @@ import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import type { BillingOwner } from './authorize';
-import { REVIEW_ERROR_AREA, hasOrganizationHomePage, loadChangeFacts, loadLeagueLinks } from './change-facts';
-import { NOT_TEAM_LEVEL, keptFeatures } from './kept-features';
+import {
+  REVIEW_ERROR_AREA,
+  hasOrganizationHomePage,
+  loadChangeFacts,
+  loadTeamLeagueFacts,
+  organizationBrandingSponsors,
+} from './change-facts';
+import { NOT_TEAM_LEVEL, keptFeatures, type LeagueFeatures } from './kept-features';
 import {
   COUNTING_STATUSES,
   loadBilling,
@@ -369,17 +375,17 @@ async function describeChange(
   const { owner } = page;
   const [gained, lost] = await changedFeatures(db, owner, preview.changes);
 
-  const [counts, kept] = await Promise.all([
+  const [counts, { kept, leagues }] = await Promise.all([
     loadChangeFacts(db, actorUserId, owner.type, (feature) =>
       preview.changes.flatMap((row) => (row.entity_type === 'team' && row.lost.includes(feature) ? [row.entity_id] : [])),
     ),
     keptFeatures(db, page, { gained: gained.features, lost: lost.features, overridden: preview.kept }),
   ]);
-  const needsLeagueLinks =
-    owner.type === 'team' && [gained.features, lost.features, kept].some((set) => set.has(Feature.LEAGUE_MANAGEMENT));
-  const leagueLinks = needsLeagueLinks ? await loadLeagueLinks(db, owner.id) : undefined;
-  const lossFacts: ChangeFacts = { ...counts, ...lost.facts, leagueLinks };
-  const gainFacts: ChangeFacts = { ...gained.facts, leagueLinks };
+  const changed = new Set([...gained.features, ...lost.features]);
+  const leagueFacts = await loadLeagueFacts(db, page, preview.changes, { changed, kept, leagues });
+  const { leagueLinks } = leagueFacts;
+  const lossFacts: ChangeFacts = { ...counts, ...lost.facts, ...leagueFacts };
+  const gainFacts: ChangeFacts = { ...gained.facts, ...leagueFacts };
   const playersLosing = losingPlayers(page, preview, timing);
 
   // Catalog order. League management is only its league's links to a team, so nothing to one in no league.
@@ -414,6 +420,23 @@ async function describeChange(
     playersLosing,
     playerProfilesEnd: lost.features.has(Feature.PLAYER_PRO),
   };
+}
+
+/** What the owner's leagues decide in its own lines, read only when one of those lines shows. */
+async function loadLeagueFacts(
+  db: SupabaseClient,
+  { owner, leagueIds }: BillingPageData,
+  changes: readonly EntityChange[],
+  { changed, kept, leagues }: { changed: ReadonlySet<string>; kept: ReadonlySet<string>; leagues: LeagueFeatures },
+): Promise<Pick<ChangeFacts, 'leagueLinks' | 'brandingSponsors'>> {
+  const changesBranding = changed.has(Feature.CUSTOM_BRANDING);
+  if (owner.type === 'team') {
+    const showsLeagueLinks = changed.has(Feature.LEAGUE_MANAGEMENT) || kept.has(Feature.LEAGUE_MANAGEMENT);
+    return changesBranding || showsLeagueLinks ? loadTeamLeagueFacts(db, owner.id, leagueIds ?? []) : {};
+  }
+  if (!changesBranding) return {};
+  const gaining = changes.filter((row) => row.entity_type === 'league' && row.gained.includes(Feature.LEAGUE_MANAGEMENT));
+  return { brandingSponsors: organizationBrandingSponsors(leagues, new Set(gaining.map((row) => row.entity_id))) };
 }
 
 /**

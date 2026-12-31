@@ -49,6 +49,8 @@ export interface BillingPageData {
   state: BillingState;
   current: PlanSelection;
   teams: { counted: number; list: BillingTeamLine[] };
+  /** The active leagues a team is in; unset for an organization. */
+  leagueIds?: string[];
   players: number;
   /** Whose plan, other than the team's own, already gives its players Player Pro. */
   playerProfilesFrom?: string;
@@ -134,7 +136,7 @@ export async function loadBilling(
 
 type Loaded = Pick<
   BillingPageData,
-  'state' | 'current' | 'teams' | 'players' | 'playerProfilesFrom' | 'playerProGraceDays'
+  'state' | 'current' | 'teams' | 'leagueIds' | 'players' | 'playerProfilesFrom' | 'playerProGraceDays'
 >;
 
 async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Loaded> {
@@ -156,6 +158,7 @@ async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Load
     state,
     current,
     teams: { counted: 1, list: [] },
+    leagueIds: leagues.map((league) => league.id),
     players: await countPlayerLogins(db, [teamId]),
     ...(playerProfilesFrom !== null && { playerProfilesFrom }),
     playerProGraceDays: longestGraceDays(ownRecords),

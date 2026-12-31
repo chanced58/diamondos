@@ -5,7 +5,7 @@ import { reportError } from '@/lib/errors/report-error';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { isStaffRole } from '../members/staff-limit';
 import { readByIds } from '../plan-features/entity-features';
-import { enabledFeatures } from './kept-features';
+import { enabledFeatures, type LeagueFeatures } from './kept-features';
 
 /** The ErrorLog area of everything the review step can't work out. */
 export const REVIEW_ERROR_AREA = 'billing.review';
@@ -146,17 +146,47 @@ export async function hasOrganizationHomePage(db: SupabaseClient, organizationId
   return (data as { auto_created: boolean | null }).auto_created !== true;
 }
 
+const NO_LEAGUE_FEATURES = "The league's features came back empty.";
+
 /**
- * Where a team's links to its league follow its own league management; undefined
- * when it is in no league, so there are none. The phone app's League row needs
- * the team's own (`useCan` on More); the web menu's links show on the team's or
- * its league's (`canShowLeagueNav`), for the same league as here. Throws when
- * it can't be read.
+ * What a team's leagues decide. Where its links to its league follow its own
+ * league management; undefined when it is in no league, so there are none. The
+ * phone app's League row needs the team's own (`useCan` on More); the web
+ * menu's links show on the team's or its league's (`canShowLeagueNav`), for the
+ * same league as here. And whether its custom branding decides its sponsors:
+ * the league management of any league it is in shows them too
+ * (`planIncludesSponsors`). Throws when it can't be read.
  */
-export async function loadLeagueLinks(db: SupabaseClient, teamId: string): Promise<ChangeFacts['leagueLinks']> {
+export async function loadTeamLeagueFacts(
+  db: SupabaseClient,
+  teamId: string,
+  leagueIds: readonly string[],
+): Promise<Pick<ChangeFacts, 'leagueLinks' | 'brandingSponsors'>> {
   const league = await getLeagueForTeam(db, teamId);
-  if (!league) return undefined;
-  const features = (await enabledFeatures(db, 'league', [league.id])).get(league.id);
-  if (!features) throw new Error("The league's features came back empty.");
-  return features.has(Feature.LEAGUE_MANAGEMENT) ? 'phone' : 'web_and_phone';
+  if (!league) return { brandingSponsors: 'once_in_a_league' };
+  const ids = [...new Set([league.id, ...leagueIds])];
+  const features = await enabledFeatures(db, 'league', ids);
+  if (ids.some((id) => !features.has(id))) throw new Error(NO_LEAGUE_FEATURES);
+  const managed = ids.filter((id) => features.get(id)?.has(Feature.LEAGUE_MANAGEMENT));
+  return {
+    leagueLinks: managed.includes(league.id) ? 'phone' : 'web_and_phone',
+    brandingSponsors: managed.length > 0 ? undefined : 'team',
+  };
+}
+
+/**
+ * Whether custom branding decides sponsors in some of an organization's
+ * leagues: those without league management today that don't gain it either.
+ * Elsewhere league management keeps them, or its own line tells the change.
+ * Throws when a league's features couldn't be read.
+ */
+export function organizationBrandingSponsors(
+  leagues: LeagueFeatures,
+  gainsLeagueManagement: ReadonlySet<string>,
+): ChangeFacts['brandingSponsors'] {
+  const without = [...leagues].filter(([id, features]) => {
+    if (!features) throw new Error(NO_LEAGUE_FEATURES);
+    return !features.has(Feature.LEAGUE_MANAGEMENT) && !gainsLeagueManagement.has(id);
+  });
+  return without.length > 0 ? 'some_leagues' : undefined;
 }
