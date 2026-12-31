@@ -8232,6 +8232,10 @@ export type Database = {
         Args: { p_league_id: string }
         Returns: undefined
       }
+      team_game_usage: {
+        Args: { p_team_id: string; p_year: number }
+        Returns: number
+      }
       undo_league_player_merge: {
         Args: { p_actor: string; p_league_id: string; p_merge_id: string }
         Returns: undefined

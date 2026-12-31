@@ -11,6 +11,7 @@ import {
   resolveGameSchedule,
   venueColumns,
 } from './game-form-helpers';
+import { gameLimitRefusal } from './game-limit';
 
 /**
  * Edits a game's opponent, time, location, venue and notes. Platform admins
@@ -100,6 +101,8 @@ export async function updateGame(
     .eq('id', input.gameId)
     .select('status')
     .maybeSingle();
+  const limitRefusal = gameLimitRefusal(error);
+  if (limitRefusal) return limitRefusal;
   if (error) {
     console.error(`[updateGame] game=${input.gameId} actor=${actorUserId} update failed:`, error);
     return serviceError('failed', `Failed to update game: ${error.message}`);

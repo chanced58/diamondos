@@ -26,6 +26,14 @@ const EVENT = '55555555-5555-4555-8555-555555555555';
 
 const coach = { 'team_members.select': { data: { role: 'head_coach' } } };
 
+/** The database refusing one more game in a full year (20270103000002). */
+const yearFull = { error: { code: 'P0001', message: 'x', hint: 'game_limit_reached', details: '2027' } };
+const yearFullRefusal = {
+  ok: false,
+  code: 'conflict',
+  error: "This team's plan includes 10 games a year, and 2027 is full. Upgrade to add more.",
+};
+
 const form = {
   opponentName: 'Eagles',
   date: '2026-10-22',
@@ -50,6 +58,13 @@ describe('createGame', () => {
     const { db, calls } = fakeDb({ ...coach, 'games.insert': { data: { id: GAME } } });
     await createGame(db, 'coach', { teamId: TEAM, ...form });
     expect(calls.find((c) => c.table === 'team_members')?.filters).toMatchObject({ is_active: true });
+  });
+
+  it("should say the year is full when the plan's game limit refuses the game", async () => {
+    const { db } = fakeDb({ ...coach, 'games.insert': yearFull });
+    expect(await createGame(db, 'coach', { teamId: TEAM, ...form, notifyTeam: true })).toEqual(yearFullRefusal);
+    expect(mockProvisionMirrorGame).not.toHaveBeenCalled();
+    expect(mockPostEventAlert).not.toHaveBeenCalled();
   });
 
   it('should store the typed time in the device zone when no venue is picked', async () => {
@@ -163,6 +178,12 @@ describe('updateGame', () => {
   it('should let a platform admin edit', async () => {
     const { db } = fakeDb({ ...game, 'user_profiles.select': { data: { is_platform_admin: true } } });
     expect(await updateGame(db, 'admin', { gameId: GAME, ...form })).toEqual({ ok: true, data: { gameId: GAME } });
+  });
+
+  it("should say the year is full when the plan's game limit refuses the new date", async () => {
+    const { db } = fakeDb({ ...coach, ...game, 'games.update': yearFull });
+    expect(await updateGame(db, 'coach', { gameId: GAME, ...form, notifyTeam: true })).toEqual(yearFullRefusal);
+    expect(mockPostEventAlert).not.toHaveBeenCalled();
   });
 
   it('should not clear the opponent of a game that has started', async () => {

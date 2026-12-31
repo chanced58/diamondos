@@ -15,6 +15,10 @@ INSERT INTO public.teams (id, name, created_by) VALUES
 INSERT INTO public.team_members (team_id, user_id, role, is_active) VALUES
   ('c7a20000-0000-4000-8000-000000000001', 'c7a10000-0000-4000-8000-000000000001', 'head_coach', true);
 
+-- The importing team schedules more games in 2026 than the Free plan's limit.
+INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled)
+VALUES ('team', 'c7a20000-0000-4000-8000-000000000001', 'unlimited_games', true);
+
 -- Season 1 is the team's season, season 2 its tournament's.
 INSERT INTO public.seasons (id, team_id, name, start_date, end_date, is_active) VALUES
   ('c7a30000-0000-4000-8000-000000000001', 'c7a20000-0000-4000-8000-000000000001', 'Summer 2026', '2026-05-01', '2026-08-31', true),

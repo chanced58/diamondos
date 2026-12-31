@@ -5,6 +5,7 @@ import { provisionMirrorGame } from '@/lib/dual-scorekeeper/provision';
 import { ensureTournamentOpponentTeam } from '@/lib/games/tournament-opponent-team';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { isActiveTeamCoach, isOpponentTeamAvailable, resolveGameSchedule, venueColumns } from './game-form-helpers';
+import { gameLimitRefusal } from './game-limit';
 
 const LOCATION_LABELS = { home: 'Home', away: 'Away', neutral: 'Neutral site' } as const;
 
@@ -92,6 +93,8 @@ export async function createGame(
     })
     .select()
     .single();
+  const limitRefusal = gameLimitRefusal(error);
+  if (limitRefusal) return limitRefusal;
   if (error || !game) {
     console.error(`[createGame] team=${input.teamId} actor=${actorUserId} insert failed:`, error);
     return serviceError('failed', `Failed to create game: ${error?.message ?? 'no row returned'}`);

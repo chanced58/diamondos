@@ -79,3 +79,6 @@ jobs:
       - name: Run channel concurrency tests
         if: ${{ !cancelled() }}
         run: node supabase/tests/channel-concurrency.mjs
+      - name: Run game limit concurrency test
+        if: ${{ !cancelled() }}
+        run: node supabase/tests/game-limit-concurrency.mjs

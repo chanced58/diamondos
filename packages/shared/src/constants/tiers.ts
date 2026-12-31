@@ -119,6 +119,12 @@ export const DEFAULT_TIER_FEATURES: Readonly<Record<SubscriptionTier, ReadonlySe
  */
 export const STAFF_LIMIT = 3;
 
+/**
+ * Games a team without `unlimited_games` (Free) may have in a calendar year, league games
+ * and unplayed cancelled games aside.
+ */
+export const FREE_GAME_LIMIT = 10;
+
 /** Check whether a subscription tier grants access to a specific feature. */
 export function hasFeature(tier: SubscriptionTier, feature: Feature): boolean {
   return DEFAULT_TIER_FEATURES[tier]?.has(feature) ?? false;
