@@ -19,7 +19,7 @@ const periodActions: RegistrationPeriodEditorActions = {
   setStatus: setRegistrationPeriodStatusAction,
 };
 
-const CUSTOM_QUESTIONS_UPGRADE_NOTE = 'Custom questions are included on Starter and Pro plans.';
+const CUSTOM_QUESTIONS_UPGRADE_NOTE = 'Custom questions are included on Pro and All-Star plans.';
 
 /**
  * A registration period's editor and, on a plan with a custom registration

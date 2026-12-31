@@ -12,11 +12,16 @@ export interface PlanPrice {
   period: string | null;
 }
 
-/** The amount Billing charges a team for a month, so the two pages can't disagree. */
-function teamPrice(tier: SubscriptionTier): PlanPrice {
-  const cents = BILLING_PRICES.perTeam[tier] ?? 0;
+/** A team price in cents a month as the page shows it; null is undecided, not free. */
+export function priceFromCents(cents: number | null): PlanPrice {
+  if (cents === null) return { amount: null, period: null };
   if (cents === 0) return { amount: '$0', period: 'per team' };
   return { amount: `$${(cents / 100).toFixed(2)}`, period: 'per team / month' };
+}
+
+/** The amount Billing charges a team for a month, so the two pages can't disagree. */
+function teamPrice(tier: SubscriptionTier): PlanPrice {
+  return priceFromCents(BILLING_PRICES.perTeam[tier]);
 }
 
 export const PLAN_PRICES: Readonly<Record<SubscriptionTier, PlanPrice>> = {

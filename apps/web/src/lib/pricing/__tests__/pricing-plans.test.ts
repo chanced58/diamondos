@@ -1,5 +1,6 @@
 import { DEFAULT_TIER_FEATURES, Feature, FEATURE_CATALOG } from '@baseball/shared';
 import { buildPricingModel, buildPricingSections, tierFeatureMapFromRows } from '../pricing-plans';
+import { priceFromCents } from '../prices';
 
 const DEFAULTS = {
   free: DEFAULT_TIER_FEATURES.free,
@@ -9,12 +10,12 @@ const DEFAULTS = {
 };
 
 describe('buildPricingModel', () => {
-  it('should offer the four plans, featuring Starter, each pointing at the contact page', () => {
+  it('should offer the four plans, featuring Pro, each pointing at the contact page', () => {
     const { plans } = buildPricingModel(DEFAULTS);
     expect(plans.map((p) => [p.name, p.featured, p.ctaHref])).toEqual([
       ['Free', false, '/contact?plan=free'],
-      ['Starter', true, '/contact?plan=starter'],
-      ['Pro', false, '/contact?plan=pro'],
+      ['Starter', false, '/contact?plan=starter'],
+      ['Pro', true, '/contact?plan=pro'],
       ['All-Star', false, '/contact?plan=all_star'],
     ]);
     expect(plans.map((p) => p.buildsOn)).toEqual([null, 'Free', 'Starter', 'Pro']);
@@ -30,9 +31,20 @@ describe('buildPricingModel', () => {
     ]);
   });
 
+  it('should describe each plan by what it is for', () => {
+    expect(buildPricingModel(DEFAULTS).plans.map((p) => p.tagline)).toEqual([
+      'Try it with your team: roster, scoring and stats for up to 10 games a year.',
+      'A full season for your team, with parents, tournaments and facility bookings.',
+      'Everything a coaching staff needs: messaging, practice planning and pitch count compliance.',
+      'Scouting, AI practice tools, custom branding and league management.',
+    ]);
+  });
+
   it('should list on each card only what that plan adds over the one before', () => {
     const [free, starter, pro, allStar] = buildPricingModel(DEFAULTS).plans;
-    expect(free.highlights).toEqual(expect.arrayContaining(['Player logins', 'Up to 3 coaching staff']));
+    expect(free.highlights).toEqual(expect.arrayContaining(['Player logins', '10 games a year', 'Up to 3 coaching staff']));
+    expect(free.highlights).not.toContain('Tournaments');
+    expect(free.highlights).not.toContain('Tournaments & facilities');
     expect(free.highlights).not.toContain('Parent access');
     expect(starter.highlights).toEqual(['Unlimited games', 'Tournaments', 'Facilities', 'Parent access']);
     expect(pro.highlights).toEqual(
@@ -88,6 +100,24 @@ describe('buildPricingSections', () => {
     expect(section.rows.map((r) => r.key)).toEqual([Feature.UNLIMITED_GAMES, Feature.TOURNAMENTS, Feature.FACILITIES]);
   });
 
+  it('should show the game limit as a note instead of a check', () => {
+    const games = buildPricingSections(DEFAULTS)
+      .flatMap((s) => s.rows)
+      .find((row) => row.key === Feature.UNLIMITED_GAMES);
+    expect(games).toMatchObject({
+      label: 'Games',
+      cells: { free: '10 a year', starter: 'Unlimited', pro: 'Unlimited', all_star: 'Unlimited' },
+    });
+  });
+
+  it('should list the calendar feed with the roster and schedule, and nothing paid as core', () => {
+    const core = buildPricingSections(DEFAULTS)[0].rows;
+    expect(core.find((r) => r.key === 'roster_schedule')?.description).toBe(
+      'Players, games, events, seasons, RSVPs and a calendar feed.',
+    );
+    expect(core.map((r) => r.key)).not.toContain('tournaments');
+  });
+
   it('should show the staff limit as a note instead of a check', () => {
     const staff = buildPricingSections(DEFAULTS)
       .flatMap((s) => s.rows)
@@ -99,6 +129,17 @@ describe('buildPricingSections', () => {
     const rows = buildPricingSections(DEFAULTS).flatMap((s) => s.rows);
     expect(rows.find((r) => r.key === Feature.ANNOUNCEMENT_CHANNELS)?.cells).toEqual({ free: false, starter: false, pro: true, all_star: true });
     expect(rows.find((r) => r.key === Feature.PARENT_ACCESS)?.cells).toEqual({ free: false, starter: true, pro: true, all_star: true });
+  });
+});
+
+describe('priceFromCents', () => {
+  it('should leave an undecided price blank rather than call it free', () => {
+    expect(priceFromCents(null)).toEqual({ amount: null, period: null });
+  });
+
+  it('should show $0 only for a price of zero', () => {
+    expect(priceFromCents(0)).toEqual({ amount: '$0', period: 'per team' });
+    expect(priceFromCents(399)).toEqual({ amount: '$3.99', period: 'per team / month' });
   });
 });
 

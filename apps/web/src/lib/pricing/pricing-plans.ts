@@ -1,6 +1,7 @@
 import {
   APP_TIERS,
   FEATURE_CATALOG,
+  FREE_GAME_LIMIT,
   STAFF_LIMIT,
   Feature,
   PLAN_NAMES,
@@ -18,7 +19,7 @@ import { PLAN_PRICES, type PlanPrice } from './prices';
 
 export type PricingTier = (typeof APP_TIERS)[number];
 
-/** A comparison cell: included, not included, or a short note (the staff limit). */
+/** A comparison cell: included, not included, or a short note (the game and staff limits). */
 export type PricingCell = boolean | string;
 
 export interface PricingRow {
@@ -59,9 +60,9 @@ export interface PricingModel {
 export type TierFeatureMap = Readonly<Record<PricingTier, ReadonlySet<string>>>;
 
 const PLAN_TAGLINES: Record<PricingTier, string> = {
-  [SubscriptionTier.FREE]: 'Run your team: roster, schedule, scoring and stats, with players and parents signed in.',
-  [SubscriptionTier.STARTER]: 'Everything a coaching staff needs: messaging, practice planning and pitch count compliance.',
-  [SubscriptionTier.PRO]: 'Scouting, AI practice tools, custom branding and league management.',
+  [SubscriptionTier.FREE]: `Try it with your team: roster, scoring and stats for up to ${FREE_GAME_LIMIT} games a year.`,
+  [SubscriptionTier.STARTER]: 'A full season for your team, with parents, tournaments and facility bookings.',
+  [SubscriptionTier.PRO]: 'Everything a coaching staff needs: messaging, practice planning and pitch count compliance.',
   [SubscriptionTier.ALL_STAR]: 'Scouting, AI practice tools, custom branding and league management.',
 };
 
@@ -72,7 +73,7 @@ const CTA_LABELS: Record<PricingTier, string> = {
   [SubscriptionTier.ALL_STAR]: 'Contact us',
 };
 
-const FEATURED_TIER: PricingTier = SubscriptionTier.STARTER;
+const FEATURED_TIER: PricingTier = SubscriptionTier.PRO;
 
 /** Comparison sections in page order; each catalog category lands in one. */
 const SECTION_TITLES: Array<[FeatureCategory | 'core', string]> = [
@@ -89,14 +90,13 @@ const SECTION_TITLES: Array<[FeatureCategory | 'core', string]> = [
 
 /**
  * What every plan includes with no feature key behind it. Keep in step with the
- * matrix in docs/superpowers/specs/2026-12-11-plan-matrix-and-pricing-design.md.
+ * matrix in docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md.
  */
 export const CORE_INCLUDED: ReadonlyArray<{ key: string; label: string; description: string }> = [
-  { key: 'roster_schedule', label: 'Roster & schedule', description: 'Players, games, events, seasons and RSVPs.' },
+  { key: 'roster_schedule', label: 'Roster & schedule', description: 'Players, games, events, seasons, RSVPs and a calendar feed.' },
   { key: 'scoring', label: 'Pitch-by-pitch scoring', description: 'Score on the phone, even offline, with a live score for families.' },
   { key: 'basic_stats', label: 'Box scores & season stats', description: 'Standard batting and pitching lines for every player.' },
   { key: 'player_logins', label: 'Player logins', description: 'Invite players to see the team schedule and their stats.' },
-  { key: 'tournaments', label: 'Tournaments & facilities', description: 'Tournament teams and games, facility bookings and a calendar feed.' },
   { key: 'training', label: 'Coach training', description: 'The InningLink coaching curriculum and certification.' },
 ];
 
@@ -105,14 +105,30 @@ function teamFeatures(): FeatureCatalogEntry[] {
   return FEATURE_CATALOG.filter((entry) => entry.scope === 'team');
 }
 
+/**
+ * Features that lift a limit every plan has: the page shows the limit itself, not a check mark, in the
+ * table's cell and on the card.
+ */
+const LIMITS: Partial<Record<Feature, { label: string; limited: string; limitedLine: string; unlimitedLine: string }>> = {
+  [Feature.UNLIMITED_GAMES]: {
+    label: 'Games',
+    limited: `${FREE_GAME_LIMIT} a year`,
+    limitedLine: `${FREE_GAME_LIMIT} games a year`,
+    unlimitedLine: 'Unlimited games',
+  },
+  [Feature.UNLIMITED_STAFF]: {
+    label: 'Coaching staff',
+    limited: `Up to ${STAFF_LIMIT}`,
+    limitedLine: `Up to ${STAFF_LIMIT} coaching staff`,
+    unlimitedLine: 'Unlimited coaching staff',
+  },
+};
+
 function cellFor(entry: FeatureCatalogEntry, tier: PricingTier, tierFeatures: TierFeatureMap): PricingCell {
   const included = tierFeatures[tier].has(entry.key);
-  if (entry.key === Feature.UNLIMITED_STAFF) return included ? 'Unlimited' : `Up to ${STAFF_LIMIT}`;
+  const limit = LIMITS[entry.key];
+  if (limit) return included ? 'Unlimited' : limit.limited;
   return included;
-}
-
-function staffLabel(entry: FeatureCatalogEntry): string {
-  return entry.key === Feature.UNLIMITED_STAFF ? 'Coaching staff' : entry.label;
 }
 
 export function buildPricingSections(tierFeatures: TierFeatureMap): PricingSection[] {
@@ -128,7 +144,7 @@ export function buildPricingSections(tierFeatures: TierFeatureMap): PricingSecti
     const rows = rowsByCategory.get(entry.category) ?? [];
     rows.push({
       key: entry.key,
-      label: staffLabel(entry),
+      label: LIMITS[entry.key]?.label ?? entry.label,
       description: entry.description,
       cells: Object.fromEntries(APP_TIERS.map((tier) => [tier, cellFor(entry, tier, tierFeatures)])) as Record<
         PricingTier,
@@ -149,19 +165,21 @@ function inheritsFrom(tier: PricingTier, previous: PricingTier, tierFeatures: Ti
   return teamFeatures().every((entry) => !tierFeatures[previous].has(entry.key) || tierFeatures[tier].has(entry.key));
 }
 
-/** The card's staff line, from the same cell the comparison table shows. */
-function staffHighlight(tier: PricingTier, tierFeatures: TierFeatureMap): string {
-  return tierFeatures[tier].has(Feature.UNLIMITED_STAFF)
-    ? 'Unlimited coaching staff'
-    : `Up to ${STAFF_LIMIT} coaching staff`;
+/** A feature's line on a card. A limit's line follows the same cell the comparison table shows. */
+function highlightLine(entry: FeatureCatalogEntry, tier: PricingTier, tierFeatures: TierFeatureMap): string {
+  const limit = LIMITS[entry.key];
+  if (!limit) return entry.label;
+  return tierFeatures[tier].has(entry.key) ? limit.unlimitedLine : limit.limitedLine;
 }
 
-/** Everything a tier includes: what every team gets, its staff line, then its features in catalog order. */
+/** Everything a tier includes: what every team gets, its limit lines, then its features in catalog order. */
 function fullHighlights(tier: PricingTier, tierFeatures: TierFeatureMap): string[] {
-  const included = teamFeatures().filter(
-    (entry) => entry.key !== Feature.UNLIMITED_STAFF && tierFeatures[tier].has(entry.key),
-  );
-  return [...CORE_INCLUDED.map((item) => item.label), staffHighlight(tier, tierFeatures), ...included.map((e) => e.label)];
+  const limits = teamFeatures().filter((entry) => LIMITS[entry.key]);
+  const included = teamFeatures().filter((entry) => !LIMITS[entry.key] && tierFeatures[tier].has(entry.key));
+  return [
+    ...CORE_INCLUDED.map((item) => item.label),
+    ...[...limits, ...included].map((entry) => highlightLine(entry, tier, tierFeatures)),
+  ];
 }
 
 /**
@@ -173,7 +191,7 @@ function fullHighlights(tier: PricingTier, tierFeatures: TierFeatureMap): string
 function highlightsFor(tier: PricingTier, previous: PricingTier | null, tierFeatures: TierFeatureMap): string[] {
   if (previous === null || !inheritsFrom(tier, previous, tierFeatures)) return fullHighlights(tier, tierFeatures);
   const added = teamFeatures().filter((entry) => tierFeatures[tier].has(entry.key) && !tierFeatures[previous].has(entry.key));
-  return added.map((entry) => (entry.key === Feature.UNLIMITED_STAFF ? staffHighlight(tier, tierFeatures) : entry.label));
+  return added.map((entry) => highlightLine(entry, tier, tierFeatures));
 }
 
 export function buildPricingModel(tierFeatures: TierFeatureMap): PricingModel {
