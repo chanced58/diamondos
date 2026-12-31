@@ -72,7 +72,7 @@ export default async function PricingPage(): Promise<JSX.Element> {
             </p>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <PriceTag price={PLAYER_PRO_PRICE} />
+            <PriceTag price={PLAYER_PRO_PRICE} justify="flex-end" />
             <Link href="/players/signup" className="btn btn-ghost btn-sm" style={{ marginTop: 10 }}>
               Create a player account
             </Link>
@@ -96,7 +96,8 @@ export default async function PricingPage(): Promise<JSX.Element> {
   );
 }
 
-function PriceTag({ price }: { price: PlanPrice }): JSX.Element {
+/** The period sits beside the amount when it fits, else whole on the next line. */
+function PriceTag({ price, justify }: { price: PlanPrice; justify?: 'flex-end' }): JSX.Element {
   if (!price.amount) {
     return (
       <div>
@@ -106,9 +107,9 @@ function PriceTag({ price }: { price: PlanPrice }): JSX.Element {
     );
   }
   return (
-    <div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, justifyContent: justify }}>
       <span className="display" style={{ fontSize: 40 }}>{price.amount}</span>
-      {price.period && <span style={{ fontSize: 13, color: 'var(--app-fg-subtle)', marginLeft: 6, whiteSpace: 'nowrap' }}>{price.period}</span>}
+      {price.period && <span style={{ fontSize: 13, color: 'var(--app-fg-subtle)', whiteSpace: 'nowrap' }}>{price.period}</span>}
     </div>
   );
 }
