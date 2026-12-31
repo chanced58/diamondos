@@ -59,9 +59,13 @@ on conflict (key) do update
 
 -- 2) Stored plans move up ----------------------------------------------------------
 -- Every status, so a lapsed plan that is reopened keeps its contents. Pro goes
--- first: the other way round, Starter plans would end up on All-Star.
-update public.subscriptions set tier = 'all_star' where tier in ('pro', 'enterprise');
-update public.subscriptions set tier = 'pro' where tier = 'starter';
+-- first: the other way round, Starter plans would end up on All-Star. A
+-- player's record is their own Player Pro purchase, not a team plan, and is
+-- always written as pro, so it stays.
+update public.subscriptions set tier = 'all_star'
+where tier in ('pro', 'enterprise') and entity_type <> 'player';
+update public.subscriptions set tier = 'pro'
+where tier = 'starter' and entity_type <> 'player';
 
 -- 3) The tier map ----------------------------------------------------------------
 create temporary table four_plan_tiers (

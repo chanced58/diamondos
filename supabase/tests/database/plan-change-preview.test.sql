@@ -202,7 +202,7 @@ SELECT p.id, p.team_id, true
 FROM public.players p
 WHERE p.id >= 'bd500000-0000-4000-8000-000000000011' AND p.id <= 'bd500000-0000-4000-8000-000000000021';
 INSERT INTO public.subscriptions (entity_type, user_id, tier, status) VALUES
-  ('player', 'bd100000-0000-4000-8000-000000000013', 'all_star', 'active');
+  ('player', 'bd100000-0000-4000-8000-000000000013', 'pro', 'active');
 INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled) VALUES
   ('player', 'bd100000-0000-4000-8000-000000000014', 'player_pro', true),
   ('player', 'bd100000-0000-4000-8000-000000000015', 'player_pro', false);
