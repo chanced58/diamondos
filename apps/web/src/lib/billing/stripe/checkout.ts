@@ -154,7 +154,12 @@ function createReservedSession(stripe: Stripe, reservation: StripeTeamBilling, b
 /** Verify the stored attempt on the Checkout return, including if the webhook is delayed. */
 export async function reconcileCheckoutReturn(db: SupabaseClient, stripe: Stripe, config: StripeBillingConfig, teamId: string): Promise<void> {
   const row = await readStripeTeamBilling(db, teamId);
-  if (!row || row.stripe_status !== 'checkout_pending') return;
+  if (!row) return;
+  if (row.stripe_subscription_id && ['incomplete', 'active'].includes(row.stripe_status)) {
+    await syncStripeSubscription(db, stripe, config, row.stripe_subscription_id);
+    return;
+  }
+  if (row.stripe_status !== 'checkout_pending') return;
   const session = await findReservedSession(stripe, row);
   if (session?.status === 'complete' && session.metadata?.inninglink_team_id === row.team_id &&
       session.metadata.inninglink_checkout_attempt_id === row.checkout_attempt_id && session.livemode === config.live) {

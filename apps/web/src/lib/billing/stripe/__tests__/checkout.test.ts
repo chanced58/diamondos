@@ -117,6 +117,13 @@ test('a checkout return reconciles the completed stored attempt', async () => {
   expect(syncStripeSubscription).toHaveBeenCalledWith(db, stripe, config, 'sub_test');
 });
 
+test('a checkout return refresh also reconciles an incomplete subscription after its payment succeeds', async () => {
+  const { stripe } = clients();
+  jest.mocked(readStripeTeamBilling).mockResolvedValue({ ...row, stripe_subscription_id: 'sub_test', stripe_status: 'incomplete' });
+  await reconcileCheckoutReturn(db, stripe, config, teamId);
+  expect(syncStripeSubscription).toHaveBeenCalledWith(db, stripe, config, 'sub_test');
+});
+
 test('scheduled changes block another portal flow before Stripe is called', async () => {
   const { stripe } = clients();
   jest.mocked(readStripeTeamBilling).mockResolvedValue({ ...row, stripe_subscription_id: 'sub_test', stripe_status: 'active' });

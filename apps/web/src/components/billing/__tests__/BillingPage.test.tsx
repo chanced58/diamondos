@@ -74,6 +74,14 @@ test('the checkout success return replaces resume and cancel options with activa
   expect(reviewLinks()).toHaveLength(0);
 });
 
+test('a failed checkout reconciliation gives the coach a payment confirmation retry', () => {
+  const data = team({ kind: 'free' }, FREE, { stripe: { ...stripe, status: 'incomplete' } });
+  render(<BillingPage data={data} basePath="/billing" backHref="/back" backLabel="Team Admin" checkoutSuccess checkoutReconciliationFailed />);
+  expect(screen.getByRole('alert').textContent).toContain('confirm your payment');
+  expect(screen.getByRole('button', { name: 'Retry payment confirmation' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Cancel Stripe subscription' })).toBeNull();
+});
+
 describe('BillingPage', () => {
   it('should total the bill for the teams, and for a year once Yearly is chosen', () => {
     show(page());

@@ -45,6 +45,11 @@ export function stripePlanChangesBlocked(data: BillingPageData): boolean {
     (data.stripe.cancelAtPeriodEnd || data.stripe.scheduleActive || !!data.stripe.scheduledPlan || data.state.kind !== 'stripe');
 }
 
+export function awaitingStripeCheckoutActivation(data: BillingPageData): boolean {
+  return !data.readOnly && !!data.stripe && (data.stripe.pendingCheckout || data.stripe.status === 'incomplete' ||
+    (data.stripe.status === 'active' && data.state.kind !== 'stripe'));
+}
+
 /** The plan a team's league, or its tournament, gives it, or would give it without the team's own. */
 export function leaguePlanOf(state: BillingState): CoveringPlan | null {
   if (state.kind === 'covered' || state.kind === 'held_back') return state;

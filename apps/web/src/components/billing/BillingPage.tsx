@@ -24,6 +24,7 @@ import {
   perPeriod,
 } from '@/lib/billing/format';
 import {
+  awaitingStripeCheckoutActivation,
   canChangePlan,
   leaguePlanOf,
   planOffers,
@@ -43,6 +44,7 @@ interface BillingPageProps {
   backHref: string;
   backLabel: string;
   checkoutSuccess?: boolean;
+  checkoutReconciliationFailed?: boolean;
 }
 
 const PERIODS: ReadonlyArray<{ value: BillingPeriod; label: string }> = [
@@ -63,9 +65,9 @@ function trialEndText(endsAt: string): string {
 }
 
 /** A team's or organization's plan, what it costs and what it could change to. */
-export function BillingPage({ data, basePath, backHref, backLabel, checkoutSuccess = false }: BillingPageProps): JSX.Element {
+export function BillingPage({ data, basePath, backHref, backLabel, checkoutSuccess = false, checkoutReconciliationFailed = false }: BillingPageProps): JSX.Element {
   const [period, setPeriod] = useState<BillingPeriod>(data.current.period);
-  const finalizingCheckout = checkoutSuccess && (data.stripe?.pendingCheckout || data.stripe?.status === 'incomplete');
+  const finalizingCheckout = checkoutSuccess && awaitingStripeCheckoutActivation(data);
   const { owner, readOnly } = data;
   const plans = planOffers(data, period);
 
@@ -85,7 +87,7 @@ export function BillingPage({ data, basePath, backHref, backLabel, checkoutSucce
         </p>
       )}
 
-      <YourPlan data={data} basePath={basePath} finalizingCheckout={!!finalizingCheckout} />
+      <YourPlan data={data} basePath={basePath} finalizingCheckout={finalizingCheckout} checkoutReconciliationFailed={checkoutReconciliationFailed} />
       {data.stripe && <p className="text-sm text-gray-600">Online checkout is available for monthly team plans. Contact us for annual billing and player profiles.</p>}
 
       {!finalizingCheckout && plans.length > 0 && (
@@ -122,7 +124,7 @@ export function BillingPage({ data, basePath, backHref, backLabel, checkoutSucce
   );
 }
 
-function YourPlan({ data, basePath, finalizingCheckout }: { data: BillingPageData; basePath: string; finalizingCheckout: boolean }): JSX.Element {
+function YourPlan({ data, basePath, finalizingCheckout, checkoutReconciliationFailed }: { data: BillingPageData; basePath: string; finalizingCheckout: boolean; checkoutReconciliationFailed: boolean }): JSX.Element {
   const { current, readOnly, state } = data;
   return (
     <BillingSection id="your-plan" title="Your plan">
@@ -131,7 +133,7 @@ function YourPlan({ data, basePath, finalizingCheckout }: { data: BillingPageDat
         {current.playerProfiles && <span className="text-base font-medium text-gray-600"> with player profiles</span>}
       </p>
       <PlanState data={data} />
-      {data.stripe && <StripeBillingDetails data={data} finalizingCheckout={finalizingCheckout} />}
+      {data.stripe && <StripeBillingDetails data={data} finalizingCheckout={finalizingCheckout} checkoutReconciliationFailed={checkoutReconciliationFailed} />}
       {state.kind === 'held_back' && state.canUseLeaguePlan && (
         <Link
           href={reviewHref(basePath, { ...current, tier: SubscriptionTier.FREE })}
@@ -183,16 +185,16 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
 }
 
 /** Shows the verified Stripe status and opens its hosted payment-method flow. */
-function StripeBillingDetails({ data, finalizingCheckout }: { data: BillingPageData; finalizingCheckout: boolean }): JSX.Element | null {
+function StripeBillingDetails({ data, finalizingCheckout, checkoutReconciliationFailed }: { data: BillingPageData; finalizingCheckout: boolean; checkoutReconciliationFailed: boolean }): JSX.Element | null {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stripe = data.stripe;
   useEffect(() => {
-    if (!finalizingCheckout) return;
+    if (!finalizingCheckout || checkoutReconciliationFailed) return;
     const timer = setInterval(() => router.refresh(), 5000);
     return () => clearInterval(timer);
-  }, [finalizingCheckout, router]);
+  }, [finalizingCheckout, checkoutReconciliationFailed, router]);
   if (!stripe || (!stripe.hasSubscription && !stripe.pendingCheckout)) return null;
   async function act(action: 'manage' | 'cancel_checkout' | 'keep_plan' | 'cancel_subscription'): Promise<void> {
     if (action === 'cancel_subscription' && !window.confirm('Cancel this Stripe subscription? If access has already ended, cancellation takes effect immediately.')) return;
@@ -215,7 +217,13 @@ function StripeBillingDetails({ data, finalizingCheckout }: { data: BillingPageD
   const scheduled = stripe.cancelAtPeriodEnd || stripe.scheduleActive || stripe.scheduledPlan != null;
   return (
     <div className="space-y-2 text-sm text-gray-700">
-      {finalizingCheckout && <p role="status">Confirming your payment with Stripe. This page will refresh automatically while your plan activates.</p>}
+      {finalizingCheckout && !checkoutReconciliationFailed && <p role="status">Confirming your payment with Stripe. This page will refresh automatically while your plan activates.</p>}
+      {finalizingCheckout && checkoutReconciliationFailed && (
+        <div>
+          <p role="alert">We couldn&apos;t confirm your payment with Stripe yet. Retry to check your subscription.</p>
+          <button type="button" onClick={() => router.refresh()} className={SECONDARY_BUTTON}>Retry payment confirmation</button>
+        </div>
+      )}
       {stripe.pendingCheckout && !finalizingCheckout && <p>A checkout is in progress. Return to the same plan to resume it, or cancel the checkout.</p>}
       {stripe.status === 'past_due' && <p role="alert">Payment failed. Update your payment method to keep your subscription.</p>}
       {stripe.status === 'incomplete' && <p>Payment is pending. Your new plan activates once payment succeeds.</p>}

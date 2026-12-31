@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(35);
+SELECT plan(43);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('41111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000000', 'stripe-test@example.test',
@@ -36,6 +36,7 @@ SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = pg
 SELECT is(pg_temp.apply('active', 'starter', true, 0), 'retry', 'Stale sync version must retry');
 SELECT is(pg_temp.apply('active', 'starter', true), 'applied', 'Paid subscription activates the tier');
 SELECT is((SELECT tier::text FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 'starter', 'Existing tier resolver reads Starter');
+CREATE TEMP TABLE original_stripe_plan AS SELECT (pg_temp.billing()).subscription_id AS id;
 SELECT is(pg_temp.apply('past_due', 'pro', false), 'applied', 'Payment retry state is recorded');
 SELECT is((SELECT tier::text FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 'starter', 'Failed upgrade retains the paid tier');
 SELECT ok((pg_temp.billing()).past_due_since IS NOT NULL, 'First failed renewal starts the grace period');
@@ -43,6 +44,7 @@ UPDATE public.stripe_team_billing SET past_due_since = now() - interval '15 days
 SELECT is(pg_temp.apply('past_due', NULL, false), 'applied', 'Past due state reconciles without a catalog match');
 SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 0, 'Webhook after grace closes paid access');
 SELECT is(pg_temp.apply('active', 'starter', true), 'applied', 'Payment recovery restores access');
+SELECT is((SELECT id FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), (SELECT id FROM original_stripe_plan), 'Webhook recovery restores the original paid record');
 SELECT ok((pg_temp.billing()).past_due_since IS NULL, 'Paid recovery clears the grace timer');
 SELECT public.apply_stripe_team_subscription(pg_temp.team(), (pg_temp.billing()).checkout_attempt_id, (pg_temp.billing()).sync_version,
   'sub_test', 'cus_test', 'past_due', NULL, NULL, NULL, false, false);
@@ -50,6 +52,7 @@ UPDATE public.stripe_team_billing SET past_due_since = now() - interval '15 days
 SELECT private.expire_stripe_past_due_plans();
 SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 0, 'Hourly grace job ends access without another webhook');
 SELECT is(pg_temp.apply('active', 'starter', true), 'applied', 'Payment recovery after hourly expiry restores the original plan');
+SELECT is((SELECT id FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), (SELECT id FROM original_stripe_plan), 'Hourly-expiry recovery restores the original paid record');
 SELECT is(public.apply_stripe_team_subscription(pg_temp.team(), (pg_temp.billing()).checkout_attempt_id, (pg_temp.billing()).sync_version,
   'sub_test', 'cus_test', 'canceled', NULL, NULL, NULL, false, false), 'applied', 'Cancellation reconciles without checking the old price');
 SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 0, 'Cancellation removes paid access');
@@ -83,6 +86,21 @@ SELECT is(public.apply_stripe_team_subscription('43333333-3333-4333-8333-3333333
     'applied', 'A paid invoice replaces the trial');
 SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = '43333333-3333-4333-8333-333333333333' AND status = 'trial'), 0, 'The old trial is closed');
 SELECT is((SELECT tier::text FROM public.subscriptions WHERE team_id = '43333333-3333-4333-8333-333333333333' AND status = 'active'), 'pro', 'The paid plan is active');
+
+SELECT is(public.apply_stripe_team_subscription('43333333-3333-4333-8333-333333333333',
+    (SELECT checkout_attempt_id FROM public.stripe_team_billing WHERE team_id = '43333333-3333-4333-8333-333333333333'),
+    1, 'sub_trial', 'cus_trial', 'canceled', NULL, NULL, NULL, false, false), 'applied', 'Paid test subscription cancels');
+SELECT lives_ok($$ DELETE FROM public.teams WHERE id = '43333333-3333-4333-8333-333333333333' $$, 'Canceled subscription with a linked plan permits team deletion');
+SELECT is((SELECT count(*)::integer FROM public.stripe_team_billing WHERE team_id = '43333333-3333-4333-8333-333333333333'), 0, 'Canceled billing record cascades');
+
+INSERT INTO public.teams (id, name, created_by) VALUES ('44444444-4444-4444-8444-444444444444', 'Stripe Incomplete Test', pg_temp.actor());
+INSERT INTO public.team_members (team_id, user_id, role, is_active) VALUES ('44444444-4444-4444-8444-444444444444', pg_temp.actor(), 'head_coach', true) ON CONFLICT DO NOTHING;
+SELECT public.reserve_stripe_team_checkout('44444444-4444-4444-8444-444444444444', pg_temp.actor(), 'price_starter');
+SELECT is(public.apply_stripe_team_subscription('44444444-4444-4444-8444-444444444444',
+    (SELECT checkout_attempt_id FROM public.stripe_team_billing WHERE team_id = '44444444-4444-4444-8444-444444444444'),
+    0, 'sub_incomplete', 'cus_incomplete', 'incomplete_expired', NULL, NULL, NULL, false, false), 'applied', 'Incomplete subscription expires');
+SELECT lives_ok($$ DELETE FROM public.teams WHERE id = '44444444-4444-4444-8444-444444444444' $$, 'An expired incomplete subscription permits team deletion');
+SELECT is((SELECT count(*)::integer FROM public.stripe_team_billing WHERE team_id = '44444444-4444-4444-8444-444444444444'), 0, 'Incomplete expired billing record cascades');
 
 SELECT * FROM finish();
 ROLLBACK;
