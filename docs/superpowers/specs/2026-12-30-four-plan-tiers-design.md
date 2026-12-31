@@ -1,6 +1,6 @@
 # Four plans: Free, Starter, Pro, All-Star
 
-Date: 2026-12-30. Status: draft for review. Changes the matrix in `2026-12-11-plan-matrix-and-pricing-design.md`.
+Date: 2026-12-30. Status: checked by a builder, awaiting approval. Changes the matrix in `2026-12-11-plan-matrix-and-pricing-design.md`.
 
 ## Intent
 
@@ -14,13 +14,18 @@ paid entry plan, and move the two paid plans up a name.
 | Pro | exactly today's Starter | $5.99 |
 | All-Star | exactly today's Pro | $7.99 |
 
+A separate tournament team gets Starter at no charge, and its coach can buy a **Tournament Pro pack**
+for $2.99 a tournament. When a team drops to Free, its parents keep access for two weeks, with
+notices, then lose it.
+
 **Goals:** the four plans above, enforced on web, phone and database; no current customer loses
 anything; stored plan names match the names customers see.
 
 **Non-goals:** taking payments (billing part 2), new features in any plan, changing Player Pro.
 
 **Would make this a failure:** a paying team losing a feature, during the deploy included; an
-installed phone app failing to load its teams; a coach unable to score a game already scheduled.
+installed phone app failing to load its teams; a coach unable to score a game already scheduled;
+parents cut off without the two weeks' notice.
 
 ## Where things stand (production, 2026-12-30)
 
@@ -39,8 +44,9 @@ installed phone app failing to load its teams; a coach unable to score a game al
 
 ## The matrix
 
-Decided by Chance: plan contents, names, prices, the calendar-year limit, and that cancelled games
-and league-scheduled games don't count.
+Decided by Chance: plan contents, names, prices, the calendar-year limit, that cancelled games and
+league-scheduled games don't count, Starter for tournament teams with the $2.99 Pro pack, and
+parents losing access after two weeks of notices. Rules marked **(my call)** are Claude's.
 
 | Capability | Key | Free | Starter | Pro | All-Star |
 |---|---|---|---|---|---|
@@ -88,7 +94,7 @@ calendar year that already has 10.
 - **The year** is the game's scheduled date in its own time zone (UTC when it has none).
 - **Counts:** every game on the team's schedule in that year, played or not.
 - **Doesn't count:** cancelled games, unless plays were recorded in them; league games
-  (`league_game_id`); tournament games of a tournament-only team.
+  (`league_game_id`).
 - **Checked** when a game is added, un-cancelled or moved into another year.
 - **Never blocked:** scoring, editing, importing into or finishing an existing game. A team over the
   limit after a downgrade keeps every game.
@@ -104,11 +110,30 @@ add more." The web New game page shows "7 of 10 games used in 2026"; the phone s
 
 - `create_tournament` (called directly by web and phone) checks the feature. Entering an existing
   team needs that team to have it. Creating a tournament team needs the creator to hold a coach role
-  on some team that has it, or be a platform admin.
-- **A tournament-only team has no plan, so it would be Free.** It always has its own tournament, and
-  its tournament games don't use the limit. Its other games do.
-- Without the feature, the menu item, list, detail and "add a tournament game" are hidden or refused.
+  on some team that has it, or be a platform admin **(my call)**.
+- **Who sees Tournaments (my call):** the menu item shows when any of the user's teams has the
+  feature. Each tournament then follows its own team, so a coach on a Free team and a paid team sees
+  the paid team's tournaments whichever team is selected.
+- For a team without the feature, its tournaments are hidden and adding a tournament game is refused.
   Tournament games already on the schedule stay there and can be scored.
+
+### Tournament teams and the Pro pack
+
+- A tournament-only team (`tournament_teams.is_tournament_only`) resolves to at least **Starter**: the
+  highest of Starter, its pack and any plan it has or gets from a league. The rule lives in the
+  database resolver, with the web and edge fallbacks matching, so `/me` and every check follow it.
+- **The pack** gives that team Pro for one tournament: a `tournament_packs` row per tournament
+  (price paid, who granted it, when), service role only.
+- **How long (my call):** from purchase until 14 days after the tournament's end date, so coaches can
+  finish stats and exports. The team then returns to Starter and its data is kept. A later tournament
+  needs its own pack.
+- **Which teams (my call):** tournament-only teams. A regular team entered in a tournament keeps its
+  own plan and can't buy a pack.
+- **Buying:** there are no payments yet. The tournament's web page offers "Pro for this tournament,
+  $2.99" to the team's head coach, leading to the contact form, and a platform admin grants or removes
+  the pack from the team's admin page. It shows only while `BILLING_PAGE_ENABLED` is on, like other
+  prices. Billing part 2 makes it a real purchase. The phone shows no price or purchase link (App
+  Store rules).
 
 ## Facilities
 
@@ -118,9 +143,29 @@ Facilities row are hidden without it. Bookings are kept and return on upgrade.
 
 ## Parent access
 
-Leaving Free turns on the existing `parent_access` checks for inviting and linking parents. On a
-downgrade, parents already on the team keep their access and no new ones can be added, as extra
-staff do today.
+Leaving Free turns on the existing `parent_access` checks for inviting and linking parents, at once.
+Parents already on a team that loses the feature, for any reason, get two weeks:
+
+- **Start:** an hourly job finds teams with active parents and no `parent_access`, and records the end
+  time, 14 days out. The two weeks start when the first notices go out, so a missed run never
+  shortens them.
+- **Notices (my call on timing):** an email to each parent, and to head coaches and athletic
+  directors, on day 0, day 7 and day 13, plus a banner with the end date on web and phone. Email,
+  because Free has no push. Parents are told when their access ends; only coaches are told that
+  upgrading keeps it. Each notice is recorded, so a retry doesn't send it twice.
+- **End:** the parents' memberships on that team are paused: inactive, with the reason recorded, so
+  every existing access rule applies. Links to their children and message history are kept. Other
+  teams aren't affected. Membership self-heal must not reactivate a paused row, and rules that read
+  only `parent_player_links` (such as RSVPs) must also need an active membership.
+- **Coming back:** if the team regains `parent_access`, the countdown is cancelled or paused parents
+  are restored, right after a plan change and otherwise by the next hourly run. A later loss starts a
+  new two weeks. A parent a coach removed stays removed.
+- A pending parent invitation can't be accepted while the team lacks the feature.
+- If emails can't be sent (no `RESEND_API_KEY`, or every send fails), the countdown doesn't start and
+  the failure is reported.
+
+The billing change review says how many parents lose access, and that it happens two weeks later.
+Extra coaching staff are unchanged: they stay after a downgrade.
 
 ## Pricing, billing and admin
 
@@ -129,16 +174,26 @@ staff do today.
   "10 a year" or "Unlimited". Pro is the highlighted plan, as the same contents are today. Prices
   come from `BILLING_PRICES`, so the two pages can't disagree.
 - Billing offers, change review and links accept `all_star`. `PLAN_CHANGE_COPY` gains lines for the
-  three new keys and is checked for parent access.
+  three new keys and new text for parent access.
 - `/admin/plans`, `/admin/billing`, the plan control and the contact form offer four plans.
 - Copy naming a plan moves up one, such as "Custom questions are included on Pro and All-Star plans."
 - CLAUDE.md's plan entries are updated.
+
+## Order of work
+
+Three pull requests, each usable alone:
+
+1. **The four plans:** rename, matrix, game limit, tournaments and facilities, Starter for tournament
+   teams, pricing and billing.
+2. **Parent notices and end of access.** No team is on Free today, so nobody is affected in between.
+3. **The Tournament Pro pack.**
 
 ## Testing
 
 - pgTAP: records move up and every team's features are the same before and after; the limit at 9, 10
   and 11 games, across years and zones, un-cancelling, exclusions, and two adds at once; tournament
-  and facility checks through direct writes.
+  and facility checks through direct writes; a tournament team at Starter, with a pack, and after it
+  ends; parents through notice, end, return and a second loss, with self-heal run in between.
 - Jest: catalog and tier map match the migration; four-plan pricing, offers and reviews; `/me` parses
   with the schema installed apps have; menus with and without the features.
 - After the production migration: all 25 teams still resolve to today's Pro features plus the three new ones.
