@@ -11,6 +11,7 @@ import {
 import { cancelTeamInvitationsForUser } from '@/lib/membership-self-heal';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeMemberManager, refuseLeadershipChange } from './authorize';
+import { refuseNewParentRole } from './parent-access';
 import { isStaffLimitError, isStaffRole, refuseStaffOverLimit, staffLimitRefusal } from './staff-limit';
 import { requireTeamFeature } from '../plan-gate';
 
@@ -194,6 +195,8 @@ export async function updateMemberRole(
   if (!member.ok) return member;
   const refused = refuseLeadershipChange(authorized.data.canManageLeadership, member.data.role, role);
   if (refused) return refused;
+  const noParentAccess = await refuseNewParentRole(db, teamId, member.data.role, role);
+  if (noParentAccess) return noParentAccess;
   // A player or parent made staff takes a seat; staff changing roles keep theirs.
   if (!isStaffRole(member.data.role) && isStaffRole(role)) {
     const overLimit = await refuseStaffOverLimit(db, teamId);

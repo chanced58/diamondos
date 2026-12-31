@@ -3,6 +3,7 @@ import { gameIdInputSchema, leagueGameControlRefusal } from '@baseball/shared';
 import { readGameLogIsImport } from '@/lib/games/game-log-is-import';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeGameCoach } from './authorize';
+import { gameLimitRefusal } from './game-limit';
 
 /**
  * Returns a started or finished game to `scheduled`. game_events is
@@ -11,7 +12,9 @@ import { authorizeGameCoach } from './authorize';
  * a row whose result the league wrote and on a finished league book
  * (`leagueGameControlRefusal`), and on a game whose log is a GameChanger
  * import: removing the import (`removeGameImport`) also deletes its pitch
- * counts and catcher innings and refreshes its league and stats.
+ * counts and catcher innings and refreshes its league and stats. Resetting an
+ * unplayed cancelled game takes a place under the plan's yearly game limit; the
+ * reset event a refusal leaves behind is no play, so it changes nothing.
  */
 export async function resetGame(
   db: SupabaseClient,
@@ -81,6 +84,8 @@ export async function resetGame(
       updated_at:        now,
     })
     .eq('id', gameId);
+  const limitRefusal = gameLimitRefusal(error);
+  if (limitRefusal) return limitRefusal;
   if (error) {
     console.error(`[resetGame] game=${gameId} actor=${actorUserId} game update failed:`, error);
     return serviceError('failed', `Failed to reset game: ${error.message}`);

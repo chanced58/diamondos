@@ -27,7 +27,7 @@ const mockCreate = jest.fn();
 const mockIsAdmin = jest.fn();
 jest.mock('../../../../../src/features/tournaments/tournaments-api', () => ({
   tournamentsQueryKey: ['tournaments'],
-  useTournaments: () => mockUseTournaments(),
+  useTournaments: (...args: unknown[]) => mockUseTournaments(...args),
   useTournament: (...args: unknown[]) => mockUseTournament(...args),
   useTournamentTeamOptions: (...args: unknown[]) => mockUseTeamOptions(...args),
   useIsPlatformAdmin: () => ({ data: mockIsAdmin(), isPending: false }),
@@ -90,11 +90,12 @@ describe('TournamentsScreen', () => {
     expect(screen.getByLabelText('New tournament')).toBeTruthy();
   });
 
-  it('should show a platform admin every tournament, on their teams or not', () => {
+  it("should show a platform admin the server's list, on their teams or not", () => {
     mockMemberships.mockReturnValue([]);
     mockIsAdmin.mockReturnValue(true);
     mockUseTournaments.mockReturnValue({ data: [{ id: 'tr1', name: 'Fall Classic', startDate: '2026-10-30', endDate: '2026-11-01', status: 'active', teamIds: [TEAM] }] });
     renderWithQuery(<TournamentsScreen />);
+    expect(mockUseTournaments).toHaveBeenLastCalledWith(true);
     expect(screen.getByText('Fall Classic')).toBeTruthy();
   });
 });

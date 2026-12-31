@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { createTournament as createTournamentRpc, getTournamentTeamOptions, tournamentPlanRefusal, type TournamentTeamOption } from '@baseball/database';
-import { tournamentDetailResponseSchema, type CreateTournamentInput, type TournamentDetailResponse } from '@baseball/shared';
+import { tournamentDetailResponseSchema, tournamentListResponseSchema, type CreateTournamentInput, type TournamentDetailResponse } from '@baseball/shared';
 import { getSupabaseClient } from '../../lib/supabase';
 import { apiClient, type ApiClient } from '../../lib/api-client';
 
@@ -8,7 +8,8 @@ import { apiClient, type ApiClient } from '../../lib/api-client';
  * Tournaments, online-only. The list and create go straight to Supabase, as
  * the web does: RLS decides which tournaments the user sees, and the
  * `create_tournament` RPC checks who may enter which team. The detail (stats
- * included) comes from `/api/m/v1`, the web page's loader.
+ * included) and a platform admin's list, whose teams' plans the phone doesn't
+ * know, come from `/api/m/v1`.
  */
 
 export interface TournamentSummary {
@@ -23,6 +24,8 @@ export interface TournamentSummary {
 
 /** Cache key for the tournament list. */
 export const tournamentsQueryKey = ['tournaments'] as const;
+/** Cache key for a platform admin's tournament list. */
+export const adminTournamentsQueryKey = ['tournaments', 'admin-list'] as const;
 /** Cache key for one tournament. */
 export const tournamentQueryKey = (tournamentId: string) => ['tournaments', tournamentId] as const;
 /** Cache key for the teams the user may enter. */
@@ -46,6 +49,11 @@ export async function fetchTournaments(): Promise<TournamentSummary[]> {
     status: t.status,
     teamIds: t.tournament_teams.map((entry) => entry.team_id),
   }));
+}
+
+/** Every tournament whose team's plan includes them, for a platform admin. */
+export async function fetchAdminTournaments(client: ApiClient = apiClient): Promise<TournamentSummary[]> {
+  return (await client.get('/tournaments', tournamentListResponseSchema)).tournaments;
 }
 
 /** One tournament with its games and the team's stats. */
@@ -85,9 +93,12 @@ export async function createTournament(input: CreateTournamentInput) {
   }
 }
 
-/** The tournament list. */
-export function useTournaments() {
-  return useQuery({ queryKey: tournamentsQueryKey, queryFn: fetchTournaments });
+/** The tournament list; a platform admin's is already filtered by plan. */
+export function useTournaments(isPlatformAdmin: boolean) {
+  return useQuery({
+    queryKey: isPlatformAdmin ? adminTournamentsQueryKey : tournamentsQueryKey,
+    queryFn: () => (isPlatformAdmin ? fetchAdminTournaments() : fetchTournaments()),
+  });
 }
 
 /** One tournament. */

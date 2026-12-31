@@ -7,7 +7,7 @@ import type { TeamMembership } from '../teams/team-memberships';
  * is active; the `create_tournament` RPC holds the rule for creating one.
  */
 
-type Seat = Pick<TeamMembership, 'teamId' | 'role' | 'isCoach' | 'isTournamentTeam' | 'tier' | 'features'>;
+type Seat = Pick<TeamMembership, 'teamId' | 'role' | 'isCoach' | 'isTournamentTeam' | 'tier' | 'planSource' | 'features'>;
 
 const hasTournaments = (seat: Pick<TeamMembership, 'features'>) => seat.features.includes(Feature.TOURNAMENTS);
 
@@ -35,10 +35,12 @@ export function enterableTeams<T extends { id: string }>(
 
 /**
  * Whether a team may be on only the Starter its tournament gives it, which
- * creates no further teams. Above Starter the plan is the team's own or its
- * league's; an unknown tier counts as the tournament's.
+ * creates no further teams: a team may also buy Starter itself or get it from
+ * its league. When the web didn't say whose plan it is, one above Starter isn't
+ * the tournament's, and Starter or an unknown tier counts as it.
  */
-function mayBeOnTournamentPlan(seat: Pick<TeamMembership, 'isTournamentTeam' | 'tier'>): boolean {
+function mayBeOnTournamentPlan(seat: Pick<TeamMembership, 'isTournamentTeam' | 'tier' | 'planSource'>): boolean {
+  if (seat.isTournamentTeam && seat.planSource !== undefined) return seat.planSource === 'tournament';
   return seat.isTournamentTeam && (seat.tier === null || seat.tier === SubscriptionTier.STARTER);
 }
 

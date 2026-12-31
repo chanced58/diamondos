@@ -31,6 +31,13 @@ export const meTeamMembershipSchema = z.object({
    */
   plan: z.nativeEnum(SubscriptionTier).optional().catch(undefined),
   /**
+   * For a tournament-only team, whose plan decides its tier (`entity_plans`):
+   * `team`, `league`, `organization`, or `tournament` when it is only the
+   * Starter its tournament gives; null when none does. Left out for other
+   * teams, by older webs, and when it couldn't be read.
+   */
+  planSource: z.string().nullable().optional(),
+  /**
    * The team's uploaded logo (`teams.logo_url`, Custom branding), or null.
    * Optional so older web deploys still parse.
    */

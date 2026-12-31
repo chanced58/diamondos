@@ -133,9 +133,9 @@ calendar year that already has 10.
 
 - **The year** is the game's scheduled date in its own time zone (UTC when it has none).
 - **Counts:** every game on the team's schedule in that year, played or not.
-- **Doesn't count:** cancelled games, unless plays were recorded in them; league games
-  (`league_game_id`).
-- **Checked** when a game is added, un-cancelled or moved into another year.
+- **Doesn't count:** cancelled games, unless plays were recorded in them (a reset is not a play);
+  league games (`league_game_id`).
+- **Checked** when a game is added, un-cancelled (Reset included) or moved into another year.
 - **Never blocked:** scoring, editing, importing into or finishing an existing game. A team over the
   limit after a downgrade keeps every game.
 - **Mirror games** made by dual scorekeeping count for the other team but are never refused, since

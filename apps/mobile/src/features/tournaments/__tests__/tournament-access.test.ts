@@ -41,6 +41,17 @@ it('canCreateTournamentTeam should count a tournament team only on a plan above 
   expect(canCreateTournamentTeam([seat('t', 'head_coach', { tier: null })])).toBe(true);
 });
 
+it('canCreateTournamentTeam should follow whose plan a tournament team is on when the web says', () => {
+  const starterFrom = (planSource: string | null) => [
+    seat('t', 'assistant_coach', { isTournamentTeam: true, tier: SubscriptionTier.STARTER, planSource }),
+  ];
+  expect(canCreateTournamentTeam(starterFrom('tournament'))).toBe(false);
+  for (const source of ['team', 'league', 'organization']) {
+    expect(canCreateTournamentTeam(starterFrom(source))).toBe(true);
+    expect(canStartTournament(starterFrom(source))).toBe(true);
+  }
+});
+
 it('canStartTournament should also let a head coach enter their tournament team again', () => {
   expect(canStartTournament([seat('t', 'assistant_coach')])).toBe(true);
   expect(canStartTournament([seat('t', 'head_coach', { isTournamentTeam: true })])).toBe(true);

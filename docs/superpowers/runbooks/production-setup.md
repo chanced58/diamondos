@@ -74,7 +74,7 @@ The check in steps 1 and 3 expects every team to be on a paid plan (or to be a t
 all were on 2026-12-30. A team on Free would show as four differences by design, all "lost": it loses
 parent access and doesn't get the three new features.
 
-- [ ] **0. The pull request's CI is green**, the `database` job included. These five migrations have
+- [ ] **0. The pull request's CI is green**, the `database` job included. These migrations have
       run nowhere else, and production is the only database.
 
 - [ ] **1. Save what each team has now.** Run in the SQL editor and keep the one value it returns
@@ -102,7 +102,7 @@ parent access and doesn't get the three new features.
       (25 on 2026-12-30). Between steps 2 and 4 the old web asks the database for the features of up
       to 45 teams in one call; with 25 features each, a call for 41 or more is cut at the 1000-row
       limit and some teams would lose features. If there are more, stop.
-- [ ] **2. With the owner's go-ahead, apply the five migrations**, one at a time and in order, each
+- [ ] **2. With the owner's go-ahead, apply the six migrations**, one at a time and in order, each
       in its own transaction (the second uses the enum value the first adds, and fails if they run
       together):
 
@@ -111,6 +111,8 @@ parent access and doesn't get the three new features.
       3. `20270104000002_free_game_limit.sql`
       4. `20270104000003_tournament_plan_check.sql`
       5. `20270104000004_facility_plan_check.sql`
+      6. `20270104000005_game_limit_ignores_resets.sql` (added in review; it changes only how the
+         game limit counts cancelled games, so it may also go on by itself later)
 
       Then set `supabase_migrations.schema_migrations.version` on each applied row to its file's
       timestamp, as above. On a lock timeout, retry that file later.

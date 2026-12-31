@@ -125,9 +125,9 @@ describe('feature catalog', () => {
   });
 
   it('should limit a Free team to 10 games a year, as the database does', () => {
-    const sql = readFileSync(join(MIGRATIONS_DIR, '20270104000002_free_game_limit.sql'), 'utf8');
+    const guard = 'private.guard_team_game_limit';
     expect(FREE_GAME_LIMIT).toBe(10);
-    expect(limitIn(sql, 'private.guard_team_game_limit')).toBe(FREE_GAME_LIMIT);
+    expect(limitIn(lastMigrationDefining(guard), guard)).toBe(FREE_GAME_LIMIT);
   });
 
   describe('plan matrix in 20270104000001_four_plan_matrix.sql', () => {

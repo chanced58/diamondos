@@ -1,7 +1,7 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(38);
 
--- The Free game limit in the database (20270104000002): a write that puts one
+-- The Free game limit in the database (20270104000002, 20270104000005): a write that puts one
 -- more game in a team's calendar year is refused once that year holds 10 and
 -- the team lacks unlimited_games (HINT game_limit_reached, DETAIL the year).
 
@@ -119,6 +119,25 @@ SELECT is(pg_temp.error_hint($$ SELECT pg_temp.add_game(1, 12, '2027-04-13 18:00
   'a cancelled game with plays keeps its place');
 SELECT is(pg_temp.error_hint($$ UPDATE public.games SET status = 'scheduled' WHERE id = pg_temp.game(3) $$), NULL,
   'so un-cancelling it takes no new one');
+
+-- Reset appends its event, then puts the game back to scheduled (reset-game.ts).
+-- Game 2 is cancelled and unplayed, and the year is full.
+CREATE FUNCTION pg_temp.add_reset(n int) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.game_events (id, game_id, sequence_number, event_type, inning, is_top_of_inning, payload, occurred_at, created_by, device_id)
+  SELECT gen_random_uuid(), pg_temp.game(n), coalesce(max(ge.sequence_number), 0) + 1, 'game_reset', 1, true, '{}'::jsonb, now(),
+         'fe100000-0000-4000-8000-000000000001', 'game-limit-test'
+  FROM public.game_events ge WHERE ge.game_id = pg_temp.game(n);
+$$;
+SELECT is(pg_temp.error_hint($$ SELECT pg_temp.add_reset(2) $$), NULL, 'a reset is recorded in a cancelled game');
+SELECT is(private.team_games_in_year(pg_temp.team(1), 2027), 10, 'a cancelled game with only a reset takes no place');
+SELECT is(pg_temp.error_hint($$ UPDATE public.games SET status = 'scheduled' WHERE id = pg_temp.game(2) $$), 'game_limit_reached',
+  'so resetting it takes one, and is refused in a full year');
+SELECT is(private.team_games_in_year(pg_temp.team(1), 2027), 10, 'a refused reset leaves the usage at ten');
+SELECT is(pg_temp.error_hint($$ UPDATE public.games SET status = 'cancelled' WHERE id = pg_temp.game(3) $$), NULL,
+  'a game with plays is cancelled again');
+SELECT is(pg_temp.error_hint($$ SELECT pg_temp.add_reset(3) $$), NULL, 'and reset');
+SELECT is(pg_temp.error_hint($$ UPDATE public.games SET status = 'scheduled' WHERE id = pg_temp.game(3) $$), NULL,
+  'which it may be in a full year, as it kept its place');
 
 -- 4. League games.
 SELECT is(pg_temp.error_hint($$ SELECT pg_temp.add_game(1, 13, '2027-05-20 18:00:00+00', NULL, 'fe700000-0000-4000-8000-000000000001') $$), NULL,

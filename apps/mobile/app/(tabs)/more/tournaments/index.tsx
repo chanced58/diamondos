@@ -9,15 +9,15 @@ import { statusLabel, tournamentDates } from '../../../../src/features/tournamen
 
 /**
  * The tournaments the user can see (the web /tournaments list), newest first,
- * of teams whose plan includes them (all of them, for a platform admin). The
+ * of teams whose plan includes them (any team, for a platform admin). The
  * header starts one for a team they head, or as a new tournament team, when
  * they have such a team; the server decides.
  */
 export default function TournamentsScreen() {
   const { user } = useAuth();
   const { memberships } = useRole();
-  const query = useTournaments();
   const isPlatformAdmin = useIsPlatformAdmin(user?.id).data === true;
+  const query = useTournaments(isPlatformAdmin);
   const canStart = isPlatformAdmin || canStartTournament(memberships);
 
   const header = (
