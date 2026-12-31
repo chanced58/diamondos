@@ -250,6 +250,13 @@ describe('BillingPage', () => {
     unmount();
     show(team({ kind: 'trial', endsAt: null, fallback: { ...fallback, tier: PRO } }, PRO));
     expect(reviewLinks().map((a) => a.getAttribute('href'))).toEqual(['/billing/change?plan=all_star&period=monthly&players=off']);
+    expect(yourPlan()).toContain('A paid plan replaces the trial.');
+  });
+
+  it('should not say a paid plan replaces the trial when the league already gives All-Star', () => {
+    const fallback = { by: 'Valley League', tier: SubscriptionTier.ALL_STAR };
+    show(team({ kind: 'trial', endsAt: null, fallback }, SubscriptionTier.ALL_STAR));
+    expect(yourPlan()).toContain("Valley League's plan (All-Star) covers your team without it.");
     expect(yourPlan()).not.toContain('A paid plan replaces the trial.');
   });
 

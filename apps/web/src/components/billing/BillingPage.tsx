@@ -126,7 +126,7 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
           You&apos;re on a trial.
           {state.endsAt && ` ${trialEndText(state.endsAt)}`}
           {state.fallback && ` ${coveringPlanLabel(state.fallback)} covers your team without it.`}
-          {state.fallback?.tier !== SubscriptionTier.PRO && ' A paid plan replaces the trial.'}
+          {(!state.fallback || tierRank(state.fallback.tier) < tierRank(SubscriptionTier.ALL_STAR)) && ' A paid plan replaces the trial.'}
         </p>
       );
     case 'covered':

@@ -101,7 +101,7 @@ export default async function PlatformAdminLeaguePage({
           Plan that applies: <span className="font-medium">{planName(plan.appliedTier)}</span>
           {!plan.singleLeague && (
             <span className="text-gray-500">
-              {' '}(organization: <span className="capitalize">{plan.organization?.tier ?? 'none'}</span>)
+              {' '}(organization: {plan.organization ? planName(plan.organization.tier) : 'none'})
             </span>
           )}
         </p>
