@@ -1192,6 +1192,18 @@ describe('Stripe plan review', () => {
     expect(result.bill?.totalCents).toBe(399);
   });
 
+  it('offers a reviewed change for an existing Stripe-owned plan', async () => {
+    const fake = teamDb({
+      record: { tier: 'starter' },
+      results: { 'stripe_team_billing.select': { data: {
+        stripe_subscription_id: 'sub_example', stripe_customer_id: null, stripe_status: 'active',
+      } } },
+    });
+    const result = await review(fake, teamInput({ plan: 'pro' }));
+    expect(result).toMatchObject({ stripeAction: true, kind: 'upgrade', isManaged: false, confirmation: expect.any(String) });
+    expect(result.bill?.totalCents).toBe(599);
+  });
+
   it('keeps annual plans and manually managed paid plans on the contact path', async () => {
     const fake = teamDb({ results: { 'stripe_team_billing.select': { data: null } } });
     const annual = await review(fake, teamInput({ plan: 'starter', period: 'yearly' }));

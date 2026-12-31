@@ -7,7 +7,7 @@ monthly subscriptions in the sandbox are Starter ($3.99), Pro ($5.99), and All-S
 
 ## Local sandbox
 
-1. Apply all migrations, including `20270104000006_stripe_team_billing.sql`, to an
+1. Apply all migrations, including `20270104000006_stripe_team_billing.sql` and `20270104000007_stripe_billing_privileges.sql`, to an
    isolated local Supabase database. Use a local or dedicated test database, never
    a live production database for test payments.
 2. Copy the Supabase API URL and local service/anon keys to `apps/web/.env.local`.
@@ -63,7 +63,7 @@ the event types above. Use its endpoint signing secret instead of the CLI secret
 - Stripe Checkout is used for the first charge. Reviewed changes for an existing
   subscription use scoped customer-portal flows. The configured portal applies
   upgrades immediately with proration and lower-cost changes/cancellations at
-  renewal. Payment-method updates use their own flow.
+  renewal. Payment-method updates use their own flow. Scheduled cancellations and downgrades are displayed with a keep-plan action.
 - Manual plan changes are refused while a Stripe checkout or subscription is
   open. Pre-existing manual paid plans keep their current access and are still
   managed by InningLink. The new integration does not sell annual subscriptions,
@@ -72,7 +72,7 @@ the event types above. Use its endpoint signing secret instead of the CLI secret
 
 ## Release
 
-Keep Stripe billing disabled on production until the live Stripe account is
+Apply both Stripe migrations before deploying the web code, including the manual-plan RPC guard. Keep Stripe billing disabled on production until the live Stripe account is
 verified, the production prices and portal configuration are created, the live
 webhook is registered, and the relevant release prerequisites in the self-serve
 billing design have been met. Configure `STRIPE_MODE=live` only together with live

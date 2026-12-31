@@ -19,6 +19,7 @@ import {
   type FeatureCatalogEntry,
   type PlanSelection,
 } from '@baseball/shared';
+import { isStripeTeamTier } from '@/lib/billing/stripe/config';
 import { coveringPayer } from '@/lib/billing/format';
 import { leaguePlanOf } from '@/lib/billing/plan-offers';
 import { reportError } from '@/lib/errors/report-error';
@@ -223,7 +224,7 @@ export async function reviewPlanChange(
     const stripeAction = page.stripe !== undefined && !page.readOnly &&
       to.period === 'monthly' && !to.playerProfiles && !base.isManaged &&
       (page.state.kind === 'stripe' || (!page.stripe.hasSubscription && kind === 'subscribe')) &&
-      kind !== 'use_league_plan';
+      kind !== 'use_league_plan' && (isStripeTeamTier(to.tier) || (to.tier === SubscriptionTier.FREE && kind === 'cancel'));
     const confirmation = heldBack ? confirmationCode(heldBack, described) : stripeAction
       ? createHash('sha256').update(JSON.stringify({
           owner: page.owner.id, from: base.from, to, kind, timing,

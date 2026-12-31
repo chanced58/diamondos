@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(24);
 
 INSERT INTO auth.users (id, instance_id, email, aud, role, raw_app_meta_data, created_at, updated_at)
 VALUES ('41111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000000', 'stripe-test@example.test',
@@ -40,6 +40,30 @@ SELECT is(pg_temp.apply('past_due', 'pro', false), 'applied', 'Payment retry sta
 SELECT is((SELECT tier::text FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 'starter', 'Failed upgrade retains the paid tier');
 SELECT is(pg_temp.apply('canceled', 'starter', false), 'applied', 'Canceled subscription reconciles');
 SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = pg_temp.team() AND status = 'active'), 0, 'Cancellation removes paid access');
+
+SELECT ok(not has_table_privilege('authenticated', 'public.stripe_team_billing', 'SELECT'), 'Customers cannot read Stripe identifiers directly');
+SELECT ok(not has_table_privilege('service_role', 'public.stripe_team_billing', 'INSERT'), 'Service role reserves through the RPC');
+SELECT ok(not has_function_privilege('service_role', 'public.set_subscription_plan(text,uuid,public.subscription_tier,public.subscription_status,jsonb,uuid,boolean)', 'EXECUTE'), 'Service role cannot call unguarded plan RPC');
+CREATE TEMP TABLE old_stripe_attempt AS SELECT (pg_temp.billing()).checkout_attempt_id AS id;
+SELECT lives_ok($$ SELECT public.reserve_stripe_team_checkout(pg_temp.team(), pg_temp.actor(), 'price_test') $$, 'Canceled team can subscribe again');
+SELECT is((pg_temp.billing()).stripe_customer_id, 'cus_test', 'Resubscription retains the existing Stripe customer');
+SELECT is(public.apply_stripe_team_subscription(pg_temp.team(), (SELECT id FROM old_stripe_attempt), (pg_temp.billing()).sync_version,
+  'sub_test', 'cus_test', 'active', 'starter', 399, now() + interval '1 month', false, true),
+  'ignored', 'A late event for the old subscription cannot grant access to a new attempt');
+
+INSERT INTO public.teams (id, name, created_by)
+VALUES ('43333333-3333-4333-8333-333333333333', 'Stripe Trial Test', pg_temp.actor());
+INSERT INTO public.team_members (team_id, user_id, role, is_active)
+VALUES ('43333333-3333-4333-8333-333333333333', pg_temp.actor(), 'head_coach', true)
+ON CONFLICT DO NOTHING;
+SELECT public.set_manual_subscription_plan('team', '43333333-3333-4333-8333-333333333333', 'starter', 'trial');
+SELECT lives_ok($$ SELECT public.reserve_stripe_team_checkout('43333333-3333-4333-8333-333333333333', pg_temp.actor(), 'price_pro') $$, 'A trial team can reserve its first paid checkout');
+SELECT is(public.apply_stripe_team_subscription('43333333-3333-4333-8333-333333333333',
+    (SELECT checkout_attempt_id FROM public.stripe_team_billing WHERE team_id = '43333333-3333-4333-8333-333333333333'),
+    0, 'sub_trial', 'cus_trial', 'active', 'pro', 599, now()+interval '1 month', false, true),
+    'applied', 'A paid invoice replaces the trial');
+SELECT is((SELECT count(*)::integer FROM public.subscriptions WHERE team_id = '43333333-3333-4333-8333-333333333333' AND status = 'trial'), 0, 'The old trial is closed');
+SELECT is((SELECT tier::text FROM public.subscriptions WHERE team_id = '43333333-3333-4333-8333-333333333333' AND status = 'active'), 'pro', 'The paid plan is active');
 
 SELECT * FROM finish();
 ROLLBACK;

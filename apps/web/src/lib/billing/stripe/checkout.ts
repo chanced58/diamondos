@@ -5,13 +5,44 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SubscriptionTier } from '@baseball/shared';
 import { resolveAppOrigin } from '@/lib/auth/app-url';
 import { tierForPrice, type StripeBillingConfig, type StripeTeamTier } from './config';
-import { expireStripeCheckout, hasOpenStripeSubscription, readStripeTeamBilling, reserveStripeCheckout, storeCheckoutSession } from './store';
+import { expireStripeCheckout, hasOpenStripeSubscription, readStripeTeamBilling, reserveStripeCheckout, storeCheckoutSession, type StripeTeamBilling } from './store';
 import { syncStripeSubscription } from './sync';
 
 export function teamBillingUrl(teamId: string): string {
   const origin = resolveAppOrigin();
   if (!origin) throw new Error('Missing app origin for Stripe billing');
   return new URL(`/teams/${teamId}/admin/billing`, origin).href;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+const CHECKOUT_EXPIRY_HOURS = 23;
+const IDEMPOTENCY_WINDOW_HOURS = 24;
+
+/** Recover an unknown session by its unique metadata before releasing an old attempt. */
+async function findReservedSession(stripe: Stripe, row: StripeTeamBilling): Promise<Stripe.Checkout.Session | null> {
+  if (row.checkout_session_id) return stripe.checkout.sessions.retrieve(row.checkout_session_id);
+  const start = Math.floor(Date.parse(row.checkout_started_at) / 1000);
+  for await (const session of stripe.checkout.sessions.list({
+    created: { gte: start - 60, lte: start + IDEMPOTENCY_WINDOW_HOURS * 3600 },
+    customer: row.stripe_customer_id ?? undefined,
+    limit: 100,
+  })) {
+    if (session.client_reference_id === row.checkout_attempt_id &&
+        session.metadata?.inninglink_team_id === row.team_id &&
+        session.metadata.inninglink_checkout_attempt_id === row.checkout_attempt_id) return session;
+  }
+  return null;
+}
+
+async function reconcileCompletedCheckout(
+  db: SupabaseClient, stripe: Stripe, config: StripeBillingConfig, session: Stripe.Checkout.Session,
+): Promise<void> {
+  const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+  if (subscriptionId) await syncStripeSubscription(db, stripe, config, subscriptionId);
+}
+
+function reservationAge(row: StripeTeamBilling): number {
+  return Date.now() - Date.parse(row.checkout_started_at);
 }
 
 export async function startTeamCheckout(
@@ -22,27 +53,29 @@ export async function startTeamCheckout(
   if (tierForPrice(config, await stripe.prices.retrieve(priceId)) !== tier) throw new Error('Stripe price mismatch');
   const billingUrl = teamBillingUrl(teamId);
   let reservation = await reserveStripeCheckout(db, teamId, actorId, priceId);
-  if (reservation.checkout_session_id) {
-    const existing = await stripe.checkout.sessions.retrieve(reservation.checkout_session_id);
-    if (existing.status === 'open' && existing.url) return existing.url;
-    if (existing.status === 'complete') {
-      const subscriptionId = typeof existing.subscription === 'string' ? existing.subscription : existing.subscription?.id;
-      if (subscriptionId) await syncStripeSubscription(db, stripe, config, subscriptionId);
+  const age = reservationAge(reservation);
+  if (reservation.checkout_session_id || age >= (CHECKOUT_EXPIRY_HOURS - 0.5) * HOUR_MS) {
+    const existing = await findReservedSession(stripe, reservation);
+    if (existing?.status === 'open' && existing.url) return existing.url;
+    if (existing?.status === 'complete') {
+      await reconcileCompletedCheckout(db, stripe, config, existing);
       return `${billingUrl}?checkout=success`;
     }
-    if (existing.status !== 'expired') throw new Error('Stripe checkout is not available');
-    await expireStripeCheckout(db, reservation);
-    reservation = await reserveStripeCheckout(db, teamId, actorId, priceId);
+    if (existing?.status === 'expired' || (!existing && age >= IDEMPOTENCY_WINDOW_HOURS * HOUR_MS)) {
+      await expireStripeCheckout(db, reservation);
+      reservation = await reserveStripeCheckout(db, teamId, actorId, priceId);
+    } else {
+      throw new Error('A previous checkout is still being reconciled');
+    }
   }
   const metadata = {
     inninglink_team_id: teamId,
     inninglink_checkout_attempt_id: reservation.checkout_attempt_id,
   };
-  // Stripe retains idempotency keys for at least 24 hours. Never create a
-  // second session with a key that may already have been pruned.
-  if (Date.now() - Date.parse(reservation.checkout_started_at) >= 23 * 60 * 60 * 1000) {
-    throw new Error('A prior checkout needs reconciliation before another can be created');
-  }
+  // The fixed session expiry is part of the idempotent request. By the time
+  // Stripe may prune this key, every session created with it has expired or
+  // completed. A completed session is reconciled instead of opening another.
+  const expiresAt = Math.floor(Date.parse(reservation.checkout_started_at) / 1000) + CHECKOUT_EXPIRY_HOURS * 3600;
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: reservation.stripe_customer_id ?? undefined,
@@ -51,6 +84,7 @@ export async function startTeamCheckout(
     line_items: [{ price: priceId, quantity: 1 }],
     metadata,
     subscription_data: { metadata },
+    expires_at: expiresAt,
     success_url: `${billingUrl}?checkout=success`,
     cancel_url: `${billingUrl}?checkout=cancelled`,
   }, { idempotencyKey: `inninglink-team-checkout-${reservation.checkout_attempt_id}` });
@@ -62,12 +96,17 @@ export async function startTeamCheckout(
 export async function cancelPendingCheckout(db: SupabaseClient, stripe: Stripe, config: StripeBillingConfig, teamId: string): Promise<void> {
   const row = await readStripeTeamBilling(db, teamId);
   if (!row || row.stripe_status !== 'checkout_pending') return;
-  if (!row.checkout_session_id) throw new Error('Resume the pending checkout before canceling it');
-  const session = await stripe.checkout.sessions.retrieve(row.checkout_session_id);
+  const session = await findReservedSession(stripe, row);
+  if (!session) {
+    if (reservationAge(row) >= IDEMPOTENCY_WINDOW_HOURS * HOUR_MS) {
+      await expireStripeCheckout(db, row);
+      return;
+    }
+    throw new Error('Resume the pending checkout before canceling it');
+  }
   if (session.status === 'open') await stripe.checkout.sessions.expire(session.id);
   if (session.status === 'complete') {
-    const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
-    if (subscriptionId) await syncStripeSubscription(db, stripe, config, subscriptionId);
+    await reconcileCompletedCheckout(db, stripe, config, session);
     return;
   }
   await expireStripeCheckout(db, row);

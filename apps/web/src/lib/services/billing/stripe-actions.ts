@@ -3,6 +3,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { SubscriptionTier } from '@baseball/shared';
+import { keepCurrentStripePlan } from '@/lib/billing/stripe/account';
 import { cancelPendingCheckout, startTeamCheckout, teamPortalSession } from '@/lib/billing/stripe/checkout';
 import { createStripeClient, isStripeTeamTier, stripeBillingConfig } from '@/lib/billing/stripe/config';
 import { authorizeBilling } from './authorize';
@@ -20,7 +21,7 @@ const changeSchema = z.object({
 
 function stripeFailure<T>(teamId: string, error: unknown): ServiceResult<T> {
   console.error(`[billing.stripe] Action failed team=${teamId}`, error);
-  const { hint } = error as { hint?: string };
+  const { hint } = (error ?? {}) as { hint?: string };
   if (hint === 'stripe_billing_open') return serviceError('conflict', 'Finish or cancel the existing checkout first.');
   if (hint === 'stripe_manual_plan') return serviceError('conflict', 'This team has a manually managed plan. Contact InningLink.');
   return serviceError('failed', 'Stripe billing is unavailable right now. Please try again.');
@@ -58,7 +59,7 @@ export async function startStripePlanChange(db: SupabaseClient, actorId: string,
 }
 
 export async function stripeBillingAccountAction(db: SupabaseClient, actorId: string, input: unknown): Promise<ServiceResult<string | null>> {
-  const parsed = z.object({ teamId: z.string().uuid(), action: z.enum(['manage', 'cancel_checkout']) }).safeParse(input);
+  const parsed = z.object({ teamId: z.string().uuid(), action: z.enum(['manage', 'cancel_checkout', 'keep_plan']) }).safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error);
   const { teamId, action } = parsed.data;
   const access = await authorizeBilling(db, actorId, { type: 'team', id: teamId });
@@ -71,6 +72,10 @@ export async function stripeBillingAccountAction(db: SupabaseClient, actorId: st
     const stripe = createStripeClient(config);
     if (action === 'cancel_checkout') {
       await cancelPendingCheckout(db, stripe, config, teamId);
+      return serviceOk(null);
+    }
+    if (action === 'keep_plan') {
+      await keepCurrentStripePlan(db, stripe, config, teamId);
       return serviceOk(null);
     }
     return serviceOk(await teamPortalSession(db, stripe, config, teamId, 'manage'));

@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { Feature, SubscriptionTier, tierRank, type BillPrices, type PlanSelection } from '@baseball/shared';
 import { BILLING_PRICES } from '@/lib/billing/prices';
-import { createStripeClient, stripeBillingConfig } from '@/lib/billing/stripe/config';
+import { stripeBillingConfig } from '@/lib/billing/stripe/config';
+import { stripeBillingSummary, type StripeBillingSummary } from '@/lib/billing/stripe/account';
 import { hasOpenStripeSubscription, readStripeTeamBilling } from '@/lib/billing/stripe/store';
 import {
   effectiveTier,
@@ -58,15 +59,7 @@ export interface BillingPageData {
   /** Days players keep Player Pro once the owner's own plan stops covering them; null without a counting record. */
   playerProGraceDays: number | null;
   prices: BillPrices;
-  stripe?: {
-    status: string | null;
-    hasSubscription: boolean;
-    pendingCheckout: boolean;
-    periodEnd: string | null;
-    cancelAtPeriodEnd: boolean;
-    invoices: { date: string; totalCents: number; status: string; href: string | null }[];
-    invoicesUnavailable: boolean;
-  };
+  stripe?: StripeBillingSummary;
 }
 
 interface OpenRecord extends PlanRecordRow {
@@ -147,33 +140,9 @@ export async function loadBilling(
       } else if (hasSubscription && loaded.state.kind === 'held_back' && !loaded.state.canUseLeaguePlan) {
         loaded.state = { kind: 'stripe', fallback: { by: loaded.state.by, via: loaded.state.via, tier: loaded.state.tier, fromTournament: loaded.state.fromTournament } };
       }
-      let invoices: NonNullable<BillingPageData['stripe']>['invoices'] = [];
-      let invoicesUnavailable = false;
-      if (row?.stripe_customer_id) {
-        try {
-          const stripe = createStripeClient(stripeConfig);
-          const list = await stripe.invoices.list({ customer: row.stripe_customer_id, limit: 10 });
-          invoices = list.data.filter((invoice) => invoice.livemode === stripeConfig.live).map((invoice) => ({
-            date: new Date(invoice.created * 1000).toISOString(),
-            totalCents: invoice.total,
-            status: invoice.status ?? 'unknown',
-            href: invoice.hosted_invoice_url ?? null,
-          }));
-        } catch (error) {
-          console.error(`[billing.stripe] Invoice history unavailable team=${ref.id}`, error);
-          invoicesUnavailable = true;
-        }
-      }
       return serviceOk({
         ...access.data, ...loaded, prices: BILLING_PRICES,
-        stripe: {
-          status: row?.stripe_status ?? null,
-          hasSubscription,
-          pendingCheckout: row?.stripe_status === 'checkout_pending',
-          periodEnd: row?.current_period_end ?? null,
-          cancelAtPeriodEnd: row?.cancel_at_period_end ?? false,
-          invoices, invoicesUnavailable,
-        },
+        stripe: await stripeBillingSummary(stripeConfig, row),
       });
     }
     return serviceOk({ ...access.data, ...loaded, prices: BILLING_PRICES });

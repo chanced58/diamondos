@@ -187,7 +187,7 @@ function StripeBillingDetails({ data }: { data: BillingPageData }): JSX.Element 
   const [error, setError] = useState<string | null>(null);
   const stripe = data.stripe;
   if (!stripe || (!stripe.hasSubscription && !stripe.pendingCheckout)) return null;
-  async function act(action: 'manage' | 'cancel_checkout'): Promise<void> {
+  async function act(action: 'manage' | 'cancel_checkout' | 'keep_plan'): Promise<void> {
     setPending(true);
     setError(null);
     try {
@@ -210,6 +210,12 @@ function StripeBillingDetails({ data }: { data: BillingPageData }): JSX.Element 
       {stripe.status === 'incomplete' && <p>Payment is pending. Your new plan activates once payment succeeds.</p>}
       {stripe.status === 'unpaid' && <p role="alert">Your subscription is unpaid. Update your payment method to resolve the payment.</p>}
       {end && <p>{stripe.cancelAtPeriodEnd ? 'Subscription ends' : 'Current billing period ends'} {end}.</p>}
+      {stripe.scheduledPlan && !stripe.cancelAtPeriodEnd && (
+        <p role="status">Scheduled change to {PLAN_NAMES[stripe.scheduledPlan.tier]} on {trialDate.format(new Date(stripe.scheduledPlan.effectiveAt))}.</p>
+      )}
+      {!data.readOnly && stripe.hasSubscription && (stripe.cancelAtPeriodEnd || stripe.scheduledPlan) && (
+        <button type="button" disabled={pending} onClick={() => void act('keep_plan')} className={SECONDARY_BUTTON}>Keep {PLAN_NAMES[data.current.tier]}</button>
+      )}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {!data.readOnly && stripe.hasSubscription && (
         <button type="button" disabled={pending} onClick={() => void act('manage')} className={SECONDARY_BUTTON}>Update payment method</button>

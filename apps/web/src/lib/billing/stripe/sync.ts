@@ -25,7 +25,7 @@ function subscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
 function periodEnd(subscription: Stripe.Subscription, item: Stripe.SubscriptionItem): string {
   const seconds = item.current_period_end ??
     (subscription as Stripe.Subscription & { current_period_end?: number }).current_period_end;
-  if (!Number.isFinite(seconds)) throw new Error('Stripe subscription has no billing period');
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) throw new Error('Stripe subscription has no billing period');
   return new Date(seconds * 1000).toISOString();
 }
 
@@ -79,7 +79,7 @@ export async function syncStripeSubscription(
       p_tier: tier,
       p_monthly_price_cents: item.price.unit_amount,
       p_period_end: periodEnd(current, item),
-      p_cancel_at_period_end: current.cancel_at_period_end,
+      p_cancel_at_period_end: current.cancel_at_period_end || current.cancel_at != null,
       p_paid: paid,
     });
     if (error) throw error;
