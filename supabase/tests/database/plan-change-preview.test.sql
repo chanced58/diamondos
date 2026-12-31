@@ -92,8 +92,8 @@ SELECT results_eq(
   'the organization, its leagues and their covered teams change, in that order');
 SELECT is(
   (SELECT count(*)::int FROM jsonb_array_elements(pg_temp.answer('multi pro')->'changes') c
-   WHERE c->'lost' = '["opponent_tracking", "league_wide_stats", "ai_practice", "custom_branding", "league_management"]'::jsonb),
-  5, 'each loses exactly the five All-Star features');
+   WHERE c->'lost' = '["opponent_tracking", "league_wide_stats", "ai_practice", "custom_branding"]'::jsonb),
+  5, 'each loses the All-Star features, keeping league management as a paid league plan');
 SELECT is(
   (SELECT count(*)::int FROM jsonb_array_elements(pg_temp.answer('multi pro')->'changes') c WHERE c->'gained' = '[]'::jsonb),
   5, 'and gains nothing');
@@ -120,7 +120,7 @@ INSERT INTO public.feature_overrides (entity_type, entity_id, feature, enabled) 
 SELECT pg_temp.preview('multi override', 'organization', 'bd200000-0000-4000-8000-000000000001', 'pro', false);
 SELECT is(
   pg_temp.change('multi override', 'bd200000-0000-4000-8000-000000000001')->'lost',
-  '["opponent_tracking", "league_wide_stats", "ai_practice", "league_management"]'::jsonb,
+  '["opponent_tracking", "league_wide_stats", "ai_practice"]'::jsonb,
   'an overridden feature is not lost');
 SELECT is(pg_temp.answer('multi override')->'kept', '["custom_branding"]'::jsonb, 'it is listed as kept');
 SELECT pg_temp.preview('team inherits override', 'team', 'bd400000-0000-4000-8000-000000000001', 'pro', false);
@@ -141,9 +141,9 @@ SELECT is(pg_temp.answer('solo override')->'kept', '["ai_practice", "custom_bran
 SELECT results_eq(
   $$SELECT c->>'entity_type', c->'lost'
     FROM jsonb_array_elements(pg_temp.answer('solo override')->'changes') WITH ORDINALITY AS x (c, n) ORDER BY n$$,
-  $$VALUES ('organization', '["opponent_tracking", "league_wide_stats", "custom_branding", "league_management"]'::jsonb),
-           ('league', '["opponent_tracking", "league_wide_stats", "league_management"]'::jsonb),
-           ('team', '["opponent_tracking", "league_wide_stats", "league_management"]'::jsonb)$$,
+  $$VALUES ('organization', '["opponent_tracking", "league_wide_stats", "custom_branding"]'::jsonb),
+           ('league', '["opponent_tracking", "league_wide_stats"]'::jsonb),
+           ('team', '["opponent_tracking", "league_wide_stats"]'::jsonb)$$,
   'the league and its team don''t lose the overridden feature; the organization''s own row reads as it resolves');
 DELETE FROM public.feature_overrides
 WHERE entity_id = 'bd300000-0000-4000-8000-000000000003' OR entity_id = (SELECT id FROM solo_org);
@@ -155,7 +155,7 @@ SELECT results_eq(
   $$SELECT c->>'entity_type', c->>'name', c->>'tier_before', c->>'tier_after', c->'gained', c->'lost'
     FROM jsonb_array_elements(pg_temp.answer('league raised')->'changes') WITH ORDINALITY AS x (c, n) ORDER BY n$$,
   $$SELECT v.entity_type, v.name, 'pro', 'all_star',
-           '["opponent_tracking", "league_wide_stats", "ai_practice", "custom_branding", "league_management"]'::jsonb, '[]'::jsonb
+           '["opponent_tracking", "league_wide_stats", "ai_practice", "custom_branding"]'::jsonb, '[]'::jsonb
     FROM (VALUES ('league', 'Preview A'), ('team', 'Preview Team A')) AS v (entity_type, name)$$,
   'raising a league changes it and its covered team, nothing else');
 UPDATE public.subscriptions SET tier = 'all_star' WHERE organization_id = 'bd200000-0000-4000-8000-000000000001';

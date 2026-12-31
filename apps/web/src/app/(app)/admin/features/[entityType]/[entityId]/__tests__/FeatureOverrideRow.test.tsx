@@ -64,6 +64,11 @@ describe('FeatureOverrideRow', () => {
     expect(screen.getByText('✓ on')).toBeTruthy();
   });
 
+  it('should say a feature comes with every league plan', () => {
+    renderRow(row({ source: 'league_plan', sourceName: 'Metro', sourceEntityType: 'league' }));
+    expect(screen.getByText('with every league plan, from league Metro')).toBeTruthy();
+  });
+
   it('should name where an inherited override comes from', () => {
     renderRow(row({ enabled: true, source: 'inherited_override', sourceName: 'Metro Youth League', sourceEntityType: 'league' }));
     expect(screen.getByText('Force on inherited from league Metro Youth League')).toBeTruthy();

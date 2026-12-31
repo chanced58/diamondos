@@ -60,6 +60,8 @@ function describeSource(row: FeatureOverrideRowData, tierLabel: string | null, e
           : `from the ${row.sourceEntityType}'s plan`;
       }
       return tierLabel ? `from ${tierLabel} tier` : 'from the plan';
+    case 'league_plan':
+      return `with every league plan, from ${row.sourceEntityType ?? 'league'} ${row.sourceName ?? ''}`.trimEnd();
     case 'player_pro':
       return row.playerProDetail ?? 'Player Pro';
     case 'addon':

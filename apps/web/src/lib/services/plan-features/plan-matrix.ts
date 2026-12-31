@@ -60,6 +60,8 @@ export interface AuditEntry {
 export interface PlanMatrix {
   features: readonly FeatureCatalogEntry[];
   tiers: Record<MatrixTier, Feature[]>;
+  /** What every paid league and organization plan includes on top of its tier. */
+  leaguePlanFeatures: Feature[];
   warnings: TierWarning[];
   audit: AuditEntry[];
 }
@@ -148,14 +150,15 @@ async function describeAudit(db: SupabaseClient, rows: readonly AuditRow[]): Pro
   }));
 }
 
-/** The tier map, its warnings and the last 50 audit entries. */
+/** The tier map, its warnings, what league plans add and the last 50 audit entries. */
 export async function loadPlanMatrix(db: SupabaseClient, actorUserId: string): Promise<ServiceResult<PlanMatrix>> {
   const access = await authorizePlatformAdmin(db, actorUserId);
   if (!access.ok) return access;
 
   try {
-    const [tierRead, auditRead] = await Promise.all([
+    const [tierRead, leagueRead, auditRead] = await Promise.all([
       db.from('plan_tier_features').select('tier, feature'),
+      db.from('plan_league_features').select('feature'),
       db
         .from('plan_feature_audit')
         .select('id, occurred_at, actor, action, tier, entity_type, entity_id, feature, enabled, note')
@@ -164,14 +167,17 @@ export async function loadPlanMatrix(db: SupabaseClient, actorUserId: string): P
         .limit(AUDIT_LIMIT),
     ]);
     if (tierRead.error) throw tierRead.error;
+    if (leagueRead.error) throw leagueRead.error;
     if (auditRead.error) throw auditRead.error;
 
     const tierRows = ((tierRead.data ?? []) as Array<{ tier: string; feature: string }>).filter((row) =>
       CATALOG_KEYS.has(row.feature),
     );
     const tiers = groupTiers(tierRows);
+    const inLeaguePlans = new Set(((leagueRead.data ?? []) as Array<{ feature: string }>).map((row) => row.feature));
+    const leaguePlanFeatures = FEATURE_CATALOG.filter((entry) => inLeaguePlans.has(entry.key)).map((entry) => entry.key);
     const audit = await describeAudit(db, (auditRead.data ?? []) as AuditRow[]);
-    return serviceOk({ features: FEATURE_CATALOG, tiers, warnings: tierWarnings(tiers), audit });
+    return serviceOk({ features: FEATURE_CATALOG, tiers, leaguePlanFeatures, warnings: tierWarnings(tiers), audit });
   } catch (error) {
     return failed('loadPlanMatrix', '', actorUserId, error);
   }
@@ -323,7 +329,8 @@ function personLevelLoss(plans: readonly CoveringPlanRow[], tier: MatrixTier): {
 /**
  * Exactly how many teams, leagues and organizations lose `feature` if it
  * comes off `tier`. A team-level feature: those on that tier that get the
- * feature from it today (an entity whose override decides it is left out). A
+ * feature from it today (an entity whose override decides it, or whose league
+ * plan gives it whatever the tier says, is left out). A
  * person-level feature (Player Pro): those whose plans give it today and that
  * have no covering plan left once the tier stops including it (an add-on or
  * another tier's plan keeps it); `graceDays` is the largest grace of the plans

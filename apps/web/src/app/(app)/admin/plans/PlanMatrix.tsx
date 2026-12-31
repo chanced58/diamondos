@@ -62,6 +62,12 @@ function describeAudit(entry: AuditEntry): string {
   }
 }
 
+const featureLabels = (matrix: PlanMatrixData, keys: Feature[]): string =>
+  matrix.features
+    .filter((entry) => keys.includes(entry.key))
+    .map((entry) => entry.label)
+    .join(', ');
+
 const LOST_RESPONSE_MESSAGE = 'Could not reach the server. The latest is loading; check this box before trying again.';
 
 /** A key that changes whenever the server's tier map does. */
@@ -188,6 +194,12 @@ export function PlanMatrix({ matrix }: { matrix: PlanMatrixData }): JSX.Element 
             </button>
           </div>
         </div>
+      )}
+
+      {matrix.leaguePlanFeatures.length > 0 && (
+        <p className="text-sm text-gray-600 mb-3">
+          Every paid league and organization plan also includes: {featureLabels(matrix, matrix.leaguePlanFeatures)}.
+        </p>
       )}
 
       <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">

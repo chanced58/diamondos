@@ -4034,6 +4034,26 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_league_features: {
+        Row: {
+          feature: string
+        }
+        Insert: {
+          feature: string
+        }
+        Update: {
+          feature?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "plan_league_features_feature_fkey"
+            columns: ["feature"]
+            isOneToOne: true
+            referencedRelation: "plan_features"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
       plan_tier_features: {
         Row: {
           feature: string

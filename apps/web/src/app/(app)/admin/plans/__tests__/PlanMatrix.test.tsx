@@ -20,6 +20,7 @@ const matrix = (overrides: Partial<PlanMatrixData> = {}): PlanMatrixData => ({
   tiers: { free: [], starter: [Feature.PRACTICE_PLANNING], pro: [Feature.PRACTICE_PLANNING, Feature.PLAYER_PRO], all_star: [] },
   warnings: [],
   audit: [],
+  leaguePlanFeatures: [Feature.LEAGUE_MANAGEMENT],
   ...overrides,
 });
 
@@ -32,6 +33,11 @@ beforeEach(() => {
 });
 
 describe('PlanMatrix', () => {
+  it('should say what every paid league plan adds, whatever its tier', () => {
+    render(<PlanMatrix matrix={matrix()} />);
+    expect(screen.getByText('Every paid league and organization plan also includes: League management.')).toBeTruthy();
+  });
+
   it('should save a checked cell at once', async () => {
     render(<PlanMatrix matrix={matrix()} />);
     fireEvent.click(cell('Free', 'Practice planning'));

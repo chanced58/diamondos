@@ -2,15 +2,22 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { FEATURE_CATALOG, Feature, SubscriptionTier } from '@baseball/shared';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
-jest.mock('@/lib/team-tier', () => ({ resolveTeamTier: jest.fn() }));
+jest.mock('@/lib/team-tier', () => ({ resolveTeamPlan: jest.fn() }));
 jest.mock('@/lib/league-tier', () => ({
   resolveLeagueTier: jest.fn(),
   resolveOrganizationTier: jest.fn(),
 }));
 
 import { reportError } from '@/lib/errors/report-error';
-import { resolveTeamTier } from '@/lib/team-tier';
-import { loadFeatures, loadFeaturesWithTier, loadTeamFeatures } from '../effective-features';
+import { resolveTeamPlan } from '@/lib/team-tier';
+import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
+import {
+  loadFeatures,
+  loadFeaturesWithTier,
+  loadLeagueFeatures,
+  loadOrganizationFeatures,
+  loadTeamFeatures,
+} from '../effective-features';
 
 const row = (entity_id: string, feature: string, enabled: boolean) => ({
   entity_id,
@@ -58,7 +65,7 @@ describe('effective features', () => {
 
   it('should fall back to the default map for an All-Star team when the RPC fails', async () => {
     const rpc = jest.fn().mockResolvedValue({ data: null, error: { message: 'boom' } });
-    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.ALL_STAR);
+    (resolveTeamPlan as jest.Mock).mockResolvedValue({ tier: SubscriptionTier.ALL_STAR, fromLeague: false });
     const features = await loadTeamFeatures(dbWith(rpc), 't1');
     expect(features.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
     expect(reportError).toHaveBeenCalledWith(
@@ -89,7 +96,7 @@ describe('effective features', () => {
       data: [row('a', Feature.LEAGUE_MANAGEMENT, true)],
       error: null,
     });
-    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.ALL_STAR);
+    (resolveTeamPlan as jest.Mock).mockResolvedValue({ tier: SubscriptionTier.ALL_STAR, fromLeague: false });
     const features = await loadFeatures(dbWith(rpc), 'team', ['a', 'b']);
     expect(features.get('b')?.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
     expect(reportError).toHaveBeenCalledWith('features.resolve', expect.any(Error), expect.anything());
@@ -100,13 +107,13 @@ describe('effective features', () => {
       data: [row('a', Feature.DIRECT_MESSAGES, false), row('a', Feature.LEAGUE_MANAGEMENT, false)],
       error: null,
     });
-    (resolveTeamTier as jest.Mock).mockResolvedValue(SubscriptionTier.ALL_STAR);
+    (resolveTeamPlan as jest.Mock).mockResolvedValue({ tier: SubscriptionTier.ALL_STAR, fromLeague: false });
     const resolved = await loadFeaturesWithTier(dbWith(rpc), 'team', ['a', 'b']);
     // 'a' is overridden off and stays off; only 'b' takes the tier default.
     expect(resolved.get('a')).toEqual({ features: new Set(), tier: SubscriptionTier.PRO });
     expect(resolved.get('b')?.tier).toBeNull();
     expect(resolved.get('b')?.features.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
-    expect(resolveTeamTier).toHaveBeenCalledTimes(1);
+    expect(resolveTeamPlan).toHaveBeenCalledTimes(1);
   });
 
   it("should report each entity's resolver tier", async () => {
@@ -133,5 +140,25 @@ describe('effective features', () => {
     }
     expect(ids.every((id) => (features.get(id)?.size ?? 0) > 0)).toBe(true);
     expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('should keep league tools for a paid league plan when the resolver fails', async () => {
+    const db = dbWith(jest.fn().mockResolvedValue({ data: null, error: { message: 'boom' } }));
+
+    (resolveLeagueTier as jest.Mock).mockResolvedValue(SubscriptionTier.STARTER);
+    const league = await loadLeagueFeatures(db, 'l1');
+    expect(league.has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
+    expect(league.has(Feature.LEAGUE_WIDE_STATS)).toBe(false);
+
+    (resolveOrganizationTier as jest.Mock).mockResolvedValue(SubscriptionTier.STARTER);
+    expect((await loadOrganizationFeatures(db, 'o1')).has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
+
+    (resolveTeamPlan as jest.Mock).mockResolvedValue({ tier: SubscriptionTier.STARTER, fromLeague: true });
+    expect((await loadTeamFeatures(db, 't1')).has(Feature.LEAGUE_MANAGEMENT)).toBe(true);
+    (resolveTeamPlan as jest.Mock).mockResolvedValue({ tier: SubscriptionTier.STARTER, fromLeague: false });
+    expect((await loadTeamFeatures(db, 't2')).has(Feature.LEAGUE_MANAGEMENT)).toBe(false);
+
+    (resolveLeagueTier as jest.Mock).mockResolvedValue(SubscriptionTier.FREE);
+    expect((await loadLeagueFeatures(db, 'l2')).has(Feature.LEAGUE_MANAGEMENT)).toBe(false);
   });
 });

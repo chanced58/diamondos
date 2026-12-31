@@ -1,10 +1,10 @@
 import 'server-only';
 import * as React from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier } from '@baseball/shared';
+import { DEFAULT_TIER_FEATURES, Feature, LEAGUE_PLAN_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { createClient } from '@/lib/supabase/stateless-client';
 import { reportError } from '@/lib/errors/report-error';
-import { resolveTeamTier } from '@/lib/team-tier';
+import { resolveTeamPlan, type TeamPlan } from '@/lib/team-tier';
 import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';
 import { RESOLVE_CHUNK_SIZE } from './resolve-chunk-size';
 
@@ -17,14 +17,16 @@ export type FeatureEntityType = 'team' | 'league' | 'organization';
 
 const KNOWN_FEATURES: ReadonlySet<string> = new Set(Object.values(Feature));
 
-const TIER_RESOLVERS: Record<
-  FeatureEntityType,
-  (db: SupabaseClient, id: string) => Promise<SubscriptionTier>
-> = {
-  team: resolveTeamTier,
-  league: resolveLeagueTier,
-  organization: resolveOrganizationTier,
+const PLAN_RESOLVERS: Record<FeatureEntityType, (db: SupabaseClient, id: string) => Promise<TeamPlan>> = {
+  team: resolveTeamPlan,
+  league: async (db, id) => leaguePlan(await resolveLeagueTier(db, id)),
+  organization: async (db, id) => leaguePlan(await resolveOrganizationTier(db, id)),
 };
+
+/** A league's or organization's own tier as a plan: paid, it adds the league tools. */
+function leaguePlan(tier: SubscriptionTier): TeamPlan {
+  return { tier, fromLeague: tier !== SubscriptionTier.FREE };
+}
 
 function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -32,14 +34,15 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-/** Default-map features for the entity's tier; used only when the database read fails. */
+/** Default features of the entity's plan; used only when the database read fails. */
 async function fallbackFeatures(
   db: SupabaseClient,
   entityType: FeatureEntityType,
   entityId: string,
 ): Promise<ReadonlySet<Feature>> {
-  const tier = await TIER_RESOLVERS[entityType](db, entityId);
-  return DEFAULT_TIER_FEATURES[tier] ?? new Set<Feature>();
+  const { tier, fromLeague } = await PLAN_RESOLVERS[entityType](db, entityId);
+  const features = DEFAULT_TIER_FEATURES[tier] ?? new Set<Feature>();
+  return fromLeague ? new Set([...features, ...LEAGUE_PLAN_FEATURES]) : features;
 }
 
 export interface ResolvedEntityFeatures {
