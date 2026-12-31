@@ -227,9 +227,11 @@ function teamState(
     };
   }
   if (own && leagueOutranks) {
+    // Its own record keeps the league's plan away, but not what its tournament gives it.
+    const tournamentOutranks = tournament !== null && tierRank(tournament.tier) > tierRank(ownTier);
     return {
       state: { kind: 'held_back', ...covering, canUseLeaguePlan: ownTier === SubscriptionTier.FREE },
-      current: selectionOf(own),
+      current: tournamentOutranks ? { ...selectionOf(own), tier: tournament.tier } : selectionOf(own),
     };
   }
   return { state: ownState(own, covering), current: selectionOf(own) };

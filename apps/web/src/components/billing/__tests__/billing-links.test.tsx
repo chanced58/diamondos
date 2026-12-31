@@ -74,6 +74,7 @@ const cases: Case[] = [
   // A tournament gives Starter, so only what is above it is sold.
   { type: 'team', kind: 'covered', tournament: 'July Cup', links: 6 },
   { type: 'team', kind: 'covered', record: { tier: 'free' }, tournament: 'July Cup', links: 6 },
+  { type: 'team', kind: 'held_back', record: { tier: 'free' }, league: { tier: 'pro' }, tournament: 'July Cup', links: 1 },
   { type: 'team', kind: 'managed', record: { tier: 'pro' }, tournament: 'July Cup', links: 6 },
   { type: 'team', kind: 'managed', record: { tier: 'all_star' }, tournament: 'July Cup', links: 5 },
   { type: 'team', kind: 'trial', record: { tier: 'starter', status: 'trial' }, tournament: 'July Cup', links: 6 },

@@ -208,6 +208,15 @@ describe('BillingPage', () => {
     expect(screen.queryByRole('region', { name: 'Player profiles' })).toBeNull();
   });
 
+  it('should show Starter to a tournament team its own Free record holds back, and name that record as Free', () => {
+    show(team({ kind: 'held_back', by: 'Valley League', tier: PRO, canUseLeaguePlan: true }, STARTER));
+    expect(yourPlan()).toMatch(/^Your planStarter/);
+    expect(yourPlan()).toContain('Valley League already gives you Pro. Your own Free plan is holding you back.');
+    expect(reviewLinks().map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ["Use Valley League's plan", '/billing/change?plan=free&period=monthly&players=off'],
+    ]);
+  });
+
   it('should not quote a covered team the player profiles its plan already includes', () => {
     show({
       ...team({ kind: 'covered', by: 'Valley League', tier: STARTER }, STARTER),

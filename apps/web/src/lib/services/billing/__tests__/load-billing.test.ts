@@ -208,9 +208,11 @@ describe('loadBilling for a team', () => {
       }
     });
 
-    it("should still be held back by its own Free record from a higher league plan", async () => {
-      const data = await loadTeam({ tournament, team: { tier: 'free' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'pro' }] });
-      expect(data.state).toStrictEqual({ kind: 'held_back', by: 'Valley', tier: 'pro', canUseLeaguePlan: true });
+    it.each(['pro', 'all_star'])('should be on Starter while its own Free record holds it back from a league on %s', async (tier) => {
+      const team = { tier: 'free', includes_player_pro: true };
+      const data = await loadTeam({ tournament, team, leagues: [{ id: LEAGUE_A, name: 'Valley', tier }] });
+      expect(data.state).toStrictEqual({ kind: 'held_back', by: 'Valley', tier, canUseLeaguePlan: true });
+      expect(data.current).toEqual({ tier: 'starter', period: 'monthly', playerProfiles: true });
     });
 
     it('should keep the player profiles its own Free record includes', async () => {

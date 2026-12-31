@@ -146,14 +146,17 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
       );
     case 'covered':
       return <p className={text}>Your plan comes from {coveringPayer(state)}, so there&apos;s nothing for you to pay.</p>;
-    case 'held_back':
+    case 'held_back': {
+      // Only its own Free record lets a team switch, whatever its tournament gives it meanwhile.
+      const ownTier = state.canUseLeaguePlan ? SubscriptionTier.FREE : current.tier;
       return (
         <p className={text}>
-          {coveringPayer(state)} already gives you {PLAN_NAMES[state.tier]}. Your own {PLAN_NAMES[current.tier]} plan is holding you
-          back.
+          {coveringPayer(state)} already gives you {PLAN_NAMES[state.tier]}. Your own {PLAN_NAMES[ownTier]} plan is
+          holding you back.
           {!state.canUseLeaguePlan && <> {contact} to switch to {state.by}&apos;s plan.</>}
         </p>
       );
+    }
   }
 }
 

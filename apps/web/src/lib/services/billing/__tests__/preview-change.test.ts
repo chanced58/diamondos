@@ -3,6 +3,7 @@ import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { reportError } from '@/lib/errors/report-error';
 import { fakeDb, type FakeCall, type FakeResult, type FakeResultFor } from '../../__tests__/fake-db';
 import { loadPlanChangeReview, type PlanChangeReviewData } from '../preview-change';
+import { applyLeaguePlan } from '../use-league-plan';
 
 jest.mock('@/lib/errors/report-error', () => ({ reportError: jest.fn() }));
 
@@ -690,6 +691,21 @@ describe('loadPlanChangeReview for a team', () => {
     it('should buy a higher plan as a first purchase', async () => {
       const data = await review(teamDb({ tournament, record: { tier: 'free' } }), teamInput({ plan: 'pro' }));
       expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', unavailable: null, from: { tier: 'starter' }, bill: { totalCents: 599 } });
+    });
+
+    it("should switch from Starter to its league's plan when its own Free record holds it back", async () => {
+      const fake = teamDb({
+        tournament,
+        record: { tier: 'free' },
+        league: { name: 'Valley Pro', tier: 'pro' },
+        results: { 'rpc.use_league_plan': { data: null } },
+      });
+      const data = await review(fake, teamInput({ plan: 'free' }));
+      expect(data).toMatchObject({ kind: 'use_league_plan', takesEffect: 'now', unavailable: null, from: { tier: 'starter' } });
+      expect(await applyLeaguePlan(fake.db, ACTOR, { teamId: TEAM_ID, confirmation: data.confirmation })).toEqual({ ok: true, data: null });
+      expect(reads(fake, 'rpc.use_league_plan').map((c) => c.payload)).toEqual([
+        { p_team_id: TEAM_ID, p_subscription_id: RECORD_ID, p_expected_updated_at: RECORD_UPDATED_AT },
+      ]);
     });
 
     it('should go to Starter when its own plan ends', async () => {
