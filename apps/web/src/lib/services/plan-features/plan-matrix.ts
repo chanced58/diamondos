@@ -201,7 +201,7 @@ async function allEntities(db: SupabaseClient): Promise<EntityIds> {
  * Every team, league and organization a plan of the given owners can reach:
  * the owners, a league's organization (a one-league organization's plan is
  * its league's), an organization's leagues and the active member teams of all
- * those leagues. A superset of who can be on such a plan; the resolver decides.
+ * those leagues. A superset of who such a plan can cover; the resolver decides.
  */
 async function entitiesReachedBy(db: SupabaseClient, owners: EntityIds): Promise<EntityIds> {
   const reached = emptyEntityIds();
@@ -251,6 +251,31 @@ async function readTierPlanOwners(db: SupabaseClient, tier: MatrixTier): Promise
     if (ownerId) owners[record.entity_type].add(ownerId);
   }
   return owners;
+}
+
+/**
+ * Every team made for a tournament. Such a team is on Starter with no plan
+ * record behind it (`private.entity_plan_tier`), so no plan owner leads to it.
+ */
+async function readTournamentOnlyTeams(db: SupabaseClient): Promise<string[]> {
+  const rows = await readAll<{ team_id: string }>((from, to) =>
+    db
+      .from('tournament_teams')
+      .select('team_id')
+      .eq('is_tournament_only', true)
+      .order('team_id')
+      .order('tournament_id')
+      .range(from, to),
+  );
+  return rows.map((row) => row.team_id);
+}
+
+/** Every team, league and organization that can be on `tier`; the resolver decides which are. */
+async function tierCandidates(db: SupabaseClient, tier: MatrixTier): Promise<EntityIds> {
+  if (tier === 'free') return allEntities(db);
+  const candidates = await entitiesReachedBy(db, await readTierPlanOwners(db, tier));
+  if (tier === 'starter') for (const id of await readTournamentOnlyTeams(db)) candidates.team.add(id);
+  return candidates;
 }
 
 /** One row of `entity_feature_covering_plans`: an open plan covering a person-level feature for an entity. */
@@ -320,7 +345,7 @@ export async function previewTierFeatureRemoval(
   const personLevel = FEATURE_CATALOG.find((entry) => entry.key === feature)?.scope === 'user';
 
   try {
-    const candidates = tier === 'free' ? await allEntities(db) : await entitiesReachedBy(db, await readTierPlanOwners(db, tier));
+    const candidates = await tierCandidates(db, tier);
 
     let affected = 0;
     let graceDays: number | null = null;

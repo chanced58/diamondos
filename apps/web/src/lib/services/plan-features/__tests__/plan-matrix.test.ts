@@ -384,6 +384,25 @@ describe('previewTierFeatureRemoval', () => {
     expect(result).toMatchObject({ ok: false, code: 'failed' });
   });
 
+  it('should count tournament-only teams on Starter, which have no subscription, but not one on a higher plan', async () => {
+    const { db, reads } = planDb({
+      'user_profiles.select': profiles(),
+      'subscriptions.select': { data: [] },
+      'tournament_teams.select': { data: [{ team_id: TEAM_ID }, { team_id: TEAM_2 }] },
+      'rpc.resolve_entity_features': resolverByType({
+        team: [
+          featureRow(TEAM_ID, Feature.TOURNAMENTS, { enabled: true, tier: 'starter', source: 'tier', source_entity_type: 'tournament' }),
+          featureRow(TEAM_2, Feature.TOURNAMENTS, { enabled: true, tier: 'pro', source: 'tier', source_entity_type: 'team', source_entity_id: TEAM_2 }),
+        ],
+      }),
+    });
+
+    const result = await previewTierFeatureRemoval(db, ACTOR, { tier: 'starter', feature: Feature.TOURNAMENTS });
+
+    expect(result).toEqual({ ok: true, data: { affected: 1, graceDays: null } });
+    expect(reads('tournament_teams')[0].filters).toMatchObject({ is_tournament_only: true });
+  });
+
   it('should look at every entity for the Free tier', async () => {
     const { db, rpcCalls } = planDb({
       'user_profiles.select': profiles(),
