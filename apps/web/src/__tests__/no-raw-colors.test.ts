@@ -19,7 +19,6 @@ const SCAN_ROOTS = ['components', 'app'];
 
 /** Directory prefixes (relative to `src`) that are never scanned. */
 const EXCLUDED_DIRS = [
-  'app/(app)/games/[gameId]/score/', // scorekeeping content stays Light
   'app/api/', // route handlers, no UI
 ];
 
@@ -31,13 +30,20 @@ const EXCLUDED_FILE_NAMES = ['opengraph-image.tsx'];
  * slashes). Every entry needs a concrete reason.
  */
 export const RAW_COLOR_ALLOWLIST: Record<string, string> = {
-  'app/(app)/admin/branding/BrandingEditor.tsx':
-    'Default colors for the public home page branding editor; they are editable user data, not UI styling.',
-  'app/page.tsx':
-    'Sample primary/secondary/accent colors for the demo branding object; user-chosen color data, not UI styling.',
   'app/(app)/teams/[teamId]/admin/TeamBrandingForm.tsx':
     'Default values for the team color picker (<input type="color"> needs a hex); they are the team\'s own chosen colors, not UI styling.',
 };
+
+/**
+ * Files whose field drawings use fixed colors (grass, dirt, ball marks) in every
+ * theme. Hex is allowed in them; unthemed Tailwind hues are still flagged,
+ * because the public scorekeeper demo follows the visitor's theme.
+ */
+const FIELD_DRAWING_FILES = [
+  'app/(app)/games/[gameId]/score/DefensiveDiamond.tsx',
+  'app/(app)/games/[gameId]/score/HitLocationPicker.tsx',
+  'app/(app)/games/[gameId]/score/ScoringBoard.tsx',
+];
 
 // 3-, 4-, 6- and 8-digit hex (4 and 8 carry an alpha channel).
 const HEX_BODY = '#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\\b';
@@ -96,8 +102,9 @@ function findOffenders(): string[] {
     if (rel in RAW_COLOR_ALLOWLIST) continue;
 
     const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const allowsHex = FIELD_DRAWING_FILES.includes(rel);
     lines.forEach((line, i) => {
-      if (hasHexInString(line) || UNTHEMED_HUE_RE.test(line) || FIXED_WHITE_BACKGROUND_RE.test(line) || FIXED_PALE_FILL_RE.test(line)) {
+      if ((!allowsHex && hasHexInString(line)) || UNTHEMED_HUE_RE.test(line) || FIXED_WHITE_BACKGROUND_RE.test(line) || FIXED_PALE_FILL_RE.test(line)) {
         offenders.push(`src/${rel}:${i + 1}  ${line.trim().slice(0, 100)}`);
       }
     });

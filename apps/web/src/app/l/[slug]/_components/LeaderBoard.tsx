@@ -64,7 +64,7 @@ export function LeaderBoard({
               className="lb-fill pointer-events-none absolute inset-y-0 left-0 rounded-lg"
               style={{
                 width: `${barPct(r.value, leaderValue, ascending)}%`,
-                background: r.ours ? 'rgba(34,197,94,0.16)' : 'rgb(var(--dos-bg-brand-100))',
+                background: r.ours ? 'rgba(34,197,94,0.16)' : 'var(--league-leader-fill, rgb(var(--dos-bg-brand-100)))',
                 opacity: r.ours ? 1 : 0.5,
               }}
             />

@@ -5,10 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ScorerLightScope } from '../ScorerLightScope';
 
 /**
- * Scorekeeping content stays Light in every theme. The Light island lives in
- * `ScoringBoard` itself (its exported component renders `ScorerLightScope`
- * around the board), so no consumer can render the board half-dark. These tests
- * pin the mechanism and scan every importer so a new consumer cannot bypass it.
+ * Live scoring and authenticated practice keep their Light island, while the
+ * public practice game can inherit the resolved page appearance.
  */
 const SRC_DIR = join(__dirname, '../../../../../..'); // apps/web/src
 const BOARD_SOURCE = readFileSync(join(__dirname, '..', 'ScoringBoard.tsx'), 'utf8');
@@ -29,14 +27,20 @@ describe('ScorerLightScope', () => {
     expect(html).toContain('text-app-fg');
     expect(html).toContain('>x</div>');
   });
+
+  it('can inherit the page theme for the public demo', () => {
+    const html = renderToStaticMarkup(createElement(ScorerLightScope, { inheritAppearance: true, children: 'x' }));
+    expect(html).not.toContain('data-theme');
+    expect(html).toContain('bg-app-bg');
+    expect(html).toContain('text-app-fg');
+  });
 });
 
 describe('ScoringBoard light scope', () => {
   it('exports ScoringBoard as a wrapper that renders ScorerLightScope around the board', () => {
-    const exported = /export function ScoringBoard\(props[^)]*\)[^{]*\{([\s\S]*?)\n\}\n/.exec(BOARD_SOURCE);
-    expect(exported).not.toBeNull();
-    const body = exported![1];
-    expect(body).toMatch(/<ScorerLightScope>\s*<ScoringBoardContent \{\.\.\.props\} \/>\s*<\/ScorerLightScope>/);
+    const body = BOARD_SOURCE.slice(BOARD_SOURCE.indexOf('export function ScoringBoard('));
+    expect(body).toContain('inheritDemoAppearance = false');
+    expect(body).toMatch(/<ScorerLightScope inheritAppearance=\{Boolean\(props.isDemo && inheritDemoAppearance\)\}>\s*<ScoringBoardContent \{\.\.\.props\} \/>\s*<\/ScorerLightScope>/);
   });
 
   it('keeps the unwrapped board private', () => {
@@ -63,6 +67,7 @@ describe('ScoringBoard light scope', () => {
       expect.arrayContaining([
         'app/(app)/games/[gameId]/score/page.tsx',
         'app/(app)/games/demo/page.tsx',
+        'app/demo/scorekeeper/page.tsx',
       ]),
     );
     for (const file of importers) {

@@ -1,5 +1,5 @@
 import { ImageResponse } from 'next/og';
-import { LEAGUE_COLOR_SCHEMES } from '@baseball/shared';
+import { DEFAULT_LEAGUE_HOME_THEME, LEAGUE_COLOR_SCHEMES } from '@baseball/shared';
 import { getLeagueHomeData } from '@/lib/league-home/load';
 
 const SCHEME_HEX = new Map(LEAGUE_COLOR_SCHEMES.map((s) => [s.key, s.swatch]));
@@ -17,7 +17,8 @@ export default async function Og({ params }: { params: { slug: string } }) {
   const name = isPublic ? data.league.name : 'Private League';
   // OG images are static PNGs (no CSS variables), so resolve the league's scheme
   // to a concrete accent hex.
-  const accent = isPublic ? SCHEME_HEX.get(data.theme.colorScheme) ?? '#15803d' : '#15803d';
+  const defaultAccent = DEFAULT_LEAGUE_HOME_THEME.accentColor;
+  const accent = isPublic ? SCHEME_HEX.get(data.theme.colorScheme) ?? defaultAccent : defaultAccent;
   const subtitle = isPublic ? 'Standings & League Leaders' : 'Sign in to view this league';
 
   return new ImageResponse(
