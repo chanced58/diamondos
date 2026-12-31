@@ -71,7 +71,13 @@ describe('MoreScreen', () => {
   it('should still leave League to plans that include it', () => {
     mockCan.mockReturnValue(false);
     renderAs('head_coach');
-    expect(shown(STAFF_ROWS)).toEqual(['Tournaments', 'Facilities']);
+    expect(shown(STAFF_ROWS)).toEqual(['Tournaments']);
+  });
+
+  it("should hide Facilities from a coach whose active team's plan doesn't include them", () => {
+    mockCan.mockImplementation((capability: string) => capability !== Feature.FACILITIES);
+    renderAs('head_coach');
+    expect(shown(STAFF_ROWS)).toEqual(['League', 'Tournaments']);
   });
 
   it('should show Tournaments when any team has them, and hide it when none does', () => {

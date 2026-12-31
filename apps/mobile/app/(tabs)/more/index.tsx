@@ -27,6 +27,8 @@ export default function MoreScreen() {
   const hasTournaments = offersStaffRows && showsTournaments(memberships);
   // As on the web, the league page is on plans with league management.
   const hasLeague = useCan(Feature.LEAGUE_MANAGEMENT) && offersStaffRows;
+  // Facility bookings are on plans with facilities.
+  const hasFacilities = useCan(Feature.FACILITIES) && offersStaffRows;
   // As the web sidebar, Practices is on plans with practice planning; scouting
   // cards come with opponent tracking.
   const hasPractices = useCan(Feature.PRACTICE_PLANNING);
@@ -80,7 +82,7 @@ export default function MoreScreen() {
             onPress={() => router.push('/(tabs)/more/tournaments')}
           />
         )}
-        {offersStaffRows && (
+        {hasFacilities && (
           <ListRow
             title="Facilities"
             subtitle="Cage, field and bullpen bookings"
