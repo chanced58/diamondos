@@ -110,6 +110,9 @@ and the league tools are what the difference pays for.
 - **How it's granted (my call):** a small table of features that every paid league plan adds to its
   tier, read by the resolver for the organization, its leagues and the teams covered by that plan, with
   the web and edge fallbacks matching. `/admin/plans` shows it next to the tier map, read-only.
+- **As built:** the edge functions needed no change. They read features through the resolver, and none of
+  them checks a league tool (only pitch count compliance, push notifications and the channel
+  features), so their fallback has nothing to add.
 - **Base fee:** once per organization, however many leagues it runs. A one-league organization pays
   the same prices. A league that keeps its own plan inside a larger organization pays its own base fee.
 - **Teams counted:** as today, by `billable_teams`: each active app team once, at least one, leaving out
