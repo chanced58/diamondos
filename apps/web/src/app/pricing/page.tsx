@@ -85,7 +85,7 @@ export default async function PricingPage(): Promise<JSX.Element> {
           <div className="display" style={{ fontSize: 26 }}>Running a league or a school program?</div>
           <p style={{ fontSize: 15, color: 'var(--app-fg-muted)', lineHeight: 1.55, margin: '8px 0 18px' }}>
             League and organization plans cover every team in them: a team without a plan of its own gets its league&apos;s.
-            League management, schedules and standings come with All-Star.
+            League management, with the schedule builder, comes with All-Star.
           </p>
           <Link href="/contact?plan=league" className="btn btn-turf">Talk to us about leagues</Link>
         </div>
@@ -108,7 +108,7 @@ function PriceTag({ price }: { price: PlanPrice }): JSX.Element {
   return (
     <div>
       <span className="display" style={{ fontSize: 40 }}>{price.amount}</span>
-      {price.period && <span style={{ fontSize: 13, color: 'var(--app-fg-subtle)', marginLeft: 6 }}>{price.period}</span>}
+      {price.period && <span style={{ fontSize: 13, color: 'var(--app-fg-subtle)', marginLeft: 6, whiteSpace: 'nowrap' }}>{price.period}</span>}
     </div>
   );
 }

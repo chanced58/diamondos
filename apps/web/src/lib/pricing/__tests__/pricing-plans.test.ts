@@ -118,6 +118,12 @@ describe('buildPricingSections', () => {
     expect(core.map((r) => r.key)).not.toContain('tournaments');
   });
 
+  it('should promise the live score to the team, not to families, since Free has no parent access', () => {
+    expect(buildPricingSections(DEFAULTS)[0].rows.find((r) => r.key === 'scoring')?.description).toBe(
+      'Score on the phone, even offline, with a live score for your team.',
+    );
+  });
+
   it('should show the staff limit as a note instead of a check', () => {
     const staff = buildPricingSections(DEFAULTS)
       .flatMap((s) => s.rows)

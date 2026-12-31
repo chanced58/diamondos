@@ -94,7 +94,7 @@ const SECTION_TITLES: Array<[FeatureCategory | 'core', string]> = [
  */
 export const CORE_INCLUDED: ReadonlyArray<{ key: string; label: string; description: string }> = [
   { key: 'roster_schedule', label: 'Roster & schedule', description: 'Players, games, events, seasons, RSVPs and a calendar feed.' },
-  { key: 'scoring', label: 'Pitch-by-pitch scoring', description: 'Score on the phone, even offline, with a live score for families.' },
+  { key: 'scoring', label: 'Pitch-by-pitch scoring', description: 'Score on the phone, even offline, with a live score for your team.' },
   { key: 'basic_stats', label: 'Box scores & season stats', description: 'Standard batting and pitching lines for every player.' },
   { key: 'player_logins', label: 'Player logins', description: 'Invite players to see the team schedule and their stats.' },
   { key: 'training', label: 'Coach training', description: 'The InningLink coaching curriculum and certification.' },
