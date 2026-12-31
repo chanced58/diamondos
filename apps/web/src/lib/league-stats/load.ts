@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Database } from '@baseball/database';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import {
   publicDisplayName,
   memberDisplayName,

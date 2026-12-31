@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 
 /**
  * Whether `userId` is permitted to watch live game `gameId`. Mirrors the

@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import { randomUUID } from 'crypto';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { loadTournamentChoices } from '@/lib/tournaments/tournament-access';
 import { CreateTournamentForm } from './CreateTournamentForm';

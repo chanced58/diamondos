@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { LEAD_PLAN_INTERESTS, LEAD_PLAN_LABELS, parseLeadPlan } from '@/lib/leads/lead-input';
 import { LEADS_PAGE_SIZE, listLeads, type LeadFollowUp, type LeadRow } from '@/lib/services/leads/list-leads';

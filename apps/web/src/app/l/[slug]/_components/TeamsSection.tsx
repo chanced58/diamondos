@@ -26,7 +26,7 @@ export function TeamsSection({
   divisions,
 }: {
   slug: string;
-  season: string;
+  season?: string;
   teams: LeagueTeam[];
   /** The league's divisions in display order. */
   divisions: Array<{ id: string; name: string }>;

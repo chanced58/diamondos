@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import type { Database } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAppOrigin } from '@/lib/auth/app-url';

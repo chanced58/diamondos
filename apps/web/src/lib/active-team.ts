@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getTeamsForUser } from '@baseball/database';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chooseActiveTeam } from '@/lib/active-team-choice';

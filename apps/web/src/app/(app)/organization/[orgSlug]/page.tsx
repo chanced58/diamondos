@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { getOrganizationBySlug } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { isBillingPageOpen } from '@/lib/billing/billing-gate';

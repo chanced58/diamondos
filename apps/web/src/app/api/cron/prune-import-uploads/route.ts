@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { expireImportUploads } from '@/lib/services/historical-import/expire-uploads';
 import { reportError } from '@/lib/errors/report-error';
 

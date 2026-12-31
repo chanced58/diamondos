@@ -2,7 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { setLeagueSchedulesGames } from '@/lib/services/league-admin/league-managed-teams';
 import { setActiveLeagueAction } from '@/lib/league-admin/active-league-actions';

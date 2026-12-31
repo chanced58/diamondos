@@ -2,7 +2,7 @@ import type { LeagueHomePromotionBlock, LeagueHomeSponsorAd } from '@baseball/sh
 import type { Database } from '@baseball/database';
 import 'server-only';
 import * as React from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { STAT_CATALOG, memberDisplayName, publicDisplayName, mergeWithThemeDefaults } from '@baseball/shared';
 import { formatStat } from './format-stat';
 import { type TeamPlayerSnapshot, resolveVisibility } from './load';

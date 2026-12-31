@@ -1,7 +1,8 @@
 import 'server-only';
 import * as React from 'react';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier } from '@baseball/shared';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { reportError } from '@/lib/errors/report-error';
 import { resolveTeamTier } from '@/lib/team-tier';
 import { resolveLeagueTier, resolveOrganizationTier } from '@/lib/league-tier';

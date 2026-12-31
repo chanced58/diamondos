@@ -55,4 +55,47 @@ describe('league home page', () => {
     expect(screen.getByRole('heading', { name: 'Teams' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Wolves' }).getAttribute('href')).toBe('/l/metro/team/ot1?season=2027');
   });
+
+  // Continues with the data set above.
+  const seasonOptions = [
+    { season: '2027', imported: false, current: true },
+    { season: '2026', imported: false, current: false },
+  ];
+  it.each([
+    ['the plain address for the default season, which crawlers may follow', '2027', '/l/metro/team/t1'],
+    ['the season in the address for a past season', '2026', '/l/metro/team/t1?season=2026'],
+  ])('should link every team with %s', async (_label, season, expected) => {
+    const sections = ['standings', 'spotlights', 'leaders', 'recent'].map((id) => ({ id, enabled: true }));
+    Object.assign(mockData, {
+      theme: { colorScheme: 'turf', sections },
+      season,
+      seasonOptions,
+      standings: [
+        {
+          team_id: 't1', opponent_team_id: null, team_name: 'Hawks', wins: 1, losses: 0, ties: 0, win_pct: 1,
+          runs_for: 5, runs_against: 2, streak: 'W1', division_id: null,
+        },
+      ],
+      spotlights: [{ type: 'hot_team', subject_id: 't1', subject_name: 'Hawks', team_name: null, blurb: 'Won 5' }],
+      defaultBoards: {
+        batting: [],
+        pitching: [],
+        special: [],
+        team: [
+          {
+            def: { key: 'teamAvg', label: 'Team AVG', group: 'team', format: 'avg3', sortDir: 'desc' }, label: 'Team AVG',
+            rows: [{ id: 't1', name: 'Hawks', teamId: 't1', value: 0.3, qualifierValue: 30, rank: 1, ours: false, prevRank: null }],
+          },
+        ],
+      },
+      upcoming: [{ id: 'g1', label: 'Hawks vs Aces', team: 'Hawks', team_id: 't1', opponent: 'Aces', opponent_team_id: 't1', when: 'May 1' }],
+      teams: [{ id: 't1', kind: 'team', name: 'Hawks', logoUrl: null, divisionId: null, isActiveMember: true }],
+      leagueOwnedIds: [],
+    });
+    render(await LeagueHomePage({ params: { slug: 'metro' }, searchParams: { season } }));
+    const links = [...document.querySelectorAll('a[href*="/team/"]')].map((link) => link.getAttribute('href'));
+    // Standings, spotlight, leaders, an upcoming game and the Teams section.
+    expect(links.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(links)).toEqual(new Set([expected]));
+  });
 });

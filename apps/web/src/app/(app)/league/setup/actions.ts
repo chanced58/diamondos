@@ -1,6 +1,6 @@
 'use server';
 
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { createLeagueManagedTeam } from '@/lib/services/league-admin/league-managed-teams';
 import { adultLeagueScoringSettings } from '@/lib/league-setup/adult-settings';

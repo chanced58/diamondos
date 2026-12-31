@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 
 export type LeagueAccess = {
   isLeagueStaff: boolean;

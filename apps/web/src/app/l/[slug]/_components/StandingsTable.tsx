@@ -22,7 +22,7 @@ export function StandingsTable({
 }: {
   rows: StandingRow[];
   slug: string;
-  season: string;
+  season?: string;
   /** Ids of league-owned teams, which have a team page like app teams. */
   leagueOwnedIds: ReadonlySet<string>;
 }): JSX.Element {

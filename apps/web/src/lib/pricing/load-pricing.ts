@@ -1,5 +1,6 @@
 import 'server-only';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { DEFAULT_TIER_FEATURES } from '@baseball/shared';
 import { reportError } from '@/lib/errors/report-error';
 import { buildPricingModel, tierFeatureMapFromRows, type PricingModel, type TierFeatureMap } from './pricing-plans';

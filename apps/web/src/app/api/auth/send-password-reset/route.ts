@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonObject } from '@/lib/api/read-json-object';
 import { getAppOrigin } from '@/lib/auth/app-url';

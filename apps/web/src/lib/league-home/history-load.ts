@@ -1,6 +1,6 @@
 import type { Database } from '@baseball/database';
 import 'server-only';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/stateless-client';
 import { mergeWithThemeDefaults } from '@baseball/shared';
 import { resolveVisibility } from './load';
 import {
