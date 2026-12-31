@@ -1,5 +1,5 @@
 import { fakeDb } from '@/lib/services/__tests__/fake-db';
-import { leadInputSchema, parseLeadPlan } from '../lead-input';
+import { LEAD_PLAN_LABELS, leadInputSchema, parseLeadPlan } from '../lead-input';
 import { leadSummaryRows, saveLead } from '../save-lead';
 
 const base = { name: ' Pat Coach ', email: ' Pat@Example.com ', organization: 'Central HS', state: 'tx' };
@@ -28,6 +28,17 @@ describe('parseLeadPlan', () => {
     expect(parseLeadPlan('pro')).toBe('pro');
     expect(parseLeadPlan('enterprise')).toBeUndefined();
     expect(parseLeadPlan(['pro'])).toBeUndefined();
+  });
+
+  it.each([
+    ['league_starter', 'League Starter'],
+    ['league_pro', 'League Pro'],
+    ['league_all_star', 'League All-Star'],
+    // Stored leads use it.
+    ['league', 'League or organization'],
+  ] as const)('should read %s, shown as %s', (plan, label) => {
+    expect(parseLeadPlan(plan)).toBe(plan);
+    expect(LEAD_PLAN_LABELS[plan]).toBe(label);
   });
 });
 

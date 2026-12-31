@@ -1,5 +1,7 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen } from '@testing-library/react';
+import { SubscriptionTier } from '@baseball/shared';
+import { contactHref } from '@/lib/billing/format';
 import { fakeDb, type FakeCall } from '@/lib/services/__tests__/fake-db';
 import { loadBilling, type BillingState } from '@/lib/services/billing/load-billing';
 import { loadPlanChangeReview } from '@/lib/services/billing/preview-change';
@@ -166,5 +168,16 @@ describe('the review links of a Billing page', () => {
       expect(review).toMatchObject({ ok: true, data: { unavailable: null } });
       if (scenario.league?.playerPro) expect(review).toMatchObject({ data: { to: { playerProfiles: false } } });
     }
+  });
+});
+
+describe('the contact link of a plan', () => {
+  it('should ask about a league plan for an organization, and a team plan for a team', () => {
+    expect(contactHref('organization', SubscriptionTier.PRO)).toBe('/contact?plan=league_pro');
+    expect(contactHref('team', SubscriptionTier.PRO)).toBe('/contact?plan=pro');
+  });
+
+  it.each(['team', 'organization'] as const)('should name no plan for Free, for a %s', (owner) => {
+    expect(contactHref(owner, SubscriptionTier.FREE)).toBe('/contact');
   });
 });

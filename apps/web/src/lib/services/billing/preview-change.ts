@@ -223,7 +223,7 @@ export async function reviewPlanChange(
         ...base,
         ...described,
         // Prices set by hand vary, and so may the price of what replaces them.
-        bill: base.isManaged ? null : buildBill(to, page.teams.counted, preview.players_billed, page.prices),
+        bill: base.isManaged ? null : buildBill(page.owner.type, to, page.teams.counted, preview.players_billed, page.prices),
         unavailable: null,
         confirmation: heldBack ? confirmationCode(heldBack, described) : null,
       },

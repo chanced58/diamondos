@@ -441,7 +441,7 @@ describe('loadPlanChangeReview for a team', () => {
       { feature: Feature.TOPIC_CHANNELS, label: 'Topic channels', text: 'Create channels for separate topics.', data: null },
     ]);
     expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', losses: [] });
-    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 399, totalCents: 399 }], totalCents: 399 });
+    expect(data.bill).toEqual({ lines: [{ kind: 'teams', label: 'Teams', quantity: 1, unitCents: 399, totalCents: 399 }], totalCents: 399 });
   });
 
   it('should send the player add-on only with All-Star', async () => {
@@ -464,8 +464,8 @@ describe('loadPlanChangeReview for a team', () => {
     expect(previewCalls(allStar)[0].payload).toMatchObject({ p_tier: 'all_star', p_player_pro: true });
     expect(onAllStar.bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 1, unitCents: 9588, totalCents: 9588 },
-        { label: 'Player profiles', quantity: 1, unitCents: 2388, totalCents: 2388 },
+        { kind: 'teams', label: 'Teams', quantity: 1, unitCents: 9588, totalCents: 9588 },
+        { kind: 'players', label: 'Player profiles', quantity: 1, unitCents: 2388, totalCents: 2388 },
       ],
       totalCents: 11976,
     });
@@ -639,8 +639,8 @@ describe('loadPlanChangeReview for a team', () => {
     const data = await review(fake, teamInput({ plan: 'all_star', players: true }));
     expect(data.bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 },
-        { label: 'Player profiles', quantity: 0, unitCents: 199, totalCents: 0 },
+        { kind: 'teams', label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 },
+        { kind: 'players', label: 'Player profiles', quantity: 0, unitCents: 199, totalCents: 0 },
       ],
       totalCents: 799,
     });
@@ -766,7 +766,7 @@ describe('loadPlanChangeReview for a team', () => {
     const data = await review(fake, teamInput({ plan: 'all_star', players: true }));
     expect(data.to.playerProfiles).toBe(false);
     expect(previewCalls(fake)[0].payload).toMatchObject({ p_tier: 'all_star', p_player_pro: false });
-    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 }], totalCents: 799 });
+    expect(data.bill).toEqual({ lines: [{ kind: 'teams', label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 }], totalCents: 799 });
     expect(data).toMatchObject({ losses: [], playersLosing: null, playerProfilesEnd: false });
     expect(data.keeps).toContain('Player Pro');
   });
@@ -1091,7 +1091,30 @@ describe('loadPlanChangeReview for an organization', () => {
   it('should bill the teams on its bill at the list price', async () => {
     const teams = [{ id: 't1', counted: true }, { id: 't2', counted: true }, { id: 'own', counted: false }];
     const data = await review(orgDb({ teams }), orgInput({ plan: 'starter' }));
-    expect(data.bill?.lines[0]).toMatchObject({ quantity: 2, unitCents: 399 });
+    expect(data.bill?.lines).toEqual([
+      { kind: 'base', label: 'League base fee', quantity: 1, unitCents: 1999, totalCents: 1999 },
+      { kind: 'teams', label: 'Teams', quantity: 2, unitCents: 199, totalCents: 398 },
+    ]);
+  });
+
+  it('should bill the base fee once for an organization with two leagues', async () => {
+    const teams = [{ id: 't1', counted: true }, { id: 't2', counted: true }, { id: 't3', counted: true }];
+    const changes = [change('league', LEAGUE_A), change('league', 'league-b')];
+    const data = await review(orgDb({ teams, preview: preview({ changes }) }), orgInput({ plan: 'pro' }));
+    expect(data.bill).toEqual({
+      lines: [
+        { kind: 'base', label: 'League base fee', quantity: 1, unitCents: 2999, totalCents: 2999 },
+        { kind: 'teams', label: 'Teams', quantity: 3, unitCents: 299, totalCents: 897 },
+      ],
+      totalCents: 3896,
+    });
+  });
+
+  it('should bill the base fee and one team when every team pays for its own plan', async () => {
+    const teams = [{ id: 'own1', counted: false }, { id: 'own2', counted: false }];
+    const data = await review(orgDb({ teams }), orgInput({ plan: 'starter' }));
+    expect(data.bill?.lines.map((line) => [line.kind, line.quantity])).toEqual([['base', 1], ['teams', 1]]);
+    expect(data.bill?.totalCents).toBe(2198);
   });
 
   it('should add up facts over the teams losing the feature only, past one page of staff', async () => {

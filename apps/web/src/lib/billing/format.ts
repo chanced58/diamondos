@@ -1,4 +1,4 @@
-import { PLAN_NAMES, SubscriptionTier, type BillingPeriod } from '@baseball/shared';
+import { PLAN_NAMES, SubscriptionTier, type BillingOwnerType, type BillingPeriod } from '@baseball/shared';
 import type { CoveringPlan } from '@/lib/services/billing/load-billing';
 
 /** Wording and money shared by the Billing page, the review step and its service. */
@@ -34,7 +34,8 @@ export function coveredFromThenOn({ by, fromTournament, tier }: CoveringPlan): s
   return `${covers} from then on`;
 }
 
-/** The contact page, with the paid plan the customer is asking about. */
-export function contactHref(tier: SubscriptionTier): string {
-  return tier === SubscriptionTier.FREE ? '/contact' : `/contact?plan=${tier}`;
+/** The contact page, with the paid plan the customer is asking about: a team's, or a league's. */
+export function contactHref(owner: BillingOwnerType, tier: SubscriptionTier): string {
+  if (tier === SubscriptionTier.FREE) return '/contact';
+  return `/contact?plan=${owner === 'organization' ? 'league_' : ''}${tier}`;
 }

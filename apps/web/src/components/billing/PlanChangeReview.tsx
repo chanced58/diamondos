@@ -59,7 +59,7 @@ function Unavailable({ review, reason }: { review: PlanChangeReviewData; reason:
       </p>
       <p className="font-medium text-gray-900">{reason}</p>
       {!review.readOnly && (
-        <Link href={contactHref(review.to.tier)} className={PRIMARY_BUTTON}>
+        <Link href={contactHref(review.owner.type, review.to.tier)} className={PRIMARY_BUTTON}>
           Contact us
         </Link>
       )}
@@ -294,7 +294,7 @@ function Decision({
           </button>
         )}
         {!useLeaguePlan && !blocked && (
-          <Link href={contactHref(review.to.tier)} className={PRIMARY_BUTTON}>
+          <Link href={contactHref(review.owner.type, review.to.tier)} className={PRIMARY_BUTTON}>
             Contact us to continue
           </Link>
         )}
