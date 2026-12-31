@@ -26,7 +26,8 @@ export interface PricingRow {
   key: string;
   label: string;
   description: string;
-  cells: Record<PricingTier, PricingCell>;
+  /** One cell per tier the table compares. */
+  cells: Partial<Record<PricingTier, PricingCell>>;
 }
 
 export interface PricingSection {
@@ -131,14 +132,20 @@ function cellFor(entry: FeatureCatalogEntry, tier: PricingTier, tierFeatures: Ti
   return included;
 }
 
-export function buildPricingSections(tierFeatures: TierFeatureMap): PricingSection[] {
-  const allTiers = (value: PricingCell) =>
-    Object.fromEntries(APP_TIERS.map((tier) => [tier, value])) as Record<PricingTier, PricingCell>;
+/** A row's cells, one for each of `tiers`. */
+export function cellsFor(tiers: readonly PricingTier[], cell: (tier: PricingTier) => PricingCell): PricingRow['cells'] {
+  return Object.fromEntries(tiers.map((tier) => [tier, cell(tier)]));
+}
+
+export function buildPricingSections(
+  tierFeatures: TierFeatureMap,
+  tiers: readonly PricingTier[] = APP_TIERS,
+): PricingSection[] {
 
   const rowsByCategory = new Map<string, PricingRow[]>();
   rowsByCategory.set(
     'core',
-    CORE_INCLUDED.map((item) => ({ ...item, cells: allTiers(true) })),
+    CORE_INCLUDED.map((item) => ({ ...item, cells: cellsFor(tiers, () => true) })),
   );
   for (const entry of teamFeatures()) {
     const rows = rowsByCategory.get(entry.category) ?? [];
@@ -146,10 +153,7 @@ export function buildPricingSections(tierFeatures: TierFeatureMap): PricingSecti
       key: entry.key,
       label: LIMITS[entry.key]?.label ?? entry.label,
       description: entry.description,
-      cells: Object.fromEntries(APP_TIERS.map((tier) => [tier, cellFor(entry, tier, tierFeatures)])) as Record<
-        PricingTier,
-        PricingCell
-      >,
+      cells: cellsFor(tiers, (tier) => cellFor(entry, tier, tierFeatures)),
     });
     rowsByCategory.set(entry.category, rows);
   }
@@ -161,7 +165,7 @@ export function buildPricingSections(tierFeatures: TierFeatureMap): PricingSecti
 }
 
 /** Whether `tier` includes every team feature `previous` has (the card can say "Everything in <previous>"). */
-function inheritsFrom(tier: PricingTier, previous: PricingTier, tierFeatures: TierFeatureMap): boolean {
+export function inheritsFrom(tier: PricingTier, previous: PricingTier, tierFeatures: TierFeatureMap): boolean {
   return teamFeatures().every((entry) => !tierFeatures[previous].has(entry.key) || tierFeatures[tier].has(entry.key));
 }
 

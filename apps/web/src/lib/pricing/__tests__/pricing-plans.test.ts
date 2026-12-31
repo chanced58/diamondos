@@ -1,4 +1,4 @@
-import { DEFAULT_TIER_FEATURES, Feature, FEATURE_CATALOG } from '@baseball/shared';
+import { APP_TIERS, DEFAULT_TIER_FEATURES, Feature, FEATURE_CATALOG } from '@baseball/shared';
 import { buildPricingModel, buildPricingSections, tierFeatureMapFromRows } from '../pricing-plans';
 import { priceFromCents } from '../prices';
 
@@ -84,6 +84,12 @@ describe('buildPricingModel', () => {
 });
 
 describe('buildPricingSections', () => {
+  it('should have cells for every team plan by default, and only for the tiers asked', () => {
+    expect(buildPricingSections(DEFAULTS, APP_TIERS)).toEqual(buildPricingSections(DEFAULTS));
+    const rows = buildPricingSections(DEFAULTS, ['starter', 'pro'] as typeof APP_TIERS[number][]).flatMap((s) => s.rows);
+    expect(rows.every((row) => Object.keys(row.cells).join() === 'starter,pro')).toBe(true);
+  });
+
   it('should put every team feature in one section, after the core every team gets', () => {
     const sections = buildPricingSections(DEFAULTS);
     expect(sections[0]).toMatchObject({ key: 'core', title: 'Every team' });
@@ -139,6 +145,10 @@ describe('buildPricingSections', () => {
 });
 
 describe('priceFromCents', () => {
+  it('should say what the amount is per', () => {
+    expect(priceFromCents(1999, 'base')).toEqual({ amount: '$19.99', period: 'base / month' });
+  });
+
   it('should leave an undecided price blank rather than call it free', () => {
     expect(priceFromCents(null)).toEqual({ amount: null, period: null });
   });
