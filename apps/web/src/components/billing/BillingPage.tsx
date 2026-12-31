@@ -3,7 +3,14 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
-import { PLAN_NAMES, SubscriptionTier, buildBill, tierRank, type BillingPeriod } from '@baseball/shared';
+import {
+  PLAN_NAMES,
+  PLAYER_PROFILES_TIER,
+  SubscriptionTier,
+  buildBill,
+  tierRank,
+  type BillingPeriod,
+} from '@baseball/shared';
 import { Badge } from '@/components/ui/Badge';
 import type { BillingPageData, BillingTeamLine } from '@/lib/services/billing/load-billing';
 import {
@@ -14,7 +21,14 @@ import {
   formatCents,
   perPeriod,
 } from '@/lib/billing/format';
-import { canChangePlan, leaguePlanOf, planOffers, playerProfilesOffer, selectionFor, type PlanOffer } from '@/lib/billing/plan-offers';
+import {
+  canChangePlan,
+  leaguePlanOf,
+  planOffers,
+  playerProfilesOffer,
+  selectionFor,
+  type PlanOffer,
+} from '@/lib/billing/plan-offers';
 import { reviewHref } from '@/lib/billing/review-link';
 import { BillLines } from './BillLines';
 import { BillingSection } from './BillingSection';
@@ -72,7 +86,7 @@ export function BillingPage({ data, basePath, backHref, backLabel }: BillingPage
       {plans.length > 0 && (
         <BillingSection id="change-plan" title={canChangePlan(data) ? 'Change plan' : 'Plans'}>
           <PeriodChoice period={period} onChange={setPeriod} />
-          <ul className="grid gap-4 lg:grid-cols-3">
+          <ul className={`grid gap-4 ${plans.length > 3 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'lg:grid-cols-3'}`}>
             {plans.map(({ tier, offer }) => (
               <PlanCard key={tier} data={data} tier={tier} offer={offer} period={period} basePath={basePath} />
             ))}
@@ -126,7 +140,8 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
           You&apos;re on a trial.
           {state.endsAt && ` ${trialEndText(state.endsAt)}`}
           {state.fallback && ` ${coveringPlanLabel(state.fallback)} covers your team without it.`}
-          {(!state.fallback || tierRank(state.fallback.tier) < tierRank(SubscriptionTier.ALL_STAR)) && ' A paid plan replaces the trial.'}
+          {(!state.fallback || tierRank(state.fallback.tier) < tierRank(SubscriptionTier.ALL_STAR)) &&
+            ' A paid plan replaces the trial.'}
         </p>
       );
     case 'covered':
@@ -275,14 +290,16 @@ function PlayerProfiles({
 }): JSX.Element {
   const offer = playerProfilesOffer(data, period);
   const priced = data.prices.perPlayer !== null;
-  const needsPro =
-    data.current.tier !== SubscriptionTier.PRO && !data.current.playerProfiles && data.playerProfilesFrom === undefined;
+  const needsHigherPlan =
+    data.current.tier !== PLAYER_PROFILES_TIER &&
+    !data.current.playerProfiles &&
+    data.playerProfilesFrom === undefined;
   return (
     <BillingSection id="player-profiles" title="Player profiles">
       <div className="space-y-1 text-sm text-gray-700">
         <p>
           Player Pro for every player with a login: a recruiting page with career stats, highlights and photos.
-          {needsPro && ' Needs the Pro plan.'}
+          {needsHigherPlan && ` Needs the ${PLAN_NAMES[PLAYER_PROFILES_TIER]} plan.`}
         </p>
         <p>
           {profilesPrice(data, period)} {playersCounted(data)}
@@ -292,19 +309,22 @@ function PlayerProfiles({
         (priced || !canChangePlan(data) ? (
           <OfferLink offer={offer} basePath={basePath} />
         ) : (
-          <ContactLink tier={SubscriptionTier.PRO} about="player profiles" />
+          <ContactLink tier={PLAYER_PROFILES_TIER} about="player profiles" />
         ))}
     </BillingSection>
   );
 }
 
-/** The list price, unless a plan already includes them or, with Pro from its league, only the league's can. */
+/**
+ * The list price, unless a plan already includes them or, with the plan
+ * they're sold with from its league, only the league's can.
+ */
 function profilesPrice({ current, playerProfilesFrom, prices, state }: BillingPageData, period: BillingPeriod): string {
   if (playerProfilesFrom !== undefined) return `${playerProfilesFrom}'s plan already includes them.`;
   const leaguePlan = leaguePlanOf(state);
-  const givenPro = leaguePlan?.tier === SubscriptionTier.PRO;
-  if (current.playerProfiles && (state.kind === 'managed' || givenPro)) return 'Your plan includes them.';
-  if (leaguePlan && givenPro) return `${coveringPayer(leaguePlan)} can add player profiles to its plan.`;
+  const givenByLeague = leaguePlan?.tier === PLAYER_PROFILES_TIER;
+  if (current.playerProfiles && (state.kind === 'managed' || givenByLeague)) return 'Your plan includes them.';
+  if (leaguePlan && givenByLeague) return `${coveringPayer(leaguePlan)} can add player profiles to its plan.`;
   if (prices.perPlayer === null) return '';
   const unitCents = prices.perPlayer * (period === 'yearly' ? 12 : 1);
   return `${formatCents(unitCents)} per player, ${perPeriod(period)}.`;

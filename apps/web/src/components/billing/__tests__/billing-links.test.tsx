@@ -20,6 +20,8 @@ interface Case {
   record?: { tier: string; status?: string; includes_player_pro?: boolean };
   /** The plan of the team's league, and whether it includes Player Pro. */
   league?: { tier: string; playerPro?: boolean };
+  /** The tournament the team was made for, which gives it Starter. */
+  tournament?: string;
   platformAdmin?: boolean;
   /** The links on the page over both periods. */
   links: number;
@@ -32,16 +34,25 @@ const cases: Case[] = [
   ...both({ kind: 'free', record: { tier: 'free' }, links: 8 }),
   ...both({ kind: 'free', platformAdmin: true, links: 8 }),
   ...both({ kind: 'managed', record: { tier: 'starter' }, links: 8 }),
-  ...both({ kind: 'managed', record: { tier: 'pro' }, links: 7 }),
-  ...both({ kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, links: 7 }),
+  ...both({ kind: 'managed', record: { tier: 'pro' }, links: 8 }),
+  // On a plan they aren't sold with, the links to other plans carry them.
+  ...both({ kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, links: 6 }),
+  ...both({ kind: 'managed', record: { tier: 'all_star' }, links: 7 }),
+  ...both({ kind: 'managed', record: { tier: 'all_star', includes_player_pro: true }, links: 7 }),
   ...both({ kind: 'trial', record: { tier: 'starter', status: 'trial' }, links: 8 }),
   ...both({ kind: 'trial', record: { tier: 'pro', status: 'trial' }, links: 8 }),
+  ...both({ kind: 'trial', record: { tier: 'all_star', status: 'trial' }, links: 8 }),
   // A league plan at or above a plan leaves only what is above it, and ending the team's own.
-  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'pro' }, links: 4 },
-  { type: 'team', kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, league: { tier: 'pro' }, links: 5 },
-  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'starter' }, links: 5 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'pro' }, links: 6 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, league: { tier: 'pro' }, links: 4 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'starter' }, links: 6 },
+  { type: 'team', kind: 'managed', record: { tier: 'all_star' }, league: { tier: 'all_star' }, links: 2 },
+  { type: 'team', kind: 'managed', record: { tier: 'all_star', includes_player_pro: true }, league: { tier: 'all_star' }, links: 3 },
+  { type: 'team', kind: 'managed', record: { tier: 'all_star' }, league: { tier: 'pro' }, links: 3 },
   { type: 'team', kind: 'managed', record: { tier: 'starter' }, league: { tier: 'starter' }, links: 8 },
-  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'pro' }, links: 2 },
+  { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'pro' }, links: 4 },
+  { type: 'team', kind: 'trial', record: { tier: 'all_star', status: 'trial' }, league: { tier: 'all_star' }, links: 0 },
+  { type: 'team', kind: 'trial', record: { tier: 'all_star', status: 'trial' }, league: { tier: 'pro' }, links: 4 },
   { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial', includes_player_pro: true }, league: { tier: 'pro' }, links: 2 },
   { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'starter' }, links: 6 },
   { type: 'team', kind: 'trial', record: { tier: 'starter', status: 'trial' }, league: { tier: 'starter' }, links: 6 },
@@ -50,18 +61,31 @@ const cases: Case[] = [
   { type: 'team', kind: 'free', record: { tier: 'free' }, league: { tier: 'free', playerPro: true }, links: 6 },
   { type: 'team', kind: 'managed', record: { tier: 'starter' }, league: { tier: 'free', playerPro: true }, links: 6 },
   { type: 'team', kind: 'managed', record: { tier: 'pro' }, league: { tier: 'free', playerPro: true }, links: 6 },
-  { type: 'team', kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, league: { tier: 'pro', playerPro: true }, links: 5 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro', includes_player_pro: true }, league: { tier: 'pro', playerPro: true }, links: 4 },
+  { type: 'team', kind: 'managed', record: { tier: 'all_star' }, league: { tier: 'free', playerPro: true }, links: 6 },
+  { type: 'team', kind: 'managed', record: { tier: 'all_star', includes_player_pro: true }, league: { tier: 'all_star', playerPro: true }, links: 3 },
   { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial' }, league: { tier: 'free', playerPro: true }, links: 6 },
   { type: 'team', kind: 'trial', record: { tier: 'pro', status: 'trial', includes_player_pro: true }, league: { tier: 'free', playerPro: true }, links: 6 },
   { type: 'team', kind: 'held_back', record: { tier: 'free' }, league: { tier: 'pro', playerPro: true }, links: 1 },
   { type: 'team', kind: 'covered', league: { tier: 'starter' }, links: 6 },
   { type: 'team', kind: 'covered', league: { tier: 'starter', playerPro: true }, links: 4 },
-  { type: 'team', kind: 'covered', league: { tier: 'pro' }, links: 2 },
+  { type: 'team', kind: 'covered', league: { tier: 'pro' }, links: 4 },
+  { type: 'team', kind: 'covered', league: { tier: 'all_star' }, links: 0 },
+  // A tournament gives Starter, so only what is above it is sold.
+  { type: 'team', kind: 'covered', tournament: 'July Cup', links: 6 },
+  { type: 'team', kind: 'covered', record: { tier: 'free' }, tournament: 'July Cup', links: 6 },
+  { type: 'team', kind: 'managed', record: { tier: 'pro' }, tournament: 'July Cup', links: 6 },
+  { type: 'team', kind: 'managed', record: { tier: 'all_star' }, tournament: 'July Cup', links: 5 },
+  { type: 'team', kind: 'trial', record: { tier: 'starter', status: 'trial' }, tournament: 'July Cup', links: 6 },
   { type: 'team', kind: 'held_back', record: { tier: 'free' }, league: { tier: 'pro' }, links: 1 },
   { type: 'team', kind: 'held_back', record: { tier: 'starter' }, league: { tier: 'pro' }, links: 0 },
 ];
 
-function dbFor({ type, record, league, platformAdmin }: Case) {
+function dbFor({ type, record, league, tournament, platformAdmin }: Case) {
+  const tournamentDecides = tournament !== undefined && (!record || record.tier === 'free');
+  const teamPlan = tournamentDecides
+    ? { tier: 'starter', source_entity_type: 'tournament', source_name: tournament }
+    : { tier: record?.tier ?? 'free', source_entity_type: record ? 'team' : null, source_name: record ? 'Hawks' : null };
   return fakeDb({
     'user_profiles.select': { data: { is_platform_admin: platformAdmin === true } },
     'teams.select': { data: { id: TEAM_ID, name: 'Hawks' } },
@@ -79,9 +103,11 @@ function dbFor({ type, record, league, platformAdmin }: Case) {
       return { data: matches ? [row] : [] };
     },
     'league_members.select': { data: league ? [{ league_id: LEAGUE_ID, leagues: { name: 'North' } }] : [] },
-    'rpc.entity_plans': {
-      data: league ? [{ entity_id: LEAGUE_ID, tier: league.tier, source_entity_type: 'league', source_name: 'North' }] : [],
-    },
+    'rpc.entity_plans': (call: FakeCall) =>
+      (call.payload as { p_entity_type: string }).p_entity_type === 'team'
+        ? { data: [{ entity_id: TEAM_ID, ...teamPlan }] }
+        : { data: league ? [{ entity_id: LEAGUE_ID, tier: league.tier, source_entity_type: 'league', source_name: 'North' }] : [] },
+    'tournaments.select': { data: tournament ? { name: tournament } : null },
     'rpc.entity_feature_covering_plans': {
       data: league?.playerPro ? [{ owner_type: 'league', owner_name: 'North', by_tier: false, by_addon: true }] : [],
     },

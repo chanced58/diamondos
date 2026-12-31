@@ -1,6 +1,6 @@
 import { PLAN_NAMES, type PlanSelection } from '@baseball/shared';
 import type { PlanChangeReviewData } from '@/lib/services/billing/preview-change';
-import { countOf, coveringPlanLabel } from './format';
+import { countOf, coveredFromThenOn, coveringPlanLabel } from './format';
 
 /** The sentences of the review step (spec: "The review step", timing table). */
 
@@ -75,7 +75,7 @@ export function billingText(review: Review): string {
 function managedText({ kind, fallback }: Review): string {
   if (kind !== 'cancel') return 'Your price was set with InningLink. Contact us for the new price.';
   const next = fallback
-    ? `${fallback.by}'s plan covers your team from then on, so there's nothing more for you to pay.`
+    ? `${coveredFromThenOn(fallback)}, so there's nothing more for you to pay.`
     : "There's nothing to pay on the Free plan.";
   return `${next} Contact us about anything you've already paid.`;
 }
@@ -84,7 +84,7 @@ function cancelText({ fallback, onTrial }: Review): string {
   const money = onTrial
     ? "You haven't paid for this trial, so there's nothing to refund and nothing more to pay."
     : 'No refund, no more charges.';
-  return fallback ? `${money} ${fallback.by}'s plan covers your team from then on.` : money;
+  return fallback ? `${money} ${coveredFromThenOn(fallback)}.` : money;
 }
 
 /** What happens to the players when player profiles end, or null when they don't. */

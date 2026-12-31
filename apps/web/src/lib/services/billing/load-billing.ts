@@ -9,18 +9,21 @@ import {
   readByIds,
   readEntityPlans,
   readPlanRecords,
+  type EntityPlanRow,
   type PlanRecordRow,
 } from '../plan-features/entity-features';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { authorizeBilling, type BillingOwner } from './authorize';
 
-/** The plan a team gets, or would get, from its league. */
+/** The plan a team gets, or would get, from its league or from the tournament it was made for. */
 export interface CoveringPlan {
-  /** Who pays for it: the league, or its organization. */
+  /** Who pays for it, the league or its organization, or the tournament that gives it. */
   by: string;
   /** The team's league, when its organization pays, so the team knows whose plan it is. */
   via?: string;
   tier: SubscriptionTier;
+  /** Set on a fallback that a tournament gives, which has no plan to speak of. */
+  fromTournament?: true;
 }
 
 /** `fallback` is the plan a team goes to when its own ends; without one that is Free. */
@@ -135,15 +138,17 @@ type Loaded = Pick<
 >;
 
 async function loadTeamBilling(db: SupabaseClient, teamId: string): Promise<Loaded> {
-  const [records, leagues] = await Promise.all([
+  const [records, leagues, plans] = await Promise.all([
     readPlanRecords(db, { team: [teamId] }, COUNTING_STATUSES, RECORD_COLUMNS),
     readTeamLeagues(db, teamId),
+    readEntityPlans(db, 'team', [teamId]),
   ]);
   const ownRecords = (records.get(entityKey('team', teamId)) ?? []) as OpenRecord[];
   const own = strongestRecord(ownRecords);
-  const covering = await strongestLeaguePlan(db, leagues);
+  const league = await strongestLeaguePlan(db, leagues);
+  const tournament = await tournamentPlan(db, teamId, plans.get(teamId), league);
 
-  const { state, current } = teamState(own, covering);
+  const { state, current } = teamState(own, league, tournament);
   const playerProfilesFrom = await otherPlayerProPayer(db, teamId);
   // A covered team's current plan is the one it is given; every other state's is its own.
   if (state.kind === 'covered' && playerProfilesFrom !== null) current.playerProfiles = true;
@@ -174,17 +179,51 @@ async function otherPlayerProPayer(db: SupabaseClient, teamId: string): Promise<
   return plans.find((plan) => plan.owner_type !== 'team' && (plan.by_tier || plan.by_addon))?.owner_name ?? null;
 }
 
+/**
+ * What the tournament a team was made for gives it, or null. The resolver names
+ * the tournament only while it decides the team's tier. A team on a plan of its
+ * own goes back to it when that plan ends, unless a league's plan, which is
+ * never lower, covers the team then.
+ */
+async function tournamentPlan(
+  db: SupabaseClient,
+  teamId: string,
+  plan: EntityPlanRow | undefined,
+  league: CoveringPlan | null,
+): Promise<CoveringPlan | null> {
+  if (plan?.source_entity_type === 'tournament') return { by: plan.source_name ?? '', tier: tierOf(plan.tier) };
+  if (plan?.source_entity_type !== 'team' || league) return null;
+
+  // The resolver's order: the latest tournament first.
+  const { data, error } = await db
+    .from('tournaments')
+    .select('name, tournament_teams!inner(team_id)')
+    .eq('tournament_teams.team_id', teamId)
+    .eq('tournament_teams.is_tournament_only', true)
+    .order('start_date', { ascending: false })
+    .order('id')
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? { by: (data as { name: string }).name, tier: SubscriptionTier.STARTER, fromTournament: true } : null;
+}
+
 function teamState(
   own: OpenRecord | null,
-  covering: CoveringPlan | null,
+  league: CoveringPlan | null,
+  tournament: CoveringPlan | null,
 ): Pick<Loaded, 'state' | 'current'> {
   const ownTier = own ? tierOf(own.tier) : SubscriptionTier.FREE;
+  const leagueIsHigher = league !== null && tournament !== null && tierRank(league.tier) > tierRank(tournament.tier);
+  const covering = tournament === null || leagueIsHigher ? league : tournament;
+  // A Free record holds a team back from its league's plan, never from what its tournament gives it.
+  const isCovered = !own || (ownTier === SubscriptionTier.FREE && covering === tournament);
   const leagueOutranks = covering !== null && tierRank(covering.tier) > tierRank(ownTier);
 
-  if (!own && covering) {
+  if (covering && isCovered) {
     return {
       state: { kind: 'covered', ...covering },
-      current: { tier: covering.tier, period: 'monthly', playerProfiles: false },
+      current: { ...selectionOf(own), tier: covering.tier },
     };
   }
   if (own && leagueOutranks) {

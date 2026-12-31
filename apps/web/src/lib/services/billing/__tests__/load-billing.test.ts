@@ -19,6 +19,8 @@ interface Scenario {
   team?: PlanRow;
   /** `payer` is the organization whose plan the league has; the league pays without one. */
   leagues?: Array<{ id: string; name: string; tier: string; payer?: string }>;
+  /** The tournament the team was made for; it decides the tier only when the team's own and its league's plans are lower. */
+  tournament?: string;
   players?: Array<{ user_id: string | null; is_active?: boolean; is_guest_only?: boolean }>;
   /** Rows entity_feature_covering_plans answers for the team's Player Pro. */
   coveringPlayerPro?: Array<{ owner_type?: string; owner_name: string; by_tier: boolean; by_addon: boolean }>;
@@ -28,8 +30,27 @@ interface Scenario {
 
 const PLAYER_PRO = 'player_pro';
 
-function teamDb(scenario: Scenario) {
+/** What `entity_plans` answers for the team: its own plan, else its league's, with a tournament raising Free to Starter. */
+function teamPlan({ team, leagues = [], tournament }: Scenario) {
+  const league = leagues.find((l) => l.tier !== 'free');
+  const own = team && { tier: team.tier, source_entity_type: 'team', source_entity_id: TEAM_ID, source_name: 'Hawks' };
+  const decided = own ?? (league && { tier: league.tier, source_entity_type: 'league', source_entity_id: league.id, source_name: league.name });
+  if (tournament && (!decided || decided.tier === 'free')) {
+    return { tier: 'starter', source_entity_type: 'tournament', source_entity_id: 'tournament-1', source_name: tournament };
+  }
+  return decided ?? { tier: 'free', source_entity_type: null, source_entity_id: null, source_name: null };
+}
+
+function teamDb(scenario: Scenario, results: Record<string, FakeResult> = {}) {
   const leagues = scenario.leagues ?? [];
+  const leaguePlans = leagues.map((l) => ({
+    entity_id: l.id,
+    tier: l.tier,
+    status: 'active',
+    source_entity_type: l.payer ? 'organization' : 'league',
+    source_entity_id: l.payer ? ORG_ID : l.id,
+    source_name: l.payer ?? l.name,
+  }));
   return fakeDb({
     'user_profiles.select': { data: { is_platform_admin: false } },
     'teams.select': { data: { id: TEAM_ID, name: 'Hawks' } },
@@ -43,19 +64,15 @@ function teamDb(scenario: Scenario) {
     },
     'rpc.entity_feature_covering_plans': { data: scenario.coveringPlayerPro ?? [] },
     'league_members.select': { data: leagues.map((l) => ({ league_id: l.id, leagues: { name: l.name } })) },
-    'rpc.entity_plans': {
-      data: leagues.map((l) => ({
-        entity_id: l.id,
-        tier: l.tier,
-        status: 'active',
-        source_entity_type: l.payer ? 'organization' : 'league',
-        source_entity_id: l.payer ? ORG_ID : l.id,
-        source_name: l.payer ?? l.name,
-      })),
-    },
+    'rpc.entity_plans': (call: FakeCall) =>
+      (call.payload as { p_entity_type: string }).p_entity_type === 'team'
+        ? { data: [{ entity_id: TEAM_ID, ...teamPlan(scenario) }] }
+        : { data: leaguePlans },
+    'tournaments.select': { data: scenario.tournament ? { name: scenario.tournament } : null },
     'player_team_memberships.select': {
       data: (scenario.players ?? []).map((p) => ({ players: { is_active: true, is_guest_only: false, ...p } })),
     },
+    ...results,
   });
 }
 
@@ -170,6 +187,62 @@ describe('loadBilling for a team', () => {
     expect((await loadTeam({ team: { tier: 'pro', status } })).state).toStrictEqual(state);
   });
 
+  describe('a team made for a tournament', () => {
+    const tournament = 'July Cup';
+
+    it.each<[string, Scenario]>([
+      ['no plan of its own', { tournament }],
+      ['only a Free record', { tournament, team: { tier: 'free' } }],
+      ['only a Free record, in a league with the same Starter', { tournament, team: { tier: 'free' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'starter' }] }],
+      ['a league on Free', { tournament, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'free' }] }],
+    ])('should be covered by the tournament with %s', async (_name, scenario) => {
+      const data = await loadTeam(scenario);
+      expect(data.state).toStrictEqual({ kind: 'covered', by: 'July Cup', tier: 'starter' });
+      expect(data.current).toEqual({ tier: 'starter', period: 'monthly', playerProfiles: false });
+    });
+
+    it("should be covered by its league when that gives as much or more", async () => {
+      for (const tier of ['starter', 'pro']) {
+        const data = await loadTeam({ tournament, leagues: [{ id: LEAGUE_A, name: 'Valley', tier }] });
+        expect(data.state).toStrictEqual({ kind: 'covered', by: 'Valley', tier });
+      }
+    });
+
+    it("should still be held back by its own Free record from a higher league plan", async () => {
+      const data = await loadTeam({ tournament, team: { tier: 'free' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'pro' }] });
+      expect(data.state).toStrictEqual({ kind: 'held_back', by: 'Valley', tier: 'pro', canUseLeaguePlan: true });
+    });
+
+    it('should keep the player profiles its own Free record includes', async () => {
+      const data = await loadTeam({ tournament, team: { tier: 'free', includes_player_pro: true } });
+      expect(data.current).toEqual({ tier: 'starter', period: 'monthly', playerProfiles: true });
+    });
+
+    it.each([
+      ['active', { kind: 'managed' }],
+      ['trial', { kind: 'trial', endsAt: null }],
+    ])("should fall back to the tournament when its own %s plan ends", async (status, state) => {
+      const fallback = { by: 'July Cup', tier: 'starter', fromTournament: true };
+      const { data, calls } = await loadTeamWithCalls({ tournament, team: { tier: 'pro', status } });
+      expect(data.state).toStrictEqual({ ...state, fallback });
+      expect(data.current.tier).toBe('pro');
+      const read = calls.find((c) => c.table === 'tournaments');
+      expect(read?.filters).toEqual({ 'tournament_teams.team_id': TEAM_ID, 'tournament_teams.is_tournament_only': true });
+      expect(read?.orders).toEqual(['start_date', 'id']);
+    });
+
+    it('should fall back to its league before the tournament', async () => {
+      const data = await loadTeam({ tournament, team: { tier: 'pro' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'starter' }] });
+      expect(data.state).toStrictEqual({ kind: 'managed', fallback: { by: 'Valley', tier: 'starter' } });
+    });
+
+    it('should answer failed when the tournament cannot be read', async () => {
+      process.env.BILLING_PAGE_ENABLED = 'true';
+      const { db } = teamDb({ team: { tier: 'pro' } }, { 'tournaments.select': { error: { message: 'x' } } });
+      expect(await loadBilling(db, ACTOR, { type: 'team', id: TEAM_ID })).toMatchObject({ ok: false, code: 'failed' });
+    });
+  });
+
   it('should read free for its own Free record in leagues that are all Free', async () => {
     const data = await loadTeam({ team: { tier: 'free' }, leagues: [{ id: LEAGUE_A, name: 'Valley', tier: 'free' }] });
     expect(data.state).toEqual({ kind: 'free' });
@@ -264,10 +337,10 @@ describe('loadBilling for a team', () => {
     const seat = calls.find((c) => c.table === 'team_members');
     expect(seat?.filters).toEqual({ team_id: TEAM_ID, user_id: ACTOR, is_active: true });
     expect(calls.find((c) => c.table === 'league_members')?.filters).toEqual({ team_id: TEAM_ID, is_active: true });
-    expect(calls.find((c) => c.table === 'rpc.entity_plans')?.payload).toEqual({
-      p_entity_type: 'league',
-      p_entity_ids: [LEAGUE_A],
-    });
+    expect(calls.filter((c) => c.table === 'rpc.entity_plans').map((c) => c.payload)).toEqual([
+      { p_entity_type: 'team', p_entity_ids: [TEAM_ID] },
+      { p_entity_type: 'league', p_entity_ids: [LEAGUE_A] },
+    ]);
     const records = calls.find((c) => c.table === 'subscriptions');
     expect(records?.filters).toMatchObject({ entity_type: 'team', team_id: [TEAM_ID], status: ['active', 'trial'] });
     expect(calls.find((c) => c.table === 'player_team_memberships')?.filters).toEqual({ team_id: [TEAM_ID], is_active: true });

@@ -23,9 +23,15 @@ export function coveringPayer({ by, via }: CoveringPlan): string {
   return via ? `${by} (${via}'s organization)` : by;
 }
 
-/** "Valley League's plan (Starter)" */
-export function coveringPlanLabel({ by, tier }: CoveringPlan): string {
-  return `${by}'s plan (${PLAN_NAMES[tier]})`;
+/** "Valley League's plan (Starter)", or "Starter from July Cup": a tournament has no plan of its own. */
+export function coveringPlanLabel({ by, fromTournament, tier }: CoveringPlan): string {
+  return fromTournament ? `${PLAN_NAMES[tier]} from ${by}` : `${by}'s plan (${PLAN_NAMES[tier]})`;
+}
+
+/** What a team has once its own plan ends, without the full stop. */
+export function coveredFromThenOn({ by, fromTournament, tier }: CoveringPlan): string {
+  const covers = fromTournament ? `${by} gives your team ${PLAN_NAMES[tier]}` : `${by}'s plan covers your team`;
+  return `${covers} from then on`;
 }
 
 /** The contact page, with the paid plan the customer is asking about. */

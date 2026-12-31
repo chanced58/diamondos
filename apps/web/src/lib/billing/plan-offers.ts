@@ -1,4 +1,12 @@
-import { PLAN_NAMES, APP_TIERS, SubscriptionTier, tierRank, type BillingPeriod, type PlanSelection } from '@baseball/shared';
+import {
+  APP_TIERS,
+  PLAN_NAMES,
+  PLAYER_PROFILES_TIER,
+  SubscriptionTier,
+  tierRank,
+  type BillingPeriod,
+  type PlanSelection,
+} from '@baseball/shared';
 import type { BillingPageData, BillingState, CoveringPlan } from '@/lib/services/billing/load-billing';
 
 /**
@@ -32,13 +40,13 @@ export function canChangePlan({ readOnly, state }: BillingPageData): boolean {
   return !readOnly && state.kind !== 'managed';
 }
 
-/** The plan a team's league gives it, or would give it without the team's own. */
+/** The plan a team's league, or its tournament, gives it, or would give it without the team's own. */
 export function leaguePlanOf(state: BillingState): CoveringPlan | null {
   if (state.kind === 'covered' || state.kind === 'held_back') return state;
   return (state.kind !== 'free' && state.fallback) || null;
 }
 
-/** Never a plan the team's league already matches or beats. */
+/** Never a plan the team's league, or its tournament, already matches or beats. */
 function isOffered({ state, current }: BillingPageData, tier: SubscriptionTier): boolean {
   const leaguePlan = leaguePlanOf(state);
   const isAboveLeague = leaguePlan === null || tierRank(tier) > tierRank(leaguePlan.tier);
@@ -73,30 +81,38 @@ export function planOffers(
   return plans.filter(({ tier, offer }) => offer !== null || tier === data.current.tier);
 }
 
-/** Adding or removing player profiles on Pro, or Pro bought with them; null when neither is possible. */
+/**
+ * Adding or removing player profiles on the plan they're sold with, or that
+ * plan bought with them; null when neither is possible.
+ */
 export function playerProfilesOffer(data: BillingPageData, period: BillingPeriod): PlanOffer | null {
   const { current, playerProfilesFrom, state } = data;
   const looking = !canChangePlan(data);
-  const isPro = current.tier === SubscriptionTier.PRO;
-  const isManagedPro = isPro && state.kind === 'managed';
+  const isOnTier = current.tier === PLAYER_PROFILES_TIER;
+  const isManagedOnTier = isOnTier && state.kind === 'managed';
 
   // Dropping its own from a plan set by hand buys nothing, so nothing stands in the way.
-  if (isManagedPro && current.playerProfiles) {
+  if (isManagedOnTier && current.playerProfiles) {
     return { label: LOOK, about: 'without player profiles', to: { ...current, playerProfiles: false } };
   }
-  // Another plan gives them already, or its league gives Pro, the plan they are sold with.
-  if (playerProfilesFrom !== undefined || leaguePlanOf(state)?.tier === SubscriptionTier.PRO) return null;
+  // Another plan gives them already, or its league gives the plan they are sold with.
+  if (playerProfilesFrom !== undefined || leaguePlanOf(state)?.tier === PLAYER_PROFILES_TIER) return null;
 
-  if (isPro) {
+  if (isOnTier) {
     const adding = !current.playerProfiles;
     // A plan set by hand has no billing period of its own to switch.
-    const to = { tier: SubscriptionTier.PRO, period: isManagedPro ? current.period : period, playerProfiles: adding };
+    const to = {
+      tier: PLAYER_PROFILES_TIER,
+      period: isManagedOnTier ? current.period : period,
+      playerProfiles: adding,
+    };
     if (looking) return { label: LOOK, about: adding ? 'with player profiles' : 'without player profiles', to };
     return { label: adding ? 'Review adding' : 'Review removing', about: 'player profiles', to };
   }
-  // Already included by hand on a lower plan: the Pro link above carries them.
+  // Already included by hand on a lower plan: the link to the plan they're sold with carries them.
   if (current.playerProfiles) return null;
-  const to = { tier: SubscriptionTier.PRO, period, playerProfiles: true };
-  if (looking) return { label: LOOK, about: 'on Pro with player profiles', to };
-  return { label: 'Review Pro', about: 'with player profiles', to };
+  const to = { tier: PLAYER_PROFILES_TIER, period, playerProfiles: true };
+  const name = PLAN_NAMES[PLAYER_PROFILES_TIER];
+  if (looking) return { label: LOOK, about: `on ${name} with player profiles`, to };
+  return { label: `Review ${name}`, about: 'with player profiles', to };
 }

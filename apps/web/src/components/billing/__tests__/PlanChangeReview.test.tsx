@@ -220,6 +220,17 @@ describe('PlanChangeReview', () => {
     expect(section('What changes, and when')).toContain('Pro, yearly');
   });
 
+  it.each([
+    ['a plan it paid for', {}, "No refund, no more charges. July Cup gives your team Starter from then on."],
+    ['a plan set by hand', { isManaged: true, bill: null }, "July Cup gives your team Starter from then on, so there's nothing more for you to pay."],
+  ])('should say what its tournament gives the team once it ends %s', (_name, over, billing) => {
+    const fallback = { by: 'July Cup', tier: STARTER, fromTournament: true } as const;
+    show({ kind: 'cancel', from: { tier: PRO, period: 'monthly', playerProfiles: false }, to: { tier: FREE, period: 'monthly', playerProfiles: false }, fallback, ...over });
+    expect(section('What changes, and when')).toContain('Starter from July Cup');
+    expect(section('Billing')).toContain(billing);
+    expect(document.body.textContent).not.toContain("July Cup's plan");
+  });
+
   it('should say how many players lose Player Pro, and for how long they keep it', () => {
     const { unmount } = show({ losses: [], playersLosing: { timing: 'later', count: 140, graceDays: 30 } });
     expect(section('You lose')).toContain('140 players lose Player Pro. They keep it for 30 days after the change takes effect');
