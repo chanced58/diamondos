@@ -1,4 +1,5 @@
 import { Feature } from '@baseball/shared';
+import { RESOLVE_CHUNK_SIZE } from '@/lib/features/resolve-chunk-size';
 import { loadPlanMatrix, previewTierFeatureRemoval, setTierFeature } from '../plan-matrix';
 import type { FakeCall, FakeResult } from '../../__tests__/fake-db';
 import {
@@ -423,7 +424,7 @@ describe('previewTierFeatureRemoval', () => {
     expect(rpcCalls('resolve_entity_features')).toHaveLength(3);
   });
 
-  it('should resolve no more than 40 entities per call, so a response stays under the row cap', async () => {
+  it('should resolve a limited number of entities per call, so a response stays under the row cap', async () => {
     const teamIds = Array.from({ length: 45 }, (_, index) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, '0')}`);
     const { db, rpcCalls } = planDb({
       'user_profiles.select': profiles(),
@@ -437,7 +438,7 @@ describe('previewTierFeatureRemoval', () => {
 
     expect(result.ok).toBe(true);
     const calls = rpcCalls('resolve_entity_features') as Array<{ p_entity_type: string; p_entity_ids: string[] }>;
-    expect(calls.map((call) => call.p_entity_ids.length)).toEqual([40, 5]);
+    expect(calls.map((call) => call.p_entity_ids.length)).toEqual([RESOLVE_CHUNK_SIZE, 45 - RESOLVE_CHUNK_SIZE]);
   });
 
   it('should refuse a feature the app does not check yet without resolving anything', async () => {

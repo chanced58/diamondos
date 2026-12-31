@@ -49,13 +49,14 @@ export async function resolveEffectiveTier(
   // Only 'free' is below the 'starter' a tournament-only team is raised to.
   if (tier !== 'free') return tier;
 
-  const { data: tournamentTeam } = await supabase
+  const { data: tournamentTeam, error } = await supabase
     .from('tournament_teams')
     .select('tournament_id')
     .eq('team_id', teamId)
     .eq('is_tournament_only', true)
     .limit(1)
     .maybeSingle<{ tournament_id: string }>();
+  if (error) console.error(`[resolve-tier] Failed to read tournaments for team ${teamId}:`, error);
   return tournamentTeam ? 'starter' : tier;
 }
 

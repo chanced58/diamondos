@@ -60,7 +60,7 @@ describe('loadPlayerProfile', () => {
         profile: { handle: 'sam', gpa: 3.5, updatedAt: UPDATED_AT },
         highlights: [{ id: 'h1', title: 'HR', url: 'https://youtu.be/x' }],
         photos: [{ id: 'p1', url: 'https://cdn/a/1.png', caption: null }],
-        pro: { isPro: true, label: 'Pro · Included with Hawks', note: null },
+        pro: { isPro: true, label: 'Player Pro · Included with Hawks', note: null },
         suggestedHandle: 'samoneil',
         publicUrl: 'https://app.test/p/sam',
       },

@@ -128,8 +128,9 @@ SELECT is(pg_temp.error_hint($$ DELETE FROM public.league_games WHERE id = 'fe70
   'a league game can be deleted while its team''s year is full');
 SELECT is(private.team_games_in_year(pg_temp.team(1), 2027), 11, 'the game it leaves behind counts from then on');
 
--- 5. Mirror games: the service role adds them for the other team. Games 30
--- and 31 are team 2's, for team 1's mirrors to point at.
+-- 5. Mirror games: the service role adds them for the other team. Game 30 is
+-- team 2's, for team 1's mirror to point at; game 31 only helps bring team 2
+-- to ten games in section 7.
 SELECT pg_temp.add_game(2, n, '2027-04-14 18:00:00+00') FROM generate_series(30, 31) n;
 SELECT set_config('request.jwt.claim.role', 'authenticated', true);
 SELECT is(pg_temp.error_hint($$ SELECT pg_temp.add_game(1, 14, '2027-04-14 18:00:00+00', NULL, NULL, pg_temp.game(30)) $$), 'game_limit_reached',

@@ -9,8 +9,9 @@ import { statusLabel, tournamentDates } from '../../../../src/features/tournamen
 
 /**
  * The tournaments the user can see (the web /tournaments list), newest first,
- * of teams whose plan includes them. The header starts one for a team they
- * head, or as a new tournament team, when they have such a team; the server decides.
+ * of teams whose plan includes them (all of them, for a platform admin). The
+ * header starts one for a team they head, or as a new tournament team, when
+ * they have such a team; the server decides.
  */
 export default function TournamentsScreen() {
   const { user } = useAuth();
@@ -60,7 +61,7 @@ export default function TournamentsScreen() {
     <View className="flex-1 bg-gray-50">
       {header}
       <FlatList
-        data={tournamentsForTeams(query.data, memberships)}
+        data={isPlatformAdmin ? query.data : tournamentsForTeams(query.data, memberships)}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}

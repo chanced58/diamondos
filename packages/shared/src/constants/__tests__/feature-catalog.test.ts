@@ -1,7 +1,15 @@
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { FEATURE_CATALOG, isFeatureEnforced } from '../feature-catalog';
-import { APP_TIERS, DEFAULT_TIER_FEATURES, Feature, STAFF_LIMIT, SubscriptionTier, hasFeature } from '../tiers';
+import {
+  APP_TIERS,
+  DEFAULT_TIER_FEATURES,
+  FREE_GAME_LIMIT,
+  Feature,
+  STAFF_LIMIT,
+  SubscriptionTier,
+  hasFeature,
+} from '../tiers';
 
 const STARTER_KEYS = [Feature.UNLIMITED_GAMES, Feature.TOURNAMENTS, Feature.FACILITIES, Feature.PARENT_ACCESS].sort();
 const PRO_ONLY_KEYS = [
@@ -55,6 +63,26 @@ function featureRows(sql: string) {
   }));
 }
 
+/** The `v_limit` a migration's definition of a function declares. */
+function limitIn(sql: string, functionName: string): number {
+  const start = sql.indexOf(`create or replace function ${functionName}(`);
+  if (start < 0) throw new Error(`function not found: ${functionName}`);
+  const limit = /v_limit\s+constant integer := (\d+);/.exec(sql.slice(start, sql.indexOf('\n$$;', start)));
+  if (!limit) throw new Error(`no v_limit in ${functionName}`);
+  return Number(limit[1]);
+}
+
+/** The newest migration that defines a function, the definition the database ends up with. */
+function lastMigrationDefining(functionName: string): string {
+  const defining = readdirSync(MIGRATIONS_DIR)
+    .filter((file) => file.endsWith('.sql'))
+    .sort()
+    .map((file) => readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
+    .filter((sql) => sql.includes(`create or replace function ${functionName}(`));
+  if (defining.length === 0) throw new Error(`no migration defines ${functionName}`);
+  return defining[defining.length - 1];
+}
+
 function quotedKeys(sql: string): string[] {
   return [...sql.matchAll(/\('([a-z_]+)'/g)].map((match) => match[1]);
 }
@@ -90,8 +118,16 @@ describe('feature catalog', () => {
     expect(hasFeature(SubscriptionTier.PRO, Feature.LEAGUE_MANAGEMENT)).toBe(false);
   });
 
-  it('should limit the coaching staff of plans without unlimited staff to 3', () => {
+  it('should limit the coaching staff of plans without unlimited staff to 3, as the database does', () => {
+    const guard = 'private.refuse_staff_seat_over_limit';
     expect(STAFF_LIMIT).toBe(3);
+    expect(limitIn(lastMigrationDefining(guard), guard)).toBe(STAFF_LIMIT);
+  });
+
+  it('should limit a Free team to 10 games a year, as the database does', () => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, '20270104000002_free_game_limit.sql'), 'utf8');
+    expect(FREE_GAME_LIMIT).toBe(10);
+    expect(limitIn(sql, 'private.guard_team_game_limit')).toBe(FREE_GAME_LIMIT);
   });
 
   describe('plan matrix in 20270104000001_four_plan_matrix.sql', () => {

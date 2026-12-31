@@ -106,8 +106,10 @@ SELECT set_config('request.jwt.claim.sub', '', true);
 
 SELECT is(pg_temp.error_hint($$ DELETE FROM auth.users WHERE id = pg_temp.id(1, 3) $$), NULL,
   'an account that made a Free team''s facility and booking can be deleted');
-SELECT is((SELECT created_by FROM public.facilities WHERE id = pg_temp.id(3, 1)), NULL, 'the facility stays, without its creator');
-SELECT is((SELECT created_by FROM public.facility_bookings WHERE id = pg_temp.id(4, 1)), NULL, 'so does the booking');
+SELECT results_eq($$ SELECT id, created_by FROM public.facilities WHERE id = pg_temp.id(3, 1) $$,
+  $$ VALUES (pg_temp.id(3, 1), NULL::uuid) $$, 'the facility stays, without its creator');
+SELECT results_eq($$ SELECT id, created_by FROM public.facility_bookings WHERE id = pg_temp.id(4, 1) $$,
+  $$ VALUES (pg_temp.id(4, 1), NULL::uuid) $$, 'so does the booking');
 
 SELECT * FROM finish();
 ROLLBACK;

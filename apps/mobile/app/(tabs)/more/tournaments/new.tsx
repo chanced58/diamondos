@@ -15,6 +15,7 @@ import { notifyTeamMembershipChange } from '../../../../src/sync/team-backfill';
 import { createTournament, tournamentsQueryKey, useIsPlatformAdmin, useTournamentTeamOptions } from '../../../../src/features/tournaments/tournaments-api';
 import { canCreateTournamentTeam, enterableTeams } from '../../../../src/features/tournaments/tournament-access';
 import {
+  currentTeamChoice,
   emptyTournamentFormValues,
   lineupSummary,
   parseTournamentForm,
@@ -46,14 +47,15 @@ export default function NewTournamentScreen() {
   const canCreateTeam = platformAdmin.data === true || canCreateTournamentTeam(memberships);
   // One request id per form, so a retried submit can't create two tournaments.
   const [requestId] = useState(() => randomUUID());
-  const [values, setValues] = useState<TournamentFormValues | null>(null);
+  const [entered, setEntered] = useState<TournamentFormValues | null>(null);
+  const [chosenTeamType, setChosenTeamType] = useState<TournamentTeamType | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (teamOptions && !values) {
-      setValues(emptyTournamentFormValues(utcToZonedDateTime(new Date(), deviceTimeZone()).date, teamOptions[0]?.id ?? null));
+    if (teamOptions && !entered) {
+      setEntered(emptyTournamentFormValues(utcToZonedDateTime(new Date(), deviceTimeZone()).date, teamOptions[0]?.id ?? null));
     }
-  }, [teamOptions, values]);
+  }, [teamOptions, entered]);
 
   const create = useMutation({
     mutationFn: createTournament,
@@ -76,7 +78,7 @@ export default function NewTournamentScreen() {
       </View>
     );
   }
-  if (!values || !teamOptions || platformAdmin.isPending) {
+  if (!entered || !teamOptions || platformAdmin.isPending) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">
         {header}
@@ -94,11 +96,20 @@ export default function NewTournamentScreen() {
     );
   }
 
+  const values = {
+    ...entered,
+    ...currentTeamChoice(chosenTeamType, entered.teamId, teamOptions.map((team) => team.id), canCreateTeam),
+  };
   // An edit clears the last refusal, so the message never outlives what it was about.
   const set = (patch: Partial<TournamentFormValues>) => {
-    setValues((current) => (current ? { ...current, ...patch } : current));
+    setEntered((current) => (current ? { ...current, ...patch } : current));
     setValidationError(null);
     if (create.isError) create.reset();
+  };
+  // Filling in either kind of team chooses it, so a team that arrives later doesn't replace it.
+  const setTeam = (teamType: TournamentTeamType, patch: Partial<TournamentFormValues> = {}) => {
+    setChosenTeamType(teamType);
+    set(patch);
   };
   const submit = () => {
     const parsed = parseTournamentForm(values, requestId);
@@ -135,7 +146,7 @@ export default function NewTournamentScreen() {
                 { value: 'new', label: 'New tournament team' },
               ]}
               value={values.teamType}
-              onChange={(teamType) => set({ teamType })}
+              onChange={(teamType) => setTeam(teamType)}
             />
           </FormField>
         )}
@@ -146,7 +157,7 @@ export default function NewTournamentScreen() {
                 options={teamOptions.map((t) => t.id)}
                 labels={Object.fromEntries(teamOptions.map((t) => [t.id, t.name]))}
                 selected={[values.teamId]}
-                onChange={(picked) => set({ teamId: picked.find((id) => id !== values.teamId) ?? values.teamId })}
+                onChange={(picked) => setTeam('existing', { teamId: picked.find((id) => id !== values.teamId) ?? values.teamId })}
               />
             </FormField>
           ) : (
@@ -155,12 +166,12 @@ export default function NewTournamentScreen() {
         ) : (
           <>
             <FormField label="Team name" required>
-              <TextInput keyboardAppearance={keyboardAppearance} accessibilityLabel="Team name" className={inputClass} value={values.teamName} onChangeText={(teamName) => set({ teamName })} maxLength={100} />
+              <TextInput keyboardAppearance={keyboardAppearance} accessibilityLabel="Team name" className={inputClass} value={values.teamName} onChangeText={(teamName) => setTeam('new', { teamName })} maxLength={100} />
             </FormField>
             <View className="flex-row gap-3">
               <View className="flex-1">
                 <FormField label="Organization">
-                  <TextInput keyboardAppearance={keyboardAppearance} accessibilityLabel="Organization" className={inputClass} value={values.organization} onChangeText={(organization) => set({ organization })} maxLength={100} />
+                  <TextInput keyboardAppearance={keyboardAppearance} accessibilityLabel="Organization" className={inputClass} value={values.organization} onChangeText={(organization) => setTeam('new', { organization })} maxLength={100} />
                 </FormField>
               </View>
               <View className="w-24">
@@ -169,7 +180,7 @@ export default function NewTournamentScreen() {
                     accessibilityLabel="State"
                     className={inputClass}
                     value={values.stateCode}
-                    onChangeText={(stateCode) => set({ stateCode: stateCode.toUpperCase() })}
+                    onChangeText={(stateCode) => setTeam('new', { stateCode: stateCode.toUpperCase() })}
                     autoCapitalize="characters"
                     maxLength={2}
                     placeholder="ID"

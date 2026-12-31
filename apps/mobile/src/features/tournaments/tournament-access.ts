@@ -1,4 +1,4 @@
-import { Feature, isHeadCoachOrAdRole } from '@baseball/shared';
+import { Feature, SubscriptionTier, isHeadCoachOrAdRole } from '@baseball/shared';
 import type { TeamMembership } from '../teams/team-memberships';
 
 /**
@@ -7,7 +7,7 @@ import type { TeamMembership } from '../teams/team-memberships';
  * is active; the `create_tournament` RPC holds the rule for creating one.
  */
 
-type Seat = Pick<TeamMembership, 'teamId' | 'role' | 'isCoach' | 'isTournamentTeam' | 'features'>;
+type Seat = Pick<TeamMembership, 'teamId' | 'role' | 'isCoach' | 'isTournamentTeam' | 'tier' | 'features'>;
 
 const hasTournaments = (seat: Pick<TeamMembership, 'features'>) => seat.features.includes(Feature.TOURNAMENTS);
 
@@ -33,9 +33,18 @@ export function enterableTeams<T extends { id: string }>(
   return options.filter((option) => teams.has(option.id));
 }
 
-/** A coaching role on a team with tournaments that isn't itself a tournament team. (Platform admins always may.) */
+/**
+ * Whether a team may be on only the Starter its tournament gives it, which
+ * creates no further teams. Above Starter the plan is the team's own or its
+ * league's; an unknown tier counts as the tournament's.
+ */
+function mayBeOnTournamentPlan(seat: Pick<TeamMembership, 'isTournamentTeam' | 'tier'>): boolean {
+  return seat.isTournamentTeam && (seat.tier === null || seat.tier === SubscriptionTier.STARTER);
+}
+
+/** A coaching role on a team that has tournaments from more than a tournament. (Platform admins always may.) */
 export function canCreateTournamentTeam(memberships: Seat[]): boolean {
-  return memberships.some((seat) => seat.isCoach && !seat.isTournamentTeam && hasTournaments(seat));
+  return memberships.some((seat) => seat.isCoach && hasTournaments(seat) && !mayBeOnTournamentPlan(seat));
 }
 
 /** The user has a team to enter, or may create one. (Platform admins always may.) */

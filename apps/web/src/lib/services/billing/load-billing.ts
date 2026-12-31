@@ -184,6 +184,10 @@ async function otherPlayerProPayer(db: SupabaseClient, teamId: string): Promise<
  * the tournament only while it decides the team's tier. A team on a plan of its
  * own goes back to it when that plan ends, unless a league's plan, which is
  * never lower, covers the team then.
+ *
+ * That plan is the Starter `private.entity_plan_tier` gives a tournament-only
+ * team, repeated here because the resolver doesn't report it while another plan
+ * decides. The Tournament Pro pack must change both.
  */
 async function tournamentPlan(
   db: SupabaseClient,

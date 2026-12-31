@@ -4,7 +4,9 @@
 -- A team without the `unlimited_games` feature (Free, see 20270104000001) has
 -- at most 10 games in a calendar year (FREE_GAME_LIMIT in @baseball/shared).
 -- Coaches may write `games` directly under RLS, so a BEFORE trigger checks
--- every writer: the web services, the phone, direct SQL.
+-- the web services, the phone and direct writes alike. Two hand-made writes
+-- still get past it (a known, accepted gap): one that sets league_game_id on a
+-- game, and un-cancelling a cancelled game that has a play.
 --
 -- A game's year is that of its local day (private.game_local_day: in its own
 -- time zone, UTC when it has none or the zone is unknown). A game counts,

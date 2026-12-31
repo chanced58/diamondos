@@ -7,13 +7,13 @@ import {
   type FeatureCatalogEntry,
   type OverrideEntityType,
 } from '@baseball/shared';
+import { RESOLVE_CHUNK_SIZE } from '@/lib/features/resolve-chunk-size';
 import { authorizePlatformAdmin } from '../organizations/authorize';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import {
   MATRIX_TIERS,
   NOT_ENFORCED_MESSAGE,
   PLAN_OWNER_TYPES,
-  RESOLVE_CHUNK_SIZE,
   effectiveTier,
   entityKey,
   failed,

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Feature } from '@baseball/shared';
+import { Feature, SubscriptionTier } from '@baseball/shared';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { renderWithQuery } from '../../../../../src/__tests__/render-with-query';
 
 const mockPush = jest.fn();
@@ -55,7 +56,7 @@ const detail = (extra = {}) => ({
 });
 
 const seat = (over = {}) => ({
-  teamId: TEAM, role: 'head_coach', isCoach: true, isTournamentTeam: false, features: [Feature.TOURNAMENTS], ...over,
+  teamId: TEAM, role: 'head_coach', isCoach: true, isTournamentTeam: false, tier: SubscriptionTier.STARTER, features: [Feature.TOURNAMENTS], ...over,
 });
 const husky = { id: TEAM, name: 'Huskies', organization: null, stateCode: null, role: 'head_coach' };
 
@@ -87,6 +88,14 @@ describe('TournamentsScreen', () => {
     mockIsAdmin.mockReturnValue(true);
     renderWithQuery(<TournamentsScreen />);
     expect(screen.getByLabelText('New tournament')).toBeTruthy();
+  });
+
+  it('should show a platform admin every tournament, on their teams or not', () => {
+    mockMemberships.mockReturnValue([]);
+    mockIsAdmin.mockReturnValue(true);
+    mockUseTournaments.mockReturnValue({ data: [{ id: 'tr1', name: 'Fall Classic', startDate: '2026-10-30', endDate: '2026-11-01', status: 'active', teamIds: [TEAM] }] });
+    renderWithQuery(<TournamentsScreen />);
+    expect(screen.getByText('Fall Classic')).toBeTruthy();
   });
 });
 
@@ -139,6 +148,84 @@ describe('NewTournamentScreen', () => {
     renderWithQuery(<NewTournamentScreen />);
     await waitFor(() => expect(screen.getByText("This team's plan doesn't include Tournaments.")).toBeTruthy());
     expect(screen.queryByText('Create tournament')).toBeNull();
+  });
+
+  describe('when the teams change while the form is open', () => {
+    const bears = { ...husky, id: '33333333-3333-4333-8333-333333333333', name: 'Bears' };
+    const coachSeat = seat({ teamId: 'coached', role: 'assistant_coach' });
+    /** Renders the form; the result re-renders it with the mocks' current answers. */
+    const open = () => {
+      const { client, rerender } = renderWithQuery(<NewTournamentScreen />);
+      return () => rerender(<QueryClientProvider client={client}><NewTournamentScreen /></QueryClientProvider>);
+    };
+    const submittedTeam = async () => {
+      fireEvent.changeText(screen.getByLabelText('Tournament name'), 'Fall Classic');
+      await act(async () => {
+        fireEvent.press(screen.getByText('Create tournament'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      return mockCreate.mock.calls[0]?.[0].team;
+    };
+    beforeEach(() => mockCreate.mockResolvedValue({ tournamentId: 'tr9', teamId: 't9', seasonId: 's9' }));
+
+    it('should go back to an existing team when a new one may no longer be created', async () => {
+      mockMemberships.mockReturnValue([seat({ isTournamentTeam: true }), coachSeat]);
+      mockUseTeamOptions.mockReturnValue({ data: [husky] });
+      const rerender = open();
+      fireEvent.press(await screen.findByText('New tournament team'));
+      fireEvent.changeText(screen.getByLabelText('Team name'), 'Idaho Natives');
+
+      mockMemberships.mockReturnValue([seat({ isTournamentTeam: true })]);
+      rerender();
+      expect(screen.queryByText('New tournament team')).toBeNull();
+      expect(screen.queryByLabelText('Team name')).toBeNull();
+      expect(screen.getByText('Huskies')).toBeTruthy();
+
+      // What was typed comes back with the choice.
+      mockMemberships.mockReturnValue([seat({ isTournamentTeam: true }), coachSeat]);
+      rerender();
+      expect(screen.getByLabelText('Team name').props.value).toBe('Idaho Natives');
+
+      mockMemberships.mockReturnValue([seat({ isTournamentTeam: true })]);
+      rerender();
+      expect(await submittedTeam()).toEqual({ type: 'existing', teamId: TEAM });
+    });
+
+    it('should pick the first team that arrives after the form opened, if nothing was chosen', async () => {
+      mockMemberships.mockReturnValue([coachSeat]);
+      mockUseTeamOptions.mockReturnValue({ data: [husky] });
+      const rerender = open();
+      await screen.findByLabelText('Team name');
+
+      mockMemberships.mockReturnValue([seat(), coachSeat]);
+      rerender();
+      expect(screen.getByText('Huskies')).toBeTruthy();
+      expect(await submittedTeam()).toEqual({ type: 'existing', teamId: TEAM });
+    });
+
+    it('should keep a new team being typed when a team arrives', async () => {
+      mockMemberships.mockReturnValue([coachSeat]);
+      mockUseTeamOptions.mockReturnValue({ data: [husky] });
+      const rerender = open();
+      fireEvent.changeText(await screen.findByLabelText('Team name'), 'Idaho Natives');
+
+      mockMemberships.mockReturnValue([seat(), coachSeat]);
+      rerender();
+      expect(screen.getByLabelText('Team name').props.value).toBe('Idaho Natives');
+      expect(await submittedTeam()).toEqual({ type: 'new', name: 'Idaho Natives' });
+    });
+
+    it('should submit a team still offered when the picked one is gone', async () => {
+      mockMemberships.mockReturnValue([seat(), seat({ teamId: bears.id })]);
+      mockUseTeamOptions.mockReturnValue({ data: [husky, bears] });
+      const rerender = open();
+      fireEvent.press(await screen.findByText('Bears'));
+
+      mockMemberships.mockReturnValue([seat()]);
+      rerender();
+      expect(screen.queryByText('Bears')).toBeNull();
+      expect(await submittedTeam()).toEqual({ type: 'existing', teamId: TEAM });
+    });
   });
 
   it("should show the server's refusal", async () => {

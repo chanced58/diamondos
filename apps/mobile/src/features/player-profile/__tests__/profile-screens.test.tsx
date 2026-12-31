@@ -40,7 +40,7 @@ const response = {
   profile,
   highlights: [{ id: 'h1', title: 'Walk-off', url: 'https://youtu.be/x' }],
   photos: [],
-  pro: { isPro: true, label: 'Pro · Included with Hawks', note: null },
+  pro: { isPro: true, label: 'Player Pro · Included with Hawks', note: null },
   firstName: 'Sam', lastName: 'Rivera', suggestedHandle: 'samrivera', publicUrl: 'https://app.test/p/sam', lastEditedBy: null,
 };
 const free = { isPro: false, label: 'Free', note: null };
@@ -62,7 +62,7 @@ describe('My Profile', () => {
   it('should show the profile, saying which sections are empty', async () => {
     renderWithQuery(<MyProfileScreen />);
     expect(await screen.findByText('Sam Rivera')).toBeTruthy();
-    expect(screen.getByText('Pro · Included with Hawks')).toBeTruthy();
+    expect(screen.getByText('Player Pro · Included with Hawks')).toBeTruthy();
     expect(screen.getByText('6\'1"')).toBeTruthy();
     expect(screen.getByText('• Captain')).toBeTruthy();
     // About, Academics, Photos.

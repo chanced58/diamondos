@@ -1,4 +1,4 @@
-import { Feature } from '@baseball/shared';
+import { Feature, SubscriptionTier } from '@baseball/shared';
 import type { TeamMembership, TeamRole } from '../../teams/team-memberships';
 import { canCreateTournamentTeam, canStartTournament, enterableTeams, tournamentsForTeams } from '../tournament-access';
 
@@ -7,6 +7,7 @@ const seat = (teamId: string, role: TeamRole, over: Partial<TeamMembership> = {}
   role,
   isCoach: ['head_coach', 'assistant_coach', 'athletic_director'].includes(role),
   isTournamentTeam: false,
+  tier: SubscriptionTier.STARTER as SubscriptionTier | null,
   features: [Feature.TOURNAMENTS],
   ...over,
 });
@@ -28,6 +29,16 @@ it('canCreateTournamentTeam should need a coaching role on a team that is more t
   expect(canCreateTournamentTeam([seat('t', 'scorekeeper')])).toBe(false);
   expect(canCreateTournamentTeam([seat('t', 'head_coach', free)])).toBe(false);
   expect(canCreateTournamentTeam([seat('t', 'head_coach', { isTournamentTeam: true })])).toBe(false);
+});
+
+it('canCreateTournamentTeam should count a tournament team only on a plan above the Starter its tournament gives', () => {
+  const tournamentTeam = (tier: SubscriptionTier | null) => [seat('t', 'head_coach', { isTournamentTeam: true, tier })];
+  expect(canCreateTournamentTeam(tournamentTeam(SubscriptionTier.PRO))).toBe(true);
+  expect(canCreateTournamentTeam(tournamentTeam(SubscriptionTier.ALL_STAR))).toBe(true);
+  expect(canCreateTournamentTeam(tournamentTeam(SubscriptionTier.STARTER))).toBe(false);
+  expect(canCreateTournamentTeam(tournamentTeam(null))).toBe(false);
+  // An ordinary team counts whatever its tier.
+  expect(canCreateTournamentTeam([seat('t', 'head_coach', { tier: null })])).toBe(true);
 });
 
 it('canStartTournament should also let a head coach enter their tournament team again', () => {

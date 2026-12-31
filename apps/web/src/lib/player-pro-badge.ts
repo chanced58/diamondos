@@ -6,13 +6,13 @@ export function proBadge(
   formatDate: (iso: string) => string,
 ): { label: string; note: string | null } {
   if (state.source === 'own' || (state.source === 'override' && state.isPro)) {
-    return { label: 'Pro · Active', note: null };
+    return { label: 'Player Pro · Active', note: null };
   }
   if (state.source === 'roster') {
-    return { label: state.sourceName ? `Pro · Included with ${state.sourceName}` : 'Pro · Included with your team', note: null };
+    return { label: state.sourceName ? `Player Pro · Included with ${state.sourceName}` : 'Player Pro · Included with your team', note: null };
   }
   if (state.source === 'grace' && state.graceUntil) {
-    return { label: `Pro · Included until ${formatDate(state.graceUntil)}`, note: "From a former team's plan." };
+    return { label: `Player Pro · Included until ${formatDate(state.graceUntil)}`, note: "From a former team's plan." };
   }
   return { label: 'Free', note: null };
 }
