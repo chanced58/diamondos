@@ -35,6 +35,15 @@ export function seasonSource(row: SeasonRow | undefined): SnapshotSource {
 }
 
 /**
+ * The season a league page shows with no `?season=`: the current one, else the
+ * newest. Links to it leave the season out, since robots.txt keeps most crawlers
+ * off addresses with a query string. Undefined when the league has no season.
+ */
+export function defaultSeason(options: readonly SeasonOption[]): string | undefined {
+  return (options.find((option) => option.current) ?? options[0])?.season;
+}
+
+/**
  * The season the league pages show and which rows they read for it: `?season=`
  * when the league has that season, else the league's current season, else the newest. A season played in
  * InningLink reads its live rows; one that wasn't, but was imported, reads the
@@ -54,7 +63,7 @@ export function chooseSeasonView(rows: SeasonRow[], currentSeason: string | null
   // A requested season the league doesn't have falls back to the default, so
   // the picker always shows the season the page shows.
   const requested = seasonParam !== undefined && names.has(seasonParam) ? seasonParam : undefined;
-  const season = requested ?? currentSeason ?? sorted[0] ?? '';
+  const season = requested ?? defaultSeason(options) ?? '';
   const row = bySeason.get(season);
   const source = seasonSource(row);
 

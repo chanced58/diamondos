@@ -1,4 +1,4 @@
-import { chooseSeasonView, seasonSource, type SeasonRow } from '../season-view';
+import { chooseSeasonView, defaultSeason, seasonSource, type SeasonRow } from '../season-view';
 
 const played = (season: string): SeasonRow => ({ season, hasLivePlay: true, hasImport: false });
 const imported = (season: string): SeasonRow => ({ season, hasLivePlay: false, hasImport: true });
@@ -62,5 +62,14 @@ describe('seasonSource', () => {
     expect(seasonSource({ season: 'X', hasLivePlay: true, hasImport: true })).toBe('live');
     expect(seasonSource(empty('Y'))).toBe('live');
     expect(seasonSource(undefined)).toBe('live');
+  });
+});
+
+describe('defaultSeason', () => {
+  it('should be the season a page with no ?season= shows, whichever season is being viewed', () => {
+    const rows = [played('Spring 2026'), played('Fall 2026')];
+    expect(defaultSeason(chooseSeasonView(rows, 'Spring 2026', 'Fall 2026').options)).toBe('Spring 2026');
+    expect(defaultSeason(chooseSeasonView(rows, null, 'Spring 2026').options)).toBe('Fall 2026');
+    expect(defaultSeason([])).toBeUndefined();
   });
 });

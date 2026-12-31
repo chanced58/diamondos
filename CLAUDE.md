@@ -314,7 +314,7 @@ diamondos/
 ### Supabase clients on the web server
 
 - **Create them with `createClient` from `@/lib/supabase/stateless-client`**, never from `@supabase/supabase-js` (types may still come from there; `stateless-client.test.ts` checks every file). Outside a browser, supabase-js's defaults start a token refresh timer that is never cleared, so every client stays in memory; one per page view filled the 268 MB heap and crashed the server (exit status 134, December 2026). `createServerClient` (`lib/supabase/server`) starts no timer.
-- `app/robots.ts` serves `/robots.txt`: crawlers are kept off league player pages, league stats and every `/l/` address with a query string (`?season=`), except the link preview image. It has to be a route, since other files added to `public/` answer 404 in production.
+- `app/robots.ts` serves `/robots.txt`. Search engines (`SEARCH_ENGINES`) may fetch everything, because a page's `noindex` (opted-out players, leagues with minors, signed-in-only leagues) works only if they can read it: never block them from a page that relies on it. Other crawlers are kept off league player pages, league stats and every `/l/` address with a query string (`?season=`), except the link preview image, so the league home links teams without `?season=` for the default season (`defaultSeason`, `season-view.ts`). It has to be a route, since other files added to `public/` answer 404 in production.
 
 ### Logo files
 

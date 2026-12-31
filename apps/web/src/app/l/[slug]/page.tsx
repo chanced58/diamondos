@@ -19,7 +19,7 @@ import { TeamsSection } from './_components/TeamsSection';
 import { AwardsSection } from './_components/AwardsSection';
 import { PromotionRefresh } from './_components/PromotionRefresh';
 import { withPromotionBlocks } from '@baseball/shared';
-import type { SeasonOption } from '@/lib/league-home/season-view';
+import { defaultSeason, type SeasonOption } from '@/lib/league-home/season-view';
 import { SignedInOnlyNotice } from './_components/SignedInOnlyNotice';
 import { RegisterBanner } from '@/components/registration/RegisterBanner';
 
@@ -84,6 +84,8 @@ export default async function LeagueHomePage({
   const teamIds = teamIdByName(data.standings);
   const leagueOwnedIds = new Set(data.leagueOwnedIds);
   const statsHref = leagueStatsHref(params.slug, data.season);
+  // Team links name the season only when it isn't the one a team page opens on.
+  const linkSeason = data.season === defaultSeason(data.seasonOptions) ? undefined : data.season;
 
   const sectionNode = (id: string): JSX.Element | null => {
     switch (id) {
@@ -115,19 +117,19 @@ export default async function LeagueHomePage({
               <div className="space-y-6">
                 <div className="space-y-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-app-fg-muted">League</h3>
-                  <StandingsTable rows={data.standings} slug={params.slug} season={data.season} leagueOwnedIds={leagueOwnedIds} />
+                  <StandingsTable rows={data.standings} slug={params.slug} season={linkSeason} leagueOwnedIds={leagueOwnedIds} />
                 </div>
                 {data.divisions.map((div) => (
                   <div key={div.id} className="space-y-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-app-fg-muted">
                       {div.name}
                     </h3>
-                    <StandingsTable rows={div.rows} slug={params.slug} season={data.season} leagueOwnedIds={leagueOwnedIds} />
+                    <StandingsTable rows={div.rows} slug={params.slug} season={linkSeason} leagueOwnedIds={leagueOwnedIds} />
                   </div>
                 ))}
               </div>
             ) : (
-              <StandingsTable rows={data.standings} slug={params.slug} season={data.season} leagueOwnedIds={leagueOwnedIds} />
+              <StandingsTable rows={data.standings} slug={params.slug} season={linkSeason} leagueOwnedIds={leagueOwnedIds} />
             )}
             <div className="mt-3 flex justify-end gap-4">
               {data.hasHistory && (
@@ -148,7 +150,7 @@ export default async function LeagueHomePage({
       case 'awards':
         return <AwardsSection key="awards" slug={params.slug} awards={data.awards} />;
       case 'spotlights':
-        return <Spotlights key="spotlights" items={data.spotlights} slug={params.slug} season={data.season} teamIdByName={teamIds} />;
+        return <Spotlights key="spotlights" items={data.spotlights} slug={params.slug} season={linkSeason} teamIdByName={teamIds} />;
       case 'leaders':
         return (
           <LeadersSection
@@ -160,7 +162,7 @@ export default async function LeagueHomePage({
               special,
             }}
             slug={params.slug}
-            season={data.season}
+            season={linkSeason}
             statsHref={statsHref}
           />
         );
@@ -182,7 +184,7 @@ export default async function LeagueHomePage({
               upcoming={data.upcoming}
               leagueGames={data.leagueGames}
               slug={params.slug}
-              season={data.season}
+              season={linkSeason}
             />
           </section>
         );
@@ -212,7 +214,7 @@ export default async function LeagueHomePage({
         );
         return note && after === null ? [note, ...nodes] : nodes;
       })()}
-      <TeamsSection slug={params.slug} season={data.season} teams={data.teams} divisions={data.teamDivisions} />
+      <TeamsSection slug={params.slug} season={linkSeason} teams={data.teams} divisions={data.teamDivisions} />
       <PromotionRefresh changeAt={data.promotionsChangeAt} />
       <LeagueFooter
         slug={params.slug}

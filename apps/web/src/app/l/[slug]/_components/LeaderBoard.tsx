@@ -30,7 +30,7 @@ export function LeaderBoard({
   format: StatFormat;
   sortDir: StatDef['sortDir'];
   slug: string;
-  season: string;
+  season?: string;
 }): JSX.Element {
   const [showAll, setShowAll] = useState(false);
   const ascending = sortDir === 'asc'; // lower is better (ERA, WHIP, Team ERA)
@@ -173,7 +173,7 @@ function barPct(value: number, leaderValue: number, ascending: boolean): number 
 }
 
 /** A leader's name: a team row links to its team page, a player row to the player page. */
-function LeaderName({ row, slug, season }: { row: LeaderHomeRow; slug: string; season: string }): JSX.Element {
+function LeaderName({ row, slug, season }: { row: LeaderHomeRow; slug: string; season?: string }): JSX.Element {
   const isTeamRow = !!row.teamId && !row.teamName;
   const href = isTeamRow ? teamHref(slug, row.teamId!, season) : row.teamName !== undefined ? playerHref(slug, row.id) : null;
   if (!href) return <span className="font-medium text-app-fg">{row.name}</span>;
