@@ -1,6 +1,6 @@
 # Four plans: Free, Starter, Pro, All-Star
 
-Date: 2026-12-30. Status: checked by a builder, awaiting approval. Changes the matrix in `2026-12-11-plan-matrix-and-pricing-design.md`.
+Date: 2026-12-30. Status: awaiting approval (league plans added after the builder check). Changes the matrix in `2026-12-11-plan-matrix-and-pricing-design.md`.
 
 ## Intent
 
@@ -17,6 +17,9 @@ paid entry plan, and move the two paid plans up a name.
 A separate tournament team gets Starter at no charge, and its coach can buy a **Tournament Pro pack**
 for $2.99 a tournament. When a team drops to Free, its parents keep access for two weeks, with
 notices, then lose it.
+
+Leagues get their own plans and pricing page (**League plans** below): a monthly base fee plus a lower
+price per team, with the league tools in all three.
 
 **Goals:** the four plans above, enforced on web, phone and database; no current customer loses
 anything; stored plan names match the names customers see.
@@ -45,7 +48,8 @@ parents cut off without the two weeks' notice.
 ## The matrix
 
 Decided by Chance: plan contents, names, prices, the calendar-year limit, that cancelled games and
-league-scheduled games don't count, Starter for tournament teams with the $2.99 Pro pack, and
+league-scheduled games don't count, Starter for tournament teams with the $2.99 Pro pack, league prices, league tools
+on every league plan, one base fee per organization, and
 parents losing access after two weeks of notices. Rules marked **(my call)** are Claude's.
 
 | Capability | Key | Free | Starter | Pro | All-Star |
@@ -75,7 +79,8 @@ the 3-staff limit. `FREE_STAFF_LIMIT` becomes `STAFF_LIMIT`, and copy saying "Fr
    - `private.effective_tier` reads `enterprise` as `all_star`; `set_tier_feature` accepts `all_star`.
    - The catalog gains the three keys and the tier map is reset to the matrix, with audit rows as in
      `20261223000000`. Older audit rows keep the names they were written with.
-   - `leads.plan_interest` and `lead_inquiries` accept `all_star`; stored values move up the same way.
+   - `leads.plan_interest` and `lead_inquiries` accept `all_star`, the three league plans and the
+     tournament pack; stored values move up the same way.
    - The game limit and the tournament and facility checks below.
 3. Apply both to production just before merging, since merging deploys. Until the deploy finishes,
    the old web gets features from the database, so teams keep them; it may only label an All-Star
@@ -85,6 +90,40 @@ the 3-staff limit. `FREE_STAFF_LIMIT` becomes `STAFF_LIMIT`, and copy saying "Fr
 **Installed phones:** `/api/m/v1/me` keeps `tier` to the three names they know, sending `all_star` as
 `pro`, and adds an optional `plan` with the real one. The app uses `tier` only to tell whether the
 plan is known. Features are already sent separately, and unknown ones are dropped.
+
+## League plans
+
+| League plan | Base per month | Per team per month | Its teams get |
+|---|---|---|---|
+| Starter | $19.99 | $1.99 | Starter |
+| Pro | $29.99 | $2.99 | Pro |
+| All-Star | $39.99 | $3.99 | All-Star |
+
+At 10 teams or more this costs less than separate team plans, on every plan. Below that it costs more,
+and the league tools are what the difference pays for.
+
+- **League tools on all three.** Any paid league or organization plan includes `league_management`:
+  the schedule builder, league games, fields, league announcements and sponsors. A team plan still
+  includes it only on All-Star. League stats and team comparison stay on All-Star, and the custom
+  registration form on Pro and All-Star.
+- **How it's granted (my call):** a small table of features that every paid league plan adds to its
+  tier, read by the resolver for the organization, its leagues and the teams covered by that plan, with
+  the web and edge fallbacks matching. `/admin/plans` shows it next to the tier map, read-only.
+- **Base fee:** once per organization, however many leagues it runs. A one-league organization pays
+  the same prices. A league that keeps its own plan inside a larger organization pays its own base fee.
+- **Teams counted:** as today, by `billable_teams`: each active app team once, at least one, leaving out
+  teams that pay for their own plan.
+- **Yearly** is twelve months and player profiles are $1.99 a player on All-Star, as for teams.
+- **No Free league plan is sold (my call).** A league without a paid plan keeps what it has today:
+  public pages, standings, awards and registration.
+
+**The page** is `/pricing/leagues`: three cards showing the base and per-team price, a team-count box
+that works out the monthly total for each plan, and a comparison table of league tools and what each
+team gets. `/pricing` and `/pricing/leagues` share a Teams / Leagues switch at the top, and the
+"Running a league?" section links there. Buttons lead to the contact form with the plan chosen.
+
+**Billing:** an organization's Billing page and change review use the league prices, with the base fee
+as its own line above the teams. Prices live in `BILLING_PRICES`, as team prices do.
 
 ## The game limit
 
@@ -181,12 +220,14 @@ Extra coaching staff are unchanged: they stay after a downgrade.
 
 ## Order of work
 
-Three pull requests, each usable alone:
+Four pull requests, each usable alone:
 
 1. **The four plans:** rename, matrix, game limit, tournaments and facilities, Starter for tournament
    teams, pricing and billing.
-2. **Parent notices and end of access.** No team is on Free today, so nobody is affected in between.
-3. **The Tournament Pro pack.**
+2. **League plans:** league tools on every paid league plan, league prices and `/pricing/leagues`. The
+   one organization today is on All-Star, so it keeps its league tools in between.
+3. **Parent notices and end of access.** No team is on Free today, so nobody is affected in between.
+4. **The Tournament Pro pack.**
 
 ## Testing
 
@@ -194,6 +235,8 @@ Three pull requests, each usable alone:
   and 11 games, across years and zones, un-cancelling, exclusions, and two adds at once; tournament
   and facility checks through direct writes; a tournament team at Starter, with a pack, and after it
   ends; parents through notice, end, return and a second loss, with self-heal run in between.
+- League plans: league tools on each plan for the organization, its leagues and their teams, and not on
+  a Starter or Pro team plan; bills at 1, 9, 10 and 22 teams, two leagues with one base fee.
 - Jest: catalog and tier map match the migration; four-plan pricing, offers and reviews; `/me` parses
   with the schema installed apps have; menus with and without the features.
 - After the production migration: all 25 teams still resolve to today's Pro features plus the three new ones.
