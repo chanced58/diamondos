@@ -53,6 +53,7 @@ function isOffered({ state, current }: BillingPageData, tier: SubscriptionTier):
   switch (state.kind) {
     case 'free':
       return tier !== current.tier;
+    case 'stripe':
     case 'managed':
       return tier !== current.tier && (tier === SubscriptionTier.FREE || isAboveLeague);
     case 'trial':

@@ -1167,3 +1167,36 @@ describe('loadPlanChangeReview for an organization', () => {
     expect(data.affected).toEqual({ names: [], total: 0, unaffected: 0 });
   });
 });
+
+describe('Stripe plan review', () => {
+  const oldEnv = process.env;
+  beforeEach(() => {
+    process.env = {
+      ...oldEnv,
+      BILLING_PAGE_ENABLED: 'true',
+      STRIPE_BILLING_ENABLED: 'true', STRIPE_MODE: 'test',
+      STRIPE_SECRET_KEY: 'sk_test_example', STRIPE_WEBHOOK_SECRET: 'whsec_example',
+      STRIPE_PORTAL_CONFIGURATION_ID: 'bpc_example',
+      STRIPE_TEAM_STARTER_PRICE_ID: 'price_starter',
+      STRIPE_TEAM_PRO_PRICE_ID: 'price_pro',
+      STRIPE_TEAM_ALL_STAR_PRICE_ID: 'price_all_star',
+      NEXT_PUBLIC_SUPABASE_URL: 'http://localhost:54321',
+    };
+  });
+  afterEach(() => { process.env = oldEnv; });
+
+  it('offers hosted checkout only for a reviewed monthly team subscription', async () => {
+    const fake = teamDb({ results: { 'stripe_team_billing.select': { data: null } } });
+    const result = await review(fake, teamInput({ plan: 'starter' }));
+    expect(result).toMatchObject({ stripeAction: true, kind: 'subscribe', confirmation: expect.any(String) });
+    expect(result.bill?.totalCents).toBe(399);
+  });
+
+  it('keeps annual plans and manually managed paid plans on the contact path', async () => {
+    const fake = teamDb({ results: { 'stripe_team_billing.select': { data: null } } });
+    const annual = await review(fake, teamInput({ plan: 'starter', period: 'yearly' }));
+    expect(annual.stripeAction).toBeUndefined();
+    const manual = await review(teamDb({ record: { tier: 'starter' }, results: { 'stripe_team_billing.select': { data: null } } }), teamInput({ plan: 'pro' }));
+    expect(manual.stripeAction).toBeUndefined();
+  });
+});

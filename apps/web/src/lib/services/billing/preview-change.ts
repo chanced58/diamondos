@@ -83,6 +83,8 @@ export interface PlanChangeReviewData {
    * refuses when the code differs, so it never does what wasn't shown.
    */
   confirmation: string | null;
+  /** Stripe action is available for the reviewed monthly team plan. */
+  stripeAction?: true;
 }
 
 /**
@@ -218,6 +220,19 @@ export async function reviewPlanChange(
     const preview = await readPreview(db, page.owner, to);
     if (preview.refusal) return unavailable(refusalSentence(preview.refusal));
     const described = await describeChange(db, actorUserId, page, preview, timing);
+    const stripeAction = page.stripe !== undefined && !page.readOnly &&
+      to.period === 'monthly' && !to.playerProfiles && !base.isManaged &&
+      (page.state.kind === 'stripe' || (!page.stripe.hasSubscription && kind === 'subscribe')) &&
+      kind !== 'use_league_plan';
+    const confirmation = heldBack ? confirmationCode(heldBack, described) : stripeAction
+      ? createHash('sha256').update(JSON.stringify({
+          owner: page.owner.id, from: base.from, to, kind, timing,
+          gains: described.gains.map((line) => line.feature),
+          losses: described.losses.map((line) => line.feature),
+          keeps: described.keeps, fallback: base.fallback, price: page.prices,
+          playersLosing: described.playersLosing?.count ?? 0,
+        })).digest('hex')
+      : null;
     return serviceOk({
       review: {
         ...base,
@@ -225,7 +240,8 @@ export async function reviewPlanChange(
         // Prices set by hand vary, and so may the price of what replaces them.
         bill: base.isManaged ? null : buildBill(to, page.teams.counted, preview.players_billed, page.prices),
         unavailable: null,
-        confirmation: heldBack ? confirmationCode(heldBack, described) : null,
+        confirmation,
+        ...(stripeAction && { stripeAction: true as const }),
       },
       heldBack,
     });
@@ -304,7 +320,7 @@ function leagueState({ state }: BillingPageData): Extract<BillingPageData['state
 }
 
 function fallbackPlan({ state }: BillingPageData): CoveringPlan | null {
-  return ((state.kind === 'managed' || state.kind === 'trial') && state.fallback) || null;
+  return ((state.kind === 'managed' || state.kind === 'trial' || state.kind === 'stripe') && state.fallback) || null;
 }
 
 /**

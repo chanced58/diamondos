@@ -36,6 +36,7 @@ function refusal(error: unknown): ServiceResult<never> | null {
   if (hint === 'leagues_have_paid_plans') {
     return serviceError('conflict', `Drop these leagues to Free first: ${details ?? 'its paid leagues'}.`);
   }
+  if (hint === 'stripe_billing_open') return serviceError('conflict', 'This team is billed through Stripe. Manage its subscription in Stripe.');
   if (hint === 'plan_entity_not_found') return serviceError('not_found', 'Not found.');
   if (hint === 'plan_subscription_mismatch') return serviceError('invalid', 'That subscription belongs to something else.');
   if (hint === 'plan_already_open' || code === '23505') return serviceError('conflict', 'This already has an open plan. Edit that one instead.');
@@ -60,7 +61,7 @@ export async function setPlan(
   if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
 
-  const { data, error } = await db.rpc('set_subscription_plan', {
+  const { data, error } = await db.rpc('set_manual_subscription_plan', {
     p_entity_type: input.entityType,
     p_entity_id: input.entityId,
     p_tier: input.tier,
