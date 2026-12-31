@@ -1,6 +1,6 @@
 # Four plans: Free, Starter, Pro, All-Star
 
-Date: 2026-12-30. Status: awaiting approval (league plans added after the builder check). Changes the matrix in `2026-12-11-plan-matrix-and-pricing-design.md`.
+Date: 2026-12-30. Status: approved by Chance 2026-12-30. Changes the matrix in `2026-12-11-plan-matrix-and-pricing-design.md`.
 
 ## Intent
 
@@ -85,7 +85,8 @@ the 3-staff limit. `FREE_STAFF_LIMIT` becomes `STAFF_LIMIT`, and copy saying "Fr
 3. Apply both to production just before merging, since merging deploys. Until the deploy finishes,
    the old web gets features from the database, so teams keep them; it may only label an All-Star
    team "Free". Don't change plans in the admin pages in that window.
-4. Redeploy `pitch-count-calculator`, whose tier fallback must know `all_star`.
+4. Redeploy the edge functions that share the tier fallback, which must know `all_star`:
+   `pitch-count-calculator`, `message-notifications` and `practice-notifications-dispatch`.
 
 **Installed phones:** `/api/m/v1/me` keeps `tier` to the three names they know, sending `all_star` as
 `pro`, and adds an optional `plan` with the real one. The app uses `tier` only to tell whether the
@@ -149,7 +150,8 @@ add more." The web New game page shows "7 of 10 games used in 2026"; the phone s
 
 - `create_tournament` (called directly by web and phone) checks the feature. Entering an existing
   team needs that team to have it. Creating a tournament team needs the creator to hold a coach role
-  on some team that has it, or be a platform admin **(my call)**.
+  on some team that has it, or be a platform admin **(my call)**. A tournament team's own Starter
+  doesn't count, or one old tournament team could keep producing free ones.
 - **Who sees Tournaments (my call):** the menu item shows when any of the user's teams has the
   feature. Each tournament then follows its own team, so a coach on a Free team and a paid team sees
   the paid team's tournaments whichever team is selected.
@@ -176,9 +178,10 @@ add more." The web New game page shows "7 of 10 games used in 2026"; the phone s
 
 ## Facilities
 
-The facility services check the feature after authorizing the actor, and the RLS write policies on
-`facilities` and `facility_bookings` require it too. The web facility schedule and the phone's
-Facilities row are hidden without it. Bookings are kept and return on upgrade.
+The facility services check the feature after authorizing the actor, and database triggers refuse new
+or changed `facilities` and `facility_bookings` rows without it (deleting stays allowed). The web
+facility schedule and the phone's Facilities row are hidden without it. Bookings are kept and return
+on upgrade.
 
 ## Parent access
 
