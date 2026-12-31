@@ -15,8 +15,8 @@ Each step is safe on its own; applied early, the jobs log one `job.config` row a
       (`supabase secrets set INTERNAL_JOB_SECRET=<value>`, or Dashboard → Edge Functions → Secrets).
 - [ ] Store the four Vault secrets (see **Supabase Vault secrets**).
 - [ ] Deploy the web, so `sendPush` sends the `x-internal-secret` header.
-- [ ] Redeploy `push-notifications`, `practice-notifications-dispatch` and `pitch-count-calculator`
-      with `verify_jwt` false (see **Edge-function secrets and deploy**).
+- [ ] Redeploy `push-notifications`, `message-notifications`, `practice-notifications-dispatch` and
+      `pitch-count-calculator` with `verify_jwt` false (see **Edge-function secrets and deploy**).
 - [ ] Apply `20261114000000_app_error_log.sql` and `20261114000001_background_jobs.sql`, then set
       `supabase_migrations.schema_migrations.version` on each applied row to its file's timestamp
       (`20261114000000`, `20261114000001`), since the MCP tool records the apply time instead.
@@ -71,7 +71,11 @@ step 2 needs the owner's go-ahead. Change no plan, feature override or tier cell
 from step 1 until the merge in step 4 is live.
 
 The check in steps 1 and 3 expects every team to be on a paid plan (or to be a tournament team), as
-all were on 2026-12-30. A team on Free loses parent access by design and would show as a difference.
+all were on 2026-12-30. A team on Free would show as four differences by design, all "lost": it loses
+parent access and doesn't get the three new features.
+
+- [ ] **0. The pull request's CI is green**, the `database` job included. These five migrations have
+      run nowhere else, and production is the only database.
 
 - [ ] **1. Save what each team has now.** Run in the SQL editor and keep the one value it returns
       (every team's enabled features) in a file outside the repository:
@@ -94,6 +98,10 @@ all were on 2026-12-30. A team on Free loses parent access by design and would s
       select 'follow-up', id, plan_interest from public.lead_inquiries where plan_interest in ('starter', 'pro');
       ```
 
+- [ ] **Check the number of teams**: `select count(*) from public.teams;` must answer **40 or fewer**
+      (25 on 2026-12-30). Between steps 2 and 4 the old web asks the database for the features of up
+      to 45 teams in one call; with 25 features each, a call for 41 or more is cut at the 1000-row
+      limit and some teams would lose features. If there are more, stop.
 - [ ] **2. With the owner's go-ahead, apply the five migrations**, one at a time and in order, each
       in its own transaction (the second uses the enum value the first adds, and fails if they run
       together):
@@ -151,13 +159,20 @@ all were on 2026-12-30. A team on Free loses parent access by design and would s
 - [ ] **5. Redeploy `pitch-count-calculator`, `message-notifications` and
       `practice-notifications-dispatch`**, each with `verify_jwt` false
       (`supabase functions deploy <name> --no-verify-jwt`, see **Edge-function secrets and deploy**).
-- [ ] **6. Publish the phone update** from `main` (see **Over-the-air updates**), `preview` first:
+- [ ] **6. Publish the phone update**, never before step 4 is live (an older web doesn't send the
+      `tournaments` and `facilities` features, so the updated phone would hide both from every
+      coach), from `main` (see **Over-the-air updates**), `preview` first:
       `pnpm --filter mobile update:publish --channel preview --message "Four plans"`, try it, then
       `pnpm --filter mobile update:publish --channel production --message "Four plans" --rollout 10`
       and raise it. It has no native change. Older installed apps keep working: they are sent All-Star
       as `pro`.
 
-**Undoing it.** There is no down script; it would be a new migration, written and checked like any
+**Undoing it.** If step 6 was published, roll the phone update back **first** (see **Over-the-air
+updates**). Rolling the web back or undoing the migrations removes `tournaments` and `facilities` from
+what `/api/m/v1/me` sends, and an updated phone would then hide both rows from every paying coach.
+Phones follow a rollback at their next launch and restart.
+
+There is no down script for the database; it would be a new migration, written and checked like any
 other. Before the merge the old web keeps running on the new database, so there is no hurry to
 write one badly. It would:
 
@@ -248,9 +263,9 @@ To change one later: `select vault.update_secret(id, '<new value>') from vault.s
 
 - [ ] Edge-function secrets include `INTERNAL_JOB_SECRET` (same value as Render) and
       `EXPO_ACCESS_TOKEN`.
-- [ ] `push-notifications`, `practice-notifications-dispatch` and `pitch-count-calculator` are
-      deployed with `verify_jwt` **false**, however they are deployed: the Supabase MCP
-      `deploy_edge_function` with `verify_jwt: false`, or
+- [ ] `push-notifications`, `message-notifications`, `practice-notifications-dispatch` and
+      `pitch-count-calculator` are deployed with `verify_jwt` **false**, however they are deployed:
+      the Supabase MCP `deploy_edge_function` with `verify_jwt: false`, or
       `supabase functions deploy <name> --no-verify-jwt`. `supabase/config.toml` sets it only for a
       CLI deploy from the repo. They check the caller themselves: header `x-internal-secret` equal
       to `INTERNAL_JOB_SECRET`, or a bearer equal to the service-role key; anything else gets 401.
