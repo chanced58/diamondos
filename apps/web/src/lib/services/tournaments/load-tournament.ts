@@ -8,6 +8,7 @@ import {
 import { loadTournamentPlayerStats } from '@/lib/tournament-player-stats';
 import { statTierForLevel } from '@/lib/stats/load-season-stats';
 import { loadTeamFeatures } from '@/lib/features/effective-features';
+import { planRefusal } from '../plan-gate';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
 import { resolveGameViewer } from '../games/authorize';
 import { toBattingRow, toPitchingRow } from '../stats/wire';
@@ -17,7 +18,8 @@ import { toBattingRow, toPitchingRow } from '../stats/wire';
  * lineup rules, games and the team's batting and pitching lines from scored
  * tournament games. Read with the service role, so the viewer must be on the
  * tournament's team (or a platform admin) — the people the web page's RLS
- * reads show it to; anyone else gets not found.
+ * reads show it to; anyone else gets not found. The team's plan must include
+ * tournaments.
  */
 
 type TournamentRow = {
@@ -54,8 +56,11 @@ export async function loadTournament(
     const viewer = await resolveGameViewer(db, actorUserId, participant.team_id);
     if (!viewer) return serviceError('not_found', 'Tournament not found.');
 
+    const teamFeatures = await loadTeamFeatures(db, participant.team_id);
+    if (!teamFeatures.has(Feature.TOURNAMENTS)) return planRefusal(Feature.TOURNAMENTS);
+
     const team = Array.isArray(participant.teams) ? participant.teams[0] : participant.teams;
-    const [games, stats, teamFeatures] = await Promise.all([
+    const [games, stats] = await Promise.all([
       db
         .from('games')
         .select('id, opponent_name, scheduled_at, time_zone, status')
@@ -63,7 +68,6 @@ export async function loadTournament(
         .eq('team_id', participant.team_id)
         .order('scheduled_at'),
       loadTournamentPlayerStats(db, { tournamentId, teamId: participant.team_id, seasonId: participant.season_id }),
-      loadTeamFeatures(db, participant.team_id),
     ]);
     if (games.error) throw games.error;
 

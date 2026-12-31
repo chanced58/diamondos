@@ -85,6 +85,17 @@ describe('loadTournament', () => {
     expect(mockStats).not.toHaveBeenCalled();
   });
 
+  it('should refuse a team whose plan has no tournaments, once the viewer is known', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE]);
+    expect(await loadTournament(tournamentDb('head_coach').db, 'coach', { tournamentId: TOURNAMENT })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Tournaments.",
+    });
+    expect(await loadTournament(tournamentDb(null).db, 'x', { tournamentId: TOURNAMENT })).toMatchObject({ code: 'not_found' });
+    expect(mockStats).not.toHaveBeenCalled();
+  });
+
   it("should hide a failure's detail", async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     mockStats.mockRejectedValue(new Error('events query failed'));

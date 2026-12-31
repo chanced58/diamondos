@@ -4,7 +4,7 @@ import { ListRow, SectionHeader } from '@baseball/ui';
 import { Feature, TRAINING_ROLES } from '@baseball/shared';
 import { useAuth } from '../../../src/providers/AuthProvider';
 import { useCan, useRole } from '../../../src/providers/RoleProvider';
-import { isPlayerSomewhere, showsStaffRows } from '../../../src/features/navigation/more-rows';
+import { isPlayerSomewhere, showsStaffRows, showsTournaments } from '../../../src/features/navigation/more-rows';
 import { ListGroup } from '../../../src/features/navigation/ListGroup';
 import { openOnWeb, webUrl } from '../../../src/lib/web-links';
 import { useDevelopmentPlayers } from '../../../src/features/player-development/development-api';
@@ -24,6 +24,7 @@ export default function MoreScreen() {
   // As on the web, training is for anyone with a coaching role on any team.
   const offersTraining = memberships.some((m) => TRAINING_ROLES.includes(m.role));
   const offersStaffRows = showsStaffRows(activeTeam);
+  const hasTournaments = offersStaffRows && showsTournaments(memberships);
   // As on the web, the league page is on plans with league management.
   const hasLeague = useCan(Feature.LEAGUE_MANAGEMENT) && offersStaffRows;
   // As the web sidebar, Practices is on plans with practice planning; scouting
@@ -72,7 +73,7 @@ export default function MoreScreen() {
             onPress={() => router.push('/(tabs)/more/league')}
           />
         )}
-        {offersStaffRows && (
+        {hasTournaments && (
           <ListRow
             title="Tournaments"
             subtitle="Tournament teams, games and stats"

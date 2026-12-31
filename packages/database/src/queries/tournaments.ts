@@ -36,6 +36,16 @@ export async function getTournamentTeamOptions(
   });
 }
 
+/** HINT of `create_tournament`'s refusal when no plan the caller has a role on includes tournaments. */
+const TOURNAMENTS_NOT_IN_PLAN_HINT = 'tournaments_not_in_plan';
+
+/** The plan refusal `createTournament` threw, in the words to show; null for any other error. */
+export function tournamentPlanRefusal(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const { hint, message } = error as { hint?: unknown; message?: unknown };
+  return hint === TOURNAMENTS_NOT_IN_PLAN_HINT && typeof message === 'string' ? message : null;
+}
+
 /** Calls the permission-checked transaction; all IDs are assigned by Postgres. */
 export async function createTournament(
   client: TypedSupabaseClient,

@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { createTournament } from '@baseball/database';
+import { createTournament, tournamentPlanRefusal } from '@baseball/database';
 import { createServerClient } from '@/lib/supabase/server';
 import { parseTournamentFormData } from '@/lib/tournament-form';
 
@@ -21,6 +21,8 @@ export async function createTournamentAction(
     redirect(`/tournaments/${created.tournamentId}`);
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error;
+    const planRefusal = tournamentPlanRefusal(error);
+    if (planRefusal) return planRefusal;
     const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
       ? error.message
       : 'Unknown error';

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Feature } from '@baseball/shared';
 import { renderWithQuery } from '../../../../../src/__tests__/render-with-query';
 
 const mockPush = jest.fn();
@@ -14,17 +15,21 @@ jest.mock('expo-router', () => ({
 jest.mock('expo-crypto', () => ({ randomUUID: () => '99999999-9999-4999-8999-999999999999' }));
 jest.mock('../../../../../src/providers/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 const mockTriggerSync = jest.fn();
+const mockMemberships = jest.fn();
+jest.mock('../../../../../src/providers/RoleProvider', () => ({ useRole: () => ({ memberships: mockMemberships() }) }));
 jest.mock('../../../../../src/providers/SyncProvider', () => ({ useSyncContext: () => ({ triggerSync: mockTriggerSync }) }));
 jest.mock('../../../../../src/features/forms/DateTimeFields', () => ({ DateTimeFields: () => null }));
 const mockUseTournaments = jest.fn();
 const mockUseTournament = jest.fn();
 const mockUseTeamOptions = jest.fn();
 const mockCreate = jest.fn();
+const mockIsAdmin = jest.fn();
 jest.mock('../../../../../src/features/tournaments/tournaments-api', () => ({
   tournamentsQueryKey: ['tournaments'],
   useTournaments: () => mockUseTournaments(),
   useTournament: (...args: unknown[]) => mockUseTournament(...args),
   useTournamentTeamOptions: (...args: unknown[]) => mockUseTeamOptions(...args),
+  useIsPlatformAdmin: () => ({ data: mockIsAdmin(), isPending: false }),
   createTournament: (...args: unknown[]) => mockCreate(...args),
 }));
 
@@ -49,17 +54,39 @@ const detail = (extra = {}) => ({
   ...extra,
 });
 
-beforeEach(() => jest.clearAllMocks());
+const seat = (over = {}) => ({
+  teamId: TEAM, role: 'head_coach', isCoach: true, isTournamentTeam: false, features: [Feature.TOURNAMENTS], ...over,
+});
+const husky = { id: TEAM, name: 'Huskies', organization: null, stateCode: null, role: 'head_coach' };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockMemberships.mockReturnValue([seat()]);
+  mockIsAdmin.mockReturnValue(false);
+});
 
 describe('TournamentsScreen', () => {
   it('should list tournaments and start a new one', () => {
-    mockUseTournaments.mockReturnValue({ data: [{ id: 'tr1', name: 'Fall Classic', startDate: '2026-10-30', endDate: '2026-11-01', status: 'active' }] });
+    mockUseTournaments.mockReturnValue({ data: [{ id: 'tr1', name: 'Fall Classic', startDate: '2026-10-30', endDate: '2026-11-01', status: 'active', teamIds: [TEAM] }] });
     renderWithQuery(<TournamentsScreen />);
     expect(screen.getByText('Oct 30 – Nov 1, 2026')).toBeTruthy();
     fireEvent.press(screen.getByText('Fall Classic'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/more/tournaments/[tournamentId]', params: { tournamentId: 'tr1' } });
     fireEvent.press(screen.getByLabelText('New tournament'));
     expect(mockPush).toHaveBeenLastCalledWith('/(tabs)/more/tournaments/new');
+  });
+
+  it("should leave out a tournament whose team doesn't have them, and + when no team does", () => {
+    mockMemberships.mockReturnValue([seat({ features: [] })]);
+    mockUseTournaments.mockReturnValue({ data: [{ id: 'tr1', name: 'Fall Classic', startDate: '2026-10-30', endDate: '2026-11-01', status: 'active', teamIds: [TEAM] }] });
+    renderWithQuery(<TournamentsScreen />);
+    expect(screen.queryByText('Fall Classic')).toBeNull();
+    expect(screen.queryByLabelText('New tournament')).toBeNull();
+    expect(screen.queryByText(/Tap \+/)).toBeNull();
+    screen.unmount();
+    mockIsAdmin.mockReturnValue(true);
+    renderWithQuery(<TournamentsScreen />);
+    expect(screen.getByLabelText('New tournament')).toBeTruthy();
   });
 });
 
@@ -85,8 +112,37 @@ describe('NewTournamentScreen', () => {
     expect(mockTriggerSync).toHaveBeenCalled();
   });
 
+  it('should offer only teams that have tournaments', async () => {
+    mockMemberships.mockReturnValue([seat(), seat({ teamId: 'free', features: [] })]);
+    mockUseTeamOptions.mockReturnValue({ data: [{ ...husky, id: 'free', name: 'Free Foxes' }, husky] });
+    renderWithQuery(<NewTournamentScreen />);
+    await waitFor(() => expect(screen.getByText('Huskies')).toBeTruthy());
+    expect(screen.queryByText('Free Foxes')).toBeNull();
+    expect(screen.getByText('New tournament team')).toBeTruthy();
+  });
+
+  it('should not offer a new team to a coach of only a tournament team, unless a platform admin', async () => {
+    mockMemberships.mockReturnValue([seat({ isTournamentTeam: true })]);
+    mockUseTeamOptions.mockReturnValue({ data: [husky] });
+    renderWithQuery(<NewTournamentScreen />);
+    await waitFor(() => expect(screen.getByText('Huskies')).toBeTruthy());
+    expect(screen.queryByText('New tournament team')).toBeNull();
+    screen.unmount();
+    mockIsAdmin.mockReturnValue(true);
+    renderWithQuery(<NewTournamentScreen />);
+    await waitFor(() => expect(screen.getByText('New tournament team')).toBeTruthy());
+  });
+
+  it("should show no form when no team's plan has tournaments", async () => {
+    mockMemberships.mockReturnValue([seat({ features: [] })]);
+    mockUseTeamOptions.mockReturnValue({ data: [husky] });
+    renderWithQuery(<NewTournamentScreen />);
+    await waitFor(() => expect(screen.getByText("This team's plan doesn't include Tournaments.")).toBeTruthy());
+    expect(screen.queryByText('Create tournament')).toBeNull();
+  });
+
   it("should show the server's refusal", async () => {
-    mockUseTeamOptions.mockReturnValue({ data: [{ id: TEAM, name: 'Huskies', organization: null, stateCode: null, role: 'head_coach' }] });
+    mockUseTeamOptions.mockReturnValue({ data: [husky] });
     mockCreate.mockRejectedValue(new Error('You must be an active head coach or athletic director for the selected team.'));
     renderWithQuery(<NewTournamentScreen />);
     await waitFor(() => expect(screen.getByText('Huskies')).toBeTruthy());

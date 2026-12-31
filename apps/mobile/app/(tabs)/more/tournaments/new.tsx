@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
-import { Button, ErrorState, FormField, SegmentedControl } from '@baseball/ui';
+import { Button, EmptyState, ErrorState, FormField, SegmentedControl } from '@baseball/ui';
 import { utcToZonedDateTime } from '@baseball/shared';
 import { useAuth } from '../../../../src/providers/AuthProvider';
+import { useRole } from '../../../../src/providers/RoleProvider';
 import { useSyncContext } from '../../../../src/providers/SyncProvider';
 import { DateTimeFields } from '../../../../src/features/forms/DateTimeFields';
 import { ChoiceChips } from '../../../../src/features/practices/ChoiceChips';
 import { deviceTimeZone } from '../../../../src/features/games/game-form-model';
 import { notifyTeamMembershipChange } from '../../../../src/sync/team-backfill';
-import { createTournament, tournamentsQueryKey, useTournamentTeamOptions } from '../../../../src/features/tournaments/tournaments-api';
+import { createTournament, tournamentsQueryKey, useIsPlatformAdmin, useTournamentTeamOptions } from '../../../../src/features/tournaments/tournaments-api';
+import { canCreateTournamentTeam, enterableTeams } from '../../../../src/features/tournaments/tournament-access';
 import {
   emptyTournamentFormValues,
   lineupSummary,
@@ -28,25 +30,30 @@ const MAX_BATTER_LABELS = Object.fromEntries(MAX_BATTER_OPTIONS.map((n) => [n, n
 /**
  * Set up a tournament (the web's /tournaments/new): its name and days, the
  * team that plays it — one the user heads, or a new tournament team kept apart
- * from it — and the lineup rules. Created by the permission-checked RPC.
+ * from it — and the lineup rules. Only teams whose plan includes tournaments
+ * are offered. Created by the permission-checked RPC.
  */
 export default function NewTournamentScreen() {
   const colors = useThemeColors();
   const keyboardAppearance = useKeyboardAppearance();
   const { user } = useAuth();
+  const { memberships } = useRole();
   const { triggerSync } = useSyncContext();
   const queryClient = useQueryClient();
   const teams = useTournamentTeamOptions(user?.id);
+  const platformAdmin = useIsPlatformAdmin(user?.id);
+  const teamOptions = useMemo(() => (teams.data ? enterableTeams(teams.data, memberships) : null), [teams.data, memberships]);
+  const canCreateTeam = platformAdmin.data === true || canCreateTournamentTeam(memberships);
   // One request id per form, so a retried submit can't create two tournaments.
   const [requestId] = useState(() => randomUUID());
   const [values, setValues] = useState<TournamentFormValues | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (teams.data && !values) {
-      setValues(emptyTournamentFormValues(utcToZonedDateTime(new Date(), deviceTimeZone()).date, teams.data[0]?.id ?? null));
+    if (teamOptions && !values) {
+      setValues(emptyTournamentFormValues(utcToZonedDateTime(new Date(), deviceTimeZone()).date, teamOptions[0]?.id ?? null));
     }
-  }, [teams.data, values]);
+  }, [teamOptions, values]);
 
   const create = useMutation({
     mutationFn: createTournament,
@@ -69,11 +76,20 @@ export default function NewTournamentScreen() {
       </View>
     );
   }
-  if (!values || !teams.data) {
+  if (!values || !teamOptions || platformAdmin.isPending) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50">
         {header}
         <ActivityIndicator />
+      </View>
+    );
+  }
+
+  if (teamOptions.length === 0 && !canCreateTeam) {
+    return (
+      <View className="flex-1 bg-gray-50">
+        {header}
+        <EmptyState title="No tournaments" message="This team's plan doesn't include Tournaments." />
       </View>
     );
   }
@@ -90,7 +106,6 @@ export default function NewTournamentScreen() {
     if (parsed.ok) create.mutate(parsed.input);
   };
   const error = validationError ?? (create.error instanceof Error ? create.error.message : null);
-  const teamOptions = teams.data;
 
   return (
     <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={96}>
@@ -112,16 +127,18 @@ export default function NewTournamentScreen() {
           </View>
         </View>
 
-        <FormField label="Team">
-          <SegmentedControl<TournamentTeamType>
-            options={[
-              { value: 'existing', label: 'My team' },
-              { value: 'new', label: 'New tournament team' },
-            ]}
-            value={values.teamType}
-            onChange={(teamType) => set({ teamType })}
-          />
-        </FormField>
+        {canCreateTeam && (
+          <FormField label="Team">
+            <SegmentedControl<TournamentTeamType>
+              options={[
+                { value: 'existing', label: 'My team' },
+                { value: 'new', label: 'New tournament team' },
+              ]}
+              value={values.teamType}
+              onChange={(teamType) => set({ teamType })}
+            />
+          </FormField>
+        )}
         {values.teamType === 'existing' ? (
           teamOptions.length > 0 ? (
             <FormField label="Which team">
@@ -133,7 +150,7 @@ export default function NewTournamentScreen() {
               />
             </FormField>
           ) : (
-            <Text className="text-sm text-gray-600 mb-4">Only a team's head coach or athletic director can enter it. Create a new tournament team instead.</Text>
+            <Text className="text-sm text-gray-600 mb-4">Only a team's head coach or athletic director can enter it, on a plan that includes Tournaments. Create a new tournament team instead.</Text>
           )
         ) : (
           <>

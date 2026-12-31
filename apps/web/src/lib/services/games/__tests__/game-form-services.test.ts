@@ -2,17 +2,22 @@ import { createGame } from '../create-game';
 import { updateGame } from '../update-game';
 import { loadGameFormOptions } from '../load-game-form-options';
 import { deleteTeamEvent } from '../../team-events/delete-team-event';
+import { DEFAULT_TIER_FEATURES, SubscriptionTier } from '@baseball/shared';
 import { fakeDb } from '../../__tests__/fake-db';
 
 const mockPostEventAlert = jest.fn();
 const mockProvisionMirrorGame = jest.fn();
 const mockEnsureTournamentOpponentTeam = jest.fn();
+const mockLoadTeamFeatures = jest.fn();
 
 jest.mock('@/app/(app)/messages/notify', () => ({
   postEventAlert: (...args: unknown[]) => mockPostEventAlert(...args),
 }));
 jest.mock('@/lib/dual-scorekeeper/provision', () => ({
   provisionMirrorGame: (...args: unknown[]) => mockProvisionMirrorGame(...args),
+}));
+jest.mock('@/lib/features/effective-features', () => ({
+  loadTeamFeatures: (...args: unknown[]) => mockLoadTeamFeatures(...args),
 }));
 jest.mock('@/lib/games/tournament-opponent-team', () => ({
   ensureTournamentOpponentTeam: (...args: unknown[]) => mockEnsureTournamentOpponentTeam(...args),
@@ -44,6 +49,7 @@ const form = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.STARTER]);
 });
 
 describe('createGame', () => {
@@ -142,6 +148,26 @@ describe('createGame', () => {
     await createGame(db, 'coach', { teamId: TEAM, tournamentId: TOURNEY, ...form });
     expect(calls.find((c) => c.table === 'games' && c.op === 'insert')?.payload)
       .toMatchObject({ season_id: 'cup-season', tournament_id: TOURNEY, opponent_team_id: OPP });
+  });
+
+  it('should refuse a tournament game, and only that, when the plan has no tournaments', async () => {
+    mockLoadTeamFeatures.mockResolvedValue(DEFAULT_TIER_FEATURES[SubscriptionTier.FREE]);
+    const results = {
+      ...coach,
+      'tournament_teams.select': { data: { team_id: TEAM, season_id: 'cup-season' } },
+      'games.insert': { data: { id: GAME } },
+    };
+    const { db, calls } = fakeDb(results);
+    expect(await createGame(db, 'coach', { teamId: TEAM, tournamentId: TOURNEY, ...form })).toEqual({
+      ok: false,
+      code: 'forbidden',
+      error: "This team's plan doesn't include Tournaments.",
+    });
+    expect(calls.find((c) => c.op === 'insert')).toBeUndefined();
+    expect(mockEnsureTournamentOpponentTeam).not.toHaveBeenCalled();
+
+    expect((await createGame(fakeDb(results).db, 'coach', { teamId: TEAM, ...form })).ok).toBe(true);
+    expect(mockLoadTeamFeatures).toHaveBeenCalledTimes(1);
   });
 
   it('should announce the game only when asked and the opponent is known', async () => {

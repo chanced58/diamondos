@@ -1,31 +1,40 @@
 import { ActivityIndicator, FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { Badge, EmptyState, ErrorState, ListRow } from '@baseball/ui';
-import { useTournaments } from '../../../../src/features/tournaments/tournaments-api';
+import { useAuth } from '../../../../src/providers/AuthProvider';
+import { useRole } from '../../../../src/providers/RoleProvider';
+import { canStartTournament, tournamentsForTeams } from '../../../../src/features/tournaments/tournament-access';
+import { useIsPlatformAdmin, useTournaments } from '../../../../src/features/tournaments/tournaments-api';
 import { statusLabel, tournamentDates } from '../../../../src/features/tournaments/tournament-format';
 
 /**
- * The tournaments the user can see (the web /tournaments list), newest first.
- * Anyone may start one from the header: for a team they head, or as a new
- * tournament team; the server decides.
+ * The tournaments the user can see (the web /tournaments list), newest first,
+ * of teams whose plan includes them. The header starts one for a team they
+ * head, or as a new tournament team, when they have such a team; the server decides.
  */
 export default function TournamentsScreen() {
+  const { user } = useAuth();
+  const { memberships } = useRole();
   const query = useTournaments();
+  const isPlatformAdmin = useIsPlatformAdmin(user?.id).data === true;
+  const canStart = isPlatformAdmin || canStartTournament(memberships);
 
   const header = (
     <Stack.Screen
       options={{
         title: 'Tournaments',
-        headerRight: () => (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="New tournament"
-            hitSlop={8}
-            onPress={() => router.push('/(tabs)/more/tournaments/new')}
-          >
-            <Text className="text-white text-2xl font-semibold">+</Text>
-          </TouchableOpacity>
-        ),
+        headerRight: canStart
+          ? () => (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="New tournament"
+                hitSlop={8}
+                onPress={() => router.push('/(tabs)/more/tournaments/new')}
+              >
+                <Text className="text-white text-2xl font-semibold">+</Text>
+              </TouchableOpacity>
+            )
+          : undefined,
       }}
     />
   );
@@ -51,7 +60,7 @@ export default function TournamentsScreen() {
     <View className="flex-1 bg-gray-50">
       {header}
       <FlatList
-        data={query.data}
+        data={tournamentsForTeams(query.data, memberships)}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
@@ -65,7 +74,12 @@ export default function TournamentsScreen() {
             />
           </View>
         )}
-        ListEmptyComponent={<EmptyState title="No tournaments yet" message="Tap + to set one up for your team or a separate tournament team." />}
+        ListEmptyComponent={
+          <EmptyState
+            title="No tournaments yet"
+            message={canStart ? 'Tap + to set one up for your team or a separate tournament team.' : 'Tournaments your teams enter show here.'}
+          />
+        }
       />
     </View>
   );

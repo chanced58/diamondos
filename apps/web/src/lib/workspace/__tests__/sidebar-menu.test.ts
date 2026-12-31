@@ -37,6 +37,7 @@ function input(over: Partial<Input> = {}): Input {
     hasPlayerProfile: false,
     childProfiles: [],
     showBilling: false,
+    showTournaments: true,
     singleWorkspace: false,
     ...over,
   };
@@ -55,6 +56,22 @@ describe('buildSidebarMenu', () => {
       '/dashboard', '/games', '/compliance', '/messages', '/tournaments', '/teams/t1/roster', '/teams/t1/admin',
     ]);
     expect(hrefs(context).some((h) => h.includes('/league/admin'))).toBe(false);
+  });
+
+  it("should leave Tournaments out when none of the user's teams has it", () => {
+    const off = { showTournaments: false };
+    const noTeam = { ...off, hasTeam: false, teamId: null };
+    const menus = [
+      input(off),
+      input({ ...off, singleWorkspace: true }),
+      input({ ...noTeam, workspace: null, singleWorkspace: true }),
+      input({ ...noTeam, workspace: leagueWs() }),
+    ];
+    for (const menu of menus) {
+      const items = hrefs(buildSidebarMenu(menu).context);
+      expect(items).not.toContain('/tournaments');
+      expect(items).toContain('/messages');
+    }
   });
 
   it('should leave Admin out for a member who coaches no team', () => {

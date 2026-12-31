@@ -1,10 +1,13 @@
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
+import { Feature } from '@baseball/shared';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getActiveLeague } from '@/lib/active-league';
+import { getTeamFeatures } from '@/lib/features/effective-features';
 import { getUserAccess } from '@/lib/user-access';
 import { gameUsageText, loadGameUsage } from '@/lib/services/games/game-limit';
 import { AddGameForm } from './AddGameForm';
@@ -47,6 +50,8 @@ export default async function NewGamePage({
         getUserAccess(tournamentTeam.team_id, user.id),
       ]);
       if (teamResult.data && access.isCoach) {
+        const features = await getTeamFeatures(tournamentTeam.team_id);
+        if (!features.has(Feature.TOURNAMENTS)) notFound();
         selectedTeam = teamResult.data;
         tournamentName = tournament.name;
       }

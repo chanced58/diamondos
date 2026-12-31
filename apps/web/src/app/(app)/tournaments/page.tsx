@@ -2,7 +2,9 @@ import type { JSX } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { tournamentTeamIds } from '@/lib/tournaments/tournament-access';
 
 export const metadata: Metadata = { title: 'Tournaments — InningLink' };
 
@@ -11,10 +13,24 @@ export default async function TournamentsPage(): Promise<JSX.Element> {
   const { data: { user } } = await client.auth.getUser();
   if (!user) redirect('/login');
 
-  const { data: tournaments, error } = await client.from('tournaments')
-    .select('id, name, start_date, end_date, status')
+  const { data, error } = await client.from('tournaments')
+    .select('id, name, start_date, end_date, status, tournament_teams(team_id)')
     .order('start_date', { ascending: false });
   if (error) throw error;
+
+  // Each tournament follows its own team's plan. Plans are read with the
+  // service role; users can't read them.
+  const db = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );
+  const withTournaments = await tournamentTeamIds(
+    db,
+    data.flatMap((tournament) => tournament.tournament_teams.map((entry) => entry.team_id)),
+  );
+  const tournaments = data.filter((tournament) =>
+    tournament.tournament_teams.some((entry) => withTournaments.has(entry.team_id)),
+  );
 
   return (
     <main className="mx-auto max-w-5xl p-8">
@@ -29,7 +45,7 @@ export default async function TournamentsPage(): Promise<JSX.Element> {
         </Link>
       </div>
 
-      {!tournaments?.length ? (
+      {!tournaments.length ? (
         <section className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center">
           <h2 className="text-lg font-semibold text-gray-900">No tournaments yet</h2>
           <p className="mt-2 text-sm text-gray-600">
