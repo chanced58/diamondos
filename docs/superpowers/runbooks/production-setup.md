@@ -3,7 +3,7 @@
 What the owner sets by hand for the Phase 1 safety net (error log, background jobs, app version
 warning, CI), and how to run it afterwards. Design: `docs/superpowers/specs/2026-11-14-phase-1-safety-net-design.md`.
 
-Production is the only Supabase environment (`diamondos-prod`). The web app runs on Render.
+Production is the only Supabase environment (`diamondos-prod`). The web app runs on Render at `https://www.inninglink.com`.
 No secret value goes into this repo, a migration or the error log.
 
 ## First-time rollout, in order
@@ -76,7 +76,7 @@ Required:
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` — service-role reads and writes fail: the mobile API, admin pages,
       the error log, finalize and league snapshots.
 - [ ] `NEXT_PUBLIC_APP_URL` (or `APP_URL`) — invitations are refused ("Invitations are
-      unavailable: the site address is not configured.").
+      unavailable: the site address is not configured."). Set it to `https://www.inninglink.com` and rebuild after a change. Browser navigation on the former domain redirects here; API requests retain their original host.
 - [ ] `CRON_SECRET` — the league snapshot rebuild route refuses the scheduler. Same value as the
       Vault `job_cron_secret`.
 - [ ] `INTERNAL_JOB_SECRET` — pushes from the web fall back to the service-role bearer, and fail if
@@ -84,10 +84,10 @@ Required:
 
 Recommended:
 
-- [ ] `RESEND_API_KEY` — no sales notification for landing-page leads (the lead is still saved).
+- [ ] `RESEND_API_KEY` — no sales notification for landing-page leads (the lead is still saved). Verify the `inninglink.com` sender domain in Resend; transactional mail is sent from `noreply@inninglink.com` and leads go to `sales@inninglink.com`.
       Invitations and magic links are sent by Supabase Auth, not Resend: set custom SMTP under
       Authentication → Emails → SMTP Settings, since the built-in sender allows only a few emails
-      an hour.
+      an hour. Use the InningLink display name, `noreply@inninglink.com` and the templates in `docs/auth/magic-link-email-template.md`. Set the Supabase Site URL to `https://www.inninglink.com` and keep the previous redirect URLs for existing links.
 - [ ] `ANTHROPIC_API_KEY` — AI practice plans, summaries and scouting cards fail.
 - [ ] `GOOGLE_MAPS_SERVER_API_KEY` — the mobile venue search answers 503; venues save without
       coordinates.
@@ -125,7 +125,7 @@ Run once in the SQL editor. `private.job_config` reads them; a missing one logs 
 row and skips the call.
 
 - [ ] `select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'job_functions_base_url');`
-- [ ] `select vault.create_secret('https://<render web origin>', 'job_web_base_url');`
+- [ ] `select vault.create_secret('https://www.inninglink.com', 'job_web_base_url');`
 - [ ] `select vault.create_secret('<INTERNAL_JOB_SECRET value>', 'job_internal_secret');`
 - [ ] `select vault.create_secret('<CRON_SECRET value>', 'job_cron_secret');`
 

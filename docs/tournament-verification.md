@@ -34,9 +34,9 @@ Two migrations once shared version `20260523000001`; `user_training_certificatio
 With Docker and Supabase CLI available, choose an empty disposable directory:
 
 ```sh
-node supabase/tests/prepare-isolated-database.mjs /tmp/diamondos-tournament-tests
-supabase start --workdir /tmp/diamondos-tournament-tests
-supabase test db --workdir /tmp/diamondos-tournament-tests
+node supabase/tests/prepare-isolated-database.mjs /tmp/inninglink-tournament-tests
+supabase start --workdir /tmp/inninglink-tournament-tests
+supabase test db --workdir /tmp/inninglink-tournament-tests
 ```
 
 The concurrency script commits disposable fixtures and must run only against that test database. Run `node supabase/tests/tournament-concurrency.mjs` with Docker pointing at the local test stack. Reset the isolated database before repeating fixtures. Database types were generated from the applied schema; tournament table/RPC contracts were merged while preserving unrelated existing schema metadata.

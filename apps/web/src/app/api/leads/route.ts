@@ -5,7 +5,7 @@ import { escapeHtml } from '@/lib/email/escape-html';
 import { leadInputSchema, type LeadInput } from '@/lib/leads/lead-input';
 import { leadSummaryRows, saveLead } from '@/lib/leads/save-lead';
 
-const SALES_EMAIL = 'sales@diamondos.app';
+import { NOTIFICATION_FROM_EMAIL, SALES_EMAIL } from '@baseball/shared';
 
 /**
  * Lead capture endpoint for the home page form and /contact: stores the lead
@@ -67,7 +67,7 @@ async function notifySales(input: LeadInput, returning: boolean): Promise<void> 
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
     const { error: sendError } = await resend.emails.send({
-      from: 'InningLink <noreply@diamondos.app>',
+      from: NOTIFICATION_FROM_EMAIL,
       to: SALES_EMAIL,
       replyTo: input.email,
       subject: `${subjectPrefix}: ${input.name} — ${input.organization} (${input.state})`,

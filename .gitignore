@@ -53,5 +53,5 @@ claude/
 # Superpowers brainstorming session artifacts (mockups, transient state)
 .superpowers/
 
-# Design handoff (extracted from DiamondOS Revamp.zip — reference only)
-design_handoff_diamondos_revamp/
+# Design handoff (extracted archives — reference only)
+design_handoff_*_revamp/

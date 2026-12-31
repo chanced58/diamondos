@@ -41,7 +41,7 @@ describe('About screen', () => {
     render(<AboutScreen />);
     await screen.findByText('device-1');
     fireEvent.press(screen.getByText('Email support'));
-    expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/^mailto:support@diamondos\.app\?.*device-1/));
+    expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/^mailto:support@inninglink\.com\?.*device-1/));
   });
 
   it('should give the address when the phone has no mail app', async () => {
@@ -51,7 +51,7 @@ describe('About screen', () => {
     render(<AboutScreen />);
     await screen.findByText('device-1');
     fireEvent.press(screen.getByText('Email support'));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('support@diamondos.app')));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('support@inninglink.com')));
   });
 
   it('should still open when the device ID cannot be read', async () => {

@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import { NOTIFICATION_FROM_EMAIL } from '@baseball/shared';
 import { escapeHtml } from '@/lib/email/escape-html';
 import { feeLabel, formatFee } from '@/lib/registration/registration-fee';
 
@@ -68,7 +69,7 @@ export async function sendRegistrationConfirmation(input: RegistrationConfirmati
 
   const resend = new Resend(process.env.RESEND_API_KEY);
   const { error } = await resend.emails.send({
-    from: 'InningLink <noreply@diamondos.app>',
+    from: NOTIFICATION_FROM_EMAIL,
     to: input.to,
     replyTo: input.replyTo,
     subject: `${input.organizationName}: registration received for ${input.seasonName}`,

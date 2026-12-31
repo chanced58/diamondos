@@ -1,6 +1,6 @@
-import { TEAM_ROLE_LABELS } from '@baseball/shared';
+import { SUPPORT_EMAIL, TEAM_ROLE_LABELS } from '@baseball/shared';
 
-export const SUPPORT_EMAIL = 'support@diamondos.app';
+export { SUPPORT_EMAIL } from '@baseball/shared';
 
 const UNKNOWN = 'Unknown';
 const MINUTE_MS = 60_000;

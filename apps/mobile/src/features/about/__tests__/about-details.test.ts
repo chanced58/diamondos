@@ -82,7 +82,7 @@ describe('aboutText', () => {
 describe('supportEmailUrl', () => {
   it('should address support with the details in the body, encoded', () => {
     const url = supportEmailUrl('Team: A&B #1');
-    expect(url.startsWith('mailto:support@diamondos.app?subject=InningLink%20help&body=')).toBe(true);
+    expect(url.startsWith('mailto:support@inninglink.com?subject=InningLink%20help&body=')).toBe(true);
     expect(decodeURIComponent(url.split('body=')[1]!)).toContain('Team: A&B #1');
     expect(url.split('body=')[1]).not.toMatch(/[&#\n]/);
   });

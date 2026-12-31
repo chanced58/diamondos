@@ -15,7 +15,7 @@ const projectDirectory = join(outputDirectory, 'supabase');
 const migrationsDirectory = join(projectDirectory, 'migrations');
 mkdirSync(migrationsDirectory, { recursive: true });
 const config = readFileSync(join(sourceDirectory, 'config.toml'), 'utf8')
-  .replace(/^project_id = .*$/m, 'project_id = "diamondos-tournament-tests"');
+  .replace(/^project_id = .*$/m, 'project_id = "inninglink-tournament-tests"');
 writeFileSync(join(projectDirectory, 'config.toml'), config);
 copyFileSync(join(sourceDirectory, 'seed.sql'), join(projectDirectory, 'seed.sql'));
 cpSync(join(sourceDirectory, 'tests', 'database'), join(projectDirectory, 'tests', 'database'), { recursive: true });

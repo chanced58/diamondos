@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { BrandingEditor } from './BrandingEditor';
+import { currentSiteName } from '@/lib/site-name';
 
 export const metadata: Metadata = { title: 'Branding — Admin' };
 
@@ -44,7 +45,7 @@ export default async function BrandingPage(): Promise<JSX.Element> {
         </p>
       </div>
 
-      <BrandingEditor initialSettings={settings} />
+      <BrandingEditor initialSettings={settings && { ...settings, site_name: currentSiteName(settings.site_name) }} />
     </div>
   );
 }

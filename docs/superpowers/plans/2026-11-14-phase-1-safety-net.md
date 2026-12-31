@@ -517,7 +517,7 @@ The iOS build that carries Tasks 8, 9 and 15 (`cd apps/mobile && eas build -p io
 - Create: `docs/superpowers/runbooks/production-setup.md`
 - Modify: `apps/web/src/middleware.ts` (protected-route check near lines 49–54) and its test if one exists
 - Delete: `supabase/all_migrations.sql`, `supabase/fix_rls_policies.sql` (after `grep -rn "all_migrations\|fix_rls_policies" --exclude-dir=node_modules .` shows no reference besides docs)
-- Leave alone: `DiamondOS Revamp.zip`, `preview.html` (owner's decision).
+- Leave alone: `InningLink Revamp.zip`, `preview.html` (owner's decision).
 
 - [ ] **Step 1: Middleware.** Replace the hard-coded prefix chain with `isThemedPath(pathname)` from `lib/theme/themed-paths.ts`. Add or extend a test: `/practices`, `/league/admin` and `/players/me` redirect to `/login` when signed out; `/players/signup` and `/l/some-league` do not.
 - [ ] **Step 2: `.env.example`.** Add `NEXT_PUBLIC_APP_URL`, `ICS_FEED_BASE_URL`, `GOOGLE_MAPS_SERVER_API_KEY`, `INTERNAL_JOB_SECRET` with one-line comments; replace the "Vercel Cron" wording for `CRON_SECRET` with "the database scheduler"; change the `EXPO_PUBLIC_API_BASE_URL` example host to a Render-style URL.

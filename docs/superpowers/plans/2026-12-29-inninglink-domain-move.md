@@ -1,6 +1,6 @@
 # Move the site and email to inninglink.com
 
-Date: 2026-12-29. Status: plan for review; nothing here has been done.
+Date: 2026-12-29. Status as of 2026-12-31: the owner confirms the Render and mail domains are active and the platform admin signs in at `chance@inninglink.com`. Public health endpoints on both www domains return 200, the live site name is InningLink, and the live auth callback targets the new domain. The browser redirect and remaining application email changes are implemented in the follow-up PR; deployment and delivery checks are still pending.
 
 **Goal:** the site runs at `https://www.inninglink.com` and mail comes from `@inninglink.com`, while old links, installed phone apps and mail to the old addresses keep working.
 

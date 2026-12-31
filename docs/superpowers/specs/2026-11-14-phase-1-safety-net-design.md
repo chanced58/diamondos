@@ -332,7 +332,7 @@ Cron, and `apps/web/vercel.json` is deleted.
   `THEMED_PATH_PREFIXES` list so it cannot drift from the `(app)` folders again **(call)**.
 - Delete `supabase/all_migrations.sql` and `supabase/fix_rls_policies.sql` (stale since March
   2026, dangerous if run) after confirming nothing references them.
-- `DiamondOS Revamp.zip` and `preview.html` at the repo root look like leftovers. They are left
+- `InningLink Revamp.zip` and `preview.html` at the repo root look like leftovers. They are left
   alone unless the owner says to remove them.
 
 ## Rollout
