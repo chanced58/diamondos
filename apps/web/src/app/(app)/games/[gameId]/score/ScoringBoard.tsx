@@ -375,7 +375,8 @@ function BatterSprayChart({
           {currentBalls}-{currentStrikes} count
         </span>
         <span className="flex items-center gap-1">
-          <span className="inline-block w-2 h-2 rounded-full bg-slate-400 opacity-50" />
+          {/* The same fixed gray as the dots on the field drawing. */}
+          <span className="inline-block w-2 h-2 rounded-full opacity-50" style={{ backgroundColor: '#94a3b8' }} />
           Other counts
         </span>
       </div>
@@ -2733,7 +2734,7 @@ function ScoringBoardContent({
                               stashedSacFieldingSequence,
                             )
                           }
-                          className="py-2 text-sm font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 transition-colors"
+                          className="py-2 text-sm font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
                         >
                           Sacrifice fly
                         </button>
@@ -2747,7 +2748,7 @@ function ScoringBoardContent({
                               stashedSacFieldingSequence,
                             )
                           }
-                          className="py-2 text-sm font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100 transition-colors"
+                          className="py-2 text-sm font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors"
                         >
                           Sacrifice bunt
                         </button>
@@ -3199,7 +3200,7 @@ function ScoringBoardContent({
                       </button>
                       <button
                         onClick={() => handleBaserunnerOutAdvancing(runnerId!, base)}
-                        className="px-2 py-1 text-xs font-medium rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors whitespace-nowrap"
+                        className="px-2 py-1 text-xs font-medium rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap"
                         title="Runner thrown out advancing during the play"
                       >
                         Out Adv
@@ -4145,7 +4146,7 @@ function ScoringBoardContent({
                       <button
                         type="button"
                         onClick={() => setRunnerOutcomeChoice(runnerId, { kind: 'thrown_out' })}
-                        className={`px-3 py-2 text-xs font-semibold rounded-md ${kind === 'thrown_out' ? 'bg-rose-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                        className={`px-3 py-2 text-xs font-semibold rounded-md ${kind === 'thrown_out' ? 'bg-red-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
                       >
                         Thrown out advancing
                       </button>
@@ -4155,7 +4156,7 @@ function ScoringBoardContent({
               })}
             </div>
             {runnerOutcomesError && (
-              <p className="px-5 pt-1 text-sm text-rose-700">{runnerOutcomesError}</p>
+              <p className="px-5 pt-1 text-sm text-red-700">{runnerOutcomesError}</p>
             )}
             <div className="px-5 pb-5 pt-2 flex gap-2">
               <button

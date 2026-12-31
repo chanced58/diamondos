@@ -10,6 +10,7 @@ import { LeadCaptureForm } from '@/components/home/LeadCaptureForm';
 import { HashRedirect } from '@/components/auth/HashRedirect';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { DiamondField } from '@/components/ui/DiamondField';
+import { DEFAULT_SITE_COLORS } from '@/lib/site-settings-colors';
 
 export const metadata: Metadata = {
   title: 'InningLink — Coach like you mean it',
@@ -33,9 +34,7 @@ interface SiteSettings {
 const DEFAULTS: SiteSettings = {
   logo_url: null,
   site_name: 'InningLink',
-  primary_color: '#14283d',
-  secondary_color: '#c52b3e',
-  accent_color: '#fff6d8',
+  ...DEFAULT_SITE_COLORS,
   hero_headline: 'Coach like you *mean* it.',
   hero_subtext:
     'Scorekeeping, pitch-count compliance, team communication, and statistics — built for the dugout, not the desk.',
@@ -313,7 +312,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             </p>
             <LeadCaptureForm
               ctaText={s.cta_button_text}
-              primaryColor={s.primary_color.toLowerCase() === '#1e3a8a' ? DEFAULTS.primary_color : s.primary_color}
+              primaryColor={s.primary_color}
               secondaryColor={s.secondary_color}
               siteName={s.site_name}
             />
