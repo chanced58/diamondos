@@ -1,6 +1,7 @@
 // Keep each published edition in version control. A new edition also requires
 // a migration allowing its version in the terms_acceptances insert policy.
 export const TERMS_VERSION = '2027-01-01';
+export const TERMS_URL = 'https://www.inninglink.com/terms';
 export const TERMS_CONFIRMATION =
   'I am at least 13 years old and agree to the InningLink Terms of Use. If I am a minor, my parent or legal guardian has reviewed and agreed to these terms with me.';
 

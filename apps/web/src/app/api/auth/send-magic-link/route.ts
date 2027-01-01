@@ -9,11 +9,11 @@ import { getAppOrigin } from '@/lib/auth/app-url';
  * PKCE code_verifier cookie is needed.
  *
  * POST /api/auth/send-magic-link
- * Body: { email: string }
+ * Body: { email: string, reviewTerms?: boolean }
  */
 export async function POST(request: NextRequest) {
-  const { email } = await request.json();
-  if (!email) {
+  const { email, reviewTerms } = (await request.json().catch(() => null)) ?? {};
+  if (typeof email !== 'string' || !email.trim()) {
     return NextResponse.json({ error: 'Email is required' }, { status: 400 });
   }
 
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     email: normalizedEmail,
     options: {
       shouldCreateUser: false,
-      emailRedirectTo: `${appOrigin}/auth/callback`,
+      emailRedirectTo: `${appOrigin}/auth/callback${reviewTerms === true ? '?next=/terms' : ''}`,
     },
   });
 

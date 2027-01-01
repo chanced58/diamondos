@@ -76,10 +76,14 @@ export default async function PlatformAdminUsersPage(): Promise<JSX.Element | nu
           &larr; Admin
         </Link>
       </div>
-      <h1 className="text-2xl font-bold text-gray-900 mt-3 mb-8">
+      <h1 className="text-2xl font-bold text-gray-900 mt-3 mb-3">
         All Users
         <span className="ml-2 text-base font-normal text-gray-400">{rows.length}</span>
       </h1>
+
+      <Link href="/admin/users/terms" className="inline-block mb-6 text-sm font-semibold text-brand-700 underline">
+        Review pending Terms of Use and email reminders
+      </Link>
 
       {rows.length === 0 ? (
         <p className="text-gray-400 text-sm">No users yet.</p>

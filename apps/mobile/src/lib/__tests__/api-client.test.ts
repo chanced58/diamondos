@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { ApiError, createApiClient, describeApiError, isPermanentApiError } from '../api-client';
+import { notifyTermsRequired } from '../terms-required';
+
+jest.mock('../terms-required', () => ({ notifyTermsRequired: jest.fn(async () => {}) }));
 
 jest.mock('../supabase', () => ({ getSupabaseClient: jest.fn() }));
 jest.mock('../app-version', () => ({ APP_VERSION: '2.4.0' }));
@@ -55,6 +58,18 @@ describe('api-client', () => {
     for (const call of fetchImpl.mock.calls as unknown as [string, RequestInit][]) {
       expect(call[1].headers).toEqual(expect.objectContaining({ 'X-App-Version': '2.4.0' }));
     }
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('prompts only for a terms denial and never replays the rejected write', async () => {
+    const fetchImpl = jest.fn()
+      .mockResolvedValueOnce(jsonResponse(403, { code: 'wrong_team' }))
+      .mockResolvedValueOnce(jsonResponse(403, { code: 'terms_required', termsVersion: '2027-01-01' }));
+    const api = client(fetchImpl);
+    await caught(api.get('/me'));
+    expect(notifyTermsRequired).not.toHaveBeenCalled();
+    expect(await caught(api.post('/team-events', {}))).toMatchObject({ code: 'terms_required' });
+    expect(notifyTermsRequired).toHaveBeenCalledWith('token-1', '2027-01-01');
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 

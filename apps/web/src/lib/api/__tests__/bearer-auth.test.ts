@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { TERMS_VERSION } from '@baseball/shared/src/terms';
 import { noStoreFetch, readBearerToken, requireApiUser } from '../bearer-auth';
 
 const mockGetUser = jest.fn();
@@ -58,7 +59,12 @@ describe('requireApiUser', () => {
     mockHasAccepted.mockResolvedValueOnce(false);
     const { response } = await requireApiUser(requestWith('Bearer valid'));
     expect(response?.status).toBe(403);
-    expect(await response?.json()).toMatchObject({ code: 'terms_required' });
+    expect(await response?.json()).toMatchObject({
+      code: 'terms_required',
+      error: expect.stringContaining('https://www.inninglink.com/terms'),
+      termsUrl: 'https://www.inninglink.com/terms',
+      termsVersion: TERMS_VERSION,
+    });
     expect(mockHasAccepted).toHaveBeenCalledWith(expect.anything(), 'new');
   });
 

@@ -34,6 +34,11 @@ it('records the signed-in account and edition and resumes the intended page', as
   expect(mockInsert).toHaveBeenCalledWith({ user_id: 'sam', version: TERMS_VERSION, platform: 'web' });
 });
 
+it('returns reminder visitors to a server-verified confirmation after accepting', async () => {
+  await expect(acceptTerms(decision('/terms'))).rejects.toThrow(/^\/terms$/);
+  expect(mockInsert).toHaveBeenCalledTimes(1);
+});
+
 it.each(['account', 'agree', 'version'])('refuses a missing or stale %s', async (field) => {
   const form = decision();
   form.set(field, 'wrong');

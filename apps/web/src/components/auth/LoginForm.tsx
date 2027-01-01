@@ -99,7 +99,10 @@ export function LoginForm({ redirectTo }: { redirectTo?: string } = {}): JSX.Ele
     // step. No browser-side signInWithOtp(): the email template uses
     // token_hash directly, so no PKCE code_verifier cookie is needed.
     void run(async () => {
-      const { ok, data } = await postJson('/api/auth/send-magic-link', { email: normalizedEmail });
+      const { ok, data } = await postJson('/api/auth/send-magic-link', {
+        email: normalizedEmail,
+        ...(redirectTo === '/terms' ? { reviewTerms: true } : {}),
+      });
       if (!ok) {
         setError(errorFrom(data, 'Unable to send sign-in link'));
         return;

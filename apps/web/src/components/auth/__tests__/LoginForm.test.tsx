@@ -79,8 +79,8 @@ describe('LoginForm', () => {
     expect(assignMock).not.toHaveBeenCalled();
   });
 
-  it('should still send a magic link', async () => {
-    render(<LoginForm />);
+  it.each([undefined, '/terms'])('requests the right magic link for %s', async (redirectTo) => {
+    render(<LoginForm redirectTo={redirectTo} />);
     fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in link instead' }));
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
     respond(200, { sent: true });
@@ -88,6 +88,7 @@ describe('LoginForm', () => {
 
     expect(await screen.findByText(/We sent a sign-in link/)).toBeTruthy();
     expect(lastCall().url).toBe('/api/auth/send-magic-link');
+    expect(lastCall().body.reviewTerms).toBe(redirectTo ? true : undefined);
   });
 
   it('should send a reset link from Forgot password', async () => {
