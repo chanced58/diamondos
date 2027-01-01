@@ -21,6 +21,7 @@ beforeEach(() => {
 
 describe('About screen', () => {
   it('should give the public policy address if the device cannot open the link', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     render(<AboutScreen />);
@@ -29,6 +30,7 @@ describe('About screen', () => {
     await waitFor(() => expect(alert).toHaveBeenCalledWith(
       expect.any(String), expect.stringContaining('https://www.inninglink.com/privacy'),
     ));
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 'https://www.inninglink.com/privacy', expect.any(Error));
   });
 
   it('should show the version, device, account and waiting plays', async () => {

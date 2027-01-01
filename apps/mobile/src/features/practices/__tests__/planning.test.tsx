@@ -63,7 +63,7 @@ describe('SummaryCard', () => {
     alert.mockRestore();
     expect(title).toContain('Anthropic');
     expect(message).toContain('coach-only');
-    buttons?.find((button) => button.style === 'cancel')?.onPress?.();
+    expect(buttons).toContainEqual({ text: 'Cancel', style: 'cancel' });
     expect(mockGenerateSummary).not.toHaveBeenCalled();
     await act(async () => {
       buttons?.find((button) => button.text === 'Share and generate')?.onPress?.();

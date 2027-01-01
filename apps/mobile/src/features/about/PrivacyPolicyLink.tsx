@@ -5,7 +5,8 @@ const POLICY_URL = 'https://www.inninglink.com/privacy';
 async function openPolicy() {
   try {
     await Linking.openURL(POLICY_URL);
-  } catch {
+  } catch (error) {
+    console.warn('Could not open the privacy policy', POLICY_URL, error);
     Alert.alert('Couldn’t open the privacy policy', `Visit ${POLICY_URL} in your browser.`);
   }
 }
