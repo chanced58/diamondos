@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { passwordSignInErrorMessage } from '@baseball/shared';
+import { PrivacyPolicyLink } from '../../src/features/about/PrivacyPolicyLink';
 import { versionLabel } from '../../src/lib/app-version';
 import { getSupabaseClient } from '../../src/lib/supabase';
 import { AUTH_CALLBACK_URL } from '../../src/features/auth/auth-callback';
@@ -419,8 +420,10 @@ export default function SignInScreen() {
           )}
         </View>
 
+        <Text className="text-blue-200 text-xs text-center mt-4">Accounts are for ages 13 and up.</Text>
+        <PrivacyPolicyLink onDark />
         {/* Someone who can't sign in can't reach More → About. */}
-        <Text selectable className="text-blue-400 text-xs text-center mt-6">
+        <Text selectable className="text-blue-400 text-xs text-center mt-2">
           Version {versionLabel()}
         </Text>
       </ScrollView>
