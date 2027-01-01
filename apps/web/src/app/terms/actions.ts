@@ -10,9 +10,9 @@ import { isAppPath } from '@/lib/app-paths';
 export async function acceptTerms(form: FormData) {
   const db = createServerClient();
   const { data: { user } } = await db.auth.getUser();
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?redirectTo=%2Fterms');
   const next = safeNextPath(form.get('next'));
-  const destination = isAppPath(new URL(next, 'https://www.inninglink.com').pathname) ? next : '/dashboard';
+  const destination = next === '/terms' || isAppPath(new URL(next, 'https://www.inninglink.com').pathname) ? next : '/dashboard';
   const retry = '/terms?' + new URLSearchParams({ next: destination, retry: '1' });
   if (form.get('account') !== user.id || form.get('version') !== TERMS_VERSION || form.get('agree') !== 'yes') {
     redirect(retry);

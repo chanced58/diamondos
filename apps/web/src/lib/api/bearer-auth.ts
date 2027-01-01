@@ -15,6 +15,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/stateless-client';
 import { hasAcceptedTerms } from '@baseball/database/src/terms';
+import { TERMS_URL, TERMS_VERSION } from '@baseball/shared/src/terms';
 
 export type ApiAuthResult =
   | { user: User; db: SupabaseClient; response?: never }
@@ -66,7 +67,13 @@ export async function requireApiUser(req: Request): Promise<ApiAuthResult> {
   const db = createClient(supabaseUrl, serviceRoleKey, SERVER_AUTH_OPTIONS);
   try {
     if (!await hasAcceptedTerms(db, user.id)) {
-      return { response: apiError(403, 'Accept the Terms of Use in InningLink to continue.', 'terms_required') };
+      // Installed clients without the terms screen still display the error text.
+      return { response: NextResponse.json({
+        error: `Sign in with this account at ${TERMS_URL} to accept the Terms of Use. Then reopen InningLink and try again.`,
+        code: 'terms_required',
+        termsVersion: TERMS_VERSION,
+        termsUrl: TERMS_URL,
+      }, { status: 403, headers: { 'Cache-Control': 'no-store' } }) };
     }
   } catch (error) {
     console.error('[terms] Mobile receipt check failed', error);
