@@ -175,18 +175,42 @@ export async function loadTeamLeagueFacts(
 }
 
 /**
- * Whether custom branding decides sponsors in some of an organization's
- * leagues: those without league management today that don't gain it either.
- * Elsewhere league management keeps them, or its own line tells the change.
- * Throws when a league's features couldn't be read.
+ * How many of the teams whose custom branding changes have their sponsors
+ * change with it: those in a league, with no league management in any league
+ * they are in, before or after, leagues of other organizations included
+ * (`planIncludesSponsors`). Elsewhere league management keeps the sponsors, or
+ * its own line tells the change. The teams are all in the organization's
+ * leagues, so nothing is read when every one of those has league management.
+ * Throws when it can't be read.
  */
-export function organizationBrandingSponsors(
-  leagues: LeagueFeatures,
+export async function countBrandingSponsorTeams(
+  db: SupabaseClient,
+  teamIds: readonly string[],
+  organizationLeagues: LeagueFeatures,
   gainsLeagueManagement: ReadonlySet<string>,
-): ChangeFacts['brandingSponsors'] {
-  const without = [...leagues].filter(([id, features]) => {
+): Promise<number> {
+  const isManaged = (leagues: LeagueFeatures, id: string): boolean => {
+    const features = leagues.get(id);
     if (!features) throw new Error(NO_LEAGUE_FEATURES);
-    return !features.has(Feature.LEAGUE_MANAGEMENT) && !gainsLeagueManagement.has(id);
-  });
-  return without.length > 0 ? 'some_leagues' : undefined;
+    return features.has(Feature.LEAGUE_MANAGEMENT) || gainsLeagueManagement.has(id);
+  };
+  const organizationLeagueIds = [...organizationLeagues.keys()];
+  if (teamIds.length === 0 || organizationLeagueIds.every((id) => isManaged(organizationLeagues, id))) return 0;
+
+  const memberships = await readByIds<{ team_id: string; league_id: string }>(teamIds, (chunk, from, to) =>
+    db
+      .from('league_members')
+      .select('team_id, league_id')
+      .in('team_id', chunk)
+      .eq('is_active', true)
+      .order('id')
+      .range(from, to),
+  );
+  const otherLeagueIds = [...new Set(memberships.map((row) => row.league_id))].filter((id) => !organizationLeagues.has(id));
+  const otherLeagues = otherLeagueIds.length > 0 ? await enabledFeatures(db, 'league', otherLeagueIds) : new Map();
+  const leagues: LeagueFeatures = new Map([...organizationLeagues, ...otherLeagues]);
+
+  const inLeague = new Set(memberships.map((row) => row.team_id));
+  const managed = new Set(memberships.filter((row) => isManaged(leagues, row.league_id)).map((row) => row.team_id));
+  return [...inLeague].filter((id) => !managed.has(id)).length;
 }

@@ -202,11 +202,12 @@ describe('PLAN_CHANGE_COPY', () => {
       const organizationGain = "Add or change your teams' logos and colors.";
       expect(loss('organization', {})).toBe(organizationLoss);
       expect(gain?.('organization', {})).toBe(organizationGain);
-      expect(loss('organization', { brandingSponsors: 'some_leagues' })).toBe(
-        `${organizationLoss} Sponsors stop showing on the pages of teams whose leagues have no league management today.`,
+      expect(loss('organization', { brandingSponsorTeams: 0 })).toBe(organizationLoss);
+      expect(loss('organization', { brandingSponsorTeams: 1 })).toBe(
+        `${organizationLoss} Sponsors stop showing on the page of 1 team in a league without league management.`,
       );
-      expect(gain?.('organization', { brandingSponsors: 'some_leagues' })).toBe(
-        `${organizationGain} Sponsors can also show on the pages of teams in your leagues without league management.`,
+      expect(gain?.('organization', { brandingSponsorTeams: 3 })).toBe(
+        `${organizationGain} Sponsors can also show on the pages of 3 teams in leagues without league management.`,
       );
     });
 

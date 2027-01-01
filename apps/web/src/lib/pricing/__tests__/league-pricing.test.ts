@@ -54,6 +54,21 @@ describe('buildLeaguePricingModel', () => {
     expect(without.plans[2].highlights).toContain('Schedule builder and league games');
   });
 
+  it('should promise on a card only what the edited tier map includes', () => {
+    const pro = new Set([...DEFAULTS.pro].filter((key) => key !== Feature.CUSTOM_REGISTRATION_FORM));
+    const allStar = new Set([...DEFAULTS.all_star].filter((key) => key !== Feature.LEAGUE_WIDE_STATS));
+    const edited = buildLeaguePricingModel({ ...DEFAULTS, pro, all_star: allStar }, LEAGUE_PLAN_FEATURES);
+    const cardText = (index: number) => [edited.plans[index].tagline, ...edited.plans[index].highlights].join(' ');
+    expect(row(Feature.CUSTOM_REGISTRATION_FORM, edited).cells.pro).toBe(false);
+    expect(cardText(1)).not.toMatch(/registration/i);
+    expect(row(Feature.LEAGUE_WIDE_STATS, edited).cells.all_star).toBe(false);
+    expect(cardText(2)).not.toMatch(/stats/i);
+    // The taglines name no feature, so no other edit can make one untrue.
+    for (const { tagline } of edited.plans) {
+      expect(tagline).not.toMatch(/stats|scout|AI|brand|messag|practice|pitch|parent|tournament|facilit|registration|tools/);
+    }
+  });
+
   it('should list league tools, what every league has, then what each team gets', () => {
     expect(model.sections.map((s) => s.title).slice(0, 3)).toEqual(['League tools', 'Every league', 'What each team gets']);
     expect(model.sections.map((s) => s.key)).not.toContain('league');

@@ -30,7 +30,7 @@ import {
   hasOrganizationHomePage,
   loadChangeFacts,
   loadTeamLeagueFacts,
-  organizationBrandingSponsors,
+  countBrandingSponsorTeams,
 } from './change-facts';
 import { NOT_TEAM_LEVEL, keptFeatures, type LeagueFeatures } from './kept-features';
 import {
@@ -428,15 +428,19 @@ async function loadLeagueFacts(
   { owner, leagueIds }: BillingPageData,
   changes: readonly EntityChange[],
   { changed, kept, leagues }: { changed: ReadonlySet<string>; kept: ReadonlySet<string>; leagues: LeagueFeatures },
-): Promise<Pick<ChangeFacts, 'leagueLinks' | 'brandingSponsors'>> {
+): Promise<Pick<ChangeFacts, 'leagueLinks' | 'brandingSponsors' | 'brandingSponsorTeams'>> {
   const changesBranding = changed.has(Feature.CUSTOM_BRANDING);
   if (owner.type === 'team') {
     const showsLeagueLinks = changed.has(Feature.LEAGUE_MANAGEMENT) || kept.has(Feature.LEAGUE_MANAGEMENT);
     return changesBranding || showsLeagueLinks ? loadTeamLeagueFacts(db, owner.id, leagueIds ?? []) : {};
   }
   if (!changesBranding) return {};
+  const teams = changes.filter(
+    (row) => row.entity_type === 'team' && [...row.gained, ...row.lost].includes(Feature.CUSTOM_BRANDING),
+  );
   const gaining = changes.filter((row) => row.entity_type === 'league' && row.gained.includes(Feature.LEAGUE_MANAGEMENT));
-  return { brandingSponsors: organizationBrandingSponsors(leagues, new Set(gaining.map((row) => row.entity_id))) };
+  const idsOf = (rows: readonly EntityChange[]): string[] => rows.map((row) => row.entity_id);
+  return { brandingSponsorTeams: await countBrandingSponsorTeams(db, idsOf(teams), leagues, new Set(idsOf(gaining))) };
 }
 
 /**

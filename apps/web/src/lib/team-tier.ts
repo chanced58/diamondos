@@ -1,16 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/stateless-client';
-import { getSubscriptionForTeam, getLeagueForTeam } from '@baseball/database';
+import { getSubscriptionForTeam } from '@baseball/database';
 import { resolveLeagueTier } from './league-tier';
-import { SubscriptionTier } from '@baseball/shared';
+import { SubscriptionTier, tierRank } from '@baseball/shared';
 
 /**
  * Resolves the effective subscription tier for a team.
  *
  * Resolution order:
  * 1. Direct team subscription (active/trial) → return that tier
- * 2. Team belongs to a league → the league's plan (the higher of the league's
- *    and its organization's, see resolveLeagueTier)
+ * 2. Team belongs to leagues → the highest of their plans (each the higher of
+ *    the league's and its organization's, see resolveLeagueTier)
  * 3. Default → free
  *
  * A tournament-only team is then raised to at least Starter, as
@@ -51,18 +51,23 @@ async function resolvePlan(db: SupabaseClient, teamId: string): Promise<TeamPlan
       return { tier: toTier(teamSub.tier), fromLeague: false };
     }
 
-    // 2. The team's league's plan: the higher of the league's and its organization's
-    const league = await getLeagueForTeam(db, teamId);
-    if (league) {
-      const tier = await resolveLeagueTier(db, league.id);
-      return { tier, fromLeague: tier !== SubscriptionTier.FREE };
-    }
+    // 2. The highest plan among its leagues', each the higher of the league's and its organization's
+    const tiers = await Promise.all((await readActiveLeagueIds(db, teamId)).map((id) => resolveLeagueTier(db, id)));
+    const tier = tiers.reduce((best, next) => (tierRank(next) > tierRank(best) ? next : best), SubscriptionTier.FREE);
+    return { tier, fromLeague: tier !== SubscriptionTier.FREE };
   } catch (err) {
     console.error(`[team-tier] Failed to resolve tier for team ${teamId}:`, err);
   }
 
   // 3. Default to free (fail-closed)
   return { tier: SubscriptionTier.FREE, fromLeague: false };
+}
+
+/** Every league the team is active in, as the database's resolver counts them. */
+async function readActiveLeagueIds(db: SupabaseClient, teamId: string): Promise<string[]> {
+  const { data, error } = await db.from('league_members').select('league_id').eq('team_id', teamId).eq('is_active', true);
+  if (error) throw error;
+  return ((data ?? []) as Array<{ league_id: string }>).map((row) => row.league_id);
 }
 
 /** Whether the team was made for a tournament; a failed read logs and answers false. */

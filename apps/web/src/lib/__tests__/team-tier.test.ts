@@ -6,7 +6,16 @@ const TEAM_ID = '00000000-0000-0000-0000-000000000010';
 const LEAGUE_ID = '00000000-0000-0000-0000-000000000001';
 const ORG_ID = '00000000-0000-0000-0000-000000000002';
 
-type Plans = { team?: string; league?: string; organization?: string; tournamentOnly?: boolean; noLeague?: boolean };
+type Plans = {
+  team?: string;
+  league?: string;
+  /** More leagues the team is in, before its own in the database's order, each with its plan. */
+  otherLeagues?: Record<string, string>;
+  organization?: string;
+  tournamentOnly?: boolean;
+  noLeague?: boolean;
+  membershipsFail?: boolean;
+};
 
 /** A team in a league in an organization, with the given plans; `tournamentOnly` gives it a tournament-only entry. */
 function teamDb(plans: Plans): SupabaseClient {
@@ -22,15 +31,22 @@ function teamDb(plans: Plans): SupabaseClient {
         return builder;
       };
       builder.maybeSingle = async () => {
-        if (table === 'league_members') return { data: plans.noLeague ? null : { leagues: { id: LEAGUE_ID } }, error: null };
         if (table === 'leagues') return { data: { organization_id: ORG_ID }, error: null };
         if (table === 'tournament_teams') {
           const found = plans.tournamentOnly && filters.team_id === TEAM_ID && filters.is_tournament_only === true;
           return { data: found ? { tournament_id: 'tournament-1' } : null, error: null };
         }
-        const tier = plans[filters.entity_type as 'team' | 'league' | 'organization'];
+        const other = plans.otherLeagues?.[filters.league_id as string];
+        const tier = other ?? plans[filters.entity_type as 'team' | 'league' | 'organization'];
         return { data: tier ? { tier } : null, error: null };
       };
+      if (table === 'league_members') {
+        const ids = plans.noLeague ? [] : [...Object.keys(plans.otherLeagues ?? {}), LEAGUE_ID];
+        const answer = plans.membershipsFail
+          ? { data: null, error: { message: 'boom' } }
+          : { data: ids.map((league_id) => ({ league_id })), error: null };
+        builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(answer).then(resolve);
+      }
       return builder;
     },
   } as unknown as SupabaseClient;
@@ -81,6 +97,27 @@ describe('resolveTeamPlan', () => {
       fromLeague: false,
     });
     expect(await resolveTeamPlan(teamDb({}), TEAM_ID)).toEqual({ tier: SubscriptionTier.FREE, fromLeague: false });
+  });
+
+  it('should take the highest plan among all the leagues a team is in, whatever their order', async () => {
+    const otherLeagues = { 'league-free': 'free' };
+    expect(await resolveTeamPlan(teamDb({ otherLeagues, league: 'starter' }), TEAM_ID)).toEqual({
+      tier: SubscriptionTier.STARTER,
+      fromLeague: true,
+    });
+    expect(await resolveTeamPlan(teamDb({ otherLeagues: { 'league-pro': 'pro' }, league: 'starter' }), TEAM_ID)).toEqual({
+      tier: SubscriptionTier.PRO,
+      fromLeague: true,
+    });
+  });
+
+  it('should read free when the memberships cannot be read', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await resolveTeamPlan(teamDb({ league: 'pro', membershipsFail: true }), TEAM_ID)).toEqual({
+      tier: SubscriptionTier.FREE,
+      fromLeague: false,
+    });
+    error.mockRestore();
   });
 });
 

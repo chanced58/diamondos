@@ -35,13 +35,17 @@ export interface ChangeFacts {
    */
   leagueLinks?: 'web_and_phone' | 'phone';
   /**
-   * What custom branding by itself changes about sponsors on team pages, which
-   * also show through a league's league management: the `team`'s, or for a team
-   * in no league, only `once_in_a_league`; for an organization, those of teams
-   * in `some_leagues`, the ones without league management before and after.
-   * Unset when nothing: league management keeps them, or its own line tells it.
+   * What a team's custom branding by itself changes about sponsors on its page,
+   * which also show through a league's league management: the `team`'s, or for a
+   * team in no league, only `once_in_a_league`. Unset when nothing.
    */
-  brandingSponsors?: 'team' | 'once_in_a_league' | 'some_leagues';
+  brandingSponsors?: 'team' | 'once_in_a_league';
+  /**
+   * How many of an organization's teams have their sponsors change with custom
+   * branding, no league they are in having league management before or after.
+   * For the others league management keeps them, or its own line tells it.
+   */
+  brandingSponsorTeams?: number;
 }
 
 export interface FeatureChangeCopy {
@@ -148,13 +152,18 @@ function leagueManagementLoss(owner: BillingOwnerType, facts: ChangeFacts): stri
   return `Announcements and sponsors stop showing on ${home}${pages}.${shared} ${teamSponsorsStop(`the pages of teams in ${those}`)} In ${those}, Import and the League links leave the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
 }
 
-function brandingGain(owner: BillingOwnerType, { brandingSponsors }: ChangeFacts): string {
+/** The pages of the organization's teams whose sponsors follow custom branding; null when there are none. */
+function brandingSponsorPages(teams = 0): string | null {
+  if (teams < 1) return null;
+  return teams === 1
+    ? 'the page of 1 team in a league without league management'
+    : `the pages of ${teams} teams in leagues without league management`;
+}
+
+function brandingGain(owner: BillingOwnerType, { brandingSponsors, brandingSponsorTeams }: ChangeFacts): string {
   if (owner === 'organization') {
-    const sponsors =
-      brandingSponsors === 'some_leagues'
-        ? ' Sponsors can also show on the pages of teams in your leagues without league management.'
-        : '';
-    return `Add or change your teams' logos and colors.${sponsors}`;
+    const pages = brandingSponsorPages(brandingSponsorTeams);
+    return `Add or change your teams' logos and colors.${pages ? ` Sponsors can also show on ${pages}.` : ''}`;
   }
   const line = "Add or change your team's logo and colors.";
   if (brandingSponsors === 'team') return `${line} Sponsors can show on your team's page.`;
@@ -162,13 +171,10 @@ function brandingGain(owner: BillingOwnerType, { brandingSponsors }: ChangeFacts
   return line;
 }
 
-function brandingLoss(owner: BillingOwnerType, { brandingSponsors }: ChangeFacts): string {
+function brandingLoss(owner: BillingOwnerType, { brandingSponsors, brandingSponsorTeams }: ChangeFacts): string {
   if (owner === 'organization') {
-    const sponsors =
-      brandingSponsors === 'some_leagues'
-        ? ' Sponsors stop showing on the pages of teams whose leagues have no league management today.'
-        : '';
-    return `Your teams' logos and colors stay, but they can't be changed.${sponsors}`;
+    const pages = brandingSponsorPages(brandingSponsorTeams);
+    return `Your teams' logos and colors stay, but they can't be changed.${pages ? ` Sponsors stop showing on ${pages}.` : ''}`;
   }
   const sponsors = brandingSponsors === 'team' ? " Sponsors stop showing on your team's page." : '';
   return `Your team's logo and colors stay, but they can't be changed.${sponsors}`;

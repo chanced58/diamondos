@@ -39,10 +39,11 @@ export function parseTeamCount(value: string): number | null {
   return count >= 1 && count <= MAX_CALCULATOR_TEAMS ? count : null;
 }
 
+/** Who each plan is for. They name no feature: what a plan includes can be edited at /admin/plans. */
 const TAGLINES: Record<(typeof LEAGUE_TIERS)[number], string> = {
-  [SubscriptionTier.STARTER]: 'League tools, with parents, tournaments and facility bookings for your teams.',
-  [SubscriptionTier.PRO]: 'Messaging, practice planning and pitch count compliance for your teams, and your own registration questions.',
-  [SubscriptionTier.ALL_STAR]: 'League-wide stats, with scouting, AI practice tools and custom branding for your teams.',
+  [SubscriptionTier.STARTER]: 'A simple start for your whole league.',
+  [SubscriptionTier.PRO]: 'More for every team and its coaches.',
+  [SubscriptionTier.ALL_STAR]: 'Our top plan, for every team in your league.',
 };
 
 /** League tools that come with league management, which has no row of its own. */
