@@ -12,6 +12,7 @@ import {
   type AiPracticePreviewResponse,
 } from '@baseball/shared';
 import { useCan, useRole } from '../../../../src/providers/RoleProvider';
+import { confirmAiSharing } from '../../../../src/lib/confirm-ai-sharing';
 import { DateTimeFields } from '../../../../src/features/forms/DateTimeFields';
 import { localDateFromParts } from '../../../../src/features/forms/date-parts';
 import { createAiPractice, previewAiPractice } from '../../../../src/features/practices/planning-api';
@@ -87,7 +88,9 @@ export default function AiPracticeScreen() {
     }
     setProblem(null);
     const { coachPrompt, durationMinutes, playerCount, availableFieldSpaces } = request.input;
-    generate.mutate({ coachPrompt, durationMinutes, playerCount, availableFieldSpaces });
+    confirmAiSharing('plan', () => {
+      generate.mutate({ coachPrompt, durationMinutes, playerCount, availableFieldSpaces });
+    });
   };
 
   if (preview) {

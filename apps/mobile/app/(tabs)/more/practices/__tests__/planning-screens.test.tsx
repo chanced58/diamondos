@@ -79,8 +79,15 @@ describe('AiPracticeScreen', () => {
     renderWithQuery(<AiPracticeScreen />);
 
     fireEvent.changeText(screen.getByLabelText('Practice focus'), 'Bunt defense and relays');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    fireEvent.press(screen.getByText('Generate practice'));
+    const [title, message, buttons] = alert.mock.calls[0]!;
+    alert.mockRestore();
+    expect(title).toContain('Anthropic');
+    expect(message).toContain('your prompt');
+    expect(mockPreviewAi).not.toHaveBeenCalled();
     await act(async () => {
-      fireEvent.press(screen.getByText('Generate practice'));
+      buttons?.find((button) => button.text === 'Share and generate')?.onPress?.();
       await settle();
     });
     expect(mockPreviewAi).toHaveBeenCalledWith(TEAM, expect.objectContaining({ coachPrompt: 'Bunt defense and relays', durationMinutes: 90, playerCount: 14 }));

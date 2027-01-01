@@ -5,6 +5,7 @@ import { Button } from '@baseball/ui';
 import { formatDate, formatTime, type PracticeRosterPlayer } from '@baseball/shared';
 import { generatePracticeSummary, practiceSummaryQueryKey, usePracticeSummary } from './planning-api';
 import { describeApiError } from '../../lib/api-client';
+import { confirmAiSharing } from '../../lib/confirm-ai-sharing';
 
 /**
  * The AI post-practice summary (the web Summary section), for coaches: the
@@ -93,7 +94,7 @@ export function SummaryCard({ practiceId, players }: { practiceId: string; playe
         variant={summary ? 'secondary' : 'primary'}
         loading={generate.isPending}
         disabled={generate.isPending}
-        onPress={() => generate.mutate()}
+        onPress={() => confirmAiSharing('summary', () => generate.mutate())}
       />
     </View>
   );
