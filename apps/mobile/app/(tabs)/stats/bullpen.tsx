@@ -67,17 +67,17 @@ export default function BullpenScreen() {
     );
   }
 
-  const plan = query.data;
+  // React Query may supply a previous day's plan while the new key loads.
+  // Keep date navigation responsive without showing those old availability badges.
+  const plan = query.isPlaceholderData ? undefined : query.data;
   const counts = plan ? countByStatus(plan.pitchers) : null;
-  // The day asked for, not the plan on screen: while a day loads the last plan
-  // stays up, and stepping from its date would repeat the same day.
   const shownDate = date ?? plan?.date;
 
   return (
     <View className="flex-1 bg-gray-50">
       {header}
       <TeamSwitcher />
-      {plan && shownDate && (
+      {shownDate && (
         <View className="flex-row items-center justify-between px-4 py-2 bg-white border-b border-gray-200">
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous day" hitSlop={8} onPress={() => setDate(addDays(shownDate, -1))}>
             <Text className="text-blue-700 text-base">‹ Prev</Text>
@@ -90,7 +90,7 @@ export default function BullpenScreen() {
             className="items-center"
           >
             <Text className="text-sm font-semibold text-gray-900">{formatPlanDate(shownDate)}</Text>
-            <Text className="text-xs text-gray-500">{date === undefined ? DATE_SOURCE[plan.dateSource] : 'Tap for the next game'}</Text>
+            <Text className="text-xs text-gray-500">{date === undefined && plan ? DATE_SOURCE[plan.dateSource] : 'Tap for the next game'}</Text>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Next day" hitSlop={8} onPress={() => setDate(addDays(shownDate, 1))}>
             <Text className="text-blue-700 text-base">Next ›</Text>
@@ -98,9 +98,9 @@ export default function BullpenScreen() {
         </View>
       )}
 
-      {query.isPending ? (
+      {query.isPending || query.isPlaceholderData ? (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator />
+          <ActivityIndicator accessibilityLabel="Loading pitcher availability" />
         </View>
       ) : !plan ? (
         <ErrorState message={describeApiError(query.error)} onRetry={() => void query.refetch()} />
