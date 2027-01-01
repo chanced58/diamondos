@@ -79,7 +79,8 @@ export default function PrivacyPage() {
         </p>
         <ul>
           <li><strong>Accounts and contacts.</strong> Names, email addresses, phone numbers, login
-            information, account IDs, roles, invitations, family and emergency contacts and team memberships.</li>
+            information, account IDs, roles, invitations, family and emergency contacts, team memberships
+            and acceptance of the <Link href="/terms">Terms of Use</Link> (version, time and platform).</li>
           <li><strong>Player and team records.</strong> Registration answers, gender, age or birth date, school,
             graduation year, academic and recruiting information, measurements, positions, schedules,
             venues, attendance, lineups, scores, statistics and scouting reports.</li>

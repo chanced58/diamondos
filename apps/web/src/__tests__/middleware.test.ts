@@ -1,6 +1,11 @@
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware';
 
+const mockHasAccepted = jest.fn();
+jest.mock('@baseball/database/src/terms', () => ({
+  hasAcceptedTerms: (...args: unknown[]) => mockHasAccepted(...args),
+}));
+
 let mockUser: { id: string } | null = null;
 
 jest.mock('@supabase/ssr', () => ({
@@ -13,6 +18,7 @@ const ORIGINAL_ENV = process.env;
 
 beforeEach(() => {
   mockUser = null;
+  mockHasAccepted.mockReset().mockResolvedValue(true);
   process.env = {
     ...ORIGINAL_ENV,
     NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.com',
@@ -30,6 +36,38 @@ const TEAM_ID = '66666666-7777-4888-9999-aaaaaaaaaaaa';
 function requestFor(pathname: string, headers: Record<string, string> = {}): NextRequest {
   return new NextRequest(`https://example.com${pathname}`, { headers });
 }
+
+describe('first sign-in terms', () => {
+  beforeEach(() => {
+    mockUser = { id: 'new-user' };
+    mockHasAccepted.mockResolvedValue(false);
+  });
+
+  it('should preserve the destination and query while requiring a decision', async () => {
+    const response = await middleware(requestFor('/league/admin?leagueId=123'));
+    const target = new URL(response.headers.get('location')!);
+    expect(target.pathname).toBe('/terms');
+    expect(target.searchParams.get('next')).toBe('/league/admin?leagueId=123');
+    expect(mockHasAccepted).toHaveBeenCalledWith(expect.anything(), 'new-user');
+  });
+
+  it.each(['/terms', '/privacy', '/auth/callback', '/players/signup'])('should keep %s accessible', async (url) => {
+    expect((await middleware(requestFor(url))).status).toBe(200);
+    expect(mockHasAccepted).not.toHaveBeenCalled();
+  });
+
+  it('should reject protected API calls and writes without replaying a POST on the terms page', async () => {
+    expect((await middleware(requestFor('/api/league/player-opt-out'))).status).toBe(403);
+    expect((await middleware(new NextRequest('https://example.com/teams', { method: 'POST' }))).status).toBe(403);
+  });
+
+  it('should keep a failed receipt lookup out of the dashboard', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockHasAccepted.mockRejectedValueOnce(new Error('Offline'));
+    expect((await middleware(requestFor('/dashboard'))).status).toBe(307);
+    log.mockRestore();
+  });
+});
 
 describe('middleware for a signed-out visitor', () => {
   it.each(['/practices', '/league/admin', '/players/me'])(
