@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Platform, ScrollView, Share, Text, View } from 'react-native';
 import { Button, SectionHeader } from '@baseball/ui';
-import { PrivacyPolicyLink } from '../../../src/features/about/PrivacyPolicyLink';
+import { PrivacyPolicyLink, TermsLink } from '../../../src/features/about/PrivacyPolicyLink';
 import { aboutSections, aboutText, SUPPORT_EMAIL, supportEmailUrl } from '../../../src/features/about/about-details';
 import { ListGroup } from '../../../src/features/navigation/ListGroup';
 import { UPDATE_ID, versionLabel } from '../../../src/lib/app-version';
@@ -81,6 +81,7 @@ export default function AboutScreen() {
         <Button label="Email support" onPress={() => void emailSupport(details)} />
         <Button label="Share details" variant="secondary" onPress={() => void shareDetails(details)} />
         <PrivacyPolicyLink />
+        <TermsLink />
       </View>
       {sections.map((section) => (
         <View key={section.title}>

@@ -6,6 +6,7 @@ import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import * as SplashScreen from 'expo-splash-screen';
 import { AuthProvider, useAuth } from '../src/providers/AuthProvider';
+import { TermsGate } from '../src/features/auth/TermsGate';
 import { QueryProvider } from '../src/providers/QueryProvider';
 import { RoleProvider } from '../src/providers/RoleProvider';
 import { SyncProvider } from '../src/providers/SyncProvider';
@@ -74,13 +75,15 @@ export default function RootLayout() {
         <ThemeProvider>
           <DatabaseProvider database={database}>
             <AuthProvider>
-              <QueryProvider>
-                <RoleProvider>
-                  <SyncProvider>
-                    <RootLayoutNav />
-                  </SyncProvider>
-                </RoleProvider>
-              </QueryProvider>
+              <TermsGate>
+                <QueryProvider>
+                  <RoleProvider>
+                    <SyncProvider>
+                      <RootLayoutNav />
+                    </SyncProvider>
+                  </RoleProvider>
+                </QueryProvider>
+              </TermsGate>
             </AuthProvider>
           </DatabaseProvider>
         </ThemeProvider>

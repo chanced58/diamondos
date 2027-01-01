@@ -9,7 +9,7 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   loading: boolean;
-  signOut: () => Promise<void>;
+  signOut: (scope?: 'local') => Promise<void>;
 }
 
 const SIGN_OUT_CLEANUP_TIMEOUT_MS = 5_000;
@@ -59,13 +59,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Device cleanup runs first, while the session can still authorize the
   // push-token delete. It is capped so a slow network can't hold the button:
   // a token left undeleted stays stored and the next sign-out retries it.
-  const signOut = async () => {
+  const signOut = async (scope?: 'local') => {
     await Promise.race([
       Promise.all([unregisterPushToken(), clearCachedMe()]),
       new Promise((resolve) => setTimeout(resolve, SIGN_OUT_CLEANUP_TIMEOUT_MS)),
     ]);
     const supabase = getSupabaseClient();
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut(scope ? { scope } : undefined);
+    if (error && scope === 'local') throw error;
+    if (error) console.warn('Sign out failed', error);
   };
 
   return (

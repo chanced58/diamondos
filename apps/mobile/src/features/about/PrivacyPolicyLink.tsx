@@ -1,26 +1,32 @@
 import { Alert, Linking, Text, TouchableOpacity } from 'react-native';
 
-const POLICY_URL = 'https://www.inninglink.com/privacy';
-
-async function openPolicy() {
+async function openPolicy(url: string, label: string) {
   try {
-    await Linking.openURL(POLICY_URL);
+    await Linking.openURL(url);
   } catch (error) {
-    console.warn('Could not open the privacy policy', POLICY_URL, error);
-    Alert.alert('Couldn’t open the privacy policy', `Visit ${POLICY_URL} in your browser.`);
+    console.warn('Could not open ' + label, url, error);
+    Alert.alert('Couldn’t open ' + label, `Visit ${url} in your browser.`);
   }
 }
 
 export function PrivacyPolicyLink({ onDark = false }: { onDark?: boolean }) {
+  return <PolicyLink label="Privacy Policy" url="https://www.inninglink.com/privacy" onDark={onDark} />;
+}
+
+export function TermsLink({ onDark = false }: { onDark?: boolean }) {
+  return <PolicyLink label="Terms of Use" url="https://www.inninglink.com/terms" onDark={onDark} />;
+}
+
+function PolicyLink({ label, url, onDark }: { label: string; url: string; onDark: boolean }) {
   return (
     <TouchableOpacity
       accessibilityRole="link"
-      accessibilityHint="Opens the InningLink privacy policy in your browser"
+      accessibilityHint={`Opens the InningLink ${label} in your browser`}
       className="min-h-[44px] items-center justify-center self-center px-4"
-      onPress={() => void openPolicy()}
+      onPress={() => void openPolicy(url, label)}
     >
       <Text className={onDark ? 'text-white underline' : 'text-blue-800 underline'}>
-        Privacy Policy
+        {label}
       </Text>
     </TouchableOpacity>
   );
