@@ -184,7 +184,7 @@ describe('scouting card', () => {
     const [title, message, buttons] = alert.mock.calls[0]!;
     alert.mockRestore();
     expect(title).toContain('Anthropic');
-    expect(message).toContain('scouting notes');
+    expect(message).toContain('pitch tendencies');
     expect(mockApi.generateScoutingCard).not.toHaveBeenCalled();
     await act(async () => {
       buttons?.find((button) => button.text === 'Share and generate')?.onPress?.();

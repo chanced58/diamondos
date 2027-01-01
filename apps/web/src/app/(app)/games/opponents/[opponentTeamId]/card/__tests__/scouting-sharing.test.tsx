@@ -13,6 +13,6 @@ it('should not request a scouting card when the coach declines sharing', () => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   render(<ScoutingCardClient opponentTeamId="opp" opponentName="Hawks" priorGames={1} initialCard={null} />);
   fireEvent.click(screen.getByRole('button', { name: 'Generate card' }));
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('scouting notes'));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('pitch tendencies'));
   expect(generateScoutingCardAction).not.toHaveBeenCalled();
 });

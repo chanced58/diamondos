@@ -16,12 +16,12 @@ const sharing = {
   scouting: {
     providers: [CLAUDE],
     purpose: 'generate this scouting card',
-    data: 'opponent details, player names and IDs, game statistics, tendencies, likely pitchers and scouting notes',
+    data: 'the opponent’s team name and city, player names and IDs, positions, batting and pitching statistics, pitch tendencies and likely pitchers',
   },
   drills: {
     providers: [CLAUDE],
     purpose: 'recommend drills',
-    data: 'the player’s name, age level, position, handedness, statistics, training priorities, coach notes and your drill catalog',
+    data: 'the player’s name, position, handedness, statistics, training priorities and a filtered list of drills',
   },
 } as const;
 

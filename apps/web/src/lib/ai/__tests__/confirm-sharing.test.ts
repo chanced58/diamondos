@@ -9,7 +9,7 @@ afterEach(() => {
 it.each([
   ['plan', 'your prompt'],
   ['summary', 'coach-only'],
-  ['scouting', 'scouting notes'],
+  ['scouting', 'pitch tendencies'],
   ['drills', 'training priorities'],
 ] as const)('should identify the provider and ask again for each %s request', (tool, data) => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false);

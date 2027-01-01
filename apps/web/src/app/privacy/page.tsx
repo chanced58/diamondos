@@ -150,9 +150,13 @@ export default function PrivacyPage() {
         <p><strong>Current AI providers</strong> · {AI_PROVIDER_NAMES.join(', ')}</p>
         <p>
           Depending on the tool, we may send your instructions, drill library, team and opponent
-          details, player names and IDs, jersey numbers, age level, positions, attendance, game
-          statistics and coaching notes, including individual, coach-only and scouting notes.
+          details, player names and IDs, jersey numbers, positions, handedness, attendance, game
+          statistics, training priorities and practice notes, including individual and coach-only notes.
           The provider processes this information to generate the requested result.
+        </p>
+        <p>
+          For drill recommendations, InningLink uses recorded injury flags to filter the list of
+          drills before sending it to the provider. We do not include the flags in that request.
         </p>
         <p>
           Before you share, review the providers and information shown for that request. You can
