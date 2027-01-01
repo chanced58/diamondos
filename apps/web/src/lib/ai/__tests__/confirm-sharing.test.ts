@@ -20,5 +20,10 @@ it.each([
   for (const [notice] of confirm.mock.calls) {
     expect(notice).toContain('Anthropic (Claude)');
     expect(notice).toContain(data);
+    if (tool === 'scouting') {
+      expect(notice).toContain('all active primary and secondary pitchers on your team');
+      expect(notice).toContain('batting side');
+    }
+    if (tool === 'summary') expect(notice).toContain('notes players wrote about themselves');
   }
 });

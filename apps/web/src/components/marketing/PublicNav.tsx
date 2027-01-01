@@ -68,6 +68,7 @@ export function PublicFooter(): JSX.Element {
           <Link href="/pricing" style={{ color: 'inherit' }}>Pricing</Link>
           <Link href="/contact" style={{ color: 'inherit' }}>Contact</Link>
           <Link href="/privacy" style={{ color: 'var(--app-fg-muted)' }}>Privacy</Link>
+          <Link href="/terms" style={{ color: 'var(--app-fg-muted)' }}>Terms of Use</Link>
           <span>&copy; {new Date().getFullYear()}</span>
         </div>
       </div>

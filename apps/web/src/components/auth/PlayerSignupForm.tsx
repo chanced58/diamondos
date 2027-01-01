@@ -2,6 +2,7 @@
 import type { JSX } from 'react';
 
 import { useState } from 'react';
+import { LegalLinks } from '@/components/LegalLinks';
 
 type Mode = 'form' | 'sent';
 
@@ -154,6 +155,7 @@ export function PlayerSignupForm(): JSX.Element {
         </p>
       )}
 
+      <LegalLinks />
       <button
         type="submit"
         disabled={loading}

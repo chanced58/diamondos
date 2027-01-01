@@ -11,12 +11,12 @@ const sharing = {
   summary: {
     providers: [CLAUDE],
     purpose: 'summarize this practice',
-    data: 'team and practice details, player names, IDs, jersey numbers, attendance and notes, including coach-only and individual notes',
+    data: 'team and practice details, player names, IDs, jersey numbers, attendance, coach-only and individual assessments, and notes players wrote about themselves',
   },
   scouting: {
     providers: [CLAUDE],
     purpose: 'generate this scouting card',
-    data: 'the opponent’s team name and city, player names and IDs, positions, batting and pitching statistics, pitch tendencies and likely pitchers',
+    data: 'the names of all active primary and secondary pitchers on your team, the opponent’s team name and city, and opposing players’ names, IDs, positions, batting side, batting and pitching statistics and pitch tendencies',
   },
   drills: {
     providers: [CLAUDE],

@@ -152,7 +152,9 @@ export default function PrivacyPage() {
         <p>
           Depending on the tool, we may send your instructions, drill library, team and opponent
           details, player names and IDs, jersey numbers, positions, handedness, attendance, game
-          statistics, training priorities and practice notes, including individual and coach-only notes.
+          statistics, training priorities and practice notes, including coach-only notes, individual
+          assessments and notes players wrote about themselves. Scouting requests include the names
+          of all active primary and secondary pitchers on your team and opposing players’ batting side.
           The provider processes this information to generate the requested result.
         </p>
         <p>
@@ -178,8 +180,9 @@ export default function PrivacyPage() {
         <section id="choices" className={styles.choices} aria-labelledby="choices-title">
           <h2 id="choices-title">Your privacy choices</h2>
           <ul>
-            <li>Update your profile or make your recruiting profile private. Ask your coach or
-              league administrator to correct team records or opt a player out of public listings.</li>
+            <li>Update your profile or make your recruiting profile private. To request that a
+              player be excluded from public listings, email <ContactLink /> with the team and
+              league name. You can make this request without an account.</li>
             <li>Change camera, photo and notification permissions in device settings. You can
               skip AI features and stop sharing new information with them at any time.</li>
             <li>To request access, correction, account or record deletion, or to withdraw consent,
