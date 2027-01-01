@@ -338,6 +338,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             <BrandMark size={20} />
             <span>{s.site_name}</span>
           </div>
+          <Link href="/privacy" style={{ color: 'var(--app-fg-muted)' }}>Privacy Policy</Link>
           <span>&copy; {new Date().getFullYear()}</span>
         </div>
       </footer>
