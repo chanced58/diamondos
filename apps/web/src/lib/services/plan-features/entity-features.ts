@@ -58,7 +58,7 @@ export interface PlanSummary {
 export interface EntityFeatureRow {
   feature: FeatureCatalogEntry;
   enabled: boolean;
-  /** `tier`, `addon`, `override`, `inherited_override` or `none`. */
+  /** `tier`, `league_plan`, `addon`, `override`, `inherited_override` or `none`. */
   source: string;
   /** The deciding override's owner or the plan's owner. */
   sourceName: string | null;

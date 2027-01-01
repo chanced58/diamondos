@@ -186,6 +186,19 @@ describe('loadPlanMatrix', () => {
     expect(auditRead.orders).toEqual(['occurred_at', 'id']);
   });
 
+  it('should list what every paid league plan adds', async () => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'plan_tier_features.select': { data: [] },
+      'plan_league_features.select': { data: [{ feature: Feature.LEAGUE_MANAGEMENT }] },
+      'plan_feature_audit.select': { data: [] },
+    });
+
+    const result = await loadPlanMatrix(db, ACTOR);
+
+    expect(result.ok && result.data.leaguePlanFeatures).toEqual([Feature.LEAGUE_MANAGEMENT]);
+  });
+
   it('should answer failed when the map cannot be read', async () => {
     const { db } = planDb({
       'user_profiles.select': profiles(),
@@ -283,6 +296,27 @@ describe('previewTierFeatureRemoval', () => {
     expect(result).toEqual({ ok: true, data: { affected: 2, graceDays: null } });
     const planRead = reads('subscriptions')[0];
     expect(planRead.filters).toMatchObject({ status: ['active', 'trial'], tier: ['pro'] });
+  });
+
+  it('should leave leagues that keep a feature through their league plan out of the removal count', async () => {
+    const { db } = planDb({
+      'user_profiles.select': profiles(),
+      'subscriptions.select': {
+        data: [
+          { entity_type: 'team', team_id: TEAM_ID, league_id: null, organization_id: null, tier: 'all_star' },
+          { entity_type: 'league', team_id: null, league_id: LEAGUE_ID, organization_id: null, tier: 'all_star' },
+        ],
+      },
+      'leagues.select': leagues([{ id: LEAGUE_ID, organization_id: ORG_ID }]),
+      'rpc.resolve_entity_features': resolverByType({
+        team: [featureRow(TEAM_ID, Feature.LEAGUE_MANAGEMENT, { enabled: true, tier: 'all_star', source: 'tier' })],
+        league: [featureRow(LEAGUE_ID, Feature.LEAGUE_MANAGEMENT, { enabled: true, tier: 'all_star', source: 'league_plan' })],
+      }),
+    });
+
+    const result = await previewTierFeatureRemoval(db, ACTOR, { tier: 'all_star', feature: Feature.LEAGUE_MANAGEMENT });
+
+    expect(result).toEqual({ ok: true, data: { affected: 1, graceDays: null } });
   });
 
   it('should count only Player Pro coverage that no other plan keeps, with the largest grace of the plans that stop', async () => {

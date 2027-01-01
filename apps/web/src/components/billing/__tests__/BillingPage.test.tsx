@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { SubscriptionTier } from '@baseball/shared';
+import { SubscriptionTier, type BillPrices } from '@baseball/shared';
 import type { BillingPageData, BillingState } from '@/lib/services/billing/load-billing';
 import { BillingPage } from '../BillingPage';
 import type { StripeBillingSummary } from '@/lib/billing/stripe/account';
@@ -8,6 +8,16 @@ import type { StripeBillingSummary } from '@/lib/billing/stripe/account';
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 
 const { FREE, STARTER, PRO, ALL_STAR } = SubscriptionTier;
+
+// Team prices here are not the list's, so a card showing the wrong kind of price shows.
+const PRICES: BillPrices = {
+  perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799, [ALL_STAR]: 999 },
+  league: {
+    base: { [FREE]: 0, [STARTER]: 1999, [PRO]: 2999, [ALL_STAR]: 3999 },
+    perTeam: { [FREE]: 0, [STARTER]: 199, [PRO]: 299, [ALL_STAR]: 399 },
+  },
+  perPlayer: 199,
+};
 
 function page(over: Partial<BillingPageData> = {}): BillingPageData {
   return {
@@ -18,7 +28,7 @@ function page(over: Partial<BillingPageData> = {}): BillingPageData {
     teams: { counted: 12, list: [] },
     players: 140,
     playerProGraceDays: null,
-    prices: { perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799, [ALL_STAR]: 999 }, perPlayer: 199 },
+    prices: PRICES,
     ...over,
   };
 }
@@ -85,13 +95,25 @@ test('a failed checkout reconciliation gives the coach a payment confirmation re
 describe('BillingPage', () => {
   it('should total the bill for the teams, and for a year once Yearly is chosen', () => {
     show(page());
-    expect(card('Pro').textContent).toContain('12 × $7.99');
-    expect(card('Pro').textContent).toContain('$95.88 per month');
-    expect(card('Starter').textContent).toContain('$71.88 per month');
+    expect(card('Pro').textContent).toContain('$29.99 base + $2.99 per team, per month');
+    expect(card('Pro').textContent).toContain('12 × $2.99');
+    expect(card('Pro').textContent).toContain('$65.87 per month');
+    expect(card('Starter').textContent).toContain('$19.99 base + $1.99 per team, per month');
+    expect(card('Starter').textContent).toContain('$43.87 per month');
+    // The base fee is charged once, so its line has no quantity.
+    expect(card('Starter').textContent).toContain('League base fee $19.99');
+    expect(card('Starter').textContent).not.toContain('1 ×');
 
     toYearly();
-    expect(card('Pro').textContent).toContain('12 × $95.88');
-    expect(card('Pro').textContent).toContain('$1,150.56 per year');
+    expect(card('Pro').textContent).toContain('$359.88 base + $35.88 per team, per year');
+    expect(card('Pro').textContent).toContain('12 × $35.88');
+    expect(card('Pro').textContent).toContain('$790.44 per year');
+  });
+
+  it("should price a team's plans per team, with no base fee", () => {
+    show(team({ kind: 'free' }, FREE));
+    expect(card('Starter').textContent).toContain('$5.99 per team, per month');
+    expect(card('Starter').textContent).not.toContain('base');
   });
 
   it('should offer each paid plan from Free, with the plan, period and players in every link', () => {
@@ -142,7 +164,7 @@ describe('BillingPage', () => {
     expect(yourPlan()).toContain('This plan is managed by InningLink. Contact us to change it.');
     // Hand-set prices vary, so only the other plans show the list price.
     expect(card('All-Star').textContent).toBe('All-StarCurrent planYour price was set with InningLink.');
-    expect(card('Starter').textContent).toContain('$71.88 per month');
+    expect(card('Starter').textContent).toContain('$43.87 per month');
     expect(screen.getByRole('region', { name: 'Player profiles' }).textContent).toContain('Your plan includes them.');
     expect(screen.getByRole('region', { name: 'Player profiles' }).textContent).not.toContain('$');
     expect(screen.getByRole('link', { name: 'Contact us' }).getAttribute('href')).toBe('/contact');
@@ -407,7 +429,7 @@ describe('BillingPage', () => {
 
   it('should bill an organization with no teams for one, and say so', () => {
     show(page({ teams: { counted: 0, list: [] }, players: 0 }));
-    expect(card('Pro').textContent).toContain('1 × $7.99');
+    expect(card('Pro').textContent).toContain('1 × $2.99');
     expect(screen.getByRole('region', { name: 'Teams' }).textContent).toContain('at least one team');
     expect(screen.getByRole('region', { name: 'Player profiles' }).textContent).toContain(
       'No players have a login yet on the teams your bill counts.',
@@ -415,16 +437,17 @@ describe('BillingPage', () => {
   });
 
   it('should send a plan with no price set to Contact us', () => {
-    show(page({ prices: { perTeam: { [FREE]: 0, [STARTER]: null, [PRO]: null, [ALL_STAR]: null }, perPlayer: 199 } }));
-    expect(within(card('Starter')).getByRole('link', { name: 'Contact us about Starter' }).getAttribute('href')).toBe('/contact?plan=starter');
+    const unset = { [FREE]: 0, [STARTER]: null, [PRO]: null, [ALL_STAR]: null };
+    show(page({ prices: { ...PRICES, league: { base: unset, perTeam: unset } } }));
+    expect(within(card('Starter')).getByRole('link', { name: 'Contact us about Starter' }).getAttribute('href')).toBe('/contact?plan=league_starter');
     expect(within(card('Pro')).queryByRole('link', { name: /review/i })).toBeNull();
-    expect(within(card('Pro')).getByRole('link', { name: 'Contact us about Pro' }).getAttribute('href')).toBe('/contact?plan=pro');
+    expect(within(card('Pro')).getByRole('link', { name: 'Contact us about Pro' }).getAttribute('href')).toBe('/contact?plan=league_pro');
   });
 
   it('should send player profiles with no price set to Contact us', () => {
-    const prices = { perTeam: { [FREE]: 0, [STARTER]: 599, [PRO]: 799, [ALL_STAR]: 999 }, perPlayer: null };
+    const prices = { ...PRICES, perPlayer: null };
     const { unmount } = show(page({ prices }));
-    expect(screen.getByRole('link', { name: 'Contact us about player profiles' }).getAttribute('href')).toBe('/contact?plan=all_star');
+    expect(screen.getByRole('link', { name: 'Contact us about player profiles' }).getAttribute('href')).toBe('/contact?plan=league_all_star');
     expect(within(card('All-Star')).getByRole('link', { name: 'Review change to All-Star' })).toBeTruthy();
     unmount();
     // An All-Star plan that would carry player profiles can't be priced either.

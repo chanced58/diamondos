@@ -5,7 +5,7 @@ import { reportError } from '@/lib/errors/report-error';
 import { IN_CHUNK_SIZE, inChunks } from '../chunked-in';
 import { isStaffRole } from '../members/staff-limit';
 import { readByIds } from '../plan-features/entity-features';
-import { enabledFeatures } from './kept-features';
+import { enabledFeatures, type LeagueFeatures } from './kept-features';
 
 /** The ErrorLog area of everything the review step can't work out. */
 export const REVIEW_ERROR_AREA = 'billing.review';
@@ -146,17 +146,71 @@ export async function hasOrganizationHomePage(db: SupabaseClient, organizationId
   return (data as { auto_created: boolean | null }).auto_created !== true;
 }
 
+const NO_LEAGUE_FEATURES = "The league's features came back empty.";
+
 /**
- * Where a team's links to its league follow its own league management; undefined
- * when it is in no league, so there are none. The phone app's League row needs
- * the team's own (`useCan` on More); the web menu's links show on the team's or
- * its league's (`canShowLeagueNav`), for the same league as here. Throws when
- * it can't be read.
+ * What a team's leagues decide. Where its links to its league follow its own
+ * league management; undefined when it is in no league, so there are none. The
+ * phone app's League row needs the team's own (`useCan` on More); the web
+ * menu's links show on the team's or its league's (`canShowLeagueNav`), for the
+ * same league as here. And whether its custom branding decides its sponsors:
+ * the league management of any league it is in shows them too
+ * (`planIncludesSponsors`). Throws when it can't be read.
  */
-export async function loadLeagueLinks(db: SupabaseClient, teamId: string): Promise<ChangeFacts['leagueLinks']> {
+export async function loadTeamLeagueFacts(
+  db: SupabaseClient,
+  teamId: string,
+  leagueIds: readonly string[],
+): Promise<Pick<ChangeFacts, 'leagueLinks' | 'brandingSponsors'>> {
   const league = await getLeagueForTeam(db, teamId);
-  if (!league) return undefined;
-  const features = (await enabledFeatures(db, 'league', [league.id])).get(league.id);
-  if (!features) throw new Error("The league's features came back empty.");
-  return features.has(Feature.LEAGUE_MANAGEMENT) ? 'phone' : 'web_and_phone';
+  if (!league) return { brandingSponsors: 'once_in_a_league' };
+  const ids = [...new Set([league.id, ...leagueIds])];
+  const features = await enabledFeatures(db, 'league', ids);
+  if (ids.some((id) => !features.has(id))) throw new Error(NO_LEAGUE_FEATURES);
+  const managed = ids.filter((id) => features.get(id)?.has(Feature.LEAGUE_MANAGEMENT));
+  return {
+    leagueLinks: managed.includes(league.id) ? 'phone' : 'web_and_phone',
+    brandingSponsors: managed.length > 0 ? undefined : 'team',
+  };
+}
+
+/**
+ * How many of the teams whose custom branding changes have their sponsors
+ * change with it: those in a league, with no league management in any league
+ * they are in, before or after, leagues of other organizations included
+ * (`planIncludesSponsors`). Elsewhere league management keeps the sponsors, or
+ * its own line tells the change. The teams are all in the organization's
+ * leagues, so nothing is read when every one of those has league management.
+ * Throws when it can't be read.
+ */
+export async function countBrandingSponsorTeams(
+  db: SupabaseClient,
+  teamIds: readonly string[],
+  organizationLeagues: LeagueFeatures,
+  gainsLeagueManagement: ReadonlySet<string>,
+): Promise<number> {
+  const isManaged = (leagues: LeagueFeatures, id: string): boolean => {
+    const features = leagues.get(id);
+    if (!features) throw new Error(NO_LEAGUE_FEATURES);
+    return features.has(Feature.LEAGUE_MANAGEMENT) || gainsLeagueManagement.has(id);
+  };
+  const organizationLeagueIds = [...organizationLeagues.keys()];
+  if (teamIds.length === 0 || organizationLeagueIds.every((id) => isManaged(organizationLeagues, id))) return 0;
+
+  const memberships = await readByIds<{ team_id: string; league_id: string }>(teamIds, (chunk, from, to) =>
+    db
+      .from('league_members')
+      .select('team_id, league_id')
+      .in('team_id', chunk)
+      .eq('is_active', true)
+      .order('id')
+      .range(from, to),
+  );
+  const otherLeagueIds = [...new Set(memberships.map((row) => row.league_id))].filter((id) => !organizationLeagues.has(id));
+  const otherLeagues = otherLeagueIds.length > 0 ? await enabledFeatures(db, 'league', otherLeagueIds) : new Map();
+  const leagues: LeagueFeatures = new Map([...organizationLeagues, ...otherLeagues]);
+
+  const inLeague = new Set(memberships.map((row) => row.team_id));
+  const managed = new Set(memberships.filter((row) => isManaged(leagues, row.league_id)).map((row) => row.team_id));
+  return [...inLeague].filter((id) => !managed.has(id)).length;
 }

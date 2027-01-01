@@ -12,11 +12,14 @@ export interface PlanPrice {
   period: string | null;
 }
 
-/** A team price in cents a month as the page shows it; null is undecided, not free. */
-export function priceFromCents(cents: number | null): PlanPrice {
+/**
+ * A price in cents a month as the page shows it; null is undecided, not free.
+ * `per` is what it is charged for: a team, or the organization's base fee.
+ */
+export function priceFromCents(cents: number | null, per = 'per team'): PlanPrice {
   if (cents === null) return { amount: null, period: null };
-  if (cents === 0) return { amount: '$0', period: 'per team' };
-  return { amount: `$${(cents / 100).toFixed(2)}`, period: 'per team / month' };
+  if (cents === 0) return { amount: '$0', period: per };
+  return { amount: `$${(cents / 100).toFixed(2)}`, period: `${per} / month` };
 }
 
 /** The amount Billing charges a team for a month, so the two pages can't disagree. */

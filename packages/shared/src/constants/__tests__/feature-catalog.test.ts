@@ -6,6 +6,7 @@ import {
   DEFAULT_TIER_FEATURES,
   FREE_GAME_LIMIT,
   Feature,
+  LEAGUE_PLAN_FEATURES,
   STAFF_LIMIT,
   SubscriptionTier,
   hasFeature,
@@ -128,6 +129,12 @@ describe('feature catalog', () => {
     const guard = 'private.guard_team_game_limit';
     expect(FREE_GAME_LIMIT).toBe(10);
     expect(limitIn(lastMigrationDefining(guard), guard)).toBe(FREE_GAME_LIMIT);
+  });
+
+  it('should add league management to every paid league plan, as the database does', () => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, '20270105000000_league_plan_features.sql'), 'utf8');
+    expect(quotedKeys(statementIn(sql, 'insert into public.plan_league_features'))).toEqual([...LEAGUE_PLAN_FEATURES]);
+    expect([...LEAGUE_PLAN_FEATURES]).toEqual([Feature.LEAGUE_MANAGEMENT]);
   });
 
   describe('plan matrix in 20270104000001_four_plan_matrix.sql', () => {

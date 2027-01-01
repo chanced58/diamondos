@@ -114,6 +114,12 @@ export const DEFAULT_TIER_FEATURES: Readonly<Record<SubscriptionTier, ReadonlySe
 };
 
 /**
+ * What every paid league or organization plan includes on top of its tier, as
+ * `plan_league_features` does. A team's own plan has these only when its tier does.
+ */
+export const LEAGUE_PLAN_FEATURES: ReadonlySet<Feature> = new Set([Feature.LEAGUE_MANAGEMENT]);
+
+/**
  * Coaching staff a team without `unlimited_staff` (Free, Starter) may have: active members and
  * pending invitations in any role but player and parent.
  */

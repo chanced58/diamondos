@@ -357,7 +357,14 @@ describe('loadBilling for a team', () => {
 
   it('should carry the prices and the owner', async () => {
     const data = await loadTeam({});
-    expect(data.prices).toEqual({ perTeam: { free: 0, starter: 399, pro: 599, all_star: 799 }, perPlayer: 199 });
+    expect(data.prices).toEqual({
+      perTeam: { free: 0, starter: 399, pro: 599, all_star: 799 },
+      league: {
+        base: { free: 0, starter: 1999, pro: 2999, all_star: 3999 },
+        perTeam: { free: 0, starter: 199, pro: 299, all_star: 399 },
+      },
+      perPlayer: 199,
+    });
     expect(data.owner).toEqual({ type: 'team', id: TEAM_ID, name: 'Hawks', slug: null });
     expect(data.readOnly).toBe(false);
   });

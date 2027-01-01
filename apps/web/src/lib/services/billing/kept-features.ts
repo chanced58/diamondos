@@ -17,7 +17,8 @@ export interface FeatureChange {
 }
 
 /**
- * What the owner has now and keeps through the change. A failed read throws:
+ * What the owner has now and keeps through the change, and what its leagues
+ * have now, as read for that. A failed read throws:
  * a customer isn't told they keep something on a guess, so this doesn't use
  * `loadFeatures`, which falls back to the plan's default features.
  */
@@ -25,21 +26,26 @@ export async function keptFeatures(
   db: SupabaseClient,
   page: BillingPageData,
   change: FeatureChange,
-): Promise<ReadonlySet<string>> {
+): Promise<{ kept: ReadonlySet<string>; leagues: LeagueFeatures }> {
   const stays = (feature: string): boolean => !change.lost.has(feature) && !change.gained.has(feature);
-  const { has, overridden } =
+  const { has, overridden, leagues } =
     page.owner.type === 'team' ? await teamHas(db, page, change) : await organizationHas(db, page, change);
-  return new Set([...has, ...overridden].filter(stays));
+  return { kept: new Set([...has, ...overridden].filter(stays)), leagues };
 }
+
+/** Each of an organization's leagues with its features; undefined for one that came back empty. */
+export type LeagueFeatures = ReadonlyMap<string, ReadonlySet<string> | undefined>;
 
 interface Kept {
   has: readonly string[];
   overridden: readonly string[];
+  /** Empty for a team. */
+  leagues: LeagueFeatures;
 }
 
 async function teamHas(db: SupabaseClient, { owner }: BillingPageData, change: FeatureChange): Promise<Kept> {
   const [features = new Set<string>()] = (await enabledFeatures(db, 'team', [owner.id])).values();
-  return { has: [...features], overridden: change.overridden };
+  return { has: [...features], overridden: change.overridden, leagues: new Map() };
 }
 
 /**
@@ -55,9 +61,9 @@ async function organizationHas(
   change: FeatureChange,
 ): Promise<Kept> {
   const counted = teams.list.filter((team) => team.counted).map((team) => team.id);
-  const [own, leagueSets, teamSets] = await Promise.all([
+  const [own, [leagueIds, leagueSets], teamSets] = await Promise.all([
     enabledFeatures(db, 'organization', [owner.id]),
-    readOrganizationLeagueIds(db, owner.id).then((ids) => enabledFeatures(db, 'league', ids)),
+    readOrganizationLeagueIds(db, owner.id).then(async (ids) => [ids, await enabledFeatures(db, 'league', ids)] as const),
     enabledFeatures(db, 'team', counted),
   ]);
   const everyTeamHas = (feature: string): boolean => [...teamSets.values()].every((set) => set.has(feature));
@@ -77,6 +83,7 @@ async function organizationHas(
   return {
     has: [...ofTeams, ...ofItself],
     overridden: change.overridden.filter(reachesAll),
+    leagues: new Map(leagueIds.map((id) => [id, leagueSets.get(id)])),
   };
 }
 

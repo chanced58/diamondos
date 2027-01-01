@@ -1,3 +1,4 @@
+import type { BillingOwnerType } from '../constants/plan-change-copy';
 import { SubscriptionTier } from '../constants/tiers';
 import { tierRank } from './subscription-plan';
 
@@ -48,10 +49,13 @@ export function takesEffect(kind: ChangeKind): 'on_payment' | 'period_end' | nul
 /** Cents a month. */
 export interface BillPrices {
   perTeam: Record<SubscriptionTier, number | null>;
+  /** Organizations: a base fee once, and their own price per team. */
+  league: { base: Record<SubscriptionTier, number | null>; perTeam: Record<SubscriptionTier, number | null> };
   perPlayer: number | null;
 }
 
 export interface BillLine {
+  kind: 'base' | 'teams' | 'players';
   label: string;
   quantity: number;
   unitCents: number;
@@ -60,8 +64,13 @@ export interface BillLine {
 
 const MONTHS_PER_YEAR = 12;
 
+function billLine(kind: BillLine['kind'], label: string, quantity: number, unitCents: number): BillLine {
+  return { kind, label, quantity, unitCents, totalCents: unitCents * quantity };
+}
+
 /** Null when a price the selection needs isn't set. A year is twelve months. */
 export function buildBill(
+  owner: BillingOwnerType,
   selection: PlanSelection,
   teams: number,
   players: number,
@@ -70,17 +79,21 @@ export function buildBill(
   if (selection.tier === SubscriptionTier.FREE) return { lines: [], totalCents: 0 };
 
   const months = selection.period === 'yearly' ? MONTHS_PER_YEAR : 1;
-  const teamPrice = prices.perTeam[selection.tier];
+  const league = owner === 'organization' ? prices.league : null;
+  const teamPrice = (league ?? prices).perTeam[selection.tier];
   if (teamPrice === null) return null;
 
-  const quantity = Math.max(1, teams);
-  const unitCents = teamPrice * months;
-  const lines: BillLine[] = [{ label: 'Teams', quantity, unitCents, totalCents: unitCents * quantity }];
+  const lines: BillLine[] = [];
+  if (league) {
+    const basePrice = league.base[selection.tier];
+    if (basePrice === null) return null;
+    lines.push(billLine('base', 'League base fee', 1, basePrice * months));
+  }
+  lines.push(billLine('teams', 'Teams', Math.max(1, teams), teamPrice * months));
 
   if (hasPlayerProfiles(selection)) {
     if (prices.perPlayer === null) return null;
-    const playerUnit = prices.perPlayer * months;
-    lines.push({ label: 'Player profiles', quantity: players, unitCents: playerUnit, totalCents: playerUnit * players });
+    lines.push(billLine('players', 'Player profiles', players, prices.perPlayer * months));
   }
 
   return { lines, totalCents: lines.reduce((sum, line) => sum + line.totalCents, 0) };

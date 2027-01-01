@@ -134,7 +134,8 @@ interface OrgScenario {
   record?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
   leagueRecord?: { tier: string; status?: string; includes_player_pro?: boolean; player_pro_grace_days?: number };
   leagues?: string[];
-  teams?: Array<{ id: string; counted: boolean }>;
+  /** Each in League A unless it names its league. */
+  teams?: Array<{ id: string; counted: boolean; league?: string }>;
   /** The features each entity (by id) has now. */
   has?: Record<string, string[]>;
   /** A one-league organization made for its league, which has no home page. */
@@ -154,8 +155,8 @@ function orgDb(scenario: OrgScenario) {
       data: (scenario.teams ?? []).map((team) => ({
         team_id: team.id,
         team_name: team.id,
-        league_id: LEAGUE_A,
-        league_name: 'North',
+        league_id: team.league ?? LEAGUE_A,
+        league_name: team.league === LEAGUE_B ? 'South' : 'North',
         counted: team.counted,
         reason: team.counted ? null : 'own_plan',
       })),
@@ -168,6 +169,9 @@ function orgDb(scenario: OrgScenario) {
         return { data: [{ entity_type: 'league', league_id: LEAGUE_A, status: 'active', ...scenario.leagueRecord }] };
       }
       return { data: [] };
+    },
+    'league_members.select': {
+      data: (scenario.teams ?? []).map((team) => ({ team_id: team.id, league_id: team.league ?? LEAGUE_A })),
     },
     'player_team_memberships.select': { data: [] },
     'rpc.preview_plan_change': scenario.preview ?? preview(),
@@ -274,6 +278,56 @@ describe('loadPlanChangeReview for a team', () => {
         results: { 'league_members.select': (call) => (call.range ? { data: [] } : { error: { message: 'x' } }) },
       });
       expect(await loadPlanChangeReview(fake.db, ACTOR, teamInput({ plan: 'free' }))).toMatchObject({ ok: false, code: 'failed' });
+    });
+  });
+
+  describe("its sponsors when its own custom branding changes", () => {
+    const BRANDING = ['custom_branding', 'league_management'];
+    const valley = (has: string[]) => ({ name: 'Valley', tier: has.length > 0 ? 'starter' : 'free', has });
+    const brandingText = async (key: 'gained' | 'lost', league?: TeamScenario['league'], results?: Results) => {
+      const changes = [change('team', TEAM_ID, { [key]: BRANDING })];
+      const data = await review(
+        teamDb({ record: { tier: key === 'lost' ? 'all_star' : 'starter' }, league, preview: preview({ changes }), results }),
+        teamInput({ plan: key === 'lost' ? 'pro' : 'all_star' }),
+      );
+      const lines = key === 'lost' ? data.losses : data.gains;
+      return lines.find((line) => line.feature === Feature.CUSTOM_BRANDING)?.text;
+    };
+
+    it('should not change while its league has league management', async () => {
+      expect(await brandingText('lost', valley(['league_management']))).toBe("Your team's logo and colors stay, but they can't be changed.");
+      expect(await brandingText('gained', valley(['league_management']))).toBe("Add or change your team's logo and colors.");
+    });
+
+    it('should change with it when its league has none', async () => {
+      expect(await brandingText('lost', valley([]))).toMatch(/ Sponsors stop showing on your team's page\.$/);
+      expect(await brandingText('gained', valley([]))).toMatch(/ Sponsors can show on your team's page\.$/);
+    });
+
+    it('should have none to lose in no league, and need one to show any', async () => {
+      expect(await brandingText('lost')).not.toMatch(/sponsor/i);
+      expect(await brandingText('gained')).toMatch(/ once it's in a league\.$/);
+    });
+
+    it('should count every league the team is in, not only the one its links go to', async () => {
+      const inBoth: Results = {
+        'league_members.select': (call) =>
+          call.range
+            ? { data: [LEAGUE_A, LEAGUE_B].map((league_id) => ({ league_id, leagues: { name: league_id } })) }
+            : { data: { leagues: { id: LEAGUE_A, name: 'Valley' } } },
+        'rpc.resolve_entity_features': resolver({ [LEAGUE_B]: ['league_management'] }),
+      };
+      expect(await brandingText('lost', valley([]), inBoth)).not.toMatch(/sponsor/i);
+    });
+
+    it("should answer failed, not a guess, when the league's features cannot be read", async () => {
+      const changes = [change('team', TEAM_ID, { lost: ['custom_branding'] })];
+      const results: Results = {
+        'rpc.resolve_entity_features': (call) =>
+          (call.payload as { p_entity_type: string }).p_entity_type === 'league' ? { data: [] } : resolver({})(call),
+      };
+      const fake = teamDb({ record: { tier: 'all_star' }, league: valley([]), preview: preview({ changes }), results });
+      expect(await loadPlanChangeReview(fake.db, ACTOR, teamInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'failed' });
     });
   });
 
@@ -441,7 +495,7 @@ describe('loadPlanChangeReview for a team', () => {
       { feature: Feature.TOPIC_CHANNELS, label: 'Topic channels', text: 'Create channels for separate topics.', data: null },
     ]);
     expect(data).toMatchObject({ kind: 'subscribe', takesEffect: 'on_payment', losses: [] });
-    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 399, totalCents: 399 }], totalCents: 399 });
+    expect(data.bill).toEqual({ lines: [{ kind: 'teams', label: 'Teams', quantity: 1, unitCents: 399, totalCents: 399 }], totalCents: 399 });
   });
 
   it('should send the player add-on only with All-Star', async () => {
@@ -464,8 +518,8 @@ describe('loadPlanChangeReview for a team', () => {
     expect(previewCalls(allStar)[0].payload).toMatchObject({ p_tier: 'all_star', p_player_pro: true });
     expect(onAllStar.bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 1, unitCents: 9588, totalCents: 9588 },
-        { label: 'Player profiles', quantity: 1, unitCents: 2388, totalCents: 2388 },
+        { kind: 'teams', label: 'Teams', quantity: 1, unitCents: 9588, totalCents: 9588 },
+        { kind: 'players', label: 'Player profiles', quantity: 1, unitCents: 2388, totalCents: 2388 },
       ],
       totalCents: 11976,
     });
@@ -639,8 +693,8 @@ describe('loadPlanChangeReview for a team', () => {
     const data = await review(fake, teamInput({ plan: 'all_star', players: true }));
     expect(data.bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 },
-        { label: 'Player profiles', quantity: 0, unitCents: 199, totalCents: 0 },
+        { kind: 'teams', label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 },
+        { kind: 'players', label: 'Player profiles', quantity: 0, unitCents: 199, totalCents: 0 },
       ],
       totalCents: 799,
     });
@@ -766,7 +820,7 @@ describe('loadPlanChangeReview for a team', () => {
     const data = await review(fake, teamInput({ plan: 'all_star', players: true }));
     expect(data.to.playerProfiles).toBe(false);
     expect(previewCalls(fake)[0].payload).toMatchObject({ p_tier: 'all_star', p_player_pro: false });
-    expect(data.bill).toEqual({ lines: [{ label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 }], totalCents: 799 });
+    expect(data.bill).toEqual({ lines: [{ kind: 'teams', label: 'Teams', quantity: 1, unitCents: 799, totalCents: 799 }], totalCents: 799 });
     expect(data).toMatchObject({ losses: [], playersLosing: null, playerProfilesEnd: false });
     expect(data.keeps).toContain('Player Pro');
   });
@@ -920,7 +974,7 @@ describe('loadPlanChangeReview for an organization', () => {
     ]);
     expect(data.losses[1].text).toBe('League Stats and Team Comparison are hidden for your teams.');
     expect(data.losses[2].text).toBe(
-      "Announcements and sponsors stop showing on your organization's home page and on your leagues' pages, and so do sponsors of league-owned teams. Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.",
+      "Announcements and sponsors stop showing on your organization's home page and on your leagues' pages. Sponsors also stop showing on your teams' pages, league-owned teams included, except teams that keep custom branding or are in another league with league management. Import and the League links leave the menus, and so do games, fields and the schedule builder for leagues that schedule their own games.",
     );
     expect(data.leaguePlan).toBeNull();
   });
@@ -1033,7 +1087,7 @@ describe('loadPlanChangeReview for an organization', () => {
         orgDb({ automatic: true, leagues: [LEAGUE_A], leagueRecord: { tier: 'pro' }, preview: preview({ changes }) }),
         orgInput({ plan: 'free' }),
       );
-      expect(lineOf(data.losses)).toMatch(/^Announcements and sponsors stop showing on your leagues' pages, and so do sponsors of league-owned teams\. Import/);
+      expect(lineOf(data.losses)).toMatch(/^Announcements and sponsors stop showing on your leagues' pages\. Sponsors also stop showing on your teams' pages, .+\. Import/);
     });
 
     it('should count the leagues that lose it when another keeps it through a plan of its own', async () => {
@@ -1041,7 +1095,7 @@ describe('loadPlanChangeReview for an organization', () => {
       const changes = [...HOME_ONLY, league(LEAGUE_A, ['league_management']), league(LEAGUE_B, ['spray_charts'])];
       const data = await review(orgDb({ record: { tier: 'pro' }, preview: preview({ changes }) }), orgInput({ plan: 'starter' }));
       expect(lineOf(data.losses)).toBe(
-        "Announcements and sponsors stop showing on your organization's home page and on the pages of 1 of your 2 leagues, and so do sponsors of league-owned teams in that league. The ones your organization shares stop showing on all of your leagues' pages. In that league, Import and the League links leave the menus, and so do games, fields and the schedule builder if it schedules its own games.",
+        "Announcements and sponsors stop showing on your organization's home page and on the pages of 1 of your 2 leagues. The ones your organization shares stop showing on all of your leagues' pages. Sponsors also stop showing on the pages of teams in that league, league-owned teams included, except teams that keep custom branding or are in another league with league management. In that league, Import and the League links leave the menus, and so do games, fields and the schedule builder if it schedules its own games.",
       );
     });
 
@@ -1064,6 +1118,169 @@ describe('loadPlanChangeReview for an organization', () => {
     ])('should answer failed when the organization %s', async (_name, organization) => {
       const fake = orgDb({ record: { tier: 'pro' }, preview: preview({ changes: HOME_ONLY }), results: { 'organizations.select': organization } });
       expect(await loadPlanChangeReview(fake.db, ACTOR, orgInput({ plan: 'free' }))).toMatchObject({ ok: false, code: 'failed' });
+    });
+  });
+
+  describe('sponsors on team pages', () => {
+    const LM = 'league_management';
+    // What each step really changes, in catalog order.
+    const ALL_STAR_TEAM = ['opponent_tracking', 'league_wide_stats', 'ai_practice', 'custom_branding'];
+    const PRO_TEAM = ['spray_charts', 'unlimited_staff', 'topic_channels', 'direct_messages', 'push_notifications'];
+    const STARTER_TEAM = ['unlimited_games', 'tournaments', 'facilities', 'parent_access'];
+    const BRANDING_KEPT = "Your teams' logos and colors stay, but they can't be changed.";
+    const BRANDING_ADDED = "Add or change your teams' logos and colors.";
+    const TEAMS_STOP =
+      "Sponsors also stop showing on your teams' pages, league-owned teams included, except teams that keep custom branding or are in another league with league management.";
+    const TEAMS_CAN = "and sponsors on your teams' pages, league-owned teams included.";
+
+    interface Step {
+      from: string;
+      to: string;
+      key: 'gained' | 'lost';
+      team: string[];
+      /** The leagues whose league management changes, and those that have it today. */
+      changing?: string[];
+      today?: string[];
+      home?: boolean;
+      automatic?: boolean;
+      /** The teams whose features change, each with every league it is in; one in League A unless given. */
+      members?: Record<string, string[]>;
+      results?: Results;
+    }
+
+    const IN_LEAGUE_A = { t1: [LEAGUE_A] };
+
+    function stepDb(step: Step) {
+      const { from, to, key, team, changing = [], today = [], home = changing.length > 0, automatic, members = IN_LEAGUE_A } = step;
+      const tiers = { tier_before: from, tier_after: to };
+      const leagues = automatic ? [LEAGUE_A] : [LEAGUE_A, LEAGUE_B];
+      const record = from === 'free' ? {} : automatic ? { leagueRecord: { tier: from } } : { record: { tier: from } };
+      return orgDb({
+        ...record,
+        automatic,
+        leagues,
+        teams: Object.keys(members).map((id) => ({ id, counted: true })),
+        has: Object.fromEntries(today.map((id) => [id, [LM]])),
+        preview: preview({
+          changes: [
+            change('organization', ORG_ID, { ...tiers, [key]: [...team, ...(home ? [LM] : [])] }),
+            ...leagues.map((id) => change('league', id, { ...tiers, [key]: [...team, ...(changing.includes(id) ? [LM] : [])] })),
+            ...Object.entries(members).map(([id, leagueIds]) =>
+              change('team', id, { ...tiers, [key]: [...team, ...(leagueIds.some((league) => changing.includes(league)) ? [LM] : [])] })),
+          ],
+        }),
+        results: {
+          'league_members.select': {
+            data: Object.entries(members).flatMap(([team_id, leagueIds]) => leagueIds.map((league_id) => ({ team_id, league_id }))),
+          },
+          ...step.results,
+        },
+      });
+    }
+
+    async function sponsorLines(step: Step) {
+      const data = await review(stepDb(step), orgInput({ plan: step.to }));
+      const lines = step.key === 'lost' ? data.losses : data.gains;
+      const textOf = (feature: Feature) => lines.find((line) => line.feature === feature)?.text;
+      return { management: textOf(Feature.LEAGUE_MANAGEMENT), branding: textOf(Feature.CUSTOM_BRANDING) };
+    }
+
+    const BOTH_LEAGUES = [LEAGUE_A, LEAGUE_B];
+
+    it.each([
+      ['starter', STARTER_TEAM],
+      ['pro', [...STARTER_TEAM, ...PRO_TEAM]],
+    ])('should stop from %s to Free, with league management', async (from, team) => {
+      const { management, branding } = await sponsorLines({ from, to: 'free', key: 'lost', team, changing: BOTH_LEAGUES, today: BOTH_LEAGUES });
+      expect(management).toContain(TEAMS_STOP);
+      expect(branding).toBeUndefined();
+    });
+
+    it.each([
+      ['starter', STARTER_TEAM],
+      ['pro', [...STARTER_TEAM, ...PRO_TEAM]],
+    ])('should be gained from Free to %s, with league management', async (to, team) => {
+      const { management, branding } = await sponsorLines({ from: 'free', to, key: 'gained', team, changing: BOTH_LEAGUES });
+      expect(management).toContain(TEAMS_CAN);
+      expect(branding).toBeUndefined();
+    });
+
+    it.each([
+      ['starter', [...PRO_TEAM, ...ALL_STAR_TEAM]],
+      ['pro', ALL_STAR_TEAM],
+    ])('should not change between All-Star and %s, since the leagues keep league management', async (other, team) => {
+      const lost = await sponsorLines({ from: 'all_star', to: other, key: 'lost', team, today: BOTH_LEAGUES });
+      expect(lost).toEqual({ management: undefined, branding: BRANDING_KEPT });
+      const gained = await sponsorLines({ from: other, to: 'all_star', key: 'gained', team, today: BOTH_LEAGUES });
+      expect(gained).toEqual({ management: undefined, branding: BRANDING_ADDED });
+    });
+
+    it('should be told once between Free and All-Star, where both change', async () => {
+      const team = [...STARTER_TEAM, ...PRO_TEAM, ...ALL_STAR_TEAM];
+      const lost = await sponsorLines({ from: 'all_star', to: 'free', key: 'lost', team, changing: BOTH_LEAGUES, today: BOTH_LEAGUES });
+      expect(lost.management).toContain(TEAMS_STOP);
+      expect(lost.branding).toBe(BRANDING_KEPT);
+      const gained = await sponsorLines({ from: 'free', to: 'all_star', key: 'gained', team, changing: BOTH_LEAGUES });
+      expect(gained.management).toContain(TEAMS_CAN);
+      expect(gained.branding).toBe(BRANDING_ADDED);
+    });
+
+    it('should be told the same way to an automatic organization with one league', async () => {
+      const one = { automatic: true, changing: [LEAGUE_A] };
+      const lost = await sponsorLines({ from: 'pro', to: 'free', key: 'lost', team: PRO_TEAM, today: [LEAGUE_A], ...one });
+      expect(lost.management).toContain(`Announcements and sponsors stop showing on your leagues' pages. ${TEAMS_STOP}`);
+      const gained = await sponsorLines({ from: 'free', to: 'pro', key: 'gained', team: PRO_TEAM, ...one });
+      expect(gained.management).toContain(`Announcements and sponsors on your leagues' pages, ${TEAMS_CAN}`);
+    });
+
+    it('should follow the leagues that change, when another keeps league management', async () => {
+      const { management, branding } = await sponsorLines({
+        from: 'all_star', to: 'free', key: 'lost', team: ALL_STAR_TEAM, changing: [LEAGUE_A], today: BOTH_LEAGUES,
+      });
+      expect(management).toContain('Sponsors also stop showing on the pages of teams in that league, league-owned teams included, except');
+      expect(branding).toBe(BRANDING_KEPT);
+    });
+
+    it('should change with custom branding in a league kept without league management', async () => {
+      const members = { a1: [LEAGUE_A], b1: [LEAGUE_B], b2: [LEAGUE_B], both: [LEAGUE_A, LEAGUE_B] };
+      const lost = await sponsorLines({ from: 'all_star', to: 'pro', key: 'lost', team: ALL_STAR_TEAM, today: [LEAGUE_A], members });
+      expect(lost.branding).toBe(`${BRANDING_KEPT} Sponsors stop showing on the pages of 2 teams in leagues without league management.`);
+      const gained = await sponsorLines({ from: 'free', to: 'all_star', key: 'gained', team: ALL_STAR_TEAM, changing: [LEAGUE_A], members });
+      expect(gained.management).toContain('and sponsors on the pages of teams in that league, league-owned teams included.');
+      expect(gained.branding).toBe(`${BRANDING_ADDED} Sponsors can also show on the pages of 2 teams in leagues without league management.`);
+    });
+
+    it('should not speak of a league without league management when none of its teams changes', async () => {
+      // League B has league management forced off; its team keeps custom branding through a plan of its own.
+      const step: Step = { from: 'all_star', to: 'pro', key: 'lost', team: ALL_STAR_TEAM, today: [LEAGUE_A] };
+      expect((await sponsorLines(step)).branding).toBe(BRANDING_KEPT);
+      expect((await sponsorLines({ ...step, from: 'pro', to: 'all_star', key: 'gained' })).branding).toBe(BRANDING_ADDED);
+    });
+
+    it("should count a team's leagues outside the organization", async () => {
+      const step: Step = { from: 'all_star', to: 'pro', key: 'lost', team: ALL_STAR_TEAM, members: { t1: [LEAGUE_B, 'outside'] } };
+      expect((await sponsorLines({ ...step, today: [LEAGUE_A, 'outside'] })).branding).toBe(BRANDING_KEPT);
+      expect((await sponsorLines({ ...step, today: [LEAGUE_A] })).branding).toBe(
+        `${BRANDING_KEPT} Sponsors stop showing on the page of 1 team in a league without league management.`,
+      );
+    });
+
+    it("should read no memberships when all of the organization's leagues have league management, and fail when they can't be read", async () => {
+      const step: Step = { from: 'all_star', to: 'pro', key: 'lost', team: ALL_STAR_TEAM };
+      const managed = stepDb({ ...step, today: BOTH_LEAGUES });
+      await review(managed, orgInput({ plan: 'pro' }));
+      expect(reads(managed, 'league_members')).toHaveLength(0);
+      const unread = stepDb({ ...step, today: [LEAGUE_A], results: { 'league_members.select': { error: { message: 'boom' } } } });
+      expect(await loadPlanChangeReview(unread.db, ACTOR, orgInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'failed' });
+    });
+
+    it("should answer failed, not a guess, when a league's features come back empty", async () => {
+      const onlyLeagueA: FakeResultFor = (call) => {
+        const { p_entity_ids: ids } = call.payload as { p_entity_ids: string[] };
+        return resolver({ [LEAGUE_A]: [LM] })({ ...call, payload: { p_entity_ids: ids.filter((id) => id !== LEAGUE_B) } });
+      };
+      const fake = stepDb({ from: 'all_star', to: 'pro', key: 'lost', team: ALL_STAR_TEAM, results: { 'rpc.resolve_entity_features': onlyLeagueA } });
+      expect(await loadPlanChangeReview(fake.db, ACTOR, orgInput({ plan: 'pro' }))).toMatchObject({ ok: false, code: 'failed' });
     });
   });
 
@@ -1091,7 +1308,34 @@ describe('loadPlanChangeReview for an organization', () => {
   it('should bill the teams on its bill at the list price', async () => {
     const teams = [{ id: 't1', counted: true }, { id: 't2', counted: true }, { id: 'own', counted: false }];
     const data = await review(orgDb({ teams }), orgInput({ plan: 'starter' }));
-    expect(data.bill?.lines[0]).toMatchObject({ quantity: 2, unitCents: 399 });
+    expect(data.bill?.lines).toEqual([
+      { kind: 'base', label: 'League base fee', quantity: 1, unitCents: 1999, totalCents: 1999 },
+      { kind: 'teams', label: 'Teams', quantity: 2, unitCents: 199, totalCents: 398 },
+    ]);
+  });
+
+  it('should bill the base fee once for an organization with two leagues', async () => {
+    const teams = [
+      { id: 't1', counted: true },
+      { id: 't2', counted: true, league: LEAGUE_B },
+      { id: 't3', counted: true, league: LEAGUE_B },
+    ];
+    const changes = [change('league', LEAGUE_A), change('league', LEAGUE_B)];
+    const data = await review(orgDb({ teams, preview: preview({ changes }) }), orgInput({ plan: 'pro' }));
+    expect(data.bill).toEqual({
+      lines: [
+        { kind: 'base', label: 'League base fee', quantity: 1, unitCents: 2999, totalCents: 2999 },
+        { kind: 'teams', label: 'Teams', quantity: 3, unitCents: 299, totalCents: 897 },
+      ],
+      totalCents: 3896,
+    });
+  });
+
+  it('should bill the base fee and one team when every team pays for its own plan', async () => {
+    const teams = [{ id: 'own1', counted: false }, { id: 'own2', counted: false }];
+    const data = await review(orgDb({ teams }), orgInput({ plan: 'starter' }));
+    expect(data.bill?.lines.map((line) => [line.kind, line.quantity])).toEqual([['base', 1], ['teams', 1]]);
+    expect(data.bill?.totalCents).toBe(2198);
   });
 
   it('should add up facts over the teams losing the feature only, past one page of staff', async () => {

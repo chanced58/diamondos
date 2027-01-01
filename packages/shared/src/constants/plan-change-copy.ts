@@ -34,6 +34,18 @@ export interface ChangeFacts {
    * own plan decides the phone app's, its own or its league's the web menu's.
    */
   leagueLinks?: 'web_and_phone' | 'phone';
+  /**
+   * What a team's custom branding by itself changes about sponsors on its page,
+   * which also show through a league's league management: the `team`'s, or for a
+   * team in no league, only `once_in_a_league`. Unset when nothing.
+   */
+  brandingSponsors?: 'team' | 'once_in_a_league';
+  /**
+   * How many of an organization's teams have their sponsors change with custom
+   * branding, no league they are in having league management before or after.
+   * For the others league management keeps them, or its own line tells it.
+   */
+  brandingSponsorTeams?: number;
 }
 
 export interface FeatureChangeCopy {
@@ -110,10 +122,15 @@ function leagueManagementGain(owner: BillingOwnerType, facts: ChangeFacts): stri
   }
   const home = facts.leagueManagement === 'leagues' ? '' : "your organization's home page and ";
   if (!facts.someLeagues) {
-    return `Announcements and sponsors on ${home}your leagues' pages, and sponsors for league-owned teams. ${LEAGUE_MENU_GAIN}`;
+    return `Announcements and sponsors on ${home}your leagues' pages, and sponsors on your teams' pages, league-owned teams included. ${LEAGUE_MENU_GAIN}`;
   }
   const { pages, those, ifScheduling } = someLeagues(facts.someLeagues);
-  return `Announcements and sponsors on ${home}${pages}, and sponsors for league-owned teams in ${those}. In ${those}, Import and the League links show in the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
+  return `Announcements and sponsors on ${home}${pages}, and sponsors on the pages of teams in ${those}, league-owned teams included. In ${those}, Import and the League links show in the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
+}
+
+/** The team pages whose sponsors stop with their league's league management: all but those `planIncludesSponsors` still allows. */
+function teamSponsorsStop(pages: string): string {
+  return `Sponsors also stop showing on ${pages}, league-owned teams included, except teams that keep custom branding or are in another league with league management.`;
 }
 
 function leagueManagementLoss(owner: BillingOwnerType, facts: ChangeFacts): string {
@@ -127,12 +144,40 @@ function leagueManagementLoss(owner: BillingOwnerType, facts: ChangeFacts): stri
   }
   const home = facts.leagueManagement === 'leagues' ? '' : "your organization's home page and on ";
   if (!facts.someLeagues) {
-    return `Announcements and sponsors stop showing on ${home}your leagues' pages, and so do sponsors of league-owned teams. ${LEAGUE_MENU_LOSS}`;
+    return `Announcements and sponsors stop showing on ${home}your leagues' pages. ${teamSponsorsStop("your teams' pages")} ${LEAGUE_MENU_LOSS}`;
   }
   const { pages, those, ifScheduling } = someLeagues(facts.someLeagues);
   // A league page shows the organization's items only while the organization has league management too.
   const shared = home ? " The ones your organization shares stop showing on all of your leagues' pages." : '';
-  return `Announcements and sponsors stop showing on ${home}${pages}, and so do sponsors of league-owned teams in ${those}.${shared} In ${those}, Import and the League links leave the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
+  return `Announcements and sponsors stop showing on ${home}${pages}.${shared} ${teamSponsorsStop(`the pages of teams in ${those}`)} In ${those}, Import and the League links leave the menus, and so do games, fields and the schedule builder ${ifScheduling}.`;
+}
+
+/** The pages of the organization's teams whose sponsors follow custom branding; null when there are none. */
+function brandingSponsorPages(teams = 0): string | null {
+  if (teams < 1) return null;
+  return teams === 1
+    ? 'the page of 1 team in a league without league management'
+    : `the pages of ${teams} teams in leagues without league management`;
+}
+
+function brandingGain(owner: BillingOwnerType, { brandingSponsors, brandingSponsorTeams }: ChangeFacts): string {
+  if (owner === 'organization') {
+    const pages = brandingSponsorPages(brandingSponsorTeams);
+    return `Add or change your teams' logos and colors.${pages ? ` Sponsors can also show on ${pages}.` : ''}`;
+  }
+  const line = "Add or change your team's logo and colors.";
+  if (brandingSponsors === 'team') return `${line} Sponsors can show on your team's page.`;
+  if (brandingSponsors === 'once_in_a_league') return `${line} Sponsors can show on your team's page once it's in a league.`;
+  return line;
+}
+
+function brandingLoss(owner: BillingOwnerType, { brandingSponsors, brandingSponsorTeams }: ChangeFacts): string {
+  if (owner === 'organization') {
+    const pages = brandingSponsorPages(brandingSponsorTeams);
+    return `Your teams' logos and colors stay, but they can't be changed.${pages ? ` Sponsors stop showing on ${pages}.` : ''}`;
+  }
+  const sponsors = brandingSponsors === 'team' ? " Sponsors stop showing on your team's page." : '';
+  return `Your team's logo and colors stay, but they can't be changed.${sponsors}`;
 }
 
 /** `copy` with a gain line in place of the catalog description. */
@@ -276,15 +321,12 @@ export const PLAN_CHANGE_COPY: Readonly<Record<Feature, FeatureChangeCopy>> = {
     ),
     'Export game data for MaxPreps, for high school teams.',
   ),
-  [Feature.CUSTOM_BRANDING]: withGain(
-    plain(
-      "Your team's logo and colors stay, but they can't be changed. Team sponsors stop showing, unless your league's plan includes league management.",
-      "Your teams' logos and colors stay, but they can't be changed. Team sponsors stop showing, unless a league's plan includes league management.",
-      'Kept.',
-    ),
-    "Add or change your team's logo and colors, and show team sponsors on its page if it's in a league.",
-    "Add or change your teams' logos and colors, and show team sponsors on their pages.",
-  ),
+  [Feature.CUSTOM_BRANDING]: {
+    appliesTo: BOTH,
+    gain: brandingGain,
+    loss: brandingLoss,
+    data: () => 'Kept.',
+  },
   [Feature.LEAGUE_MANAGEMENT]: {
     appliesTo: BOTH,
     gain: leagueManagementGain,

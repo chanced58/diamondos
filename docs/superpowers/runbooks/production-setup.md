@@ -193,6 +193,103 @@ The `all_star` value added to `subscription_tier` can't be removed (Postgres has
 enum value). It is harmless while no row uses it. If the web was already deployed, roll it and the
 edge functions back first: the new code expects the new database.
 
+## Releasing the league plans
+
+League tools on every paid league or organization plan, league prices and `/pricing/leagues`. Design:
+**League plans** in `docs/superpowers/specs/2026-12-30-four-plan-tiers-design.md`. The six four-plan
+migrations above are applied, and on 2026-12-31 there were 25 teams and one organization, all on
+All-Star. In this order; steps 3 and 5 change production, so step 3 needs the owner's
+go-ahead. Change no plan, feature override or tier cell, and add no team, league or organization, from step 2 until the
+comparison in step 4 has passed.
+
+The two migrations are safe to apply before the web deploy: the old web ignores the new table and the
+`league_plan` source (at most, `/admin/features` labels such a row "Not in ..." until the deploy,
+though it still shows it on). The new web needs both first: without `20270105000000` a paid Starter or
+Pro league gets no league tools while `/pricing/leagues` says it does (the page falls back to the
+built-in list and reports `pricing.load`) and `/admin/plans` fails to load; without `20270105000001`
+a contact form naming a league plan answers "Failed to save".
+
+- [ ] **1. The pull request's CI is green**, the `database` job included. These migrations have
+      run nowhere else, and production is the only database.
+- [ ] **2. Save what each team, league and organization has now.** Run in the SQL editor and keep
+      the one value it returns in a file outside the repository:
+
+      ```sql
+      with entities as (
+        select 'team' as type, id from public.teams
+        union all select 'league', id from public.leagues
+        union all select 'organization', id from public.organizations
+      )
+      select jsonb_object_agg(e.type || ':' || e.id, coalesce(
+        (select jsonb_agg(f.feature order by f.feature)
+         from public.resolve_entity_features(e.type, array[e.id]) f
+         where f.enabled), '[]'::jsonb))
+      from entities e;
+      ```
+
+- [ ] **3. With the owner's go-ahead, apply the two migrations**, in order:
+
+      1. `20270105000000_league_plan_features.sql`
+      2. `20270105000001_league_lead_plans.sql`
+
+      Then set `supabase_migrations.schema_migrations.version` on each applied row to its file's
+      timestamp. On a lock timeout, retry that file later.
+
+- [ ] **4. Compare.** Paste the value from step 2 in place of `PASTE_STEP_2_HERE`, between the
+      quotes (if a tool cut the value short, the cast fails; copy it whole):
+
+      ```sql
+      with before as (
+        select key as entity, value as features
+        from jsonb_each('PASTE_STEP_2_HERE'::jsonb)
+      ),
+      expected as (
+        select b.entity, x.feature
+        from before b
+        cross join lateral jsonb_array_elements_text(b.features) as x (feature)
+      ),
+      entities as (
+        select 'team' as type, id from public.teams
+        union all select 'league', id from public.leagues
+        union all select 'organization', id from public.organizations
+      ),
+      actual as (
+        select e.type || ':' || e.id as entity, f.feature
+        from entities e
+        cross join lateral public.resolve_entity_features(e.type, array[e.id]) f
+        where f.enabled
+      )
+      select coalesce(e.entity, a.entity) as entity,
+             coalesce(e.feature, a.feature) as feature,
+             case when a.feature is null then 'lost' else 'unexpected' end as difference
+      from expected e
+      full join actual a on a.entity = e.entity and a.feature = e.feature
+      where e.feature is null or a.feature is null
+      order by 1, 2;
+      ```
+
+      **It must return no rows**: All-Star already has the league tools, so nothing is gained or
+      lost. Only where `league_management` comes from changes (`source` reads `league_plan` for
+      whoever takes their plan from a league or organization). If it returns any row, **stop: do
+      not merge.** Find out why first (something created or changed since step 2 also shows here).
+
+- [ ] **5. Merge the pull request**, which deploys the web. When it is live, check that
+      `/pricing/leagues` shows three plans, each with a base fee and a price per team, and that an
+      organization's Billing page (`/organization/<slug>/billing`; a platform admin can open it
+      read-only) prices plans the same way.
+- [ ] **6. No edge function deploy and no phone update.**
+
+**Undoing it.** Roll the web back first: the old web runs on the new database as it is, and the new
+web would fail contact requests naming a league plan once their check is restored. There is no down
+script; if the database must go back too, write a new migration that:
+
+- empties `plan_league_features` (`delete from public.plan_league_features;`), which alone ends the
+  grant; the table and the new resolver can stay. A Starter or Pro league plan sold since would lose
+  its league tools;
+- only if the old lead check constraints are wanted, first sets `plan_interest` to `league` wherever
+  `leads` or `lead_inquiries` holds a `league_starter`, `league_pro` or `league_all_star`, then
+  restores both constraints without those three.
+
 ## Render environment variables
 
 Checked at boot by `apps/web/src/instrumentation.ts` (`apps/web/src/lib/env/required-env.ts`). A

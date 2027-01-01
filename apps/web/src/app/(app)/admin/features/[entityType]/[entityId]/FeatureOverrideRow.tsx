@@ -15,7 +15,7 @@ export interface FeatureOverrideRowData {
   /** False when the app doesn't check the feature yet: shown, but not editable. */
   enforced: boolean;
   enabled: boolean;
-  /** `tier`, `addon`, `override`, `inherited_override` or `none`. */
+  /** `tier`, `league_plan`, `addon`, `override`, `inherited_override` or `none`. */
   source: string;
   sourceName: string | null;
   sourceEntityType: string | null;
@@ -60,6 +60,8 @@ function describeSource(row: FeatureOverrideRowData, tierLabel: string | null, e
           : `from the ${row.sourceEntityType}'s plan`;
       }
       return tierLabel ? `from ${tierLabel} tier` : 'from the plan';
+    case 'league_plan':
+      return `with every league plan, from ${row.sourceEntityType ?? 'league'} ${row.sourceName ?? ''}`.trimEnd();
     case 'player_pro':
       return row.playerProDetail ?? 'Player Pro';
     case 'addon':

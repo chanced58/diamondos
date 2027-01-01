@@ -1,3 +1,4 @@
+import type { BillingOwnerType } from '../../constants/plan-change-copy';
 import { SubscriptionTier } from '../../constants/tiers';
 import {
   PLAYER_PROFILES_TIER,
@@ -18,6 +19,10 @@ const sel = (tier: SubscriptionTier, period: 'monthly' | 'yearly' = 'monthly', p
 
 const prices: BillPrices = {
   perTeam: { [FREE]: 0, [STARTER]: 399, [PRO]: 599, [ALL_STAR]: 799 },
+  league: {
+    base: { [FREE]: 0, [STARTER]: 1999, [PRO]: 2999, [ALL_STAR]: 3999 },
+    perTeam: { [FREE]: 0, [STARTER]: 199, [PRO]: 299, [ALL_STAR]: 399 },
+  },
   perPlayer: 199,
 };
 
@@ -80,45 +85,90 @@ describe('takesEffect', () => {
 
 describe('buildBill', () => {
   it('should bill teams and player profiles on All-Star', () => {
-    expect(buildBill(sel(ALL_STAR, 'monthly', true), 2, 5, prices)?.totalCents).toBe(2 * 799 + 5 * 199);
-    const bill = buildBill(sel(ALL_STAR, 'monthly', true), 12, 140, prices);
+    expect(buildBill('team', sel(ALL_STAR, 'monthly', true), 2, 5, prices)?.totalCents).toBe(2 * 799 + 5 * 199);
+    const bill = buildBill('team', sel(ALL_STAR, 'monthly', true), 12, 140, prices);
     expect(bill).toEqual({
       lines: [
-        { label: 'Teams', quantity: 12, unitCents: 799, totalCents: 9588 },
-        { label: 'Player profiles', quantity: 140, unitCents: 199, totalCents: 27860 },
+        { kind: 'teams', label: 'Teams', quantity: 12, unitCents: 799, totalCents: 9588 },
+        { kind: 'players', label: 'Player profiles', quantity: 140, unitCents: 199, totalCents: 27860 },
       ],
       totalCents: 37448,
     });
   });
   it('should bill a year as twelve months', () => {
-    const bill = buildBill(sel(ALL_STAR, 'yearly', true), 12, 140, prices);
+    const bill = buildBill('team', sel(ALL_STAR, 'yearly', true), 12, 140, prices);
     expect(bill?.totalCents).toBe(449376);
   });
   it('should bill one Starter team 399 a month', () => {
-    expect(buildBill(sel(STARTER), 1, 0, prices)?.totalCents).toBe(399);
+    expect(buildBill('team', sel(STARTER), 1, 0, prices)?.totalCents).toBe(399);
   });
   it('should bill at least one team', () => {
-    const bill = buildBill(sel(STARTER), 0, 0, prices);
+    const bill = buildBill('team', sel(STARTER), 0, 0, prices);
     expect(bill?.lines[0].quantity).toBe(1);
     expect(bill?.totalCents).toBe(399);
   });
   it.each([STARTER, PRO])('should add no player line on %s', (tier) => {
-    const bill = buildBill(sel(tier, 'monthly', true), 2, 50, prices);
+    const bill = buildBill('team', sel(tier, 'monthly', true), 2, 50, prices);
     expect(bill?.lines.map((l) => l.label)).toEqual(['Teams']);
     expect(bill?.totalCents).toBe(2 * (prices.perTeam[tier] ?? 0));
   });
   it('should bill nothing on Free', () => {
-    expect(buildBill(sel(FREE), 3, 10, prices)).toEqual({ lines: [], totalCents: 0 });
+    expect(buildBill('team', sel(FREE), 3, 10, prices)).toEqual({ lines: [], totalCents: 0 });
   });
   it('should return null when the tier price is not set', () => {
-    expect(buildBill(sel(PRO), 1, 0, { ...prices, perTeam: { ...prices.perTeam, [PRO]: null } })).toBeNull();
+    expect(buildBill('team', sel(PRO), 1, 0, { ...prices, perTeam: { ...prices.perTeam, [PRO]: null } })).toBeNull();
   });
   it('should return null when player profiles need an unset price', () => {
-    expect(buildBill(sel(ALL_STAR, 'monthly', true), 1, 5, { ...prices, perPlayer: null })).toBeNull();
+    expect(buildBill('team', sel(ALL_STAR, 'monthly', true), 1, 5, { ...prices, perPlayer: null })).toBeNull();
   });
   it('should ignore an unset player price when profiles are off or the tier is below All-Star', () => {
     const noPlayer = { ...prices, perPlayer: null };
-    expect(buildBill(sel(ALL_STAR), 1, 5, noPlayer)?.totalCents).toBe(799);
-    expect(buildBill(sel(PRO, 'monthly', true), 1, 5, noPlayer)?.totalCents).toBe(599);
+    expect(buildBill('team', sel(ALL_STAR), 1, 5, noPlayer)?.totalCents).toBe(799);
+    expect(buildBill('team', sel(PRO, 'monthly', true), 1, 5, noPlayer)?.totalCents).toBe(599);
+  });
+
+  it.each([
+    // tier, teams, total cents a month
+    [STARTER, 1, 2198],
+    [STARTER, 9, 3790],
+    [STARTER, 10, 3989],
+    [STARTER, 22, 6377],
+    [PRO, 1, 3298],
+    [PRO, 9, 5690],
+    [PRO, 10, 5989],
+    [PRO, 22, 9577],
+    [ALL_STAR, 1, 4398],
+    [ALL_STAR, 9, 7590],
+    [ALL_STAR, 10, 7989],
+    [ALL_STAR, 22, 12777],
+  ])('should bill an organization on %s with %i teams %i cents', (tier, teams, total) => {
+    expect(buildBill('organization', sel(tier), teams, 0, prices)?.totalCents).toBe(total);
+  });
+  it('should cost less than separate team plans from 10 teams, on every plan', () => {
+    for (const tier of [STARTER, PRO, ALL_STAR]) {
+      const cost = (owner: BillingOwnerType, teams: number) => buildBill(owner, sel(tier), teams, 0, prices)!.totalCents;
+      expect(cost('organization', 10)).toBeLessThan(cost('team', 1) * 10);
+      expect(cost('organization', 9)).toBeGreaterThan(cost('team', 1) * 9);
+    }
+  });
+  it('should put the base fee first, once, and bill at least one team', () => {
+    expect(buildBill('organization', sel(PRO), 0, 0, prices)?.lines).toEqual([
+      { kind: 'base', label: 'League base fee', quantity: 1, unitCents: 2999, totalCents: 2999 },
+      { kind: 'teams', label: 'Teams', quantity: 1, unitCents: 299, totalCents: 299 },
+    ]);
+  });
+  it('should bill twelve months of everything for a year', () => {
+    expect(buildBill('organization', sel(ALL_STAR, 'yearly', true), 12, 140, prices)?.totalCents).toBe(
+      (3999 + 12 * 399 + 140 * 199) * 12,
+    );
+  });
+  it('should have no bill when the base fee is not set', () => {
+    const unset = { ...prices, league: { ...prices.league, base: { ...prices.league.base, [PRO]: null } } };
+    expect(buildBill('organization', sel(PRO), 3, 0, unset)).toBeNull();
+  });
+  it("should have no bill when an organization's price per team is not set", () => {
+    const unset = { ...prices, league: { ...prices.league, perTeam: { ...prices.league.perTeam, [PRO]: null } } };
+    expect(buildBill('organization', sel(PRO), 3, 0, unset)).toBeNull();
+    expect(buildBill('team', sel(PRO), 3, 0, unset)?.totalCents).toBe(3 * 599);
   });
 });

@@ -32,7 +32,7 @@ function review(over: Partial<PlanChangeReviewData> = {}): PlanChangeReviewData 
     onTrial: false,
     isManaged: false,
     fallback: null,
-    bill: { lines: [{ label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
+    bill: { lines: [{ kind: 'teams', label: 'Teams', quantity: 12, unitCents: 599, totalCents: 7188 }], totalCents: 7188 },
     leaguePlan: null,
     unavailable: null,
     confirmation: null,
@@ -97,7 +97,7 @@ describe('PlanChangeReview', () => {
     expect((screen.getByRole('checkbox') as HTMLInputElement).required).toBe(true);
 
     tick();
-    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=starter');
+    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=league_starter');
     expect(screen.queryByRole('button', { name: 'Contact us to continue' })).toBeNull();
     tick();
     expect(screen.queryByRole('link', { name: 'Contact us to continue' })).toBeNull();
@@ -106,8 +106,13 @@ describe('PlanChangeReview', () => {
   it('should ask nothing of an upgrade', () => {
     show(upgrade);
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=pro');
+    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=league_pro');
     expect(screen.getByRole('link', { name: 'Keep current plan' }).getAttribute('href')).toBe('/billing');
+  });
+
+  it("should ask about a team plan from a team's review", () => {
+    show({ ...upgrade, owner: { type: 'team', id: 'team-1', name: 'Lions', slug: null } });
+    expect(screen.getByRole('link', { name: 'Contact us to continue' }).getAttribute('href')).toBe('/contact?plan=pro');
   });
 
   it.each([
@@ -134,7 +139,7 @@ describe('PlanChangeReview', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByText('Contact us to continue')).toBeNull();
     expect(screen.queryByText('Nothing changes for your features.')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Contact us' }).getAttribute('href')).toBe('/contact?plan=starter');
+    expect(screen.getByRole('link', { name: 'Contact us' }).getAttribute('href')).toBe('/contact?plan=league_starter');
     expect(screen.getByRole('link', { name: 'Back to billing' }).getAttribute('href')).toBe('/billing');
   });
 
@@ -198,8 +203,8 @@ describe('PlanChangeReview', () => {
       ...upgrade,
       bill: {
         lines: [
-          { label: 'Teams', quantity: 12, unitCents: 799, totalCents: 9588 },
-          { label: 'Player profiles', quantity: 140, unitCents: 199, totalCents: 27860 },
+          { kind: 'teams', label: 'Teams', quantity: 12, unitCents: 799, totalCents: 9588 },
+          { kind: 'players', label: 'Player profiles', quantity: 140, unitCents: 199, totalCents: 27860 },
         ],
         totalCents: 37448,
       },

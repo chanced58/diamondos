@@ -11,6 +11,7 @@ import {
   SubscriptionTier,
   buildBill,
   tierRank,
+  type BillingOwnerType,
   type BillingPeriod,
 } from '@baseball/shared';
 import { Badge } from '@/components/ui/Badge';
@@ -288,9 +289,17 @@ function OfferLink({ offer, basePath }: { offer: PlanOffer; basePath: string }):
   );
 }
 
-function ContactLink({ tier, about }: { tier: SubscriptionTier; about: string }): JSX.Element {
+function ContactLink({
+  owner,
+  tier,
+  about,
+}: {
+  owner: BillingOwnerType;
+  tier: SubscriptionTier;
+  about: string;
+}): JSX.Element {
   return (
-    <Link href={contactHref(tier)} className={SECONDARY_BUTTON}>
+    <Link href={contactHref(owner, tier)} className={SECONDARY_BUTTON}>
       Contact us<span className="sr-only">{` about ${about}`}</span>
     </Link>
   );
@@ -311,7 +320,7 @@ function PlanCard({
 }): JSX.Element {
   const { players, prices, teams } = data;
   const isCurrent = tier === data.current.tier;
-  const bill = buildBill(selectionFor(data, tier, period), teams.counted, players, prices);
+  const bill = buildBill(data.owner.type, selectionFor(data, tier, period), teams.counted, players, prices);
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-lg border border-gray-200 p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -324,7 +333,7 @@ function PlanCard({
           {bill || !canChangePlan(data) ? (
             <OfferLink offer={offer} basePath={basePath} />
           ) : (
-            <ContactLink tier={tier} about={PLAN_NAMES[tier]} />
+            <ContactLink owner={data.owner.type} tier={tier} about={PLAN_NAMES[tier]} />
           )}
         </div>
       )}
@@ -364,9 +373,14 @@ function PlanPrice({
     return <p className={text}>On trial</p>;
   }
   if (!bill) return <p className={text}>No price set yet</p>;
+  // What the plan costs whatever the number of teams and players: "$19.99 base + $1.99 per team".
+  const listPrice = bill.lines
+    .filter((line) => line.kind !== 'players')
+    .map((line) => `${formatCents(line.unitCents)} ${line.kind === 'base' ? 'base' : 'per team'}`)
+    .join(' + ');
   return (
     <>
-      <p className={text}>{`${formatCents(bill.lines[0].unitCents)} per team, ${perPeriod(period)}`}</p>
+      <p className={text}>{`${listPrice}, ${perPeriod(period)}`}</p>
       {(owner.type === 'organization' || bill.lines.length > 1) && <BillLines bill={bill} period={period} />}
     </>
   );
@@ -402,7 +416,7 @@ function PlayerProfiles({
         (priced || !canChangePlan(data) ? (
           <OfferLink offer={offer} basePath={basePath} />
         ) : (
-          <ContactLink tier={PLAYER_PROFILES_TIER} about="player profiles" />
+          <ContactLink owner={data.owner.type} tier={PLAYER_PROFILES_TIER} about="player profiles" />
         ))}
     </BillingSection>
   );

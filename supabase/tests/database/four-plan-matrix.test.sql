@@ -1,9 +1,9 @@
 BEGIN;
-SELECT plan(37);
+SELECT plan(45);
 
 -- The four plans (20270104000001): what each tier includes, enterprise read as
 -- All-Star, the Starter a tournament-only team gets, private.team_has_feature
--- and the plans a lead can name.
+-- and the plans a lead can name (league plans from 20270105000001).
 
 -- The plan deciding a team's tier, as private.entity_plan_tier reports it.
 CREATE FUNCTION pg_temp.tier(p_id uuid) RETURNS public.subscription_tier LANGUAGE sql AS $$
@@ -141,6 +141,32 @@ SELECT lives_ok(
 SELECT throws_ok(
   $$UPDATE public.leads SET plan_interest = 'platinum' WHERE id = 'fd700000-0000-4000-8000-000000000001'$$,
   '23514', NULL, 'an unknown plan is still refused');
+
+-- A lead can name each league plan (20270105000001).
+SELECT lives_ok(
+  $$UPDATE public.leads SET plan_interest = 'league_starter' WHERE id = 'fd700000-0000-4000-8000-000000000001'$$,
+  'a lead can ask about League Starter');
+SELECT lives_ok(
+  $$UPDATE public.leads SET plan_interest = 'league_pro' WHERE id = 'fd700000-0000-4000-8000-000000000001'$$,
+  'and League Pro');
+SELECT lives_ok(
+  $$UPDATE public.leads SET plan_interest = 'league_all_star' WHERE id = 'fd700000-0000-4000-8000-000000000001'$$,
+  'and League All-Star');
+SELECT lives_ok(
+  $$INSERT INTO public.lead_inquiries (lead_id, plan_interest) VALUES ('fd700000-0000-4000-8000-000000000001', 'league_starter')$$,
+  'a follow-up can ask about League Starter');
+SELECT lives_ok(
+  $$INSERT INTO public.lead_inquiries (lead_id, plan_interest) VALUES ('fd700000-0000-4000-8000-000000000001', 'league_pro')$$,
+  'and League Pro');
+SELECT lives_ok(
+  $$INSERT INTO public.lead_inquiries (lead_id, plan_interest) VALUES ('fd700000-0000-4000-8000-000000000001', 'league_all_star')$$,
+  'and League All-Star');
+SELECT throws_ok(
+  $$UPDATE public.leads SET plan_interest = 'gold' WHERE id = 'fd700000-0000-4000-8000-000000000001'$$,
+  '23514', NULL, 'a lead cannot name a plan there is no such thing as');
+SELECT throws_ok(
+  $$INSERT INTO public.lead_inquiries (lead_id, plan_interest) VALUES ('fd700000-0000-4000-8000-000000000001', 'gold')$$,
+  '23514', NULL, 'nor can a follow-up');
 
 SELECT * FROM finish();
 ROLLBACK;
