@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TERMS_VERSION } from '@baseball/shared/src/terms';
 
-export async function hasAcceptedTerms(db: SupabaseClient, userId: string): Promise<boolean> {
+export async function hasAcceptedTerms(db: SupabaseClient, userId: string, version: string = TERMS_VERSION): Promise<boolean> {
   const { data, error } = await db.from('terms_acceptances')
-    .select('version').eq('user_id', userId).eq('version', TERMS_VERSION).maybeSingle();
+    .select('version').eq('user_id', userId).eq('version', version).maybeSingle();
   if (error) throw error;
-  return data?.version === TERMS_VERSION;
+  return data?.version === version;
 }
 
 /** Call with the user's own session. RLS checks the account and edition. */

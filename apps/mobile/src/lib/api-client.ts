@@ -1,6 +1,7 @@
 import type { ZodType, ZodTypeDef } from 'zod';
 import { APP_VERSION } from './app-version';
 import { getSupabaseClient } from './supabase';
+import { notifyTermsRequired } from './terms-required';
 
 /**
  * Typed client for the web app's mobile API (`/api/m/v1/*`).
@@ -175,7 +176,14 @@ export function createApiClient(config: ApiClientConfig) {
     }
 
     if (!response.ok) {
-      const errorBody = (body ?? {}) as { error?: unknown; code?: unknown };
+      const errorBody = (body ?? {}) as { error?: unknown; code?: unknown; termsVersion?: unknown };
+      if (response.status === 403 && errorBody.code === 'terms_required') {
+        // Never retry a failed write automatically. The user may choose to
+        // repeat it after the agreement has been verified.
+        void notifyTermsRequired(token, errorBody.termsVersion).catch((reason) => {
+          console.warn('Could not check the session for the terms reminder', reason);
+        });
+      }
       throw new ApiError(
         kindForStatus(response.status),
         typeof errorBody.error === 'string' ? errorBody.error : `${method} ${path} failed (${response.status})`,

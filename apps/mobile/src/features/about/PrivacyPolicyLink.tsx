@@ -1,4 +1,5 @@
 import { Alert, Linking, Text, TouchableOpacity } from 'react-native';
+import { TERMS_URL } from '@baseball/shared/src/terms';
 
 async function openPolicy(url: string, label: string) {
   try {
@@ -14,7 +15,7 @@ export function PrivacyPolicyLink({ onDark = false }: { onDark?: boolean }) {
 }
 
 export function TermsLink({ onDark = false }: { onDark?: boolean }) {
-  return <PolicyLink label="Terms of Use" url="https://www.inninglink.com/terms" onDark={onDark} />;
+  return <PolicyLink label="Terms of Use" url={TERMS_URL} onDark={onDark} />;
 }
 
 function PolicyLink({ label, url, onDark }: { label: string; url: string; onDark: boolean }) {
