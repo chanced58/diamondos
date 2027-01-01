@@ -44,6 +44,26 @@ export default function PrivacyPage() {
           contact us so we can investigate and remove the account and personal information as required.
         </p>
 
+        <h2 id="responsibility">Who is responsible for entries</h2>
+        <p>
+          Users and organizations are responsible for the accuracy of information they enter,
+          import or upload to InningLink. They must have the right to provide it and obtain any
+          permissions required to share it, including from a parent or guardian when necessary.
+          This applies to roster imports, player documents, public posts and information shared
+          with AI providers.
+        </p>
+        <p>
+          First to Third Labs LLC does not guarantee that user submissions are accurate or
+          complete. To the extent permitted by law, we are not responsible for errors, omissions
+          or unauthorized submissions or disclosures by users or organizations. We remain
+          responsible for our own handling and protection of personal information under this
+          policy and applicable law.
+        </p>
+        <p>
+          If a record is inaccurate or was shared without permission, <a href="#choices">report
+          it to us</a> so we can review it.
+        </p>
+
         <h2>Information we collect</h2>
         <p>
           We receive information from you and from people who manage or participate in your team,
