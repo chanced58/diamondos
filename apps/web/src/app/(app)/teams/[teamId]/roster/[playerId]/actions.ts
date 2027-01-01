@@ -44,7 +44,9 @@ export async function sendPlayerInviteAction(_prevState: string | null | undefin
   const playerId = formData.get('playerId') as string;
   if (!teamId || !playerId) return 'Missing required IDs.';
 
-  const result = await sendRosterPlayerInvite(serviceClient(), user.id, { teamId, playerId });
+  const result = await sendRosterPlayerInvite(serviceClient(), user.id, {
+    teamId, playerId, ...(formData.get('playerAgeConfirmed') === 'yes' && { playerAgeConfirmed: true }),
+  });
   if (!result.ok) return result.error;
 
   revalidatePath(`/teams/${teamId}/roster/${playerId}`);

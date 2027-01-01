@@ -334,7 +334,19 @@ export async function invitePlayer(db: SupabaseClient, actorUserId: string, rawI
 
   const authorized = await authorizeMemberManager(db, actorUserId, teamId);
   if (!authorized.ok) return authorized;
-  return invitePlayerToApp(db, actorUserId, teamId, playerId, parsed.data.email ?? null, authorized.data.canManageLeadership);
+  return invitePlayerToApp(db, actorUserId, teamId, playerId, parsed.data.email ?? null, authorized.data.canManageLeadership, parsed.data.playerAgeConfirmed);
+}
+
+// Roster birth dates are Postgres dates. Compare calendar dates, not elapsed
+// milliseconds. Staff confirmation can fill a gap but never override a known DOB.
+export function playerInvitationProblem(birthDate: string | null, confirmed = false, today = new Date()) {
+  if (!birthDate) {
+    return confirmed ? null : 'Confirm the player is at least 13 on their roster page before inviting them.';
+  }
+  const cutoff = String(today.getUTCFullYear() - 13) + today.toISOString().slice(4, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(birthDate) && birthDate <= cutoff
+    ? null
+    : 'Players under 13 cannot have accounts. Invite their parent or guardian instead.';
 }
 
 /**
@@ -349,10 +361,11 @@ export async function invitePlayerToApp(
   playerId: string,
   emailOverride: string | null,
   canManageLeadership: boolean,
+  playerAgeConfirmed = false,
 ): Promise<ServiceResult<InviteResult>> {
   const { data: player, error } = await db
     .from('players')
-    .select('id, first_name, last_name, email, user_id')
+    .select('id, first_name, last_name, email, user_id, date_of_birth')
     .eq('id', playerId)
     .eq('team_id', teamId)
     .maybeSingle();
@@ -362,6 +375,8 @@ export async function invitePlayerToApp(
 
   const email = emailOverride ?? ((player.email as string | null)?.trim().toLowerCase() || null);
   if (!email) return serviceError('invalid', 'Add an email to invite this player.');
+  const ageProblem = playerInvitationProblem(player.date_of_birth, playerAgeConfirmed);
+  if (ageProblem) return serviceError('invalid', ageProblem);
   const overwrite = await refuseInvitationOverwrite(db, actorUserId, teamId, email, 'player', canManageLeadership);
   if (overwrite) return overwrite;
 
@@ -462,6 +477,16 @@ export async function resendInvitation(db: SupabaseClient, actorUserId: string, 
   }
 
   const recorded = invitation as InvitationRow & { status: string };
+  if (recorded.role === 'player') {
+    const ids = recorded.player_ids ?? [];
+    if (ids.length !== 1) return serviceError('invalid', 'Invite this player from their roster page.');
+    const { data: player, error: readError } = await db.from('players')
+      .select('date_of_birth').eq('team_id', teamId).eq('id', ids[0]).maybeSingle();
+    if (readError) return failed('resendInvitation', teamId, actorUserId, readError);
+    if (!player) return serviceError('not_found', 'Player not found.');
+    const ageProblem = playerInvitationProblem(player.date_of_birth);
+    if (ageProblem) return serviceError('invalid', ageProblem);
+  }
   const sent = await sendInvitation(db, actorUserId, {
     team_id: recorded.team_id,
     email: recorded.email,

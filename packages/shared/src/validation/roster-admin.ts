@@ -15,6 +15,7 @@ const blankToNull = (value: unknown) => (value === '' || value === undefined ? n
 
 /** Every editable field of a roster player. An edit replaces them all, as the web form does. */
 export const rosterPlayerFieldsSchema = z.object({
+  playerAgeConfirmed: z.boolean().optional(),
   firstName: z.string().trim().min(1, 'First name is required').max(50),
   lastName: z.string().trim().min(1, 'Last name is required').max(50),
   jerseyNumber: z.preprocess(blankToNull, z.number().int().min(0, 'Jersey numbers run 0–99.').max(99, 'Jersey numbers run 0–99.').nullable()),

@@ -75,7 +75,7 @@ export async function resendPlayerInviteAction(_prevState: string | null | undef
       if (result.ok) outcome = result.data.outcome;
       return result;
     },
-    { playerId: formData.get('playerId') },
+    { playerId: formData.get('playerId'), ...(formData.get('playerAgeConfirmed') === 'yes' && { playerAgeConfirmed: true }) },
   );
   return error ?? outcome;
 }
@@ -85,5 +85,7 @@ export async function connectPlayerToAccountAction(_prevState: string | null | u
   const teamId = formData.get('teamId') as string;
   const email = (formData.get('email') as string | null)?.trim();
   if (!email) return 'Email is required.';
-  return run(teamId, invitePlayer, { playerId: formData.get('playerId'), email });
+  return run(teamId, invitePlayer, {
+    playerId: formData.get('playerId'), email, ...(formData.get('playerAgeConfirmed') === 'yes' && { playerAgeConfirmed: true }),
+  });
 }

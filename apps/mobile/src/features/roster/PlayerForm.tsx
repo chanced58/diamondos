@@ -14,6 +14,7 @@ import {
   type PlayerFormValues,
 } from './player-form-model';
 import { useKeyboardAppearance } from '../../theme/ThemeScope';
+import { PlayerAgeConfirmation } from './PlayerAgeConfirmation';
 
 const inputClass = 'border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 bg-white text-base';
 
@@ -40,6 +41,8 @@ interface PlayerFormProps {
 export function PlayerForm({ initialValues, submitLabel, saving, saveError, emailHint, onSubmit, saved }: PlayerFormProps) {
   const keyboardAppearance = useKeyboardAppearance();
   const [values, setValues] = useState(initialValues);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const invitesPlayer = values.email.trim() !== '' && values.email.trim() !== initialValues.email;
   const [validationError, setValidationError] = useState<string | null>(null);
   // The values last sent: the server's refusal only shows until the coach changes them.
   const [submitted, setSubmitted] = useState<PlayerFormValues | null>(null);
@@ -56,9 +59,13 @@ export function PlayerForm({ initialValues, submitLabel, saving, saveError, emai
       setValidationError(result.error);
       return;
     }
+    if (invitesPlayer && !ageConfirmed) {
+      setValidationError('Confirm the player is at least 13 or leave their email blank.');
+      return;
+    }
     setValidationError(null);
     setSubmitted(values);
-    onSubmit(result.fields);
+    onSubmit(invitesPlayer ? { ...result.fields, playerAgeConfirmed: true } : result.fields);
   };
 
   const error = validationError ?? (submitted === values ? saveError : null);
@@ -124,13 +131,14 @@ export function PlayerForm({ initialValues, submitLabel, saving, saveError, emai
             accessibilityLabel="Email"
             className={inputClass}
             value={values.email}
-            onChangeText={(email) => set({ email })}
+            onChangeText={(email) => { setAgeConfirmed(false); set({ email }); }}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="off"
           />
         </FormField>
+        {invitesPlayer && <PlayerAgeConfirmation checked={ageConfirmed} onChange={setAgeConfirmed} />}
         <FormField label="Phone">
           <TextInput keyboardAppearance={keyboardAppearance} accessibilityLabel="Phone" className={inputClass} value={values.phone} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" maxLength={30} autoComplete="off" />
         </FormField>

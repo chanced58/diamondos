@@ -51,6 +51,14 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  // This legacy endpoint has no roster ID to verify age against.
+  if (role === 'player') {
+    return new Response(JSON.stringify({ error: 'Invite players from their roster page to confirm their age.' }), {
+      status: 400,
+      headers: corsHeaders,
+    });
+  }
+
   // Verify the caller is a head_coach on this team
   const { data: membership } = await serviceClient
     .from('team_members')

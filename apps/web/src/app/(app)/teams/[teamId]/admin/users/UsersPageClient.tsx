@@ -1,4 +1,5 @@
 'use client';
+import { PlayerAgeConfirmation } from '@/components/roster/PlayerAgeConfirmation';
 import type { JSX } from 'react';
 
 import Link from 'next/link';
@@ -177,6 +178,7 @@ function ResendPlayerInviteForm({ playerId, teamId }: { playerId: string; teamId
     <form action={action}>
       <input type="hidden" name="teamId" value={teamId} />
       <input type="hidden" name="playerId" value={playerId} />
+      <PlayerAgeConfirmation />
       {result && result !== 'invited' && result !== 'added' && (
         <p className="text-xs text-red-600 mb-1">{result}</p>
       )}
@@ -201,9 +203,10 @@ function ConnectAccountForm({ playerId, teamId }: { playerId: string; teamId: st
   }
 
   return (
-    <form action={action} className="flex items-center gap-2">
+    <form action={action} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="teamId" value={teamId} />
       <input type="hidden" name="playerId" value={playerId} />
+      <PlayerAgeConfirmation />
       <input
         type="email"
         name="email"

@@ -15,6 +15,7 @@ export function playerFieldsFromForm(formData: FormData): Record<string, unknown
     throws: text('throws'),
     graduationYear: number('graduationYear'),
     email: text('email'),
+    ...(text('playerAgeConfirmed') === 'yes' && { playerAgeConfirmed: true }),
     phone: text('phone'),
   };
 }

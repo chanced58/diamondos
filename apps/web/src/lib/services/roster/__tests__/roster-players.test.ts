@@ -113,7 +113,7 @@ describe('createRosterPlayer', () => {
     });
     expect(writes(calls, 'player_team_memberships')[0].payload).toEqual({ player_id: PLAYER, team_id: TEAM, jersey_number: 7, is_active: true });
     // The invite (saved first, recording the player) is the members service's.
-    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, 'sam@example.com', true);
+    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, 'sam@example.com', true, undefined);
   });
 
   it('should not invite a player without an email', async () => {
@@ -186,7 +186,7 @@ describe('updateRosterPlayer', () => {
     const { db } = fakeDb({ 'players.select': { data: row({ email: null }) } });
     const result = await updateRosterPlayer(db, 'u1', { teamId: TEAM, playerId: PLAYER, ...fields({ email: ' New@Example.com ' }) });
     expect(result).toEqual({ ok: true, data: { playerId: PLAYER, invited: true } });
-    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, 'new@example.com', true);
+    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, 'new@example.com', true, undefined);
   });
 
   it('should report an invite that failed on edit without failing the edit', async () => {
@@ -269,7 +269,7 @@ describe('sendRosterPlayerInvite', () => {
     mockInvitePlayerToApp.mockResolvedValue({ ok: true, data: { outcome: 'invited' } });
     const { db } = fakeDb({ 'players.select': { data: row() } });
     expect(await sendRosterPlayerInvite(db, 'u1', { teamId: TEAM, playerId: PLAYER })).toEqual({ ok: true, data: { outcome: 'invited' } });
-    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, null, true);
+    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, null, true, undefined);
   });
 
   it('should let only head coaches and ADs replace a leadership invitation at that address', async () => {
@@ -277,7 +277,7 @@ describe('sendRosterPlayerInvite', () => {
     mockInvitePlayerToApp.mockResolvedValue({ ok: true, data: { outcome: 'invited' } });
     const { db } = fakeDb({ 'players.select': { data: row() } });
     await sendRosterPlayerInvite(db, 'u1', { teamId: TEAM, playerId: PLAYER });
-    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, null, false);
+    expect(mockInvitePlayerToApp).toHaveBeenCalledWith(db, 'u1', TEAM, PLAYER, null, false, undefined);
   });
 
   it('should pass on what the invite service answers', async () => {

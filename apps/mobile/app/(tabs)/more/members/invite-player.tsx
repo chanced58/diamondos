@@ -8,6 +8,7 @@ import { invitePlayer, teamMembersQueryKey, useTeamMembers } from '../../../../s
 import { inviteOutcomeMessage } from '../../../../src/features/members/invite-form-model';
 import { describeApiError } from '../../../../src/lib/api-client';
 import { useKeyboardAppearance } from '../../../../src/theme/ThemeScope';
+import { PlayerAgeConfirmation } from '../../../../src/features/roster/PlayerAgeConfirmation';
 
 const inputClass = 'border border-gray-300 rounded-lg px-3 py-2.5 text-gray-900 bg-white text-base';
 
@@ -25,10 +26,11 @@ export default function InvitePlayerScreen() {
   const queryClient = useQueryClient();
   const player = members.data?.players.find((p) => p.playerId === playerId);
   const [email, setEmail] = useState<string | null>(null);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const shownEmail = email ?? player?.email ?? '';
 
   const invite = useMutation({
-    mutationFn: (address: string) => invitePlayer(teamId as string, playerId, address),
+    mutationFn: (address: string) => invitePlayer(teamId as string, playerId, address, ageConfirmed),
     onSuccess: (result, address) => {
       void queryClient.invalidateQueries({ queryKey: teamMembersQueryKey(teamId ?? '') });
       Alert.alert(result.outcome === 'invited' ? 'Invite sent' : 'Connected', inviteOutcomeMessage(result, address));
@@ -79,7 +81,7 @@ export default function InvitePlayerScreen() {
             accessibilityLabel="Email"
             className={inputClass}
             value={shownEmail}
-            onChangeText={setEmail}
+            onChangeText={(value) => { setAgeConfirmed(false); setEmail(value); }}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -91,7 +93,8 @@ export default function InvitePlayerScreen() {
             {describeApiError(invite.error)}
           </Text>
         )}
-        <Button label="Send invite" size="lg" disabled={!valid} loading={invite.isPending} onPress={() => invite.mutate(shownEmail.trim())} />
+        <PlayerAgeConfirmation checked={ageConfirmed} onChange={setAgeConfirmed} />
+        <Button label="Send invite" size="lg" disabled={!valid || !ageConfirmed} loading={invite.isPending} onPress={() => invite.mutate(shownEmail.trim())} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
