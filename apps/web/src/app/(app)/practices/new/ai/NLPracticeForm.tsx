@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type FormEvent, type JSX } from 'react';
 import { useRouter } from 'next/navigation';
+import { confirmAiSharing } from '@/lib/ai/confirm-sharing';
 import {
   BLOCK_TYPE_LABELS,
   FIELD_SPACE_LABELS,
@@ -49,7 +50,7 @@ export function NLPracticeForm({ teamId }: Props): JSX.Element {
 
   async function runGenerate(e?: FormEvent<HTMLFormElement>) {
     e?.preventDefault();
-    if (isGenerating) return;
+    if (isGenerating || !confirmAiSharing('plan')) return;
     setError(null);
     setIsGenerating(true);
     try {

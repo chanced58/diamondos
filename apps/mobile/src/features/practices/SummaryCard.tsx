@@ -44,7 +44,7 @@ export function SummaryCard({ practiceId, players }: { practiceId: string; playe
         <Text className="text-sm text-red-700 mb-2">{describeApiError(query.error)}</Text>
       ) : !summary ? (
         <Text className="text-sm text-gray-500 mb-3">
-          Claude reads the blocks, attendance and notes and writes a recap with standouts and concerns.
+          AI uses practice blocks, attendance and notes to write a recap with standouts and concerns.
         </Text>
       ) : (
         <View className="mb-3">

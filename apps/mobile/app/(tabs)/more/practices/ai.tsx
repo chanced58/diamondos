@@ -134,7 +134,7 @@ export default function AiPracticeScreen() {
       {header}
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
         <Text className="text-sm text-gray-500 mb-4">
-          Describe what you want to work on. Claude drafts a plan from your team&apos;s drill library for you to review and save.
+          Describe what you want to work on. AI drafts a plan from your team&apos;s drill library for you to review and save.
         </Text>
         <FormField label="What should practice focus on?" required>
           <TextInput

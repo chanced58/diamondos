@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AI_PROVIDER_NAMES } from '@baseball/shared';
 import { BrandMark } from '@/components/ui/BrandMark';
 import styles from './privacy.module.css';
 
@@ -104,16 +105,32 @@ export default function PrivacyPage() {
             and Google help route notifications to devices.</li>
           <li>Google Places receives venue searches and related session identifiers to suggest
             addresses and return details for a selected location.</li>
-          <li>When you request AI coaching tools, we send relevant information to Anthropic, which
-            runs Claude. Depending on the tool, this can include your instructions, drills, player
-            names and IDs, attendance, practice and scouting notes, and game statistics. Only request
-            a plan, summary, recommendation or scouting report if you have permission to share the
-            information involved. Keep medical and other sensitive details out of prompts and notes.</li>
           <li>Stripe processes website payments and manages subscriptions.</li>
         </ul>
         <p>
           We may also disclose information at your direction, when required by law, or when necessary
           to investigate misuse or protect people and the service.
+        </p>
+
+        <h2>Optional AI coaching tools</h2>
+        <p>
+          InningLink uses third-party providers of large language models (LLMs) to draft practice
+          plans, summarize practices, suggest drills and prepare scouting reports. We may add or
+          replace providers over time. The same privacy requirements apply to every provider we
+          use, now and in the future.
+        </p>
+        <p><strong>Current AI providers</strong> · {AI_PROVIDER_NAMES.join(', ')}</p>
+        <p>
+          Depending on the tool, we may send your instructions, drill library, team and opponent
+          details, player names and IDs, jersey numbers, age level, positions, attendance, game
+          statistics and coaching notes, including individual, coach-only and scouting notes.
+          The provider processes this information to generate the requested result.
+        </p>
+        <p>
+          Before you share, review the providers and information shown for that request. You can
+          cancel and keep using the rest of InningLink. Permission for one request does not cover
+          a new provider or later requests. Continue only if you have permission to share the
+          records involved. Leave medical and other sensitive information out of prompts and notes.
         </p>
 
         <h2>How long we keep records</h2>
