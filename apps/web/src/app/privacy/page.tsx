@@ -49,7 +49,7 @@ export default function PrivacyPage() {
           Users and organizations are responsible for the accuracy of information they enter,
           import or upload to InningLink. They must have the right to provide it and obtain any
           permissions required to share it, including from a parent or guardian when necessary.
-          This applies to roster imports, player documents, public posts and information shared
+          This applies to pitch counts, roster imports, player documents, public posts and information shared
           with AI providers.
         </p>
         <p>
@@ -58,6 +58,14 @@ export default function PrivacyPage() {
           or unauthorized submissions or disclosures by users or organizations. We remain
           responsible for our own handling and protection of personal information under this
           policy and applicable law.
+        </p>
+        <p>
+          <strong>Pitch counts and rest.</strong> A missed pitch, an incorrect entry or a game
+          recorded elsewhere can change the rest and availability shown in InningLink. A displayed
+          status does not establish eligibility or medical clearance. Coaches and teams must verify
+          counts against official records, check pitching across teams and apply the rules for
+          their competition before a player pitches or continues pitching. If records disagree,
+          resolve the discrepancy with the official scorer or league before relying on the count.
         </p>
         <p>
           If a record is inaccurate or was shared without permission, <a href="#choices">report

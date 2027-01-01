@@ -11,6 +11,19 @@ import { PitchCountStrip } from '../PitchCountStrip';
 const counts = { pitches: 0, strikes: 0, staffPitches: 0, staffStrikes: 0, status: null };
 
 describe('PitchCountStrip', () => {
+  it('should show the verification reminder alongside a limit warning', () => {
+    render(
+      <PitchCountStrip
+        {...counts}
+        pitcherLabel="#7 Alex Kim"
+        pitches={51}
+        status={{ isOverLimit: true, isAtLimit: false, isAtWarning: false, maxAllowed: 50 }}
+      />,
+    );
+    expect(screen.getByText('Over limit (50)')).toBeTruthy();
+    expect(screen.getByText(/Verify pitch counts with the official scorer/)).toBeTruthy();
+  });
+
   it('should make the pitcher a button that asks for their pitcher', () => {
     const onPressPitcher = jest.fn();
     render(

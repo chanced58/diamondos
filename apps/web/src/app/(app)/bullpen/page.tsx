@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/stateless-client';
 import { createServerClient } from '@/lib/supabase/server';
 import { getActiveTeam } from '@/lib/active-team';
 import { getUserAccess } from '@/lib/user-access';
-import { Feature, PitcherAvailabilityStatus, PitcherEligibilitySource } from '@baseball/shared';
+import { Feature, PITCHER_AVAILABILITY_REMINDER, PitcherAvailabilityStatus, PitcherEligibilitySource } from '@baseball/shared';
 import { getTeamFeatures } from '@/lib/features/effective-features';
 import { listPitchersWithUsage, getNextGameForTeam } from '@baseball/database';
 import { BullpenDateControl } from './BullpenDateControl';
@@ -102,6 +102,7 @@ export default async function BullpenPage({ searchParams }: PageProps): Promise<
         {rule && <> · Rule: <span className="text-gray-700">{rule.ruleName}</span> ({rule.maxPitchesPerDay} max/day)</>}
       </p>
 
+      <p className="mt-3 text-sm text-gray-700">{PITCHER_AVAILABILITY_REMINDER}</p>
       {!rule && (
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
           No pitch count rule applies to this team, so rest days show only for pitchers with a rule of their own. A league admin can choose one in the league&apos;s scoring settings.

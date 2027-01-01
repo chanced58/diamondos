@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { Badge, EmptyState, ErrorState } from '@baseball/ui';
 import {
   Feature,
+  PITCHER_AVAILABILITY_REMINDER,
   PitcherAvailabilityStatus,
   PitcherEligibilitySource,
   type BullpenPitcher,
@@ -109,6 +110,7 @@ export default function BullpenScreen() {
           contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
           refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
         >
+          <Text className="text-sm text-gray-700 mb-3">{PITCHER_AVAILABILITY_REMINDER}</Text>
           {plan.rule ? (
             <Text className="text-sm text-gray-600 mb-1">
               Rule: <Text className="font-semibold text-gray-800">{plan.rule.ruleName}</Text> ({plan.rule.maxPitchesPerDay} max/day)

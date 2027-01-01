@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import {
   PitcherAvailabilityStatus,
+  PITCHER_AVAILABILITY_REMINDER,
   PitcherEligibilitySource,
   type PitcherAvailability,
   type Player,
@@ -172,7 +173,7 @@ export function BullpenPitcherPicker({
             Assign pitchers
           </h2>
           <p className="text-xs text-gray-500 mt-1">
-            Availability is advisory — you can still pick an unavailable pitcher if needed.
+            {PITCHER_AVAILABILITY_REMINDER}
           </p>
         </div>
         <ul className="overflow-y-auto divide-y divide-gray-100 flex-1">

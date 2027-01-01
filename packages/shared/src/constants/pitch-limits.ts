@@ -1,5 +1,9 @@
 import type { PitchComplianceRule } from '../types/compliance';
 
+export const PITCH_COUNT_REMINDER = 'Verify pitch counts with the official scorer.';
+export const PITCHER_AVAILABILITY_REMINDER =
+  'Availability is an estimate. Before a player pitches, check official counts across teams and confirm the applicable limits and required rest.';
+
 /** Built-in compliance rule presets. teamId is undefined for system-level presets. */
 export const DEFAULT_COMPLIANCE_RULES: Omit<PitchComplianceRule, 'id' | 'createdAt'>[] = [
   {

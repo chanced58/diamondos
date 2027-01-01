@@ -523,6 +523,7 @@ function ReviewSection({
       {pitchers.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold text-gray-900 mb-2">Pitch counts that will count toward rest rules</h3>
+          <p className="mb-2 text-sm text-gray-700">Check each pitcher and pitch total against the official record before importing. Errors can change rest estimates.</p>
           <ul className="space-y-1">
             {pitchers.map((row) => (
               <li key={row.line} className="text-sm text-gray-700">

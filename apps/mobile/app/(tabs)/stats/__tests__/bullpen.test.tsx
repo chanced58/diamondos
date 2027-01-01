@@ -50,6 +50,7 @@ it("should open on the next game's day and list each pitcher's status", () => {
   expect(mockUseBullpenPlan).toHaveBeenLastCalledWith('team-1', undefined);
   expect(screen.getByText('Sat, Oct 24')).toBeTruthy();
   expect(screen.getByText('Next game')).toBeTruthy();
+  expect(screen.getByText(/check official counts across teams/)).toBeTruthy();
   expect(screen.getByText('Unavailable')).toBeTruthy();
 });
 
