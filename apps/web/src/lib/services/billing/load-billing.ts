@@ -2,6 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { Feature, SubscriptionTier, tierRank, type BillPrices, type PlanSelection } from '@baseball/shared';
 import { BILLING_PRICES } from '@/lib/billing/prices';
+import { stripeBillingConfig } from '@/lib/billing/stripe/config';
+import { stripeBillingSummary, type StripeBillingSummary } from '@/lib/billing/stripe/account';
+import { hasOpenStripeSubscription, readStripeTeamBilling } from '@/lib/billing/stripe/store';
 import {
   effectiveTier,
   entityKey,
@@ -30,6 +33,7 @@ export interface CoveringPlan {
 export type BillingState =
   | { kind: 'free' }
   | { kind: 'managed'; fallback?: CoveringPlan }
+  | { kind: 'stripe'; fallback?: CoveringPlan }
   | { kind: 'trial'; endsAt: string | null; fallback?: CoveringPlan }
   | ({ kind: 'covered' } & CoveringPlan)
   | ({ kind: 'held_back'; canUseLeaguePlan: boolean } & CoveringPlan);
@@ -57,6 +61,7 @@ export interface BillingPageData {
   /** Days players keep Player Pro once the owner's own plan stops covering them; null without a counting record. */
   playerProGraceDays: number | null;
   prices: BillPrices;
+  stripe?: StripeBillingSummary;
 }
 
 interface OpenRecord extends PlanRecordRow {
@@ -128,6 +133,20 @@ export async function loadBilling(
   try {
     const loaded =
       ref.type === 'team' ? await loadTeamBilling(db, ref.id) : await loadOrganizationBilling(db, ref.id);
+    const stripeConfig = ref.type === 'team' ? stripeBillingConfig() : null;
+    if (stripeConfig) {
+      const row = await readStripeTeamBilling(db, ref.id);
+      const hasSubscription = row !== null && hasOpenStripeSubscription(row);
+      if (hasSubscription && loaded.state.kind === 'managed') {
+        loaded.state = { ...loaded.state, kind: 'stripe' };
+      } else if (hasSubscription && loaded.state.kind === 'held_back' && !loaded.state.canUseLeaguePlan) {
+        loaded.state = { kind: 'stripe', fallback: { by: loaded.state.by, via: loaded.state.via, tier: loaded.state.tier, fromTournament: loaded.state.fromTournament } };
+      }
+      return serviceOk({
+        ...access.data, ...loaded, prices: BILLING_PRICES,
+        stripe: await stripeBillingSummary(stripeConfig, row),
+      });
+    }
     return serviceOk({ ...access.data, ...loaded, prices: BILLING_PRICES });
   } catch (error) {
     return failed('loadBilling', `${ref.type}=${ref.id}`, actorUserId, error);

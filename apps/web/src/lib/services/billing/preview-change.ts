@@ -19,8 +19,9 @@ import {
   type FeatureCatalogEntry,
   type PlanSelection,
 } from '@baseball/shared';
+import { isStripeTeamTier } from '@/lib/billing/stripe/config';
 import { coveringPayer } from '@/lib/billing/format';
-import { leaguePlanOf } from '@/lib/billing/plan-offers';
+import { leaguePlanOf, stripePlanChangesBlocked } from '@/lib/billing/plan-offers';
 import { reportError } from '@/lib/errors/report-error';
 import { CORE_INCLUDED } from '@/lib/pricing/pricing-plans';
 import { invalidInput, serviceError, serviceOk, type ServiceResult } from '../result';
@@ -89,6 +90,8 @@ export interface PlanChangeReviewData {
    * refuses when the code differs, so it never does what wasn't shown.
    */
   confirmation: string | null;
+  /** Stripe action is available for the reviewed monthly team plan. */
+  stripeAction?: true;
 }
 
 /**
@@ -216,6 +219,11 @@ export async function reviewPlanChange(
 
   const blocked = kind === 'use_league_plan' ? null : blockedByLeague(page, to);
   if (blocked) return unavailable(blocked);
+  if (stripePlanChangesBlocked(page)) {
+    return unavailable(page.stripe?.cancelAtPeriodEnd || page.stripe?.scheduleActive || page.stripe?.scheduledPlan
+      ? 'Remove the scheduled change on Billing before reviewing another plan.'
+      : 'Resolve the existing Stripe subscription on Billing before selecting another plan.');
+  }
 
   try {
     // Read before the preview, so a record changed after it shows as changed.
@@ -224,6 +232,19 @@ export async function reviewPlanChange(
     const preview = await readPreview(db, page.owner, to);
     if (preview.refusal) return unavailable(refusalSentence(preview.refusal));
     const described = await describeChange(db, actorUserId, page, preview, timing);
+    const stripeAction = page.stripe !== undefined && !page.readOnly &&
+      to.period === 'monthly' && !to.playerProfiles && !base.isManaged &&
+      (page.state.kind === 'stripe' || (!page.stripe.hasSubscription && kind === 'subscribe')) &&
+      kind !== 'use_league_plan' && (isStripeTeamTier(to.tier) || (to.tier === SubscriptionTier.FREE && kind === 'cancel'));
+    const confirmation = heldBack ? confirmationCode(heldBack, described) : stripeAction
+      ? createHash('sha256').update(JSON.stringify({
+          owner: page.owner.id, from: base.from, to, kind, timing,
+          gains: described.gains.map((line) => line.feature),
+          losses: described.losses.map((line) => line.feature),
+          keeps: described.keeps, fallback: base.fallback, price: page.prices,
+          playersLosing: described.playersLosing?.count ?? 0,
+        })).digest('hex')
+      : null;
     return serviceOk({
       review: {
         ...base,
@@ -231,7 +252,8 @@ export async function reviewPlanChange(
         // Prices set by hand vary, and so may the price of what replaces them.
         bill: base.isManaged ? null : buildBill(page.owner.type, to, page.teams.counted, preview.players_billed, page.prices),
         unavailable: null,
-        confirmation: heldBack ? confirmationCode(heldBack, described) : null,
+        confirmation,
+        ...(stripeAction && { stripeAction: true as const }),
       },
       heldBack,
     });
@@ -310,7 +332,7 @@ function leagueState({ state }: BillingPageData): Extract<BillingPageData['state
 }
 
 function fallbackPlan({ state }: BillingPageData): CoveringPlan | null {
-  return ((state.kind === 'managed' || state.kind === 'trial') && state.fallback) || null;
+  return ((state.kind === 'managed' || state.kind === 'trial' || state.kind === 'stripe') && state.fallback) || null;
 }
 
 /**

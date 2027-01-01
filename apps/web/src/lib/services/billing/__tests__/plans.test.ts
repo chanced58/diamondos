@@ -41,7 +41,7 @@ describe('setPlan', () => {
     const result = await setPlan(db, ACTOR, input);
 
     expect(result).toEqual({ ok: true, data: { subscriptionId: SUBSCRIPTION_ID } });
-    expect(rpc).toHaveBeenCalledWith('set_subscription_plan', {
+    expect(rpc).toHaveBeenCalledWith('set_manual_subscription_plan', {
       p_entity_type: 'organization',
       p_entity_id: ORG_ID,
       p_tier: 'pro',
@@ -59,7 +59,7 @@ describe('setPlan', () => {
     await setPlan(db, ACTOR, { ...input, details: { includesPlayerPro: true, playerProGraceDays: 45 } });
 
     expect(rpc).toHaveBeenCalledWith(
-      'set_subscription_plan',
+      'set_manual_subscription_plan',
       expect.objectContaining({ p_details: { includes_player_pro: true, player_pro_grace_days: 45 } }),
     );
   });
@@ -70,7 +70,7 @@ describe('setPlan', () => {
 
     await setPlan(db, ACTOR, { ...input, createOnly: true });
 
-    expect(rpc).toHaveBeenCalledWith('set_subscription_plan', expect.objectContaining({ p_create_only: true }));
+    expect(rpc).toHaveBeenCalledWith('set_manual_subscription_plan', expect.objectContaining({ p_create_only: true }));
   });
 
   it('sends only the billing details given, null included', async () => {
@@ -80,7 +80,7 @@ describe('setPlan', () => {
     await setPlan(db, ACTOR, { ...input, subscriptionId: SUBSCRIPTION_ID, details: { monthlyPriceCents: 1500, notes: null } });
 
     expect(rpc).toHaveBeenCalledWith(
-      'set_subscription_plan',
+      'set_manual_subscription_plan',
       expect.objectContaining({ p_details: { monthly_price_cents: 1500, notes: null }, p_subscription_id: SUBSCRIPTION_ID }),
     );
   });

@@ -6488,6 +6488,72 @@ export type Database = {
         }
         Relationships: []
       }
+      stripe_team_billing: {
+        Row: {
+          cancel_at_period_end: boolean
+          checkout_attempt_id: string
+          checkout_price_id: string
+          checkout_session_id: string | null
+          checkout_started_at: string
+          current_period_end: string | null
+          past_due_since: string | null
+          stripe_customer_id: string | null
+          stripe_status: string
+          stripe_subscription_id: string | null
+          subscription_id: string | null
+          sync_version: number
+          team_id: string
+          updated_at: string
+        }
+        Insert: {
+          cancel_at_period_end?: boolean
+          checkout_attempt_id?: string
+          checkout_price_id: string
+          checkout_session_id?: string | null
+          checkout_started_at?: string
+          current_period_end?: string | null
+          past_due_since?: string | null
+          stripe_customer_id?: string | null
+          stripe_status?: string
+          stripe_subscription_id?: string | null
+          subscription_id?: string | null
+          sync_version?: number
+          team_id: string
+          updated_at?: string
+        }
+        Update: {
+          cancel_at_period_end?: boolean
+          checkout_attempt_id?: string
+          checkout_price_id?: string
+          checkout_session_id?: string | null
+          checkout_started_at?: string
+          current_period_end?: string | null
+          past_due_since?: string | null
+          stripe_customer_id?: string | null
+          stripe_status?: string
+          stripe_subscription_id?: string | null
+          subscription_id?: string | null
+          sync_version?: number
+          team_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stripe_team_billing_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: true
+            referencedRelation: "subscriptions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stripe_team_billing_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: true
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscriptions: {
         Row: {
           billing_contact_email: string | null
@@ -7284,6 +7350,46 @@ export type Database = {
       }
     },
     Functions: {
+      apply_stripe_team_subscription: {
+        Args: {
+          p_attempt_id: string
+          p_cancel_at_period_end: boolean
+          p_customer_id: string
+          p_expected_version: number
+          p_monthly_price_cents: number
+          p_paid: boolean
+          p_period_end: string
+          p_stripe_status: string
+          p_stripe_subscription_id: string
+          p_team_id: string
+          p_tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Returns: string
+      }
+      expire_stripe_team_checkout: {
+        Args: {
+          p_attempt_id: string
+          p_forget_customer?: boolean
+          p_team_id: string
+        }
+        Returns: undefined
+      }
+      reserve_stripe_team_checkout: {
+        Args: { p_actor_id: string; p_price_id: string; p_team_id: string }
+        Returns: Json
+      }
+      set_manual_subscription_plan: {
+        Args: {
+          p_create_only?: boolean
+          p_details?: Json
+          p_entity_id: string
+          p_entity_type: string
+          p_status: Database["public"]["Enums"]["subscription_status"]
+          p_subscription_id?: string
+          p_tier: Database["public"]["Enums"]["subscription_tier"]
+        }
+        Returns: string
+      }
       insert_league_award: {
         Args: {
           p_actor: string
