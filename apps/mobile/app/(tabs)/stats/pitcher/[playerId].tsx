@@ -1,7 +1,7 @@
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Badge, ErrorState } from '@baseball/ui';
-import { battersFacedTotal, formatInningsPitched, formatPitchesThrown, formatSeasonStat, pitchDetailScope, type SeasonPitcher } from '@baseball/shared';
+import { battersFacedTotal, formatInningsPitched, formatPitchesThrown, formatSeasonStat, PITCHER_AVAILABILITY_REMINDER, pitchDetailScope, type SeasonPitcher } from '@baseball/shared';
 import { useRole } from '../../../../src/providers/RoleProvider';
 import { currentTime, useSeasonStats } from '../../../../src/features/stats/season-stats-api';
 import { formatPlanDate, restLabel } from '../../../../src/features/stats/season-stats-model';
@@ -121,6 +121,7 @@ function RestCard({ pitcher }: { pitcher: SeasonPitcher }) {
         />
       </View>
       <Text className="text-sm text-gray-600 mt-1">{rest.long}</Text>
+      <Text className="text-sm text-gray-700 mt-2">{PITCHER_AVAILABILITY_REMINDER}</Text>
       {compliance && (
         <Text className="text-xs text-gray-500 mt-2">
           Last outing{compliance.lastGameDate ? ` ${formatPlanDate(compliance.lastGameDate)}` : ''}: {compliance.pitchCount} pitches

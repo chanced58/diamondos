@@ -179,8 +179,15 @@ describe('scouting card', () => {
     expect(screen.getByLabelText('Hot zones: 1, 4')).toBeTruthy();
     expect(screen.getByText('.429/.500/.571 · OPS 1.071 · PA 8')).toBeTruthy();
 
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    fireEvent.press(screen.getByText('Regenerate card'));
+    const [title, message, buttons] = alert.mock.calls[0]!;
+    alert.mockRestore();
+    expect(title).toContain('Anthropic');
+    expect(message).toContain('pitch tendencies');
+    expect(mockApi.generateScoutingCard).not.toHaveBeenCalled();
     await act(async () => {
-      fireEvent.press(screen.getByText('Regenerate card'));
+      buttons?.find((button) => button.text === 'Share and generate')?.onPress?.();
     });
     await waitFor(() => expect(mockApi.generateScoutingCard).toHaveBeenCalledWith('o1'));
   });

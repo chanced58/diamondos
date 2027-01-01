@@ -35,8 +35,13 @@ const plan: BullpenResponse = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockUseCan.mockReturnValue(true);
-  // The last plan stays up while the next day loads (placeholder data).
-  mockUseBullpenPlan.mockReturnValue({ data: plan, isPending: false, isRefetching: false, refetch: jest.fn() });
+  mockUseBullpenPlan.mockImplementation((_teamId, date) => ({
+    data: plan,
+    isPending: false,
+    isPlaceholderData: date !== undefined && date !== plan.date,
+    isRefetching: false,
+    refetch: jest.fn(),
+  }));
 });
 
 it("should open on the next game's day and list each pitcher's status", () => {
@@ -45,19 +50,33 @@ it("should open on the next game's day and list each pitcher's status", () => {
   expect(mockUseBullpenPlan).toHaveBeenLastCalledWith('team-1', undefined);
   expect(screen.getByText('Sat, Oct 24')).toBeTruthy();
   expect(screen.getByText('Next game')).toBeTruthy();
+  expect(screen.getByText(/check official counts across teams/)).toBeTruthy();
   expect(screen.getByText('Unavailable')).toBeTruthy();
 });
 
-it('should step a day per tap even while the previous day is still on screen', () => {
+it('should let coaches step through days without showing the previous availability while loading', () => {
   render(<BullpenScreen />);
 
   fireEvent.press(screen.getByLabelText('Previous day'));
   fireEvent.press(screen.getByLabelText('Previous day'));
   expect(mockUseBullpenPlan).toHaveBeenLastCalledWith('team-1', '2026-10-22');
   expect(screen.getByText('Thu, Oct 22')).toBeTruthy();
+  expect(screen.getByLabelText('Loading pitcher availability')).toBeTruthy();
+  expect(screen.queryByText('Unavailable')).toBeNull();
+  expect(screen.queryByText(/70 pitches last 7d/)).toBeNull();
+  expect(screen.queryByText(/max\/day/)).toBeNull();
 
   fireEvent.press(screen.getByLabelText('Back to the next game'));
   expect(mockUseBullpenPlan).toHaveBeenLastCalledWith('team-1', undefined);
+  expect(screen.getByText('Unavailable')).toBeTruthy();
+});
+
+it('should hide the last selected day while the next game is loading', () => {
+  mockUseBullpenPlan.mockReturnValue({ data: plan, isPending: false, isPlaceholderData: true });
+  render(<BullpenScreen />);
+  expect(screen.getByLabelText('Loading pitcher availability')).toBeTruthy();
+  expect(screen.queryByText('Sat, Oct 24')).toBeNull();
+  expect(screen.queryByText('Unavailable')).toBeNull();
 });
 
 it('should keep the planner from anyone but coaches', () => {

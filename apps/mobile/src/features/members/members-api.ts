@@ -49,8 +49,8 @@ export function inviteParent(teamId: string, invite: ParentInvite, client: ApiCl
 }
 
 /** Invites a player at `email`, else the email on their roster entry. */
-export function invitePlayer(teamId: string, playerId: string, email: string | null, client: ApiClient = apiClient): Promise<InviteResult> {
-  return client.post(`${teamPath(teamId)}/invitations/player`, email ? { playerId, email } : { playerId }, inviteResultSchema);
+export function invitePlayer(teamId: string, playerId: string, email: string | null, playerAgeConfirmed: boolean, client: ApiClient = apiClient): Promise<InviteResult> {
+  return client.post(`${teamPath(teamId)}/invitations/player`, { playerId, playerAgeConfirmed, ...(email && { email }) }, inviteResultSchema);
 }
 
 export function resendInvitation(teamId: string, invitationId: string, client: ApiClient = apiClient): Promise<MemberWriteResponse> {

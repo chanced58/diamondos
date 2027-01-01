@@ -183,6 +183,7 @@ describe('GameChangerImportClient', () => {
     setup();
     await uploadFile();
     expect(screen.getByText('Pitch counts that will count toward rest rules')).toBeTruthy();
+    expect(screen.getByText(/against the official record before importing/)).toBeTruthy();
     expect(screen.getByText(/62 pitches/)).toBeTruthy();
   });
 

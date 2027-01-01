@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 
 import { useFormState, useFormStatus } from 'react-dom';
 import { sendPlayerInviteAction } from './actions';
+import { PlayerAgeConfirmation } from '@/components/roster/PlayerAgeConfirmation';
 
 function SendButton({ label }: { label: string }) {
   const { pending } = useFormStatus();
@@ -47,9 +48,10 @@ export function PlayerInviteCard({
           Changes saved, but the invitation to {email} wasn’t sent. Send it again below.
         </p>
       )}
-      <form action={formAction} className="flex items-center justify-between gap-4">
+      <form action={formAction} className="flex flex-wrap items-center justify-between gap-4">
         <input type="hidden" name="teamId" value={teamId} />
         <input type="hidden" name="playerId" value={playerId} />
+        <PlayerAgeConfirmation />
         <div>
           <p className="text-sm font-medium text-gray-900">App invitation</p>
           <p className="text-xs text-gray-500 mt-0.5">

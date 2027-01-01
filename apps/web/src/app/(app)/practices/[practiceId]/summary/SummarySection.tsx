@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type JSX } from 'react';
 import type { PersistedPracticeSummary } from '@baseball/shared';
+import { confirmAiSharing } from '@/lib/ai/confirm-sharing';
 import {
   generatePracticeSummaryAction,
   loadPracticeSummaryAction,
@@ -47,7 +48,7 @@ export function SummarySection({ practiceId, players }: Props): JSX.Element {
   }, [practiceId]);
 
   async function runGenerate() {
-    if (generating) return;
+    if (generating || !confirmAiSharing('summary')) return;
     setError(null);
     setGenerating(true);
     try {
@@ -104,7 +105,7 @@ export function SummarySection({ practiceId, players }: Props): JSX.Element {
       {!loading && !summary && !error && (
         <p className="text-sm text-gray-500">
           No summary yet. Click <strong>Generate summary</strong> to have
-          Claude draft a recap of this practice from the blocks, attendance
+          AI draft a recap of this practice from the blocks, attendance
           and notes.
         </p>
       )}

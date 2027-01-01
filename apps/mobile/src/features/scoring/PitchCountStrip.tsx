@@ -1,4 +1,5 @@
 import { Text, TouchableOpacity, View } from 'react-native';
+import { PITCH_COUNT_REMINDER } from '@baseball/shared';
 
 /** Pitches / strikes / strike% for one line of the strip. */
 function CountGroup({
@@ -82,8 +83,8 @@ export function PitchCountStrip({
       emphasis
     />
   );
-  return (
-    <View className="flex-row items-center gap-3 px-4 py-2.5 border-b border-gray-200 bg-gray-50">
+  const counts = (
+    <View className="flex-row items-center gap-3">
       {onPressPitcher ? (
         <TouchableOpacity
           testID="pitch-strip-their-pitcher"
@@ -117,6 +118,12 @@ export function PitchCountStrip({
           </Text>
         </View>
       )}
+    </View>
+  );
+  return (
+    <View className="px-4 py-1.5 border-b border-gray-200 bg-gray-50">
+      {counts}
+      <Text className="text-score-xs text-gray-600">{PITCH_COUNT_REMINDER}</Text>
     </View>
   );
 }

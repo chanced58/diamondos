@@ -9,6 +9,7 @@ import type {
   ScoutingPitcherStats,
 } from '@baseball/shared';
 import { generateScoutingCardAction } from './actions';
+import { confirmAiSharing } from '@/lib/ai/confirm-sharing';
 
 interface Props {
   opponentTeamId: string;
@@ -28,7 +29,7 @@ export function ScoutingCardClient({
   const [error, setError] = useState<string | null>(null);
 
   async function runGenerate() {
-    if (generating) return;
+    if (generating || !confirmAiSharing('scouting')) return;
     setError(null);
     setGenerating(true);
     try {

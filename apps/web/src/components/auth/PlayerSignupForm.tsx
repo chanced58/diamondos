@@ -2,11 +2,13 @@
 import type { JSX } from 'react';
 
 import { useState } from 'react';
+import { LegalLinks } from '@/components/LegalLinks';
 
 type Mode = 'form' | 'sent';
 
 export function PlayerSignupForm(): JSX.Element {
   const [mode, setMode] = useState<Mode>('form');
+  const [ageGroup, setAgeGroup] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -25,6 +27,7 @@ export function PlayerSignupForm(): JSX.Element {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ageGroup,
           email: email.toLowerCase().trim(),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
@@ -47,6 +50,30 @@ export function PlayerSignupForm(): JSX.Element {
     }
   }
 
+  if (!ageGroup) {
+    return (
+      <div className="space-y-4 text-gray-800">
+        <label htmlFor="age-group" className="block font-semibold">What is your age group?</label>
+        <select id="age-group" className="w-full rounded-lg border border-gray-300 p-3" value={ageGroup} onChange={(e) => setAgeGroup(e.target.value)}>
+          <option value="">Choose an age group</option>
+          <option value="under13">Under 13</option>
+          <option value="teen">13–17</option>
+          <option value="adult">18 or older</option>
+        </select>
+        <LegalLinks />
+      </div>
+    );
+  }
+
+  if (ageGroup === 'under13') {
+    return (
+      <div className="space-y-4 text-gray-800">
+        <p role="alert">Players under 13 cannot create an account. Ask a parent or guardian to manage your record with the team.</p>
+        <LegalLinks />
+      </div>
+    );
+  }
+
   if (mode === 'sent') {
     const normalizedEmail = email.toLowerCase().trim();
     return (
@@ -62,6 +89,7 @@ export function PlayerSignupForm(): JSX.Element {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {ageGroup === 'teen' && <p className="text-sm text-gray-700">Review the terms with a parent or guardian before you continue.</p>}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="firstName">
@@ -154,6 +182,7 @@ export function PlayerSignupForm(): JSX.Element {
         </p>
       )}
 
+      <LegalLinks />
       <button
         type="submit"
         disabled={loading}

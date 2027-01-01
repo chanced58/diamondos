@@ -256,7 +256,10 @@ describe('invite screens', () => {
     fireEvent.changeText(screen.getByLabelText('Email'), 'parent@example.com');
     expect(screen.getByText('Not the email on their roster entry.')).toBeTruthy();
     fireEvent.press(screen.getByText('Send invite'));
-    await waitFor(() => expect(mockApi.invitePlayer).toHaveBeenCalledWith(TEAM, CHILD, 'parent@example.com'));
+    expect(mockApi.invitePlayer).not.toHaveBeenCalled();
+    fireEvent(screen.getByLabelText('Player is at least 13'), 'valueChange', true);
+    fireEvent.press(screen.getByText('Send invite'));
+    await waitFor(() => expect(mockApi.invitePlayer).toHaveBeenCalledWith(TEAM, CHILD, 'parent@example.com', true));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
   });
 });

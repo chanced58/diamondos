@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState } from '@baseball/ui';
 import { Feature } from '@baseball/shared';
+import { confirmAiSharing } from '../../../../../src/lib/confirm-ai-sharing';
 import type {
   AiHitterProfile,
   AiPitcherTendency,
@@ -93,7 +94,7 @@ export default function ScoutingCardScreen() {
           <Button
             label={generate.isPending ? 'Generating…' : card ? 'Regenerate card' : 'Generate card'}
             loading={generate.isPending}
-            onPress={() => generate.mutate()}
+            onPress={() => confirmAiSharing('scouting', () => generate.mutate())}
           />
           {generate.isPending && (
             <Text className="text-xs text-gray-500 mt-2">Reading your games against them — this can take a minute.</Text>

@@ -1,6 +1,8 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isAppPath } from '@/lib/app-paths';
+import { hasAcceptedTerms } from '@baseball/database/src/terms';
+import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { LEAGUE_ID_HEADER, PATHNAME_HEADER } from '@/lib/request-path';
 import { contextKindForPath, organizationSlugForPath } from '@/lib/workspace/workspace-paths';
 import {
@@ -77,13 +79,32 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
+  // Keep public pages, auth callbacks, and the decision page outside this gate.
+  // Bearer-authenticated mobile endpoints check the same receipt independently.
+  const privateApi = /^\/api\/(admin|games|league|site-settings|teams)(\/|$)/.test(pathname);
+  if (user && (isAppPath(pathname) || privateApi)) {
+    let accepted = false;
+    try {
+      accepted = await hasAcceptedTerms(supabase, user.id);
+    } catch (error) {
+      console.error('[terms] Could not verify acceptance', error);
+    }
+    if (!accepted) {
+      if (privateApi || !['GET', 'HEAD'].includes(request.method)) {
+        return NextResponse.json({ error: 'Accept the Terms of Use first.', code: 'terms_required' }, { status: 403 });
+      }
+      const terms = new URL('/terms', request.url);
+      terms.searchParams.set('next', pathname + request.nextUrl.search);
+      const response = NextResponse.redirect(terms);
+      for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
+      return response;
+    }
+  }
+
   // Redirect authenticated users away from login to dashboard (prevents loop)
   if (user && pathname === '/login') {
     const redirectUrl = request.nextUrl.clone();
-    const redirectTo = redirectUrl.searchParams.get('redirectTo') ?? '/dashboard';
-    redirectUrl.pathname = redirectTo;
-    redirectUrl.search = '';
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(new URL(safeNextPath(redirectUrl.searchParams.get('redirectTo')), request.url));
   }
 
   // Track the active team environment via cookie when visiting /teams/[teamId]/*.

@@ -45,10 +45,10 @@ describe('members api', () => {
       delete: jest.fn().mockResolvedValue({}),
     } as unknown as ApiClient;
 
-    await invitePlayer('t1', 'p1', null, client);
-    expect(client.post).toHaveBeenCalledWith('/teams/t1/invitations/player', { playerId: 'p1' }, expect.anything());
-    await invitePlayer('t1', 'p1', 'a@b.co', client);
-    expect(client.post).toHaveBeenLastCalledWith('/teams/t1/invitations/player', { playerId: 'p1', email: 'a@b.co' }, expect.anything());
+    await invitePlayer('t1', 'p1', null, true, client);
+    expect(client.post).toHaveBeenCalledWith('/teams/t1/invitations/player', { playerId: 'p1', playerAgeConfirmed: true }, expect.anything());
+    await invitePlayer('t1', 'p1', 'a@b.co', true, client);
+    expect(client.post).toHaveBeenLastCalledWith('/teams/t1/invitations/player', { playerId: 'p1', playerAgeConfirmed: true, email: 'a@b.co' }, expect.anything());
     await updateMemberRole('t1', 'm1', 'staff', client);
     expect(client.patch).toHaveBeenCalledWith('/teams/t1/members/m1', { role: 'staff' }, expect.anything());
     await cancelInvitation('t1', 'i1', client);

@@ -2,6 +2,7 @@
 
 import { useState, type JSX } from 'react';
 import Link from 'next/link';
+import { confirmAiSharing } from '@/lib/ai/confirm-sharing';
 import {
   rankDrillsForPlayerAction,
   type RankDrillsSuccess,
@@ -24,7 +25,7 @@ export function DrillRecommendations({ teamId, playerId }: Props): JSX.Element {
   const [error, setError] = useState<string | null>(null);
 
   async function runRank() {
-    if (loading) return;
+    if (loading || !confirmAiSharing('drills')) return;
     setError(null);
     setLoading(true);
     try {
@@ -71,7 +72,7 @@ export function DrillRecommendations({ teamId, playerId }: Props): JSX.Element {
 
       {!result && !loading && !error && (
         <p className="text-sm text-gray-500">
-          Let Claude analyze this player&apos;s stats, then rank up
+          Let AI analyze this player&apos;s stats, then rank up
           to 10 drills from your library by expected development impact.
         </p>
       )}

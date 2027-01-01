@@ -2,6 +2,7 @@
 import type { JSX } from 'react';
 
 import { useState } from 'react';
+import { PlayerAgeConfirmation } from '@/components/roster/PlayerAgeConfirmation';
 import { useFormState, useFormStatus } from 'react-dom';
 import { updatePlayerAction, deactivatePlayerAction } from './actions';
 import { PlayerPosition, BatsThrows, POSITION_ABBREVIATIONS } from '@baseball/shared';
@@ -43,6 +44,7 @@ type Player = {
 export function EditPlayerForm({ player, teamId }: { player: Player; teamId: string }): JSX.Element | null {
   const [error, formAction] = useFormState(updatePlayerAction, null);
   const [primaryPos, setPrimaryPos] = useState<string>(player.primary_position ?? '');
+  const [inviteEmail, setInviteEmail] = useState(player.email ?? '');
 
   const secondaryOptions = Object.values(PlayerPosition).filter((pos) => pos !== primaryPos);
 
@@ -109,14 +111,16 @@ export function EditPlayerForm({ player, teamId }: { player: Player; teamId: str
           <input
             type="email"
             name="email"
+            onChange={(e) => setInviteEmail(e.target.value.trim())}
             defaultValue={player.email ?? ''}
             className={inputClass}
             placeholder="player@example.com"
             autoComplete="email"
           />
           <p className="text-xs text-gray-400 mt-1">
-            A new email invites the player to view their stats and schedule.
+            Leave blank for players under 13. A new address may receive an account invitation.
           </p>
+          {inviteEmail && inviteEmail !== player.email && <PlayerAgeConfirmation key={inviteEmail} />}
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>

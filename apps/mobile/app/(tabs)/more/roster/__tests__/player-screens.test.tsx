@@ -200,6 +200,9 @@ describe('NewPlayerScreen', () => {
     fireEvent.changeText(screen.getByLabelText('Last name'), 'Ruiz');
     fireEvent.changeText(screen.getByLabelText('Email'), 'ana@example.com');
     fireEvent.press(screen.getByText('Add player'));
+    expect(mockApi.create).not.toHaveBeenCalled();
+    fireEvent(screen.getByLabelText('Player is at least 13'), 'valueChange', true);
+    fireEvent.press(screen.getByText('Add player'));
     await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Player added', expect.stringContaining('ana@example.com')));
   });
 

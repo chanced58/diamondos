@@ -2,6 +2,7 @@ import NextImage from 'next/image';
 import type { JSX, ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { LegalLinks } from '@/components/LegalLinks';
 import { createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@/lib/supabase/stateless-client';
 import { RecruitingSection } from '@/components/home/RecruitingSection';
@@ -331,6 +332,8 @@ export default async function HomePage(): Promise<JSX.Element> {
             alignItems: 'center',
             justifyContent: 'space-between',
             fontSize: 12,
+            flexWrap: 'wrap',
+            gap: 12,
             color: 'var(--app-fg-subtle)',
           }}
         >
@@ -338,6 +341,7 @@ export default async function HomePage(): Promise<JSX.Element> {
             <BrandMark size={20} />
             <span>{s.site_name}</span>
           </div>
+          <LegalLinks />
           <span>&copy; {new Date().getFullYear()}</span>
         </div>
       </footer>

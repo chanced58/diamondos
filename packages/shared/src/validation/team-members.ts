@@ -81,7 +81,9 @@ export type InviteResult = z.infer<typeof inviteResultSchema>;
  * Invites a rostered player to the app, or connects them to an existing
  * account: at `email` when given, else at the email on their roster entry.
  */
-export const invitePlayerInputSchema = z.object({ teamId: uuid, playerId: uuid, email: optionalEmail.optional() });
+export const invitePlayerInputSchema = z.object({
+  teamId: uuid, playerId: uuid, email: optionalEmail.optional(), playerAgeConfirmed: z.boolean().optional(),
+});
 export type InvitePlayerInput = z.infer<typeof invitePlayerInputSchema>;
 
 export const invitationIdInputSchema = z.object({ teamId: uuid, invitationId: uuid });

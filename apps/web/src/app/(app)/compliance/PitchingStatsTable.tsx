@@ -5,6 +5,7 @@ import { useState, useMemo } from 'react';
 import type { PitchingStats, SeasonPitchingStatKey, StatFormat, StatTier } from '@baseball/shared';
 import {
   DEFAULT_STAT_INNINGS,
+  PITCHER_AVAILABILITY_REMINDER,
   battersFacedTotal,
   formatAverage,
   formatPitchesThrown,
@@ -123,6 +124,7 @@ export function PitchingStatsTable({
 
   return (
     <div className="overflow-x-auto rounded-xl border border-gray-200">
+      {rest && <p className="sticky left-0 p-3 text-sm text-gray-700">{PITCHER_AVAILABILITY_REMINDER}</p>}
       <table className="min-w-full text-sm">
         <thead className="bg-gray-50 border-b border-gray-200">
           <tr>

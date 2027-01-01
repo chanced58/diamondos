@@ -2,6 +2,10 @@ import { NextRequest } from 'next/server';
 import { noStoreFetch, readBearerToken, requireApiUser } from '../bearer-auth';
 
 const mockGetUser = jest.fn();
+const mockHasAccepted = jest.fn();
+jest.mock('@baseball/database/src/terms', () => ({
+  hasAcceptedTerms: (...args: unknown[]) => mockHasAccepted(...args),
+}));
 const mockCreateClient = jest.fn((_url: string, key: string, _options?: unknown) => ({
   key,
   auth: { getUser: mockGetUser },
@@ -21,6 +25,7 @@ const ORIGINAL_ENV = process.env;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHasAccepted.mockResolvedValue(true);
   process.env = {
     ...ORIGINAL_ENV,
     NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.com',
@@ -48,6 +53,15 @@ describe('readBearerToken', () => {
 });
 
 describe('requireApiUser', () => {
+  it('should require a receipt for this user before allowing mobile API access', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'new' } }, error: null });
+    mockHasAccepted.mockResolvedValueOnce(false);
+    const { response } = await requireApiUser(requestWith('Bearer valid'));
+    expect(response?.status).toBe(403);
+    expect(await response?.json()).toMatchObject({ code: 'terms_required' });
+    expect(mockHasAccepted).toHaveBeenCalledWith(expect.anything(), 'new');
+  });
+
   it('should respond 401 without calling Supabase when there is no token', async () => {
     const result = await requireApiUser(requestWith());
 

@@ -1,4 +1,5 @@
 import { BrandMark } from '@/components/ui/BrandMark';
+import { LegalLinks } from '@/components/LegalLinks';
 import type { JSX } from 'react';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -55,6 +56,7 @@ export default async function LoginPage({
             </div>
           )}
           <LoginForm redirectTo={safeNextPath(params.redirectTo)} />
+          <div className="mt-4 text-center text-gray-700"><LegalLinks /></div>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
-import { ScrollView, TouchableOpacity } from 'react-native';
+import { Linking, ScrollView, TouchableOpacity } from 'react-native';
 import SignInScreen from '../sign-in';
 
 /**
@@ -48,6 +48,17 @@ jest.mock('expo-router', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+it('should open the privacy policy without signing in', () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  try {
+    render(<SignInScreen />);
+    fireEvent.press(screen.getByRole('link', { name: 'Privacy Policy' }));
+    expect(open).toHaveBeenCalledWith('https://www.inninglink.com/privacy');
+  } finally {
+    open.mockRestore();
+  }
 });
 
 /**

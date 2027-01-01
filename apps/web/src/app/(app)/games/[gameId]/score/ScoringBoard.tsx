@@ -1,6 +1,6 @@
 'use client';
 
-import { getLineupExtensionHistory } from '@baseball/shared';
+import { getLineupExtensionHistory, PITCH_COUNT_REMINDER } from '@baseball/shared';
 
 import type { ComponentProps, JSX } from 'react';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -2226,6 +2226,7 @@ function ScoringBoardContent({
                 <p className="mt-0.5 text-xs text-gray-500">
                   {activePitcherPitchCount} pitches
                 </p>
+                <p className="mt-1 text-xs text-gray-600">{PITCH_COUNT_REMINDER}</p>
               </div>
             </div>
           </section>

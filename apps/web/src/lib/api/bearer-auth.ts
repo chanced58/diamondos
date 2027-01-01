@@ -14,6 +14,7 @@
 import { NextResponse } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/stateless-client';
+import { hasAcceptedTerms } from '@baseball/database/src/terms';
 
 export type ApiAuthResult =
   | { user: User; db: SupabaseClient; response?: never }
@@ -62,5 +63,14 @@ export async function requireApiUser(req: Request): Promise<ApiAuthResult> {
   const { data: { user }, error } = await anonClient.auth.getUser(token);
   if (error || !user) return { response: apiError(401, 'Not authenticated', 'unauthenticated') };
 
-  return { user, db: createClient(supabaseUrl, serviceRoleKey, SERVER_AUTH_OPTIONS) };
+  const db = createClient(supabaseUrl, serviceRoleKey, SERVER_AUTH_OPTIONS);
+  try {
+    if (!await hasAcceptedTerms(db, user.id)) {
+      return { response: apiError(403, 'Accept the Terms of Use in InningLink to continue.', 'terms_required') };
+    }
+  } catch (error) {
+    console.error('[terms] Mobile receipt check failed', error);
+    return { response: apiError(503, 'Could not verify the Terms of Use. Please retry.') };
+  }
+  return { user, db };
 }

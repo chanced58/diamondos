@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { renderWithQuery } from '../../../__tests__/render-with-query';
 import { aiPreviewRequest, defaultAiStart, defaultPrepStart } from '../planning-model';
@@ -56,8 +57,16 @@ describe('SummaryCard', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    fireEvent.press(screen.getByText('Generate summary'));
+    const [title, message, buttons] = alert.mock.calls[0]!;
+    alert.mockRestore();
+    expect(title).toContain('Anthropic');
+    expect(message).toContain('coach-only');
+    expect(buttons).toContainEqual({ text: 'Cancel', style: 'cancel' });
+    expect(mockGenerateSummary).not.toHaveBeenCalled();
     await act(async () => {
-      fireEvent.press(screen.getByText('Generate summary'));
+      buttons?.find((button) => button.text === 'Share and generate')?.onPress?.();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 

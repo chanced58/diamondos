@@ -12,10 +12,15 @@ import { getAppOrigin } from '@/lib/auth/app-url';
  * the player_profiles row once the magic link is clicked.
  *
  * POST /api/auth/player-signup
- * Body: { email, firstName, lastName, handle, graduationYear? }
+ * Body: { ageGroup, email, firstName, lastName, handle, graduationYear? }
  */
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
+  // Check before looking up profiles or sending a sign-in link. We don't
+  // store this self-declared age band on the profile or in auth metadata.
+  if (body?.ageGroup !== 'teen' && body?.ageGroup !== 'adult') {
+    return NextResponse.json({ error: 'Player accounts require age 13 or older.' }, { status: 400 });
+  }
   const { email, firstName, lastName, handle, graduationYear } = body;
 
   if (typeof email !== 'string' || !email.trim()) {

@@ -59,7 +59,7 @@ export default async function AiPracticeNewPage(): Promise<JSX.Element | null> {
           Generate a practice with AI
         </h1>
         <p className="text-gray-500 text-sm mt-1">
-          Describe what you want to work on. Claude drafts a plan from your
+          Describe what you want to work on. AI drafts a plan from your
           team&apos;s drill library — you can review and save it as a draft
           practice.
         </p>

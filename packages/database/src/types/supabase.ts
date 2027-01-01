@@ -6965,6 +6965,27 @@ export type Database = {
         }
         Relationships: []
       }
+      terms_acceptances: {
+        Row: {
+          accepted_at: string
+          platform: string
+          user_id: string
+          version: string
+        }
+        Insert: {
+          accepted_at?: string
+          platform: string
+          user_id: string
+          version: string
+        }
+        Update: {
+          accepted_at?: string
+          platform?: string
+          user_id?: string
+          version?: string
+        }
+        Relationships: []
+      }
       training_module_completions: {
         Row: {
           completed_at: string

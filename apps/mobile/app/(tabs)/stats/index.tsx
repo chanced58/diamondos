@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, EmptyState, ErrorState, ListRow, SegmentedControl } from '@baseball/ui';
-import { ALL_SEASONS, Feature, type SeasonStatsResponse, type StatTier } from '@baseball/shared';
+import { ALL_SEASONS, Feature, PITCHER_AVAILABILITY_REMINDER, type SeasonStatsResponse, type StatTier } from '@baseball/shared';
 import { useCan, useRole } from '../../../src/providers/RoleProvider';
 import { TeamSwitcher } from '../../../src/features/teams/TeamSwitcher';
 import { ListGroup } from '../../../src/features/navigation/ListGroup';
@@ -184,7 +184,7 @@ function SeasonStats({
           <ListGroup>
             <ListRow
               title="Bullpen planner"
-              subtitle="Who can pitch on a game day"
+              subtitle="Review estimated availability for a game day"
               onPress={() => router.push('/(tabs)/stats/bullpen')}
             />
           </ListGroup>
@@ -215,6 +215,7 @@ function SeasonStats({
 
       {section === 'pitching' && (
         <>
+          {stats.pitching.length > 0 && <Text className="text-sm text-gray-700 mt-3">{PITCHER_AVAILABILITY_REMINDER}</Text>}
           <View className="mt-3 rounded-xl border border-gray-200 overflow-hidden">
             <StatTable
               rows={sortStatRows(stats.pitching, sorts.pitching, (r) => r.playerName, (r, key) => pitcherSortValue(r, key, now))}

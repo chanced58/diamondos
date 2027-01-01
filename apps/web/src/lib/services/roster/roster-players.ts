@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   createRosterPlayerInputSchema,
   deactivateRosterPlayerInputSchema,
+  invitePlayerInputSchema,
   isHeadCoachOrAdRole,
   reactivateRosterPlayerInputSchema,
   rosterPlayerIdInputSchema,
@@ -188,7 +189,7 @@ async function invitePlayer(
   canManageLeadership: boolean,
 ): Promise<boolean> {
   if (!fields.email) return false;
-  const result = await invitePlayerToApp(db, actorUserId, teamId, playerId, fields.email, canManageLeadership);
+  const result = await invitePlayerToApp(db, actorUserId, teamId, playerId, fields.email, canManageLeadership, fields.playerAgeConfirmed);
   if (!result.ok) console.error(`[roster] player invite failed team=${teamId} player=${playerId}:`, result.error);
   return result.ok;
 }
@@ -270,7 +271,7 @@ export async function sendRosterPlayerInvite(
   actorUserId: string,
   rawInput: unknown,
 ): Promise<ServiceResult<InviteResult>> {
-  const parsed = rosterPlayerIdInputSchema.safeParse(rawInput);
+  const parsed = invitePlayerInputSchema.safeParse(rawInput);
   if (!parsed.success) return invalidInput(parsed.error);
   const { teamId, playerId } = parsed.data;
 
@@ -282,7 +283,7 @@ export async function sendRosterPlayerInvite(
   if (!current) return serviceError('not_found', 'Player not found.');
   if (!(current as PlayerRow).is_active) return serviceError('conflict', 'Reactivate the player before inviting them.');
 
-  return invitePlayerToApp(db, actorUserId, teamId, playerId, null, isHeadCoachOrAdRole(authorized.data.role));
+  return invitePlayerToApp(db, actorUserId, teamId, playerId, null, isHeadCoachOrAdRole(authorized.data.role), parsed.data.playerAgeConfirmed);
 }
 
 async function setActiveMembershipJersey(

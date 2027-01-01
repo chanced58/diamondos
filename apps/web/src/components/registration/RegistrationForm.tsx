@@ -12,6 +12,7 @@ import {
 import { QUESTIONS_CHANGED, WAIVER_CHANGED } from '@/lib/registration/registration-messages';
 import type { PublicRegistrationForm, SubmittedRegistration } from '@/lib/services/registration/public-registration';
 import { RegistrationConfirmation } from './RegistrationConfirmation';
+import { LegalLinks } from '@/components/LegalLinks';
 import { feeLabel, formatFee } from './money';
 
 type FormLeague = PublicRegistrationForm['leagues'][number];
@@ -474,6 +475,7 @@ export function RegistrationForm({ form }: { form: OpenForm }): JSX.Element {
         </div>
       ) : null}
 
+      <LegalLinks />
       <button
         type="submit"
         disabled={submitting}

@@ -1,5 +1,5 @@
 import { DEFAULT_TIER_FEATURES, Feature, SubscriptionTier } from '@baseball/shared';
-import { cancelInvitation, inviteParent, invitePlayer, inviteStaff, resendInvitation, retirePlayerInvitations } from '../team-invitations';
+import { cancelInvitation, inviteParent, invitePlayer, inviteStaff, playerInvitationProblem, resendInvitation, retirePlayerInvitations } from '../team-invitations';
 import { STAFF_LIMIT_MESSAGE } from '../staff-limit';
 import { fakeDb, type FakeCall, type FakeResult } from '../../__tests__/fake-db';
 
@@ -259,7 +259,28 @@ describe('inviteParent', () => {
 });
 
 describe('invitePlayer', () => {
-  const player = (extra = {}) => ({ data: { id: PLAYER, first_name: 'Sam', last_name: 'Lee', email: 'sam@example.com', user_id: null, ...extra } });
+  const player = (extra = {}) => ({ data: { id: PLAYER, first_name: 'Sam', last_name: 'Lee', email: 'sam@example.com', user_id: null, date_of_birth: '2000-05-03', ...extra } });
+
+  it('allows the thirteenth birthday but rejects younger players even with staff confirmation', () => {
+    const day = new Date('2027-01-01T12:00:00Z');
+    expect(playerInvitationProblem('2014-01-01', false, day)).toBeNull();
+    expect(playerInvitationProblem('2014-01-02', true, day)).toContain('under 13');
+    expect(playerInvitationProblem(null, true, day)).toBeNull();
+  });
+
+  it.each([[null, false], ['2025-01-01', true]] as const)('blocks an unverified or underage invitation for DOB %p', async (date, confirmed) => {
+    for (const existing of [true, false]) {
+      const { db, calls, inviteUserByEmail } = setup({ 'players.select': player({ date_of_birth: date }) }, { existing });
+      expect(await invitePlayer(db, ACTOR, { teamId: TEAM, playerId: PLAYER, playerAgeConfirmed: confirmed })).toMatchObject({ code: 'invalid' });
+      expect(inviteUserByEmail).not.toHaveBeenCalled();
+      expect(calls.filter((c) => c.op !== 'select')).toEqual([]);
+    }
+  });
+
+  it('allows staff confirmation when the birth date is missing', async () => {
+    const { db } = setup({ 'players.select': player({ date_of_birth: null }) });
+    expect(await invitePlayer(db, ACTOR, { teamId: TEAM, playerId: PLAYER, playerAgeConfirmed: true })).toMatchObject({ ok: true });
+  });
 
   it('should invite at the roster email, recording the player on the invitation', async () => {
     const { db, calls, inviteUserByEmail } = setup({ 'players.select': player() });
@@ -377,6 +398,15 @@ describe('resendInvitation and cancelInvitation', () => {
     expect(writes(calls, 'team_invitations')[0].payload).toMatchObject({ player_ids: [CHILD], invited_by: 'coach0', status: 'pending' });
   });
 
+  it('checks the recorded player again on resend', async () => {
+    const { db, inviteUserByEmail } = setup({
+      'team_invitations.select': pending({ role: 'player' }),
+      'players.select': { data: { date_of_birth: '2025-01-01' } },
+    });
+    expect(await resendInvitation(db, ACTOR, { teamId: TEAM, invitationId: INVITATION })).toMatchObject({ code: 'invalid' });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
   it('should not resend an answered invitation or a record without an email', async () => {
     expect(await resendInvitation(setup({ 'team_invitations.select': pending({ status: 'accepted' }) }).db, ACTOR, { teamId: TEAM, invitationId: INVITATION })).toMatchObject({ code: 'not_found' });
     expect(
@@ -415,7 +445,7 @@ describe('the head coach and athletic director roles', () => {
     const parent = setup({ ...open, 'players.select': { data: [{ id: CHILD }] } }, { actorRole: 'assistant_coach' });
     expect(await inviteParent(parent.db, ACTOR, { teamId: TEAM, email: 'hc@example.com', playerIds: [CHILD] })).toMatchObject({ code: 'forbidden' });
 
-    const player = setup({ ...open, 'players.select': { data: { id: PLAYER, first_name: 'Sam', last_name: 'Lee', email: null, user_id: null } } }, { actorRole: 'assistant_coach' });
+    const player = setup({ ...open, 'players.select': { data: { id: PLAYER, first_name: 'Sam', last_name: 'Lee', email: null, user_id: null, date_of_birth: '2000-05-03' } } }, { actorRole: 'assistant_coach' });
     expect(await invitePlayer(player.db, ACTOR, { teamId: TEAM, playerId: PLAYER, email: 'hc@example.com' })).toMatchObject({ code: 'forbidden' });
 
     for (const { calls, inviteUserByEmail } of [staff, parent, player]) {
