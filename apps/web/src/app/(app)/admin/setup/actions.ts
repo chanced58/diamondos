@@ -360,6 +360,13 @@ export async function runResetAction(): Promise<SetupResult> {
     return { success: false, steps, errors: ['Not authorized — must be platform admin.'] };
   }
 
+  const { data: openBilling, error: billingError } = await db.from('stripe_team_billing').select('team_id')
+    .not('stripe_status', 'in', '(canceled,incomplete_expired,checkout_expired)').limit(1);
+  if (billingError) return { success: false, steps, errors: [`Check team billing: ${billingError.message}`] };
+  if (openBilling?.length) {
+    return { success: false, steps, errors: ['Close all open Stripe checkouts and subscriptions before resetting team data.'] };
+  }
+
   // Step 1: Delete all games first (games.team_id FK is not CASCADE, blocks team deletion)
   const { data: allGames } = await db.from('games').select('id');
   const allGameIds = (allGames ?? []).map((g) => g.id);

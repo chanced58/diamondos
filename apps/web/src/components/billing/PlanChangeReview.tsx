@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Feature, PLAN_CHANGE_COPY } from '@baseball/shared';
 import type { PlanChangeReviewData } from '@/lib/services/billing/preview-change';
-import { applyLeaguePlanAction } from '@/lib/billing/actions';
+import { applyLeaguePlanAction, startStripePlanChangeAction } from '@/lib/billing/actions';
 import {
   billingText,
   effectiveText,
@@ -225,7 +225,8 @@ function Decision({
   const [error, setError] = useState<string | null>(null);
 
   const needsTick = needsUnderstanding(review, losesSomething);
-  const blocked = needsTick && !understood;
+  const stripeAction = review.stripeAction === true;
+  const blocked = (needsTick || (stripeAction && (review.kind === 'downgrade' || review.kind === 'cancel'))) && !understood;
   const useLeaguePlan = review.kind === 'use_league_plan';
   const describedBy = blocked ? TICK_HINT_ID : undefined;
 
@@ -247,9 +248,29 @@ function Decision({
     setIsPending(false);
   }
 
+  async function openStripe(): Promise<void> {
+    setError(null);
+    setIsPending(true);
+    try {
+      const result = await startStripePlanChangeAction({
+        teamId: review.owner.id, plan: review.to.tier, period: review.to.period,
+        players: review.to.playerProfiles, confirmation: review.confirmation, understood,
+      });
+      if (result.ok) {
+        window.location.assign(result.data);
+        return;
+      }
+      setError(result.error);
+    } catch (thrown) {
+      console.error('[billing] Stripe checkout failed', thrown);
+      setError('Something went wrong. Please try again.');
+    }
+    setIsPending(false);
+  }
+
   return (
     <div className={`${CARD} space-y-4`}>
-      {needsTick && (
+      {(needsTick || (stripeAction && (review.kind === 'downgrade' || review.kind === 'cancel'))) && (
         <div className="space-y-1">
           <label className="flex items-start gap-2 text-sm font-medium text-gray-900">
             <input
@@ -288,12 +309,18 @@ function Decision({
             {`Use ${leaguePlanName(review)}`}
           </button>
         )}
-        {!useLeaguePlan && blocked && (
+        {stripeAction && (
+          <button type="button" disabled={blocked || isPending} aria-describedby={describedBy}
+            onClick={() => void openStripe()} className={PRIMARY_BUTTON}>
+            {review.kind === 'subscribe' ? 'Continue to checkout' : 'Continue to Stripe'}
+          </button>
+        )}
+        {!stripeAction && !useLeaguePlan && blocked && (
           <button type="button" disabled aria-describedby={describedBy} className={PRIMARY_BUTTON}>
             Contact us to continue
           </button>
         )}
-        {!useLeaguePlan && !blocked && (
+        {!stripeAction && !useLeaguePlan && !blocked && (
           <Link href={contactHref(review.to.tier)} className={PRIMARY_BUTTON}>
             Contact us to continue
           </Link>

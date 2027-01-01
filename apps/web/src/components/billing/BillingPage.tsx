@@ -1,7 +1,9 @@
 'use client';
 
 import type { JSX } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { manageStripeBillingAction } from '@/lib/billing/actions';
 import Link from 'next/link';
 import {
   PLAN_NAMES,
@@ -22,6 +24,7 @@ import {
   perPeriod,
 } from '@/lib/billing/format';
 import {
+  awaitingStripeCheckoutActivation,
   canChangePlan,
   leaguePlanOf,
   planOffers,
@@ -40,6 +43,8 @@ interface BillingPageProps {
   basePath: string;
   backHref: string;
   backLabel: string;
+  checkoutSuccess?: boolean;
+  checkoutReconciliationFailed?: boolean;
 }
 
 const PERIODS: ReadonlyArray<{ value: BillingPeriod; label: string }> = [
@@ -60,8 +65,9 @@ function trialEndText(endsAt: string): string {
 }
 
 /** A team's or organization's plan, what it costs and what it could change to. */
-export function BillingPage({ data, basePath, backHref, backLabel }: BillingPageProps): JSX.Element {
+export function BillingPage({ data, basePath, backHref, backLabel, checkoutSuccess = false, checkoutReconciliationFailed = false }: BillingPageProps): JSX.Element {
   const [period, setPeriod] = useState<BillingPeriod>(data.current.period);
+  const finalizingCheckout = checkoutSuccess && awaitingStripeCheckoutActivation(data);
   const { owner, readOnly } = data;
   const plans = planOffers(data, period);
 
@@ -81,9 +87,10 @@ export function BillingPage({ data, basePath, backHref, backLabel }: BillingPage
         </p>
       )}
 
-      <YourPlan data={data} basePath={basePath} />
+      <YourPlan data={data} basePath={basePath} finalizingCheckout={finalizingCheckout} checkoutReconciliationFailed={checkoutReconciliationFailed} />
+      {data.stripe && <p className="text-sm text-gray-600">Online checkout is available for monthly team plans. Contact us for annual billing and player profiles.</p>}
 
-      {plans.length > 0 && (
+      {!finalizingCheckout && plans.length > 0 && (
         <BillingSection id="change-plan" title={canChangePlan(data) ? 'Change plan' : 'Plans'}>
           <PeriodChoice period={period} onChange={setPeriod} />
           <ul className={`grid gap-4 ${plans.length > 3 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'lg:grid-cols-3'}`}>
@@ -95,15 +102,29 @@ export function BillingPage({ data, basePath, backHref, backLabel }: BillingPage
       )}
 
       {/* A team held back has one thing to do: use its league's plan. */}
-      {(data.state.kind !== 'held_back' || data.playerProfilesFrom !== undefined) && (
+      {!finalizingCheckout && (data.state.kind !== 'held_back' || data.playerProfilesFrom !== undefined) && (
         <PlayerProfiles data={data} period={period} basePath={basePath} />
+      )}
+      {data.stripe && (data.stripe.invoices.length > 0 || data.stripe.invoicesUnavailable) && (
+        <BillingSection id="invoices" title="Invoices">
+          {data.stripe.invoicesUnavailable && <p className="text-sm text-gray-600">Invoice history is unavailable right now.</p>}
+          <ul className="divide-y divide-gray-100 text-sm text-gray-700">
+            {data.stripe.invoices.map((invoice, index) => (
+              <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{trialDate.format(new Date(invoice.date))}</span>
+                <span>{formatCents(invoice.totalCents)} · {invoice.status}</span>
+                {invoice.href && <a href={invoice.href} target="_blank" rel="noreferrer" className={TEXT_LINK}>View invoice</a>}
+              </li>
+            ))}
+          </ul>
+        </BillingSection>
       )}
       {owner.type === 'organization' && <Teams teams={data.teams} />}
     </div>
   );
 }
 
-function YourPlan({ data, basePath }: { data: BillingPageData; basePath: string }): JSX.Element {
+function YourPlan({ data, basePath, finalizingCheckout, checkoutReconciliationFailed }: { data: BillingPageData; basePath: string; finalizingCheckout: boolean; checkoutReconciliationFailed: boolean }): JSX.Element {
   const { current, readOnly, state } = data;
   return (
     <BillingSection id="your-plan" title="Your plan">
@@ -112,6 +133,7 @@ function YourPlan({ data, basePath }: { data: BillingPageData; basePath: string 
         {current.playerProfiles && <span className="text-base font-medium text-gray-600"> with player profiles</span>}
       </p>
       <PlanState data={data} />
+      {data.stripe && <StripeBillingDetails data={data} finalizingCheckout={finalizingCheckout} checkoutReconciliationFailed={checkoutReconciliationFailed} />}
       {state.kind === 'held_back' && state.canUseLeaguePlan && (
         <Link
           href={reviewHref(basePath, { ...current, tier: SubscriptionTier.FREE })}
@@ -132,6 +154,8 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
   switch (state.kind) {
     case 'free':
       return <p className={text}>You&apos;re on the Free plan.</p>;
+    case 'stripe':
+      return <p className={text}>Your subscription is billed through Stripe.</p>;
     case 'managed':
       return <p className={text}>This plan is managed by InningLink. {contact} to change it.</p>;
     case 'trial':
@@ -158,6 +182,72 @@ function PlanState({ data }: { data: BillingPageData }): JSX.Element {
       );
     }
   }
+}
+
+/** Shows the verified Stripe status and opens its hosted payment-method flow. */
+function StripeBillingDetails({ data, finalizingCheckout, checkoutReconciliationFailed }: { data: BillingPageData; finalizingCheckout: boolean; checkoutReconciliationFailed: boolean }): JSX.Element | null {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const stripe = data.stripe;
+  useEffect(() => {
+    if (!finalizingCheckout || checkoutReconciliationFailed) return;
+    const timer = setInterval(() => router.refresh(), 5000);
+    return () => clearInterval(timer);
+  }, [finalizingCheckout, checkoutReconciliationFailed, router]);
+  if (!stripe || (!stripe.hasSubscription && !stripe.pendingCheckout)) return null;
+  async function act(action: 'manage' | 'cancel_checkout' | 'keep_plan' | 'cancel_subscription'): Promise<void> {
+    if (action === 'cancel_subscription' && !window.confirm('Cancel this Stripe subscription? If access has already ended, cancellation takes effect immediately.')) return;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await manageStripeBillingAction({ teamId: data.owner.id, action, ...(action === 'cancel_subscription' && { confirmed: true }) });
+      if (!result.ok) setError(result.error);
+      else if (result.data) window.location.assign(result.data);
+      else router.refresh();
+    } catch (thrown) {
+      console.error('[billing] Stripe account action failed', thrown);
+      setError('Something went wrong. Please try again.');
+    } finally {
+      setPending(false);
+    }
+  }
+  const endDate = stripe.cancelAt ?? stripe.periodEnd;
+  const end = endDate ? trialDate.format(new Date(endDate)) : null;
+  const scheduled = stripe.cancelAtPeriodEnd || stripe.scheduleActive || stripe.scheduledPlan != null;
+  return (
+    <div className="space-y-2 text-sm text-gray-700">
+      {finalizingCheckout && !checkoutReconciliationFailed && <p role="status">Confirming your payment with Stripe. This page will refresh automatically while your plan activates.</p>}
+      {finalizingCheckout && checkoutReconciliationFailed && (
+        <div>
+          <p role="alert">We couldn&apos;t confirm your payment with Stripe yet. Retry to check your subscription.</p>
+          <button type="button" onClick={() => router.refresh()} className={SECONDARY_BUTTON}>Retry payment confirmation</button>
+        </div>
+      )}
+      {stripe.pendingCheckout && !finalizingCheckout && <p>A checkout is in progress. Return to the same plan to resume it, or cancel the checkout.</p>}
+      {stripe.status === 'past_due' && <p role="alert">Payment failed. Update your payment method to keep your subscription.</p>}
+      {stripe.status === 'incomplete' && <p>Payment is pending. Your new plan activates once payment succeeds.</p>}
+      {stripe.status === 'unpaid' && <p role="alert">Your subscription is unpaid. Update your payment method to resolve the payment.</p>}
+      {end && <p>{stripe.cancelAtPeriodEnd ? 'Subscription ends' : 'Current billing period ends'} {end}.</p>}
+      {stripe.scheduledPlan && !stripe.cancelAtPeriodEnd && (
+        <p role="status">Scheduled change to {PLAN_NAMES[stripe.scheduledPlan.tier]} on {trialDate.format(new Date(stripe.scheduledPlan.effectiveAt))}.</p>
+      )}
+      {stripe.scheduleActive && !stripe.scheduledPlan && !stripe.cancelAtPeriodEnd && <p role="status">A subscription change is scheduled. Contact InningLink to change it.</p>}
+      {!data.readOnly && stripe.hasSubscription && (stripe.cancelAtPeriodEnd || stripe.scheduledPlan) && (
+        <button type="button" disabled={pending} onClick={() => void act('keep_plan')} className={SECONDARY_BUTTON}>{data.state.kind === 'stripe' ? `Keep ${PLAN_NAMES[data.current.tier]}` : 'Undo scheduled change'}</button>
+      )}
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {!data.readOnly && stripe.hasSubscription && (
+        <button type="button" disabled={pending} onClick={() => void act('manage')} className={SECONDARY_BUTTON}>Update payment method</button>
+      )}
+      {!data.readOnly && stripe.hasSubscription && data.state.kind !== 'stripe' && !scheduled && !finalizingCheckout && (
+        <button type="button" disabled={pending} onClick={() => void act('cancel_subscription')} className={SECONDARY_BUTTON}>Cancel Stripe subscription</button>
+      )}
+      {!data.readOnly && stripe.pendingCheckout && !finalizingCheckout && (
+        <button type="button" disabled={pending} onClick={() => void act('cancel_checkout')} className={SECONDARY_BUTTON}>Cancel checkout</button>
+      )}
+    </div>
+  );
 }
 
 function PeriodChoice({
@@ -260,7 +350,7 @@ function PlanPrice({
   // Prices set by hand vary, so the list price isn't shown as this customer's bill.
   if (tier === current.tier && state.kind === 'managed') return <p className={text}>Your price was set with InningLink.</p>;
   if (tier === SubscriptionTier.FREE) {
-    const fallback = state.kind === 'managed' ? state.fallback : undefined;
+    const fallback = state.kind === 'managed' || state.kind === 'stripe' ? state.fallback : undefined;
     return (
       <>
         <p className={text}>$0</p>

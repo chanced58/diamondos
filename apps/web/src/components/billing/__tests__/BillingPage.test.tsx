@@ -3,6 +3,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { SubscriptionTier } from '@baseball/shared';
 import type { BillingPageData, BillingState } from '@/lib/services/billing/load-billing';
 import { BillingPage } from '../BillingPage';
+import type { StripeBillingSummary } from '@/lib/billing/stripe/account';
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 
 const { FREE, STARTER, PRO, ALL_STAR } = SubscriptionTier;
 
@@ -44,6 +47,40 @@ const yourPlan = (): string => screen.getByRole('region', { name: 'Your plan' })
 const reviewLinks = (): HTMLAnchorElement[] =>
   screen.queryAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/billing/change')) as HTMLAnchorElement[];
 const toYearly = () => fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
+
+const stripe: StripeBillingSummary = {
+  status: 'active', hasSubscription: true, pendingCheckout: false, periodEnd: null,
+  cancelAt: null, cancelAtPeriodEnd: false, scheduledPlan: null, scheduleActive: false,
+  invoices: [], invoicesUnavailable: false,
+};
+
+test('a scheduled Stripe change hides other plan offers and lets the coach undo it', () => {
+  show(team({ kind: 'stripe' }, PRO, { stripe: { ...stripe, scheduledPlan: { tier: STARTER, effectiveAt: '2030-01-01' }, scheduleActive: true } }));
+  expect(reviewLinks()).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Keep Pro' })).toBeTruthy();
+});
+
+test('an unpaid Stripe subscription can be canceled even when the team is Free', () => {
+  show(team({ kind: 'free' }, FREE, { stripe: { ...stripe, status: 'unpaid' } }));
+  expect(screen.getByRole('button', { name: 'Cancel Stripe subscription' })).toBeTruthy();
+  expect(reviewLinks()).toHaveLength(0);
+});
+
+test('the checkout success return replaces resume and cancel options with activation status', () => {
+  const data = team({ kind: 'free' }, FREE, { stripe: { ...stripe, status: 'checkout_pending', hasSubscription: false, pendingCheckout: true } });
+  render(<BillingPage data={data} basePath="/billing" backHref="/back" backLabel="Team Admin" checkoutSuccess />);
+  expect(screen.getByRole('status').textContent).toContain('Confirming your payment with Stripe');
+  expect(screen.queryByRole('button', { name: 'Cancel checkout' })).toBeNull();
+  expect(reviewLinks()).toHaveLength(0);
+});
+
+test('a failed checkout reconciliation gives the coach a payment confirmation retry', () => {
+  const data = team({ kind: 'free' }, FREE, { stripe: { ...stripe, status: 'incomplete' } });
+  render(<BillingPage data={data} basePath="/billing" backHref="/back" backLabel="Team Admin" checkoutSuccess checkoutReconciliationFailed />);
+  expect(screen.getByRole('alert').textContent).toContain('confirm your payment');
+  expect(screen.getByRole('button', { name: 'Retry payment confirmation' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Cancel Stripe subscription' })).toBeNull();
+});
 
 describe('BillingPage', () => {
   it('should total the bill for the teams, and for a year once Yearly is chosen', () => {
